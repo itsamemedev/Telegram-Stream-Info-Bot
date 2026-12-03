@@ -49308,7 +49308,8 @@ def _test_v515_signal():
 
     # ── (1) Netz: Kanten nur, wo wirklich etwas fliesst ─────────────────
     lb = {"quellen": {"trackings": True, "restream": True, "brain": True},
-          "ziele": [{"name": "anna", "live": True, "aufnahme": True, "restream": "gesund"},
+          "ziele": [{"name": "anna", "live": True, "aufnahme": True, "restream": "gesund",
+                     "sendeziele": {"kick": "sendet", "twitch": "tot"}},
                     {"name": "bert", "live": True, "aufnahme": False, "restream": "gestoert"},
                     {"name": "cleo", "live": True, "aufnahme": False, "restream": None}],
           "agenten": [{"name": "disk", "lage": "taetig", "ort": "platte"},
@@ -49335,8 +49336,27 @@ def _test_v515_signal():
     assert kanten[("u:bert", "sender", "restream")]["lage"] == "fehler"
     assert not kanten[("u:bert", "sender", "restream")]["fluss"]
     assert kanten[("u:anna", "sender", "restream")]["fluss"]
-    # Gesendet wird an alle drei, solange ein gesunder Restream laeuft.
-    assert {p for (v, p, a) in kanten if a == "sendung"} == {"p:kick", "p:twitch", "p:youtube"}
+    # Gesendet wird nur dorthin, wohin ein Restream wirklich ausgibt (Review
+    # zu #238: vorher flossen alle drei, sobald einer gesund war). Ein totes
+    # Ziel ist eine Kante ohne Fluss, ein nie angefahrenes gar keine.
+    sendung = {p: e for (v, p, a), e in kanten.items() if a == "sendung"}
+    assert set(sendung) == {"p:kick", "p:twitch"}, sendung
+    assert sendung["p:kick"]["fluss"] and sendung["p:kick"]["lage"] == "aktiv"
+    assert not sendung["p:twitch"]["fluss"] and sendung["p:twitch"]["lage"] == "fehler"
+    # Sendet ein zweiter Nutzer an Twitch, kommt dort etwas an.
+    # In beiden Reihenfolgen: ein totes Ziel des einen ueberschreibt nicht,
+    # was der andere dorthin sendet.
+    dora = {"name": "dora", "live": True, "restream": "gesund",
+            "sendeziele": {"twitch": "sendet", "tiktok": "sendet"}}
+    for reihe in (lb["ziele"] + [dora], [dora] + lb["ziele"]):
+        zk = {e["nach"]: e for e in N.bauen(dict(roh, lagebild=dict(lb, ziele=reihe)), g)["kanten"]
+              if e["art"] == "sendung"}
+        assert zk["p:twitch"]["fluss"] and zk["p:twitch"]["lage"] == "aktiv" and "p:tiktok" not in zk, zk
+    # Auch ein Nutzer jenseits des Deckels sendet: die Ziele zaehlen ueber alle.
+    hinten = [{"name": "z%02d" % i, "live": True} for i in range(N.MAX_NUTZER)] + \
+        [{"name": "zz", "live": True, "restream": "gesund", "sendeziele": {"youtube": "sendet"}}]
+    hk = N.bauen({"lagebild": {"ziele": hinten, "quellen": {}}, "chats": {}}, g)["kanten"]
+    assert [e for e in hk if e["art"] == "sendung" and e["nach"] == "p:youtube" and e["fluss"]], hk
     # AZRAEL hoert genau die verbundenen Chats.
     assert {v for (v, nach, a) in kanten if a == "chat"} == {"p:kick", "p:discord"}
     assert (k["p:kick"]["lage"], k["p:twitch"]["lage"], k["p:youtube"]["lage"]) == ("ok", "warn", "aus")
@@ -49353,9 +49373,44 @@ def _test_v515_signal():
     assert ("w:recording", "u:anna", "wache") in kanten
     assert ("w:disk", "s:platte", "wache") in kanten and kanten[("w:disk", "s:platte", "wache")]["fluss"]
     assert n["weitere"] == 2
-    # Ohne gesunden Restream geht keine Sendungskante raus.
+    # Ohne gesunden Restream fliesst nichts hinaus; ein Restream ohne bekannte
+    # Ziele zeichnet keine Kante — unbekannt ist nicht „alle drei".
     ohne = N.bauen({"lagebild": dict(lb, ziele=[lb["ziele"][1]]), "chats": chats}, g)
     assert not [e for e in ohne["kanten"] if e["art"] == "sendung"]
+    tot = N.bauen({"lagebild": dict(lb, ziele=[dict(lb["ziele"][1], sendeziele={"youtube": "tot"})]),
+                   "chats": chats}, g)
+    tk = [e for e in tot["kanten"] if e["art"] == "sendung"]
+    assert len(tk) == 1 and tk[0]["lage"] == "fehler" and not tk[0]["fluss"], tk
+
+    # ── (1b) Sendeziele je Restream (nc.lagebild): woher das Netz es weiss ─
+    from nc import lagebild as LB
+    st = {"live": True, "ziele": ["kick", "twitch", "youtube"], "targets_dead": ["twitch"],
+          "tee_fehler": {"youtube": {"ts": 1}}, "relays": {}}
+    assert LB.sendeziele(st) == {"kick": "sendet", "twitch": "tot", "youtube": "tot"}, LB.sendeziele(st)
+    # Ein unabhaengiges Relay ohne Prozess ist eine ausgefallene Plattform.
+    assert LB.sendeziele(dict(st, targets_dead=[], tee_fehler={},
+                              relays={"twitch": {"pid": None}, "youtube": {"pid": 7}})) == \
+        {"kick": "sendet", "twitch": "tot", "youtube": "sendet"}
+    # Ein gestoerter Restream sendet nirgends hin.
+    assert set(LB.sendeziele(dict(st, live=False)).values()) == {"tot"}
+    # Ohne eigene Zielliste: was die Verify-Schleife kennt; ohne beides: nichts.
+    assert LB.sendeziele({"live": True, "targets": {"kick": {}}}) == {"kick": "sendet"}
+    assert LB.sendeziele({"live": True}) == {} and LB.sendeziele(None) == {}
+    # Zwei Restreams desselben Nutzers: je Plattform der beste, egal in
+    # welcher Reihenfolge sie kommen.
+    a = {"user": "@Eva", "live": True, "ziele": ["twitch"], "targets_dead": ["twitch"]}
+    b = {"user": "eva", "live": True, "ziele": ["twitch", "kick"]}
+    for folge in ((a, b), (b, a)):
+        for tr in ([], [{"username": "Eva", "last_live": True}]):   # mit und ohne Tracking
+            z = {x["name"]: x for x in LB._ziele(tr, list(folge))}
+            assert z["eva"]["sendeziele"] == {"twitch": "sendet", "kick": "sendet"}, (tr, z)
+    z = {x["name"]: x for x in LB._ziele([{"username": "fe", "last_live": True}], [])}
+    assert z["fe"]["sendeziele"] == {}
+    # Der Bot reicht die Namen der Ziele durch — nie die URL, darin steckt der Key.
+    _src = open("bot.py", encoding="utf-8").read()
+    _zz = [ln for ln in _src.splitlines() if ln.strip().startswith('"ziele": [_zn for _zn, _zu in')]
+    assert len(_zz) == 1 and 'info.get("tee_targets")' in _zz[0] and "_zu]" not in _zz[0] \
+        and "_zu," not in _zz[0].split(" for ")[0], _zz
     # Nicht gelesen ist unbekannt — nie ok (W99).
     leer = N.bauen({}, {"lagebild": False, "chats": False})
     lk = {x["id"]: x for x in leer["knoten"]}
@@ -49365,8 +49420,8 @@ def _test_v515_signal():
     viele = [{"name": "n%02d" % i, "live": True} for i in range(N.MAX_NUTZER + 5)]
     v = N.bauen({"lagebild": {"ziele": viele, "quellen": {}}, "chats": {}}, g)
     assert sum(1 for x in v["knoten"] if x["art"] == "nutzer") == N.MAX_NUTZER and v["weitere"] == 5
-    ok("v5.15: Netz — Kanten nur, wo Daten fliessen; gestoert ohne Fluss, Waechter im Hangar ohne Kante, "
-       "nicht gelesen ist unbekannt, Deckel mit Rest")
+    ok("v5.15: Netz — Kanten nur, wo Daten fliessen; gesendet nur an echte Ziele, gestoert ohne Fluss, "
+       "Waechter im Hangar ohne Kante, nicht gelesen ist unbekannt, Deckel mit Rest")
 
     # ── (2) Lagematrix: die schlechteste Lage der Minute, leere Minuten leer
     V.leeren()

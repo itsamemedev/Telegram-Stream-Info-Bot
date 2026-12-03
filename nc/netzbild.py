@@ -7,7 +7,7 @@ wirklich existiert, jede Kante eine Verbindung, die gerade besteht —
     TikTok ── Nutzer (live)            die Quelle
     Nutzer ── Kern (Aufnahme)          wer aufgenommen wird
     Nutzer ── Sender (Restream)        wessen Bild gesendet wird
-    Sender ── Kick/Twitch/YouTube      wohin, solange ein Restream läuft
+    Sender ── Kick/Twitch/YouTube      wohin ein Restream wirklich ausgibt
     Plattform ── AZRAEL                welche Chats AZRAEL gerade hört
     Station ── Kern, Wächter ── Station / Nutzer   wo die Wächter arbeiten
 
@@ -117,10 +117,23 @@ def bauen(roh, gelesen) -> dict:
                           ("aktiv" if sendet else "ok") if lb_quellen.get("restream") else "unbekannt"))
     kanten.append(_kante(SENDER, KERN, "intern", "ok"))
     chat_lage = _chats(lb, chats, chats_ok)
+    # Eine Sendungskante nur zu einer Plattform, an die ein Restream wirklich
+    # ausgibt (nc.lagebild.sendeziele) — ueber ALLE Ziele, nicht nur die
+    # gezeigten 16. Fluss nur, wo einer dorthin sendet; ein totes Ziel ist eine
+    # Kante ohne Fluss. Bis v5.15-Review flossen alle drei, sobald irgendein
+    # Restream gesund war: ein Kick-Restream sah aus wie drei.
+    ziel_lage = {}
+    for z in ziele:
+        for p, zl in (z.get("sendeziele") or {}).items():
+            if zl == "sendet":
+                ziel_lage[p] = "aktiv"
+            else:
+                ziel_lage.setdefault(p, "fehler")
     for p in ZIEL_PLATTFORMEN:
         knoten.append(_knoten("p:" + p, "plattform", p.capitalize(), chat_lage[p]))
-        if sendet:
-            kanten.append(_kante(SENDER, "p:" + p, "sendung", "aktiv", fluss=True))
+        if p in ziel_lage:
+            kanten.append(_kante(SENDER, "p:" + p, "sendung", ziel_lage[p],
+                                 fluss=ziel_lage[p] == "aktiv"))
 
     # ── AZRAEL hört die Chats, die verbunden sind
     knoten.append(_knoten(AZRAEL, "azrael", "AZRAEL",

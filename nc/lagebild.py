@@ -121,10 +121,29 @@ def _lahm(st, relay=False):
 _RANG = {"gestoert": 0, "langsam": 1, "gesund": 2}
 
 
+def sendeziele(st: dict) -> dict:
+    """Ein Eintrag aus RestreamManager.status() -> {plattform: "sendet"|"tot"}.
+
+    v5.15: das Netz der Übersicht zeichnete Fluss zu allen drei Plattformen,
+    sobald irgendein Restream gesund war — ein reiner Kick-Restream sah aus,
+    als sende er auch an Twitch und YouTube (Review zu #238). Die Ziele sind
+    die Plattformen, an die der Prozess wirklich ausgibt (`ziele`, ersatzweise
+    was die Verify-Schleife kennt). Tot ist ein Ziel, das die Plattform als
+    offline bestaetigt, das ffmpeg selbst verworfen hat (tee-Fehler, W116),
+    dessen unabhaengiges Relay nicht mehr laeuft — oder jedes Ziel eines
+    gestoerten Restreams. Keine Ziele heisst „unbekannt", nicht „alle"."""
+    st = st or {}
+    namen = list(st.get("ziele") or ()) or list((st.get("targets") or {}).keys())
+    tot = set(st.get("targets_dead") or ()) | set((st.get("tee_fehler") or {}).keys())
+    tot |= {p for p, r in (st.get("relays") or {}).items() if not (r or {}).get("pid")}
+    gestoert = restream_lage(st) == "gestoert"
+    return {p: ("tot" if gestoert or p in tot else "sendet") for p in namen}
+
+
 def _ziele(trackings, restreams):
     """Nur, wer gerade etwas tut: live, in Aufnahme oder im Restream. Die
     ruhenden Trackings sind eine Zahl, kein Punkt auf dem Ring."""
-    rs = {}
+    rs, sz = {}, {}
     for r in restreams or ():
         u = (r.get("user") or "").lstrip("@").lower()
         if not u:
@@ -134,6 +153,11 @@ def _ziele(trackings, restreams):
         # gesunder zweiter darf einen gestoerten ersten nicht gruen faerben.
         if u not in rs or _RANG[lage] < _RANG[rs[u]]:
             rs[u] = lage
+        # Je Plattform dagegen der beste: sendet einer der beiden dorthin,
+        # kommt dort etwas an.
+        for p, zl in sendeziele(r).items():
+            if zl == "sendet" or p not in sz.setdefault(u, {}):
+                sz.setdefault(u, {})[p] = zl
     out = {}
     for t in trackings or ():
         u = (t.get("username") or "").lstrip("@").lower()
@@ -149,11 +173,12 @@ def _ziele(trackings, restreams):
         if live or rec or u in rs:
             out[u] = {"name": u, "live": live or rec or u in rs,
                       "aufnahme": rec, "restream": rs.get(u),
-                      "pausiert": pausiert}
+                      "pausiert": pausiert, "sendeziele": sz.get(u, {})}
     # Ein Restream ohne Tracking (manuell gestartet) ist trotzdem ein Ziel.
     for u, lage in rs.items():
         out.setdefault(u, {"name": u, "live": True, "aufnahme": False,
-                           "restream": lage, "pausiert": False})
+                           "restream": lage, "pausiert": False,
+                           "sendeziele": sz.get(u, {})})
     # Feste Reihenfolge: Stoerungen zuerst, dann nach Name. Ohne sie springen
     # die Punkte bei jedem Poll auf dem Ring umher.
     return sorted(out.values(), key=lambda z: (

@@ -17152,6 +17152,13 @@ class RestreamManager:
                         "bruecke": (info["bruecke"].lage()
                                     if info.get("bruecke") is not None else None),
                         # Ehrliche Zielangabe:
+                        # v5.15: wohin dieser Prozess sendet — nur die
+                        # Plattformnamen, nie die URL (der Stream-Key steckt
+                        # darin). 'targets' kennt nur, was die Verify-Schleife
+                        # schon geprueft hat; das Netz der Übersicht zeichnete
+                        # ohne diese Liste Fluss zu allen drei Plattformen,
+                        # auch bei einem reinen Kick-Restream (Review zu #238).
+                        "ziele": [_zn for _zn, _zu in (info.get("tee_targets") or [])],
                         "targets": tg,
                         "targets_live": confirmed,
                         "targets_dead": dead,

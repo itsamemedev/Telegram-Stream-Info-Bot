@@ -23,8 +23,13 @@ großen Zählern — angepasst an das, was dieser Bot wirklich misst.
   Wächter als Knoten. Eine Kante gibt es nur, wo wirklich etwas läuft, und
   bewegt ist nur die, über die gerade Daten fließen: ein gestörter Restream
   ist eine Kante ohne Fluss, ein abgeschalteter Wächter steht ohne Kante,
-  eine Sendungskante gibt es nur bei einem gesunden Restream, eine
-  Chat-Kante nur zu einem verbundenen Chat. Kick folgt dem Dienst aus dem
+  eine Chat-Kante gibt es nur zu einem verbundenen Chat. Eine Sendungskante
+  gibt es nur zu einer Plattform, an die ein Restream wirklich ausgibt
+  (`nc.lagebild.sendeziele`, aus der Zielliste des Prozesses — nur die
+  Namen, nie die URL mit dem Key). Ein Ziel, das die Plattform als offline
+  bestätigt, das ffmpeg verworfen hat oder dessen Relay nicht mehr läuft,
+  ist eine Kante ohne Fluss; ein reiner Kick-Restream zeichnet keine Kante
+  zu Twitch und YouTube (Review zu #238). Kick folgt dem Dienst aus dem
   Lagebild, nicht einer zweiten Zählung. Höchstens 16 Nutzerknoten, der Rest
   als Zahl. Die Auslegung im Deck ist ein Kraftmodell mit festem Keim:
   dasselbe Netz liegt bei jedem Abruf gleich.
