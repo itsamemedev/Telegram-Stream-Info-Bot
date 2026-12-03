@@ -17837,8 +17837,8 @@ class KickModerator:
                 return
         except Exception as e:
             log.debug("oracle hook: %s", e)
-        # v5.13.1: direkte Ansprache ZUERST und ohne Klassifizierung — wie auf
-        # Twitch und YouTube. Bis hierher antwortete AZRAEL auf Kick nur, wenn
+        # V37-SENTINEL-REACH / v5.13.1: direkte Ansprache ZUERST und ohne
+        # Klassifizierung — wie auf Twitch und YouTube. Bis hierher antwortete AZRAEL auf Kick nur, wenn
         # auto_reply/auto_moderate an war, der Semaphor frei UND ein eigener
         # LLM-Aufruf (_classify) die Nachricht vorher eingestuft hatte. Bei
         # verbrauchtem Budget scheiterte schon die Einstufung, und „@azrael"
@@ -17892,8 +17892,8 @@ class KickModerator:
                 if now - self._last_reply >= 12:    # Cooldown gegen Spam-Replies
                     self._last_reply = now
                     await self._reply(sender, content, session)
-            # V37-SENTINEL-REACH: die direkte Ansprache steht seit v5.13.1 oben,
-            # vor Gate und Einstufung (Begruendung dort).
+            # Die direkte Ansprache (@azrael) steht seit v5.13.1 oben, vor Gate
+            # und Einstufung (Begruendung dort).
 
     async def _kick_ereignis(self, frame, session):
         """v4.2-W171: ein Kick-Ereignis ({event, data}) verarbeiten — egal ob es
