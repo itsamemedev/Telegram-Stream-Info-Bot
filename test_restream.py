@@ -5043,14 +5043,23 @@ def test_v42_w34_azrael_feeder():
     # geratenen Zeichenzahl — damit waechst es mit.
     _ende = src.find("\ndef ", j + 1)
     feeder = src[j:_ende if _ende > 0 else len(src)]
-    assert "stop.wait(takt)" in feeder, \
+    # ANKER GEWANDERT (v5.13.1, nicht der Vertrag): Takt und Leserende stehen
+    # in nc/fifoschreiber.py — der Takt jetzt ABSOLUT (takt_weiter), weil der
+    # relative langsamer lief als die Zeitstempel. Am Verhalten geprueft in
+    # _test_v5131_logfehler_welle1 (echte FIFO, zwei Leser).
+    fs = open("nc/fifoschreiber.py", encoding="utf-8").read()
+    assert "_nc_fifoschreiber.schreiben(" in feeder and "stop.wait(warten)" in fs \
+        and "takt_weiter(naechst, takt, uhr())" in fs, \
         "kein fester Takt — ein stehender Overlay-Input stallt den ganzen ffmpeg"
-    assert "BrokenPipeError" in feeder, "Writer endet nicht, wenn ffmpeg weg ist"
+    assert "BrokenPipeError" in fs and "isinstance(e, OSError)" in fs, \
+        "Writer endet nicht, wenn ffmpeg weg ist"
     # ANKER GEWANDERT (v4.2-W62): der Writer kennt drei Zustaende statt eines
     # Booleschen, das Umschalten heisst deshalb "zust, i = echt, 0". Die
     # Eigenschaft ist dieselbe — der Bildzaehler faellt beim Wechsel auf 0
     # zurueck, sonst setzt die neue Schleife mitten in der Bewegung ein.
-    assert "zust, i = echt, 0" in feeder, \
+    # ANKER GEWANDERT (v5.13.1): der Zustand liegt im Dict `zug` (die
+    # Bildquelle ist eine eigene Funktion, die der Schreiber je Takt ruft).
+    assert 'zug["zust"], zug["i"] = echt, 0' in feeder, \
         "Umschalten mitten in der Bewegung — der Kiefer springt"
     # v4.2-W62: und es sind wirklich drei. Ohne diese Zusicherung faellt ein
     # spaeterer Rueckbau auf zwei Schleifen hier nicht auf.
@@ -5097,7 +5106,10 @@ def test_v42_w34_azrael_feeder():
     assert _start in _flach, \
         "Feeder nicht ausgelagert — zweimal ffprobe plus zweimal ffmpeg (je eine " \
         "komplette Schleife nach rohem RGBA) blockieren sonst den Event-Loop"
-    assert src.count("_restream_avatar_feeder_stop(rid)") >= 2, \
+    # ANKER GEWANDERT (v5.13.1, nicht der Vertrag): der Stopp beim Abbau laeuft
+    # im Thread, der Feeder-Start raeumt mit dem Schluessel seiner Rolle.
+    assert "asyncio.to_thread(_restream_avatar_feeder_stop, rid)" in src and \
+        '_restream_avatar_feeder_stop(rid if rolle == "sender" else f"{rolle}:{rid}")' in src, \
         "Feeder wird nie gestoppt — Thread und FIFO bleiben liegen"
     assert _flach.find(_start) < _flach.find("avatar_feed=_av_feed"), \
         "Feeder startet nach dem Kommandobau"
@@ -8832,7 +8844,9 @@ def test_v40_w124_offline_meldung_ins_thema():
     # Sender 2: Fan-Out am Ende der Aufnahme — der, der real feuert.
     _fan = src[src.index("# F30: OFFLINE-Notification BEVOR Upload startet"):]
     _fan = _fan[:_fan.index("# Upload an alle Fan-Out Chats")]
-    assert "claim_live_transition(ftid, going_live=False)" in _fan, \
+    # ANKER GEWANDERT (v5.13.1, nicht der Vertrag): der Claim laeuft im Thread
+    # (der Commit ging ueber TLS zu MariaDB und hielt den Loop an).
+    assert "asyncio.to_thread(claim_live_transition, ftid, going_live=False)" in _fan, \
         "Fan-Out-Block nicht mehr am erwarteten Anker"
     assert "_send_live_notice(" in _fan, \
         "Offline-Meldung am Aufnahme-Ende geht wieder in den Hauptchat"
