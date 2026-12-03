@@ -30989,6 +30989,67 @@ def _test_v42_w170_overlay_ein_browser():
     if _sh.which("nice"):
         assert cmd[:3] == ["nice", "-n", "12"], cmd
     assert _ob.browser_cmd("/x/chrome", nice=0)[0] == "/x/chrome"
+    # v5.15: kein Schluesselbund — ein D-Bus-Aufruf ohne Antwort haelt den
+    # Browser-Thread bis zu 25 s an, und kein Kommando wird beantwortet.
+    assert "--password-store=basic" in cmd, cmd
+
+    # (2b) v5.15: „keine Antwort" nennt, was der Prozess tut — an einem echten
+    # schlafenden Prozess in eigener Sitzung, ohne Chromium.
+    import subprocess as _sp
+    import time as _t0
+    schlaefer = _sp.Popen(["sleep", "30"], start_new_session=True)
+    try:
+        _ende = _t0.monotonic() + 5
+        befund = _ob.gruppe_befund(schlaefer.pid)
+        while "Zustand S" not in befund and _t0.monotonic() < _ende:
+            _t0.sleep(0.05)             # bis exec und erster Schlaf durch sind
+            befund = _ob.gruppe_befund(schlaefer.pid)
+        assert befund.startswith("Zustand S, 1 Prozesse (Sx1)"), befund
+        assert befund.endswith("CPU-s"), befund
+        v = _ob._Verbindung("/x/chrome")
+        assert v._befund() == "kein Chromium-Prozess"
+        v._proc, v.letzter_start = schlaefer, _t0.monotonic()
+        assert v._befund().startswith("Chromium pid %d, 0 s seit Start: Zustand S"
+                                      % schlaefer.pid), v._befund()
+        schlaefer.kill()
+        schlaefer.wait()
+        assert v._befund() == "Chromium beendet, rc -9", v._befund()
+        v._proc = None
+    finally:
+        if schlaefer.poll() is None:
+            schlaefer.kill()
+            schlaefer.wait()
+    # Ein angehaltener Prozess, der vorher Nutzer- UND Systemzeit verbraucht
+    # hat: seine Zaehler stehen still, der Befund muss sie exakt nennen.
+    import sys as _sys_w170
+    rechner = _sp.Popen([_sys_w170.executable, "-c",
+                         "import os\nwhile True: os.stat('/')"], start_new_session=True)
+    try:
+        _t0.sleep(0.8)
+        _os.kill(rechner.pid, _sig.SIGSTOP)
+        _t0.sleep(0.1)
+        with open("/proc/%d/stat" % rechner.pid) as f:
+            _fl = f.read().rsplit(")", 1)[1].split()
+        _tick = float(_os.sysconf("SC_CLK_TCK"))
+        assert int(_fl[12]) / _tick >= 0.1, "zu wenig Systemzeit fuer die Probe: %s" % _fl[12]
+        erwartet = "%.1f CPU-s" % ((int(_fl[11]) + int(_fl[12])) / _tick)
+        befund = _ob.gruppe_befund(rechner.pid)
+        assert befund.startswith("Zustand T, 1 Prozesse (Tx1)") and \
+            befund.endswith(erwartet), (befund, erwartet)
+    finally:
+        rechner.kill()
+        rechner.wait()
+    # Ein Zombie zaehlt im Befund, aber nicht als lebend (beenden() wartet
+    # sonst 2 s auf eine Leiche, die init abraeumt).
+    leiche = _sp.Popen(["true"], start_new_session=True)
+    try:
+        _ende = _t0.monotonic() + 5
+        while "Zx1" not in _ob.gruppe_befund(leiche.pid) and _t0.monotonic() < _ende:
+            _t0.sleep(0.02)
+        assert "Zustand Z, 1 Prozesse (Zx1)" in _ob.gruppe_befund(leiche.pid)
+        assert _ob._gruppe_lebend(leiche.pid) == [], "ein Zombie gilt als lebend"
+    finally:
+        leiche.wait()
 
     binpath = next((p for p in (_sh.which("google-chrome"), _sh.which("chromium"),
                                 _sh.which("chromium-browser")) if p), None)
@@ -31082,8 +31143,9 @@ def _test_v42_w170_overlay_ein_browser():
         try:
             b.schuss(timeout=1)
             raise AssertionError("ein haengender Browser lieferte ein Bild")
-        except _ob.OverlayBrowserFehler:
-            pass
+        except _ob.OverlayBrowserFehler as e:
+            # v5.15: die Meldung sagt, dass er steht — nicht nur, dass er schweigt.
+            assert "keine Antwort (Chromium pid" in str(e) and "Zustand T" in str(e), e
         assert not b.lebt(), "haengender Browser nach Zeitueberschreitung nicht beendet"
         assert b.schuss()[:4] == b"\x89PNG" and b.starts == 3
     finally:

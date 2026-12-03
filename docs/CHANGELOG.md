@@ -64,6 +64,17 @@ großen Zählern — angepasst an das, was dieser Bot wirklich misst.
   und schlugen damit die einspaltige Regel für schmale Schirme. Das schuf
   implizite Spalten, und jedes Panel danach war 2 px breit — gemessen bei
   390 px, seit W208. Das Stream-Archiv war damit auf dem Handy unsichtbar.
+- **„Overlay-Browser: keine Antwort" sagte nicht, warum.** Der W170-Vertrag
+  fiel in der CI zweimal an `Target.createTarget: keine Antwort` — beim
+  ersten Start, nach 30 s, nicht nachzustellen (lokal 0,3 s, unter Volllast
+  bei nice 12 0,5 s). Ein Browser, der schläft (wartet auf Platte, D-Bus,
+  Netz), und einer, der rechnet (überlastet), sahen in der Meldung gleich
+  aus. Jetzt nennt sie Zustand, Prozesszahl und CPU-Sekunden der Gruppe
+  (`nc.overlaybrowser.gruppe_befund`). Dazu `--password-store=basic`: ohne
+  ihn fragt Chromium für ein neues Profil den Schlüsselbund über D-Bus, und
+  ein Dienst ohne Antwort hält den Browser-Thread bis zum D-Bus-Zeitlimit
+  (25 s) an. Das ist die naheliegende Erklärung, aber **nicht nachgemessen** —
+  die nächste Meldung zeigt, ob sie stimmt.
 
 ### Ruhe
 
