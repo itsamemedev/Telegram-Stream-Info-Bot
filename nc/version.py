@@ -4,9 +4,9 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.13.1"
-CODENAME = "Lebenszeichen"
-RELEASE = "2026.11"
+VERSION = "5.14.0"
+CODENAME = "Gleichstand"
+RELEASE = "2026.12"
 
 
 def build_stamp():
@@ -23,6 +23,22 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.14.0",
+        "date": "2026-12",
+        "title": "Gleichstand",
+        # Twitch und YouTube auf Kick-Stand, drei neue Waechter (17.–19.).
+        "highlights": [
+            "Living-Title und Pausentitel auf Kick, Twitch und YouTube — YouTube hoechstens alle 30 Minuten, weil jede Titelaenderung 52 Einheiten vom Tageskontingent kostet",
+            "Twitch-Titel kommt wieder an: der Deck-Knopf „Titel auf allen Plattformen“ fragte einen Statusschluessel ab, den es nicht gibt, und hielt Twitch fuer immer getrennt",
+            "Zuschauerkurve, /metrics und Tagesbericht zaehlen Kick, Twitch und YouTube (YouTube alle 5 Minuten) statt nur Kick",
+            "Twitch und YouTube wie Kick: AZRAEL beantwortet Fragen im Chat auch ohne Ansprache (auto_reply), toxische Zeilen bekommen eine Auszeit (auto_moderate), Chat-Hype und Meme-Erkennung clippen aus allen drei Chats",
+            "YouTube Super Chats, Super Sticker, neue Mitglieder und verschenkte Mitgliedschaften: Overlay, Chat-Ereignis und Dank — im API-Weg kamen sie als gewoehnliche Zeile an, Systemzeilen standen als Zuschauertext im Sendebild",
+            "Eine Auszeit, die auf Twitch oder YouTube nicht greift, ist eine Warnung mit Abhilfe statt einer debug-Zeile",
+            "Drei neue Waechter: Lastwache (wer belegt die Kerne — Whisper, Sprachmodell, Encodes, Chromium — mit Abhilfe, auch in der Drossel-Meldung der Sendung), Antwortwache (AZRAEL angesprochen, aber keine Antwort, je Plattform mit Grund), Plattformwache (Titel oder Zuschauer scheitern in Folge, mit Abhilfe)",
+            "Dead-Air-Kommentar wartet auf Stille in allen Chats, nicht nur auf Kick",
+        ],
+    },
     {
         "version": "5.13.1",
         "date": "2026-12",

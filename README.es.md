@@ -38,7 +38,7 @@
 | **Para quién** | Operadores que lo quieren en hardware **propio** — un servidor Linux, sin SaaS, sin plataforma ajena entre el stream y los destinos |
 | **Funciona en** | Ubuntu/Debian con systemd, Python 3.12–3.14, ffmpeg, streamlink, yt-dlp — base de datos SQLite o MariaDB |
 | **Manejo** | Telegram, Discord (67 comandos) y un panel web con cuatro temas en alemán, inglés y español — los ajustes, directamente en el panel |
-| **Monitorización** | 16 agentes vigilantes, mapa de situación en tiempo real, Prometheus y Grafana con reglas de alerta |
+| **Monitorización** | 19 agentes vigilantes, mapa de situación en tiempo real, Prometheus y Grafana con reglas de alerta |
 | **Calidad** | más de mil contratos, CI en tres versiones de Python y contra el estado de producción congelado, `pip-audit`, CodeQL |
 | **Licencia** | GPL-3.0-or-later |
 
@@ -66,9 +66,9 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 comandos"]:::ein --> BOT
     TT["🎥 TikTok<br/>detección en directo + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolito · 28.514 líneas"]:::core
+    BOT["bot.py<br/>monolito · 28.787 líneas"]:::core
     BOT -->|configure| NC["nc/ — 185 módulos<br/>39 blueprints"]:::lib
-    BOT --> BRAIN["brain/ — 16 agentes vigilantes"]:::brain
+    BOT --> BRAIN["brain/ — 19 agentes vigilantes"]:::brain
     BOT --> DB[("SQLite o MariaDB<br/>+ ajustes")]:::db
     BOT --> PROM["/metrics → Prometheus → Grafana"]:::lib
     BOT --> OUT["🟢 Kick · 🟣 Twitch · 🔴 YouTube"]:::out
@@ -243,6 +243,8 @@ ik_llama.cpp (Qwen3-14B-Uncensored, `sudo bash tools/ikllama.sh`) o mediante API
 | `sentinel` | CrowdSec | `swap` | uso del swap |
 | `disk` | espacio en disco | `datenbank` | tiempo de respuesta, crecimiento, diario, esquema |
 | `prometheus` | la central de alertas: accesible, lee el bot, reglas, alertas activas — la reinicia | `grafana` | acceso, fuente de datos, panel — lo reinicia |
+| `last` | quién ocupa los núcleos (Whisper, modelo de lenguaje, codificaciones, Chromium …), con remedio | `antwort` | se dirigieron a AZRAEL y no respondió — por plataforma, con el motivo |
+| `plattform` | título y espectadores en Kick, Twitch, YouTube — fallos seguidos, con remedio | | |
 
 **SENTINEL-SHIELD** detecta doxxing, odio y amenazas de forma determinista,
 antes de cualquier IA, con normalización de leetspeak, homoglifos y caracteres
@@ -317,6 +319,19 @@ curl -s localhost:8050/api/selftest | python3 -m json.tool
 Cada hallazgo con el comando que lo soluciona. ¿En directo pero sin restream?
 En Telegram, `/quelle ‹nombre›` mide cada vía hacia la dirección del stream.
 Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
+
+---
+
+## 🆕 Novedades en v5.14
+
+**“Igualdad” (5.14.0)** — Twitch y YouTube pueden lo mismo que Kick: el
+título vivo y el título de pausa se ponen en las tres plataformas (YouTube como
+mucho cada 30 minutos, por la cuota), la curva de espectadores cuenta las tres,
+y AZRAEL responde preguntas, modera y recorta los picos del chat en todos los
+chats. Los Super Chats, Super Stickers y nuevos miembros de YouTube reciben
+overlay y agradecimiento. Tres vigilantes nuevos dicen **quién** ocupa los
+núcleos, **dónde** se dirigieron a AZRAEL sin respuesta y **qué** plataforma
+rechaza el título o el recuento de espectadores — cada uno con su remedio.
 
 ---
 
@@ -472,11 +487,11 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.13.1** — “Señal de vida” (2026.11) |
+| Versión actual | **5.14.0** — “Igualdad” (2026.12) |
 | Rutas Flask | 395 (34 en `bot.py` · 361 en `nc/routes/`) |
 | Comandos de Discord | 67 |
-| Agentes vigilantes | 14 |
-| Variables de configuración | ~577 |
+| Agentes vigilantes | 19 |
+| Variables de configuración | ~637 |
 | Idiomas | alemán (origen), inglés, español |
 
 ---

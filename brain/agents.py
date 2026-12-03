@@ -1188,6 +1188,92 @@ class PrometheusAgent(_BeobachtungsAgent):
         return out
 
 
+class LastAgent(Agent):
+    """Last-Waechter (v5.14, der siebzehnte). Die Drossel der Sendung sah bis
+    dahin nur die Summe (os.getloadavg) und meldete „frei 0.0 von 8 Kernen"
+    — neunzehnmal in zwei Tagen, ohne ein Wort dazu, WER die Kerne belegt.
+    Dieser Waechter ordnet die Last Rollen zu (Whisper, Sprachmodell,
+    Sende-Encodes, Aufnahmen, Chromium …) und nennt die Abhilfe fuer die
+    groesste. Die Messung kommt injiziert (nc/lastzuordnung.messen)."""
+
+    name = "last"
+    interval_s = 300.0
+
+    def __init__(self, brain, last_lage: Optional[Callable] = None):
+        self._brain = brain
+        self._lage = last_lage
+        self._ueber_in_folge = 0
+
+    def run(self, ctx: dict) -> list[dict]:
+        if not self._lage:
+            return []
+        m = self._lage() or {}
+        if not m.get("gemessen"):
+            return []
+        for rolle, kerne in (m.get("rollen") or {}).items():
+            self._brain.memory.record_metric("kerne_" + rolle, kerne)
+        befund = m.get("befund")
+        if not befund:
+            self._ueber_in_folge = 0
+            return []
+        # Eine Runde Ueberlast ist ein Aufnahme-Ende mit Neukodieren; erst
+        # die zweite in Folge ist ein Zustand, den ein Mensch loesen muss.
+        self._ueber_in_folge += 1
+        if self._ueber_in_folge < 2:
+            return []
+        schwere, text, abhilfe = befund
+        return [{"level": "crit" if schwere == "fehler" else "warn",
+                 "text": f"{text}. Abhilfe: {abhilfe}"}]
+
+
+class AntwortAgent(Agent):
+    """AZRAEL-Antwort-Waechter (v5.14, der achtzehnte). Am 03.12.: „reagiert
+    nicht mehr auf die Chats von Twitch, Kick und YouTube". Im Log stand der
+    Grund — Stundenbudget verbraucht —, aber nichts sagte, dass seit Stunden
+    niemand eine Antwort bekommen hatte. Dieser Waechter zaehlt Ansprachen
+    gegen Antworten, je Plattform (nc/antwortquote.py)."""
+
+    name = "antwort"
+    interval_s = 300.0
+
+    def __init__(self, brain, antwort_lage: Optional[Callable] = None):
+        self._brain = brain
+        self._lage = antwort_lage
+
+    def run(self, ctx: dict) -> list[dict]:
+        if not self._lage:
+            return []
+        m = self._lage() or {}
+        if m.get("gefragt"):
+            self._brain.memory.record_metric(
+                "azrael_antwortquote", round(m.get("beantwortet", 0) / m["gefragt"], 3))
+        befund = m.get("befund")
+        if not befund:
+            return []
+        return [{"level": "warn", "text": befund[1]}]
+
+
+class PlattformAgent(Agent):
+    """Plattform-Waechter (v5.14, der neunzehnte). Seit v5.14 setzt der
+    Living-Title den Titel auf Kick, Twitch und YouTube, und die Zuschauer
+    kommen von allen dreien — ueber fremde APIs mit eigenen Rechten und
+    Kontingenten. Scheitert das in Folge, sagt dieser Waechter, wo, warum
+    und was hilft (nc/plattformlage.befunde)."""
+
+    name = "plattform"
+    interval_s = 300.0
+
+    def __init__(self, brain, plattform_lage: Optional[Callable] = None):
+        self._brain = brain
+        self._lage = plattform_lage
+
+    def run(self, ctx: dict) -> list[dict]:
+        if not self._lage:
+            return []
+        return [{"level": "crit" if b[0] == "crit" else "warn", "plattform": b[1],
+                 "text": b[2]} for b in (self._lage() or [])]
+
+
 class GrafanaAgent(_BeobachtungsAgent):
     """Grafana-Waechter (v4.2-W148, der sechzehnte). Registriert nur, wenn
     GRAFANA_URL gesetzt ist. Prueft, was zwischen „der Dienst laeuft" und

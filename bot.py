@@ -638,6 +638,11 @@ from nc import uploadschlange as _nc_uschlange  # v4.2-W175: Warteschlange wiede
 from nc import pausenbild as _nc_pausenbild  # v5.13: Pausenbild der 24/7-Sendung
 from nc import schleifenlage as _nc_schleifenlage  # v5.13.1: gestoert ist, was gerade klemmt
 from nc import kiabsage as _nc_kiabsage  # v5.13.1: eine Absage des Modells ist keine Antwort
+from nc import titelplan as _nc_titelplan  # v5.14: Living-Title auf Kick, Twitch und YouTube
+from nc import zuschauer as _nc_zuschauer  # v5.14: Zuschauer je Plattform
+from nc import plattformlage as _nc_plattformlage  # v5.14: Titel/Zuschauer-Folgen je Plattform
+from nc import antwortquote as _nc_antwortquote  # v5.14: angesprochen gegen beantwortet
+from nc import lastzuordnung as _nc_lastzuordnung  # v5.14: wer die Kerne belegt
 from nc import fifoschreiber as _nc_fifoschreiber  # v5.13.1: Takt + Wiederoeffnen
 from nc import linkvideo as _nc_linkvideo  # v4.2-W169: Link gepostet -> Video als Antwort
 from nc import aufnahmesitzung as _nc_sitzung  # v4.2-W44: die Klammer um die Segmente EINES Streams
@@ -7125,32 +7130,68 @@ async def _kick_follower_count(session=None):
     return _KICK_FOLLOWERS["n"]
 
 
-async def _viewer_sample_loop():
-    """Pollt kick.com/api/v2/channels/<slug> (public, keyless) alle 60s —
-       aber NUR solange ein Restream läuft. Speichert (ts, viewer_count) für
-       Timeline/Report; Fehler sind still (Viewer sind nice-to-have)."""
+async def _zuschauer_holen(plattform):
+    """v5.14: EINE Zuschauerzahl -> (zahl, grund). (None, "") heisst: dort
+    wird gerade nicht gesendet oder die Plattform ist nicht eingerichtet —
+    kein Fehler, keine Folge (nc/plattformlage.py)."""
     import aiohttp
-    slug = _kick_slug()
-    if not slug:
-        return
+    try:
+        if plattform == "kick":
+            slug = _kick_slug()
+            if not slug:
+                return None, ""
+            session = await _get_ai_session()
+            async with session.get(f"https://kick.com/api/v2/channels/{slug}",
+                                   timeout=aiohttp.ClientTimeout(total=10),
+                                   headers={"User-Agent": "Mozilla/5.0"}) as r:
+                if r.status != 200:
+                    return None, "HTTP %s" % r.status
+                j = await r.json(content_type=None)
+            cnt = ((j or {}).get("livestream") or {}).get("viewer_count")
+            return (int(cnt) if cnt is not None else None), ""
+        st = await (_twitch_channel_status() if plattform == "twitch"
+                    else _youtube_channel_status())
+        fehler = str(st.get("error") or "")
+        # Nicht eingerichtet (kein Kanal, kein Token, kein Handle) ist ein
+        # Zustand, kein Ausfall — als Befund waere er auf jeder Installation
+        # ohne Twitch dauerrot (W85).
+        if not st.get("configured") or st.get("source") == "config" or "nicht verbunden" in fehler:
+            return None, ""
+        if fehler:
+            return None, fehler
+        v = st.get("viewers") if st.get("is_live") else None
+        return (int(v) if v is not None else None), ""
+    except (asyncio.TimeoutError, aiohttp.ClientError) as e:
+        return None, "%s: %s" % (type(e).__name__, e)
+
+
+async def _viewer_sample_loop():
+    """Zuschauer-Stichproben fuer Kurve, /metrics und Tagesbericht — NUR
+       solange ein Restream laeuft. v5.14: Kick, Twitch UND YouTube, je mit
+       eigenem Takt (nc/zuschauer.py, YouTube seltener wegen des Kontingents);
+       _VIEWER_SAMPLES traegt die Summe. Bis dahin las die Kurve nur Kick."""
+    import aiohttp
+    zuletzt = {}
     netz_folge = 0
     while True:
         try:
             await asyncio.sleep(60)
             if not _RESTREAM_ACTIVE_ALL:
                 continue
-            session = await _get_ai_session()
-            async with session.get(
-                    f"https://kick.com/api/v2/channels/{slug}",
-                    timeout=aiohttp.ClientTimeout(total=10),
-                    headers={"User-Agent": "Mozilla/5.0"}) as r:
-                if r.status != 200:
+            jetzt = _time_mod.monotonic()
+            for p in _nc_zuschauer.PLATTFORMEN:
+                if jetzt - zuletzt.get(p, -1e9) < _nc_zuschauer.takt_s(p) - 5:
                     continue
-                j = await r.json(content_type=None)
-            ls = j.get("livestream") or {}
-            cnt = ls.get("viewer_count")
-            if cnt is not None:
-                _VIEWER_SAMPLES.append((_time_mod.time(), int(cnt)))
+                zuletzt[p] = jetzt
+                zahl, grund = await _zuschauer_holen(p)
+                if zahl is not None:
+                    _nc_zuschauer.merken(p, zahl, _time_mod.time())
+                    _nc_plattformlage.erfolg("zuschauer", p)
+                elif grund:
+                    _nc_plattformlage.fehler("zuschauer", p, grund, _time_mod.time())
+            gesamt = _nc_zuschauer.summe(_time_mod.time())
+            if gesamt is not None:
+                _VIEWER_SAMPLES.append((_time_mod.time(), int(gesamt)))
             netz_folge = 0
             _loop_erholt("_viewer_sample_loop")
         except asyncio.CancelledError:
@@ -16458,10 +16499,13 @@ class RestreamManager:
                     "Restream #%s: startet mit Drossel Stufe %d%s — %s. Lieber "
                     "von Anfang an etwas kleiner als nach dem ersten Rueckstand "
                     "Pixelsalat (das CDN verwirft Pakete, wenn der Transcode "
-                    "nicht mithaelt).", rid, stufe,
+                    "nicht mithaelt).%s", rid, stufe,
                     _nc_rscmd.drossel_zusatz(RESTREAM_FPS, RESTREAM_CANVAS_W,
                                              RESTREAM_CANVAS_H, stufe),
-                    grund.rstrip("."))   # der Grund endet selbst auf Punkt
+                    grund.rstrip("."),   # der Grund endet selbst auf Punkt
+                    # v5.14: WER die Kerne belegt — „frei 0.0 von 8" allein
+                    # stand neunzehnmal im Log, ohne dass es weiterhalf.
+                    _nc_lastzuordnung.zusatz(_time_mod.monotonic()))
 
     async def _ton_folge(self, rid, ran, tail, attempts, sitz=None):
         """v4.2-W106: Ende des Prozesses auf eine tonlose Quelle pruefen. -> bool
@@ -17767,20 +17811,9 @@ class KickModerator:
 
     async def _handle(self, sender, content, user_id, session, roles=None):
         self.stats["seen"] += 1
-        if MEME_CLIP_ENABLED:
-            try:
-                _jetzt = _time_mod.monotonic()
-                _KICK_MEME_FENSTER.merken("kick", f"{sender}: {content}", _jetzt)
-                _urteil, _ = await _meme_klassifizieren(
-                    _KICK_MEME_FENSTER, _jetzt, _KICK_MEME_LETZTE_FRAGE)
-                if _urteil is not None and _nc_memeklip.soll_clippen(_urteil, MEME_CLIP_SCHWELLE):
-                    _src = _restream_active().get("user")
-                    if _src:
-                        _KICK_MEME_FENSTER.leeren()
-                        _spawn(clip_moment(_src, "Meme erkannt (Kick)", _urteil["grund"]),
-                              name="clip-meme-kick")
-            except Exception as e:
-                log.debug("meme-klip kick: %s", e)
+        # v5.14: Meme-Erkennung und Chat-Tempo fuer alle drei eigenen Chats an
+        # EINER Stelle (_chat_hype) — bis dahin standen beide nur hier.
+        _chat_hype("kick", sender, content)
         # v4.0-W16: das EIGENE Team nicht automoderieren. Vorher wurden Kicks
         # Badges gar nicht ausgewertet — ein Moderator (oder der Broadcaster)
         # mit Link/GROSSSCHRIFT kassierte einen Timeout vom eigenen Bot.
@@ -17856,21 +17889,8 @@ class KickModerator:
         # sonst unnötige KI-Last bei jedem Chat-Event.
         if not (self.cfg.get("auto_reply") or self.cfg.get("auto_moderate")):
             return
-        # F87: Kick-Chat-Velocity als zweites Hype-Signal (neben TikTok-Chat) —
-        # eskaliert der Restream-Chat, wird die Quelle automatisch geclippt.
-        try:
-            global _KICK_VELO_LAST
-            if DIRECTOR_ENABLED:
-                _KICK_MSG_TIMES.append(_time_mod.monotonic())
-                if len(_KICK_MSG_TIMES) > 200:
-                    del _KICK_MSG_TIMES[:100]
-                _src = _restream_active().get("user")
-                if (_src and _clip_should_velocity(_KICK_MSG_TIMES)
-                        and _time_mod.monotonic() - _KICK_VELO_LAST > 60):
-                    _KICK_VELO_LAST = _time_mod.monotonic()
-                    _spawn(clip_moment(_src, "Kick-Hype", "KICK CHAT ESKALIERT"), name="clip-kick-velocity")
-        except Exception as e:
-            log.debug("kick velocity: %s", e)
+        # F87: das Chat-Tempo zaehlt seit v5.14 _chat_hype oben — fuer alle drei
+        # Chats und unabhaengig von auto_reply/auto_moderate (wie die Meme-Erkennung).
         # BUGHUNT: Semaphore begrenzt parallele KI-Calls (Task-Flut vermeiden).
         if self._sema.locked():
             return   # keine freien Slots → Nachricht überspringen statt aufstauen
@@ -18777,14 +18797,54 @@ async def _oracle_memorize(username):
 
 
 # ═══ F87: AUTO-DIRECTOR — Momente markieren, ankündigen, betiteln ═══
-_KICK_MSG_TIMES = []        # monotonic-Timestamps der Kick-Chat-Messages (Hype-Signal)
-_KICK_VELO_LAST = 0.0
+# v5.14: das Hype-Signal aus ALLEN eigenen Chats (Kick, Twitch, YouTube) — bis
+# dahin las es nur Kick. Ein Fenster und ein Takt fuer alle drei: der Restream
+# ist EINE Sendung, und ihr Chat eskaliert gemeinsam.
+_CHAT_MSG_TIMES = []        # monotonic-Zeitstempel der Chat-Zeilen (Hype-Signal)
+_CHAT_VELO_LAST = 0.0
 # v4.2-W24: eigenes Fenster/Cooldown fuer die KI-Meme-Erkennung — bewusst
-# UNABHAENGIG von auto_reply/auto_moderate weiter unten in _handle(), damit
-# MEME_CLIP_ENABLED allein reicht und ein Betreiber ohne AI-Moderation nicht
-# stillschweigend leer auslaeuft.
-_KICK_MEME_FENSTER = _nc_memeklip.Fenster()
-_KICK_MEME_LETZTE_FRAGE = [0.0]
+# UNABHAENGIG von auto_reply/auto_moderate, damit MEME_CLIP_ENABLED allein
+# reicht und ein Betreiber ohne AI-Moderation nicht still leer auslaeuft.
+_CHAT_MEME_FENSTER = _nc_memeklip.Fenster()
+_CHAT_MEME_LETZTE_FRAGE = [0.0]
+
+
+def _chat_hype(plattform, wer, text):
+    """v5.14: Hype-Signale (Chat-Tempo F87, Meme-Erkennung W24) aus jedem
+    eigenen Chat. Kostet nichts, solange nichts faellig ist: die KI-Frage
+    laeuft als eigene Aufgabe — ein Twitch-IRC, das 15 s auf die freie KI
+    wartet, liest in der Zeit keine Zeile, und der Ping bleibt unbeantwortet."""
+    global _CHAT_VELO_LAST
+    jetzt = _time_mod.monotonic()
+    if DIRECTOR_ENABLED:
+        _CHAT_MSG_TIMES.append(jetzt)
+        if len(_CHAT_MSG_TIMES) > 200:
+            del _CHAT_MSG_TIMES[:100]
+        if _clip_should_velocity(_CHAT_MSG_TIMES) and jetzt - _CHAT_VELO_LAST > 60:
+            _src = _restream_active().get("user")
+            if _src:
+                _CHAT_VELO_LAST = jetzt
+                _spawn(clip_moment(_src, "Chat-Hype (%s)" % plattform, "CHAT ESKALIERT"),
+                       name="clip-chat-velocity")
+    if MEME_CLIP_ENABLED:
+        _CHAT_MEME_FENSTER.merken(plattform, f"{wer}: {text}", jetzt)
+        if jetzt - _CHAT_MEME_LETZTE_FRAGE[0] >= MEME_CLIP_ASK_S:
+            _spawn(_chat_meme_pruefen(plattform), name="meme-pruefen")
+
+
+async def _chat_meme_pruefen(plattform):
+    """Die Meme-Frage zu _chat_hype, ausserhalb der Chat-Schleife."""
+    try:
+        urteil, _ = await _meme_klassifizieren(
+            _CHAT_MEME_FENSTER, _time_mod.monotonic(), _CHAT_MEME_LETZTE_FRAGE)
+        if urteil is not None and _nc_memeklip.soll_clippen(urteil, MEME_CLIP_SCHWELLE):
+            _src = _restream_active().get("user")
+            if _src:
+                _CHAT_MEME_FENSTER.leeren()
+                _spawn(clip_moment(_src, "Meme erkannt (%s)" % plattform, urteil["grund"]),
+                       name="clip-meme")
+    except Exception as e:
+        _loop_fehler("_chat_meme_pruefen", e)
 _DIRECTOR_ANN_LAST = 0.0
 
 
@@ -18887,15 +18947,74 @@ async def _director_finalize(username):
         log.debug("director finalize: %s", e)
 
 
+_TITELPLAN = _nc_titelplan.Plan()      # v5.14: welcher Titel steht wo, seit wann
+
+
+async def _titel_setzen(plattform, titel):
+    """v5.14: EINEN Titel auf EINE Plattform -> (ok, grund, zaehlt).
+    zaehlt=False: kein Ausfall, sondern „dort nicht eingerichtet/nicht live"
+    — das zaehlt nicht als Folge (nc/plattformlage.py)."""
+    import aiohttp
+    if plattform == "kick":
+        # Bis v5.13 stieg die Schleife ohne Kick-Zugang ganz aus; jetzt laeuft
+        # sie fuer Twitch/YouTube weiter, und Kick ohne Zugang ist „dort nicht
+        # eingerichtet" — kein Ausfall, sonst stuende der Plattform-Waechter
+        # auf jeder Installation ohne Kick dauerrot (W85).
+        if not (KICK_CLIENT_ID and KICK_CLIENT_SECRET):
+            return False, "Kick nicht konfiguriert", False
+        res = await _KICK_MOD.update_channel(title=titel)
+        ok = bool(res[0]) if isinstance(res, tuple) else bool(res)
+        grund = (res[1] if isinstance(res, tuple) and len(res) > 1 else None) or "?"
+        return ok, ("" if ok else str(grund)), True
+    if plattform == "twitch":
+        # nc.twitchoauth.status() kennt „ready", keinen Schluessel „connected"
+        # (der Bestand fragte ihn in _channel_set_all ab: Twitch galt immer
+        # als „nicht verbunden", der Titel kam dort nie an).
+        if not (_twoauth.status() or {}).get("ready"):
+            return False, "Twitch nicht verbunden", False
+        ok, err = await _twoauth.update_channel(aiohttp, title=titel)
+        return bool(ok), str(err or ""), True
+    tok = await _ytoauth.access_token(aiohttp)
+    if not tok:
+        return False, "YouTube-OAuth nicht verbunden", False
+    ok, err = await _youtube_set_channel(titel, None, tok)
+    return bool(ok), str(err or ""), not str(err or "").startswith("kein aktiver YouTube")
+
+
+async def _titel_verteilen(titel, now, art):
+    """v5.14: `titel` auf jede faellige Plattform (nc/titelplan.py: gewaehlt,
+    Mindestabstand, Wartezeit nach Fehlschlag). Bis dahin setzte der
+    Living-Title nur Kick — auf Twitch und YouTube stand stundenlang der
+    Titel vom Sendestart."""
+    for p in _TITELPLAN.faellig(titel, now, _nc_titelplan.gewaehlt()):
+        ok, grund, zaehlt = await _titel_setzen(p, titel)
+        if ok:
+            _TITELPLAN.gemerkt(p, titel, now)
+            _nc_plattformlage.erfolg("titel", p)
+            log.info("📺 %s auf %s gesetzt: %s", art, p, titel)
+            continue
+        _TITELPLAN.gescheitert(p, now)
+        if not zaehlt:
+            continue
+        _nc_plattformlage.fehler("titel", p, grund, _time_mod.time())
+        # v5.13.1: vorher log.debug — ein Titel, der nie gesetzt wird, sah
+        # aus wie ein Thema ohne Wechsel.
+        laut, weg = _nc_meldetakt.melden("living-title", p + ":" + grund[:40], now)
+        if laut:
+            log.warning("%s auf %s nicht gesetzt (%s) — %s.%s", art, p, grund,
+                        _nc_plattformlage.abhilfe(p, grund), _nc_meldetakt.zusatz(weg))
+
+
 async def _living_title_loop():
-    """F89: LIVING TITLES — der Kick-Streamtitel schreibt sich selbst. Alle
+    """F89: LIVING TITLES — der Streamtitel schreibt sich selbst. Alle
        LIVING_TITLE_INTERVAL_S destilliert die KI das aktuelle Thema aus dem
-       Live-Transkript und setzt den Kanal-Titel per offizieller Kick-API.
-       Nur bei aktivem Restream + genug Transkript; setzt nur bei Änderung."""
-    if not (KICK_CLIENT_ID and KICK_CLIENT_SECRET):
-        log.info("Living-Titles: Kick-Creds fehlen — Loop aus.")
+       Live-Transkript; v5.14 setzt ihn auf Kick, Twitch UND YouTube
+       (_titel_verteilen). Nur bei aktivem Restream + genug Transkript."""
+    if not _nc_titelplan.gewaehlt():
+        log.info("Living-Titles: LIVING_TITLE_PLATTFORMEN ist leer — Loop aus.")
         return
-    last_title = ""
+    ziel = ""                   # der Titel, den alle Plattformen tragen sollen
+    ziel_fuer = ""              # ... und für welchen Nutzer er gilt
     last_set = 0.0
     war_pause = False
     while True:
@@ -18907,25 +19026,27 @@ async def _living_title_loop():
             now = _time_mod.monotonic()
             # v5.13: Pausen-Sendung der 24/7-Sendung. Ein Thema aus dem
             # Transkript waere das der LETZTEN Sendung, und „@nutzer LIVE"
-            # stimmte nicht — also der Pausentitel, einmal je Pause.
+            # stimmte nicht — also der Pausentitel (der Plan setzt ihn einmal).
             if ra.get("rid") is not None and _nc_rsstate.pausiert(ra.get("rid")):
                 war_pause = True
                 _pt = _nc_rscfg.pause_titel()[:130]
-                if _pt and _pt != last_title:
-                    res = await _KICK_MOD.update_channel(title=_pt)
-                    if bool(res[0]) if isinstance(res, tuple) else bool(res):
-                        last_title = _pt
-                        log.info("📺 Pausentitel gesetzt: %s", _pt)
-                    else:
-                        log.warning("Pausentitel nicht gesetzt (%s) — neuer Versuch in "
-                                    "einer Minute.", (res[1] if isinstance(res, tuple)
-                                                       and len(res) > 1 else "?"))
+                if _pt:
+                    await _titel_verteilen(_pt, now, "Pausentitel")
                 await asyncio.sleep(60); continue
             if war_pause:
                 war_pause = False
                 last_set = 0.0          # sofort wieder ein Thema, sobald Transkript da ist
+                # Seit v5.14 wird ziel jede Minute verteilt. Ohne Leeren trug die
+                # Sendung nach der Pause wieder das Thema von VORHER, überschrieb
+                # den Pausentitel, ohne dass ein neues Thema da war — und nach
+                # der Übergabe an den nächsten Live-Nutzer mit dessen falschem
+                # @Namen (Review zu PR #237).
+                ziel = ""
+            if user != ziel_fuer:
+                # Nutzerwechsel ohne Pause: derselbe Fall, eine Schicht tiefer.
+                ziel, ziel_fuer, last_set = "", user, 0.0
             if not user:
-                last_title = ""          # nächster Stream startet frisch
+                _TITELPLAN.vergessen()   # nächster Stream startet frisch
             elif now - last_set >= max(60, LIVING_TITLE_INTERVAL_S):
                 recent = _oracle_recent_text(user, 40)
                 if len(recent) >= 300:
@@ -18945,26 +19066,13 @@ async def _living_title_loop():
                                         " ".join(str(txt).split())[:80],
                                         _nc_meldetakt.zusatz(weg))
                     if topic:
-                        title = LIVING_TITLE_TEMPLATE.replace("{user}", "@" + user).replace("{topic}", topic)[:130]
-                        if title != last_title:
-                            res = await _KICK_MOD.update_channel(title=title)
-                            ok = bool(res[0]) if isinstance(res, tuple) else bool(res)
-                            uerr = (res[1] if isinstance(res, tuple) and len(res) > 1 else None)
-                            if ok:
-                                last_title = title
-                                last_set = now
-                                log.info("📺 Living-Title gesetzt: %s", title)
-                            else:
-                                last_set = now - LIVING_TITLE_INTERVAL_S + 120   # Retry in 2min
-                                # v5.13.1: vorher log.debug — ein Titel, der nie
-                                # gesetzt wird, sah aus wie ein Thema ohne Wechsel.
-                                laut, weg = _nc_meldetakt.melden("living-title", "update", now)
-                                if laut:
-                                    log.warning("Living-Title nicht gesetzt (%s) — neuer "
-                                                "Versuch in 2 min.%s", uerr or "?",
-                                                _nc_meldetakt.zusatz(weg))
-                        else:
-                            last_set = now
+                        ziel = LIVING_TITLE_TEMPLATE.replace("{user}", "@" + user).replace("{topic}", topic)[:130]
+                        last_set = now
+            # Jede Minute verteilen, nicht nur je Thema: eine Plattform, die
+            # eben scheiterte, bekommt ihren naechsten Versuch nach der
+            # Wartezeit des Plans, nicht erst mit dem naechsten Thema.
+            if user and ziel:
+                await _titel_verteilen(ziel, now, "Living-Title")
         except Exception as e:
             _loop_fehler("_living_title_loop", e)
         await asyncio.sleep(60)
@@ -18988,8 +19096,11 @@ async def _azrael_proactive_loop():
             user = (ra.get("user") or "").lstrip("@").lower()
             now = _time_mod.monotonic()
             if user and now - last_proactive >= max(120, PROACTIVE_COOLDOWN_S):
-                last_chat = _KICK_MSG_TIMES[-1] if _KICK_MSG_TIMES else 0
-                chat_silent = (not _KICK_MSG_TIMES) or (now - last_chat >= PROACTIVE_SILENCE_S)
+                # v5.14: Stille heisst Stille in ALLEN eigenen Chats — bis dahin
+                # zaehlte nur Kick, und AZRAEL warf „Dead-Air" in einen lebhaften
+                # Twitch-Chat.
+                last_chat = _CHAT_MSG_TIMES[-1] if _CHAT_MSG_TIMES else 0
+                chat_silent = (not _CHAT_MSG_TIMES) or (now - last_chat >= PROACTIVE_SILENCE_S)
                 recent = _compact_text(_oracle_recent_text(user, 30), 1500)
                 if chat_silent and len(recent) >= 250:
                     txt, err = await azrael_chat(
@@ -21821,7 +21932,9 @@ async def _channel_set_all(title, cat):
        trotzdem. Rueckgabe: {plattform: (ok, err)}."""
     out = {}
     # ---- KICK ----
-    if _KICK_MOD:
+    # v5.14: an den Zugangsdaten — _KICK_MOD ist ein Objekt auf Modul-Ebene
+    # und immer wahr, der else-Zweig unten war tot.
+    if KICK_CLIENT_ID and KICK_CLIENT_SECRET:
         _kcat = None
         if cat:
             _kcat, _ = await _KICK_MOD.search_category(cat["kick"])
@@ -21830,7 +21943,9 @@ async def _channel_set_all(title, cat):
         out["kick"] = (False, "Kick nicht konfiguriert")
     # ---- TWITCH ----
     try:
-        _tw_connected = bool((_twoauth.status() or {}).get("connected"))
+        # v5.14: „ready" — einen Schluessel „connected" gibt es in
+        # nc.twitchoauth.status() nicht; Twitch galt hier immer als getrennt.
+        _tw_connected = bool((_twoauth.status() or {}).get("ready"))
     except Exception:
         _tw_connected = False
     if _tw_connected:
@@ -24295,10 +24410,12 @@ def _azrael_chat_should_reply(text, nick_hint="", platform="?"):
     return True
 
 
-async def _azrael_chat_reply(platform, user, text):
+async def _azrael_chat_reply(platform, user, text, ansprache=True):
     """Erzeugt AZRAELs Antwort für eine Chat-Nachricht. Gibt den Text zurück oder
        None. Der SENTINEL-SHIELD screent vorher — auf Toxisches wird geschwiegen
-       (das moderiert der Bot separat, AZRAEL plaudert nicht darüber)."""
+       (das moderiert der Bot separat, AZRAEL plaudert nicht darüber).
+       v5.14: `ansprache` — jemand hat AZRAEL angesprochen; ein Ausbleiben der
+       Antwort wird dann mit Grund gezaehlt (_azrael_quote)."""
     # B170: NUR auf echte User reagieren — nie auf den Bot/die eigenen Kanäle
     # (sonst reagiert AZRAEL auf seine eigene Broadcast-Antwort = Endlos-Loop).
     if (user or "").strip().lstrip("@").lower() in _azrael_self_names():
@@ -24306,9 +24423,11 @@ async def _azrael_chat_reply(platform, user, text):
     try:
         hard = _sentinel_screen(text or "")
         if hard and hard[0]:
+            _azrael_quote(ansprache, platform, "shield")
             return None
         mod = _nc_channels.KICK_MOD["obj"]
         if mod is None:
+            _azrael_quote(ansprache, platform, "kein Moderator")
             return None
         ctx = f"Chat-Nachricht von {user} auf {platform}. Antworte kurz (1 Satz)."
         # v5.13.1: jemand hat AZRAEL angesprochen — Vorrang vor den
@@ -24316,11 +24435,92 @@ async def _azrael_chat_reply(platform, user, text):
         rtext, rerr = await mod.react(text, context=ctx, source=f"{platform}:{user}",
                                       zweck="gespraech")
         if rerr or not rtext:
+            _azrael_quote(ansprache, platform, rerr or "leer")
             return None
         return str(rtext)[:400]
     except Exception as e:
         log.debug("azrael-chat-reply (%s): %s", platform, e)
+        _azrael_quote(ansprache, platform, "fehler: %s" % type(e).__name__)
         return None
+
+
+def _azrael_quote(ansprache, plattform, ergebnis):
+    """v5.14: Ausgang einer Ansprache zaehlen (nc/antwortquote.py). 'sent'
+    heisst beantwortet; alles andere — Bremse, offline, Budget, Absage — ist
+    verworfen mit Grund. Am 03.12. stand der Grund im Log („Stundenbudget
+    verbraucht"), aber nichts sagte, dass seit Stunden niemand eine Antwort
+    bekommen hatte; das zaehlt der Antwort-Waechter (brain/agents.py)."""
+    if not ansprache:
+        return
+    p = (plattform or "kick").strip().lower()
+    if ergebnis == "sent":
+        _nc_antwortquote.zaehlen(p, "beantwortet", _time_mod.monotonic())
+    else:
+        _nc_antwortquote.zaehlen(p, "verworfen", _time_mod.monotonic(), ergebnis or "fehler")
+
+
+def _azrael_angesprochen(text, nick_hint=""):
+    """Dieselbe Erkennung wie _azrael_chat_should_reply, ohne Cooldown."""
+    t = (text or "").lower()
+    return bool(AZRAEL_CHAT_REPLY and ("azrael" in t or (nick_hint and nick_hint.lower() in t)))
+
+
+def _azrael_nur_lesend(plattform, text, nick_hint=""):
+    """v5.14: angesprochen, aber dieser Chat kann nicht senden (kein Token,
+    keine OAuth). Bis dahin erkannte der lesende Chat die Ansprache gar nicht
+    erst — fuer den Betreiber sah das aus wie „AZRAEL reagiert nicht"."""
+    if _azrael_angesprochen(text, nick_hint):
+        _azrael_quote(True, plattform, "nur lesend")
+
+
+_FREMD_FRAGE_LETZTE = {}    # v5.14: Plattform -> monotonic der letzten Auto-Antwort
+
+
+def _auszeit_gescheitert(plattform, wer, grund):
+    """v5.14: eine Auszeit, die nicht greift, stand auf Twitch und YouTube auf
+    log.debug — der Moderator hielt sich fuer wirksam, und der Stoerer schrieb
+    weiter. Gedrosselt je (Plattform, Grund) ueber nc/meldetakt.py."""
+    laut, weg = _nc_meldetakt.melden("auszeit-" + plattform, str(grund)[:60],
+                                     _time_mod.monotonic())
+    if laut:
+        log.warning("Auto-Mod %s: Auszeit fuer %s greift nicht (%s) — %s.%s", plattform,
+                    wer, grund, _nc_plattformlage.abhilfe(plattform, grund),
+                    _nc_meldetakt.zusatz(weg))
+
+
+async def _chat_ki_einstufen(plattform, wer, text, auszeit=None):
+    """v5.14: die KI-Einstufung des Kick-Moderators (Toxizitaet -> Auszeit,
+    Frage -> Antwort) auch fuer Twitch und YouTube — bis dahin konnte nur Kick
+    beides. Dieselben Schalter (auto_reply/auto_moderate) und dieselbe
+    Semaphore: drei Chats teilen sich die Rechenplaetze, statt drei Staus
+    aufzumachen. `auszeit` (async, -> (ok, grund)) greift auf der Plattform
+    durch; ohne sie wird nur protokolliert (lesender Chat)."""
+    mod = _nc_channels.KICK_MOD["obj"]
+    if mod is None or not (mod.cfg.get("auto_reply") or mod.cfg.get("auto_moderate")):
+        return
+    if mod._sema.locked():
+        return              # wie auf Kick: ueberspringen statt aufstauen
+    async with mod._sema:
+        cls = await mod._classify(text)
+    if cls is None:
+        return
+    if mod.cfg.get("auto_moderate") and cls["toxic"] >= mod.cfg["sensitivity"]:
+        # Ohne `auszeit`: lesender Chat (Twitch ohne OAuth) oder geschuetzter
+        # Nutzer (YouTube-Moderator) — protokolliert, nicht durchgegriffen.
+        ok, grund = (await auszeit()) if auszeit else (False, "keine Auszeit hier (nur lesend oder geschuetzt)")
+        _modlog("timeout" if ok else "flag", "ai", text,
+                {"user": wer, "toxic": cls["toxic"], "platform": plattform,
+                 **({} if ok else {"note": "kein Durchgreifen: %s" % grund})})
+        if auszeit and not ok:
+            _auszeit_gescheitert(plattform, wer, grund)
+        return
+    if mod.cfg.get("auto_reply") and cls.get("question"):
+        jetzt = _time_mod.monotonic()
+        if jetzt - _FREMD_FRAGE_LETZTE.get(plattform, 0.0) >= 12:    # wie Kick (_handle)
+            _FREMD_FRAGE_LETZTE[plattform] = jetzt
+            antwort = await _azrael_chat_reply(plattform, wer, text, ansprache=False)
+            if antwort:
+                await _azrael_broadcast_reply(plattform, wer, antwort, ansprache=False)
 
 
 _AZRAEL_GATE = {}      # W20: Zustand der Antwort-Bremse (rein datenhaltend)
@@ -24398,22 +24598,27 @@ async def _azrael_send_to(platform, msg, session=None):
         return "error"
 
 
-async def _azrael_broadcast_reply(origin, user, reply, session=None):
+async def _azrael_broadcast_reply(origin, user, reply, session=None, ansprache=True):
     """AZRAELs Antwort, adressiert an den EINEN User (@user).
 
     v4.0-W21: standardmaessig NUR im Ursprungs-Chat (dort wurde gefragt).
-    v4.0-W20: davor die Bremse gegen Chat-Flut/Plattform-Ratelimits."""
+    v4.0-W20: davor die Bremse gegen Chat-Flut/Plattform-Ratelimits.
+    v5.14: der Ausgang zaehlt fuer den Antwort-Waechter (_azrael_quote)."""
     allowed, why = _nc_replygate.allow(_AZRAEL_GATE, user, reply,
                                        _time_mod.monotonic(), _azrael_gate_cfg())
     if not allowed:
         log.debug("azrael-bremse (%s/%s): %s", origin, user, why)
+        _azrael_quote(ansprache, origin, "bremse")
         return
     msg = f"@{user} {reply}".strip()[:400]
     if _azrael_reply_all_chats():
+        erg = {}
         for _p in ("kick", "twitch", "youtube"):
-            await _azrael_send_to(_p, msg, session)
+            erg[_p] = await _azrael_send_to(_p, msg, session)
+        _azrael_quote(ansprache, origin, erg.get((origin or "kick").strip().lower()))
         return
-    await _azrael_send_to((origin or "kick").strip().lower(), msg, session)
+    _azrael_quote(ansprache, origin,
+                  await _azrael_send_to((origin or "kick").strip().lower(), msg, session))
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -24775,6 +24980,7 @@ async def _twitch_chat_loop():
                     # Twitch-Chat — plattformübergreifend, gleiche Antwortquelle.
                     if await _maybe_handle_command("twitch", user, text):
                         continue
+                    _chat_hype("twitch", user, text)                 # v5.14
                     # V37-TWMOD: SENTINEL-SHIELD auch auf Twitch. Harte Verstöße
                     # (Doxxing/Hate) → Timeout über die Helix-API, sofern der
                     # OAuth-Token den Scope moderator:manage:banned_users hat UND
@@ -24807,13 +25013,25 @@ async def _twitch_chat_loop():
                                         {"user": user, "cat": _verdict[0], "detail": _verdict[1],
                                          "platform": "twitch"})
                             else:
-                                log.debug("twitch-timeout %s: %s", user, _m)
+                                _auszeit_gescheitert("twitch", user, _m)   # v5.14: vorher debug
                     # V37-TWCHAT: AZRAEL antwortet, wenn angesprochen (send-fähiger
                     # Token nötig — der OAuth-Flow liefert chat:edit).
                     if token and _azrael_chat_should_reply(text, nick, platform="twitch"):
                         _reply = await _azrael_chat_reply("twitch", user, text)
                         if _reply:
                             await _azrael_broadcast_reply("twitch", user, _reply)
+                    elif not token:
+                        _azrael_nur_lesend("twitch", text, nick)        # v5.14
+                    elif not _azrael_angesprochen(text, nick):
+                        # v5.14: Frage/Toxizitaet per KI wie auf Kick (eigene Aufgabe —
+                        # das IRC liest weiter, waehrend die KI rechnet).
+                        async def _tw_aus(_u=user):
+                            return await _twoauth.timeout_user(
+                                _aioh, _u, MOD_AUTO_TIMEOUT_MAX_MIN, "AUTO-MOD KI")
+                        _spawn(_chat_ki_einstufen(
+                            "twitch", user, text,
+                            _tw_aus if _twoauth.status().get("ready") else None),
+                            name="ki-einstufen-twitch")
                     bits = tags.get("bits")
                     if bits:
                         _overlay_push("donation", user, amount=f"{bits} Bits",
@@ -24851,7 +25069,9 @@ async def _twitch_chat_loop():
 
 async def _yt_timeout(tok, lcid, channel_id, seconds):
     """v4.0: YouTube-Timeout über liveChat/bans (temporär) — die Moderation
-       greift jetzt auch auf YouTube DURCH, nicht nur erkennen."""
+       greift jetzt auch auf YouTube DURCH, nicht nur erkennen.
+       v5.14: -> (ok, grund). Vorher bool plus log.debug, und der Aufrufer
+       buchte „timeout" ins Mod-Log, ob er gegriffen hatte oder nicht."""
     import aiohttp
     try:
         sess = await _get_ai_session()
@@ -24859,12 +25079,98 @@ async def _yt_timeout(tok, lcid, channel_id, seconds):
                              json=_nc_ytapi.ban_payload(lcid, channel_id, seconds),
                              headers={"Authorization": f"Bearer {tok}"},
                              timeout=aiohttp.ClientTimeout(total=15)) as r:
-            if r.status not in (200, 201):
-                log.debug("yt-timeout %s: HTTP %s", channel_id, r.status)
-            return r.status in (200, 201)
-    except Exception as e:
-        log.debug("yt-timeout %s: %s", channel_id, e)
-        return False
+            if r.status in (200, 201):
+                return True, ""
+            try:
+                grund = _nc_ytapi.parse_error(await r.json(content_type=None))
+            except (ValueError, aiohttp.ContentTypeError):
+                grund = ""
+            return False, grund or "HTTP %s" % r.status
+    except (asyncio.TimeoutError, aiohttp.ClientError) as e:
+        return False, "%s: %s" % (type(e).__name__, e)
+
+
+async def _yt_bezahlt(m):
+    """v5.14: Super Chat, Super Sticker, Mitgliedschaft aus dem Data-API-Chat.
+    Der Scrape-Weg kannte sie seit V37-OVMP; der API-Weg — der empfohlene —
+    las nur `displayMessage` und zeigte einen Super Chat als gewoehnliche
+    Zeile: kein Overlay, kein Dank. Kein Geld wird hier gebucht (wie Kick und
+    Twitch): das Overlay ist Anzeige, die Buchung bleibt beim Ledger."""
+    who, typ, betrag = m.get("author") or "?", m.get("typ"), m.get("betrag") or ""
+    marke = {"superchat": ("Superchat", "SUPERCHAT %s \U0001f4b8" % betrag),
+             "supersticker": ("Super-Sticker", "SUPER-STICKER %s \U0001f9e8" % betrag),
+             "mitglied": (m.get("stufe") or "Mitgliedschaft", "YT-MITGLIED \U0001f5a4"),
+             "geschenk": ("Mitgliedschaften x%s" % (m.get("anzahl") or 1),
+                          "YT-GESCHENK x%s \U0001f5a4" % (m.get("anzahl") or 1))}.get(typ)
+    if not marke:
+        return
+    _overlay_push("donation", who, amount=betrag, message=marke[0], platform="youtube")
+    await _restream_chat_push_async("event", who, marke[1], kanal="youtube")
+    if _YT_SEND.get("fn") and os.getenv("AZRAEL_THANK_OWN_GIFTS", "1") in ("1", "true") \
+            and _wchat_thank_ok("yt:" + who):
+        await _azrael_send_to("youtube", "🖤 Danke, %s! (%s)" % (who, betrag or marke[0]))
+
+
+async def _yt_api_nachricht(m, tok, lcid):
+    """v5.14: EINE Nachricht aus dem Data-API-Chat. Herausgeloest aus
+    _youtube_api_chat_loop, als dort Super Chats, Hype und KI-Einstufung
+    dazukamen — die Schleife stand genau auf der 100er-Stufe."""
+    who, txt = m.get("author", ""), m.get("text", "")
+    if m.get("typ") not in (None, "", "text"):
+        await _yt_bezahlt(m)
+        if m.get("typ") != "superchat":
+            return                      # Sticker/Mitgliedschaft tragen keinen Text
+    if not txt or m.get("is_owner"):     # eigene/Owner-Posts überspringen
+        return
+    await _restream_chat_push_async("youtube", who, txt[:300])
+    _WCHAT_STATUS["youtube"]["last_msg"] = _time_mod.time()
+    # v4.0-W35: ORACLE-Befehle (!recap/!ask/…) auch aus dem
+    # YouTube-Chat (Data-API ist sendefähig → Antwort kommt an).
+    if await _maybe_handle_command("youtube", who, txt):
+        return
+    _chat_hype("youtube", who, txt)
+    mod = _nc_channels.KICK_MOD["obj"]
+    # Moderation DURCH die geteilte Pipeline — jetzt mit Timeout.
+    if (mod is not None and mod.cfg.get("auto_moderate")
+            and not (m.get("is_mod") or m.get("is_owner"))):
+        verdict = _screen_full(txt, who, _YT_MSG_HIST, mod.cfg)
+        # v4.2-W57: HIER fehlte die Verwarnung. Kick (W19, in
+        # _handle) und Twitch (B168) geben beim ersten Verstoss
+        # eine oeffentliche Verwarnung und erst beim zweiten
+        # eine Auszeit — YouTube sprang sofort auf Timeout.
+        if verdict and _mod_warn_first(mod.cfg) \
+                and mod._escalation_decide(f"yt:{who}")[0] == "warn":
+            if _YT_SEND.get("fn"):
+                await _YT_SEND["fn"](_mod_warn_text(who, verdict[1]))
+            _modlog("warn", "auto-mod-youtube", txt,
+                    {"user": who, "cat": verdict[0], "detail": verdict[1],
+                     "platform": "youtube"})
+            return
+        if verdict and m.get("channel_id"):
+            ok, grund = await _yt_timeout(tok, lcid, m["channel_id"],
+                                          MOD_AUTO_TIMEOUT_MAX_MIN * 60)
+            _modlog("timeout" if ok else "flag", "auto-mod-youtube", txt,
+                    {"user": who, "cat": verdict[0], "detail": verdict[1],
+                     "platform": "youtube", **({} if ok else {"note": grund})})
+            if not ok:
+                _auszeit_gescheitert("youtube", who, grund)
+            return
+    # AZRAEL — an alle drei Chats, adressiert an diesen User.
+    if _azrael_angesprochen(txt):
+        if _YT_SEND.get("fn") and _azrael_chat_should_reply(txt, platform="youtube"):
+            _reply = await _azrael_chat_reply("youtube", who, txt)
+            if _reply:
+                await _azrael_broadcast_reply("youtube", who, _reply)
+        return
+    _cid = m.get("channel_id")
+
+    async def _yt_aus():
+        if not _cid:
+            return False, "keine Kanal-ID"
+        return await _yt_timeout(tok, lcid, _cid, MOD_AUTO_TIMEOUT_MAX_MIN * 60)
+    _spawn(_chat_ki_einstufen("youtube", who, txt,
+                              None if m.get("is_mod") else _yt_aus),
+           name="ki-einstufen-youtube")
 
 
 _yt_oauth_configured = _nc_rscfg.yt_oauth_configured   # v4.1-W22
@@ -24909,49 +25215,9 @@ async def _youtube_api_chat_loop():
                     log.info("YouTube-API-Chat: %s — neu verbinden", reason)
                     break
                 msgs, page, poll = _nc_ytapi.parse_messages(data)
-                mod = _nc_channels.KICK_MOD["obj"]
                 for m in msgs:
-                    who, txt = m.get("author", ""), m.get("text", "")
-                    if not txt or m.get("is_owner"):     # eigene/Owner-Posts überspringen
-                        continue
-                    await _restream_chat_push_async("youtube", who, txt[:300])
-                    _WCHAT_STATUS["youtube"]["last_msg"] = _time_mod.time()
-                    # v4.0-W35: ORACLE-Befehle (!recap/!ask/…) auch aus dem
-                    # YouTube-Chat (Data-API ist sendefähig → Antwort kommt an).
-                    if await _maybe_handle_command("youtube", who, txt):
-                        continue
-                    # Moderation DURCH die geteilte Pipeline — jetzt mit Timeout.
-                    if (mod is not None and mod.cfg.get("auto_moderate")
-                            and not (m.get("is_mod") or m.get("is_owner"))):
-                        verdict = _screen_full(txt, who, _YT_MSG_HIST, mod.cfg)
-                        # v4.2-W57: HIER fehlte die Verwarnung. Kick (W19, in
-                        # _handle) und Twitch (B168) geben beim ersten Verstoss
-                        # eine oeffentliche Verwarnung und erst beim zweiten
-                        # eine Auszeit — YouTube sprang sofort auf Timeout.
-                        # Gleicher Verstoss, haertere Strafe, nur weil der
-                        # Zuschauer auf der anderen Plattform sitzt. Das war
-                        # keine Entscheidung, sondern eine vergessene Zeile:
-                        # _mod_warn_first stand an zwei von drei Stellen.
-                        if verdict and _mod_warn_first(mod.cfg) \
-                                and mod._escalation_decide(f"yt:{who}")[0] == "warn":
-                            if _YT_SEND.get("fn"):
-                                await _YT_SEND["fn"](_mod_warn_text(who, verdict[1]))
-                            _modlog("warn", "auto-mod-youtube", txt,
-                                    {"user": who, "cat": verdict[0], "detail": verdict[1],
-                                     "platform": "youtube"})
-                            continue
-                        if verdict and m.get("channel_id"):
-                            await _yt_timeout(tok, lcid, m["channel_id"],
-                                              MOD_AUTO_TIMEOUT_MAX_MIN * 60)
-                            _modlog("timeout", "auto-mod-youtube", txt,
-                                    {"user": who, "cat": verdict[0], "detail": verdict[1],
-                                     "platform": "youtube"})
-                            continue
-                    # AZRAEL — an alle drei Chats, adressiert an diesen User.
-                    if _YT_SEND.get("fn") and _azrael_chat_should_reply(txt, platform="youtube"):
-                        _reply = await _azrael_chat_reply("youtube", who, txt)
-                        if _reply:
-                            await _azrael_broadcast_reply("youtube", who, _reply)
+                    # v5.14: je Nachricht ein Helfer (Super Chats, Hype, KI-Einstufung)
+                    await _yt_api_nachricht(m, tok, lcid)
                 await asyncio.sleep(max(2.0, poll / 1000.0))
         except asyncio.CancelledError:
             _YT_SEND["fn"] = None
@@ -25060,6 +25326,11 @@ async def _youtube_chat_loop():
                                           ((t.get("message") or {}).get("runs") or []))
                             if txt:
                                 await _restream_chat_push_async("youtube", who, txt[:300])
+                                # v5.14: Befehle und Hype wie im API-Weg — der Scrape
+                                # beantwortete !recap/!ask bis dahin nie.
+                                if await _maybe_handle_command("youtube", who, txt):
+                                    continue
+                                _chat_hype("youtube", who, txt)
                                 # B168: Moderator-Erkennung auch auf YouTube. Der
                                 # YT-Chat wird anonym gelesen → KEIN Timeout/Delete
                                 # (das braucht YouTube-OAuth + Mod-Scope). Wir
@@ -25082,6 +25353,8 @@ async def _youtube_chat_loop():
                                             await _azrael_broadcast_reply("youtube", who, _reply)
                                         except Exception as _e:
                                             _loop_fehler("_youtube_chat_loop", _e)
+                                elif not (_yt_send_ready and _YT_SEND.get("fn")):
+                                    _azrael_nur_lesend("youtube", txt)     # v5.14
                         elif st:
                             who = ((st.get("authorName") or {}).get("simpleText") or "?")
                             amt = ((st.get("purchaseAmountText") or {}).get("simpleText") or "")

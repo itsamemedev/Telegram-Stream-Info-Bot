@@ -9,6 +9,62 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.14.0] — 2026-12-03 · „Gleichstand" (Twitch und YouTube auf Kick-Stand, drei neue Wächter)
+
+Der Betreiber am 03.12.: „Twitch und YouTube haben noch nicht die selben
+Funktionen wie Kick. Es fehlen auch noch ein paar neue Wächter."
+
+### Neu
+
+- **Living-Title und Pausentitel auf allen drei Plattformen.** Bis v5.13
+  setzte der Living-Title nur Kick; wer auf Twitch oder YouTube zusah, las
+  stundenlang den Titel vom Sendestart. `nc/titelplan.py` merkt je Plattform,
+  welcher Titel steht und seit wann. YouTube kostet je Änderung rund 52
+  Einheiten vom Tageskontingent (10 000) — Vorgabe dort 30 Minuten
+  (`LIVING_TITLE_YOUTUBE_ABSTAND_S`), ein Fehlschlag wartet zehn. Welche
+  Plattformen: `LIVING_TITLE_PLATTFORMEN` (Vorgabe `kick,twitch,youtube`).
+  Weil der Titel jetzt jede Minute verteilt wird, leert die Schleife ihn
+  nach einer Pause und bei jedem Nutzerwechsel: sonst stünde nach der
+  Pause wieder das alte Thema da, nach einer Übergabe sogar mit dem
+  @Namen des vorigen Nutzers (gefunden im Review, Vertrag fährt die
+  Schleife fünf Runden lang).
+- **Zuschauer von allen Plattformen.** Die Kurve, `/metrics` und der
+  Tagesbericht lasen nur Kick. Jetzt je Plattform ein Ring
+  (`nc/zuschauer.py`), YouTube alle fünf Minuten (drei Einheiten je Abfrage);
+  die Summe nimmt nur frische Werte — eine eingefrorene Zahl wäre schlimmer
+  als eine fehlende.
+- **KI-Einstufung, Hype und Meme-Clips aus Twitch und YouTube.** Dieselben
+  Schalter wie auf Kick (`auto_reply`, `auto_moderate`) und dieselbe
+  Semaphore: Fragen bekommen eine Antwort, toxische Zeilen eine Auszeit — als
+  eigene Aufgabe, damit das Twitch-IRC weiterliest, während die KI rechnet.
+  Chat-Tempo und Meme-Erkennung laufen für alle drei Chats an einer Stelle
+  (`_chat_hype`).
+- **YouTube Super Chat, Super Sticker, Mitglieder, Geschenke.** Der API-Weg
+  las nur `displayMessage` — ein Super Chat kam als gewöhnliche Zeile an, und
+  Systemereignisse („X wurde gesperrt") standen als Zuschauertext im
+  Sendebild. Jetzt Overlay, Chat-Ereignis und Dank; gebucht wird nichts (die
+  Anzeige ist Telemetrie, kein Zufluss).
+- **Drei neue Wächter (17.–19.).** `last` ordnet die Last Rollen zu (Whisper,
+  Sprachmodell, Sende-Encodes, Aufnahmen, Chromium …) und nennt die Abhilfe
+  für die größte — die Drossel-Meldung der Sendung („frei 0.0 von 8 Kernen",
+  neunzehnmal in zwei Tagen) nennt sie mit. `antwort` zählt Ansprachen gegen
+  Antworten je Plattform, mit Grund (Budget, Bremse, offline, nur lesend …).
+  `plattform` meldet Titel und Zuschauer, die auf einer Plattform dreimal in
+  Folge scheitern, mit Abhilfe. „Dort nicht eingerichtet" ist kein Befund.
+
+### Behoben
+
+- **Twitch-Titel kam nie an.** `nc.twitchoauth.status()` kennt `ready`, keinen
+  Schlüssel `connected`; `_channel_set_all` (Deck-Knopf „Titel auf allen
+  Plattformen") fragte trotzdem danach und hielt Twitch für immer getrennt.
+  Ein Vertrag sperrt jede Abfrage von `connected` auf diesem Status.
+- **Auszeiten auf Twitch und YouTube scheiterten still** (`log.debug`). Jetzt
+  eine gedrosselte Warnung mit Abhilfe (Scope, Verbindung, Moderatorrecht).
+- **Dead-Air-Kommentar mitten im Chat.** AZRAEL prüfte die Stille nur am
+  Kick-Chat; jetzt an allen drei.
+- `_channel_set_all` prüfte `if _KICK_MOD:` — ein Objekt auf Modul-Ebene,
+  immer wahr; der Zweig „Kick nicht konfiguriert" war tot.
+
 ## [5.13.1] — 2026-12-03 · „Lebenszeichen" (Logs vom 02./03.12., AZRAEL in der Pause)
 
 ### Behoben

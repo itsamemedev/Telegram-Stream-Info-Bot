@@ -1,6 +1,6 @@
 {
   "stille_bloecke": {
-    "bot.py": 285,
+    "bot.py": 271,
     "brain/__init__.py": 1,
     "brain/agents.py": 19,
     "brain/llm.py": 3,
@@ -19,7 +19,7 @@
     "nc/abwehrlage.py": 4,
     "nc/archive.py": 6,
     "nc/archivename.py": 1,
-    "nc/archiverules.py": 4,
+    "nc/archiverules.py": 3,
     "nc/audio_cue.py": 1,
     "nc/audiotap.py": 3,
     "nc/aufnahmesitzung.py": 1,
@@ -35,7 +35,6 @@
     "nc/cookieholen.py": 4,
     "nc/cookies.py": 7,
     "nc/creatoragg.py": 1,
-    "nc/crypto.py": 1,
     "nc/dbexport.py": 6,
     "nc/dbwrap.py": 4,
     "nc/defensecfg.py": 2,
@@ -56,6 +55,7 @@
     "nc/intel/transcripts.py": 1,
     "nc/kick_oauth.py": 1,
     "nc/kickapi.py": 5,
+    "nc/lastzuordnung.py": 2,
     "nc/logfilters.py": 2,
     "nc/marketing.py": 3,
     "nc/memeklip.py": 1,
@@ -83,8 +83,8 @@
     "nc/restreamstate.py": 1,
     "nc/retention.py": 2,
     "nc/routes/abwehr.py": 4,
-    "nc/routes/ai.py": 18,
-    "nc/routes/archive.py": 18,
+    "nc/routes/ai.py": 17,
+    "nc/routes/archive.py": 17,
     "nc/routes/audio.py": 3,
     "nc/routes/auskunft.py": 10,
     "nc/routes/azrael.py": 17,
@@ -140,7 +140,7 @@
     "nc/whispercfg.py": 1,
     "nc/youtube_api.py": 1,
     "nc/ytoauth.py": 4,
-    "telegramversand.py": 13
+    "telegramversand.py": 11
   },
-  "summe": 1041
+  "summe": 1023
 }

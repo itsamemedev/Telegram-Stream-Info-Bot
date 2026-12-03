@@ -35,8 +35,9 @@ from typing import Optional
 from nc.envnum import env_int  # v4.0-W81: leer-gesetzte .env-Ints robust (float war W78)
 
 from .semantic import SemanticMemory
-from .agents import (Agent, AgentManager, AnalyticsAgent, DatabaseAgent, DiskAgent,
-                     GrafanaAgent, HealthAgent, LearningAgent, PrometheusAgent, ProxyHealthAgent, RecoveryAgent,
+from .agents import (Agent, AgentManager, AnalyticsAgent, AntwortAgent, DatabaseAgent, DiskAgent,
+                     GrafanaAgent, HealthAgent, LastAgent, LearningAgent, PlattformAgent,
+                     PrometheusAgent, ProxyHealthAgent, RecoveryAgent,
                      RecordingAgent, RestreamSentinelAgent, ScoutAgent,
                      SentinelAgent, SwapAgent, ToxicityAgent, UptimeAgent)
 from .knowledge import KnowledgeGraph
@@ -51,8 +52,8 @@ from .state import StateMachine
 # sonst als 'imported but unused' — und die Bridge importiert Unhandled/
 # BudgetExhausted bewusst von hier statt aus den Submodulen (ein Import-
 # punkt, siehe M1-Vertrag).
-__all__ = ["Agent", "AgentManager", "AnalyticsAgent", "Brain", "DatabaseAgent",
-           "DiskAgent", "GrafanaAgent", "PrometheusAgent",
+__all__ = ["Agent", "AgentManager", "AnalyticsAgent", "AntwortAgent", "Brain", "DatabaseAgent",
+           "DiskAgent", "GrafanaAgent", "LastAgent", "PlattformAgent", "PrometheusAgent",
            "BudgetExhausted",
            "HealthAgent", "KnowledgeGraph", "LearningAgent", "ProxyHealthAgent",
            "RecordingAgent", "RecoveryAgent", "RestreamSentinelAgent", "ScoutAgent",

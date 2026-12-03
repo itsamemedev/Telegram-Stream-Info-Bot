@@ -7,40 +7,40 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
 ## Flask-Routen in bot.py (34)
 
 ```
- 11447  GET              /                                                dashboard
- 12965  GET              /api/abo/status                                  api_abo_status
- 12946  DELETE           /api/annotations/<int:aid>                       api_annotation_delete
- 12064  GET              /api/automation/status                           api_automation_status
- 12086  POST             /api/automation/toggle                           api_automation_toggle
- 21857  GET              /api/channel/categories                          api_channel_categories
- 21863  POST             /api/channel/set                                 api_channel_set
- 21714  GET              /api/channels/status                             api_channels_status
- 21416  GET/DELETE       /api/clip/<fn>                                   api_clip_file
- 21399  GET              /api/clips                                       api_clips
- 21445  POST/DELETE      /api/clips/clear                                 api_clips_clear
- 21345  GET              /api/debug/threads                               api_debug_threads
- 12951  GET              /api/events                                      api_events
- 12442  GET              /api/events/stream                               api_events_stream
- 12301  GET              /api/health                                      api_health
- 21376  POST             /api/highlights/config                           api_highlights_config
- 11377  POST             /api/login                                       dashboard_login_submit
- 13183  GET/POST         /api/notifications/quiet-hours                   api_quiet_hours
- 12371  GET              /api/notify/status                               api_notify_status
- 12382  POST             /api/notify/test                                 api_notify_test
- 13019  GET              /api/proxy/heatmap                               api_proxy_heatmap
- 12996  GET              /api/proxy/trend                                 api_proxy_trend
- 21463  GET              /api/tts/<fn>                                    api_tts_file
- 22240  GET              /api/upload_window                               api_upload_window
- 12544  GET              /archive/<int:eid>/download                      archive_download
- 12570  GET              /download/<int:recording_id>                     download
- 12503  GET              /health                                          health
- 21217  GET              /healthz                                         healthz
- 11368  GET              /login                                           dashboard_login_page
- 11402  GET              /logout                                          dashboard_logout
- 11409  GET              /manifest.webmanifest                            pwa_manifest
- 22221  GET              /overlay                                         overlay_page
- 11433  GET              /pwa-icon-<variant>.png                          pwa_icon
- 11419  GET              /sw.js                                           pwa_service_worker
+ 11488  GET              /                                                dashboard
+ 13006  GET              /api/abo/status                                  api_abo_status
+ 12987  DELETE           /api/annotations/<int:aid>                       api_annotation_delete
+ 12105  GET              /api/automation/status                           api_automation_status
+ 12127  POST             /api/automation/toggle                           api_automation_toggle
+ 21972  GET              /api/channel/categories                          api_channel_categories
+ 21978  POST             /api/channel/set                                 api_channel_set
+ 21825  GET              /api/channels/status                             api_channels_status
+ 21527  GET/DELETE       /api/clip/<fn>                                   api_clip_file
+ 21510  GET              /api/clips                                       api_clips
+ 21556  POST/DELETE      /api/clips/clear                                 api_clips_clear
+ 21456  GET              /api/debug/threads                               api_debug_threads
+ 12992  GET              /api/events                                      api_events
+ 12483  GET              /api/events/stream                               api_events_stream
+ 12342  GET              /api/health                                      api_health
+ 21487  POST             /api/highlights/config                           api_highlights_config
+ 11418  POST             /api/login                                       dashboard_login_submit
+ 13224  GET/POST         /api/notifications/quiet-hours                   api_quiet_hours
+ 12412  GET              /api/notify/status                               api_notify_status
+ 12423  POST             /api/notify/test                                 api_notify_test
+ 13060  GET              /api/proxy/heatmap                               api_proxy_heatmap
+ 13037  GET              /api/proxy/trend                                 api_proxy_trend
+ 21574  GET              /api/tts/<fn>                                    api_tts_file
+ 22355  GET              /api/upload_window                               api_upload_window
+ 12585  GET              /archive/<int:eid>/download                      archive_download
+ 12611  GET              /download/<int:recording_id>                     download
+ 12544  GET              /health                                          health
+ 21328  GET              /healthz                                         healthz
+ 11409  GET              /login                                           dashboard_login_page
+ 11443  GET              /logout                                          dashboard_logout
+ 11450  GET              /manifest.webmanifest                            pwa_manifest
+ 22336  GET              /overlay                                         overlay_page
+ 11474  GET              /pwa-icon-<variant>.png                          pwa_icon
+ 11460  GET              /sw.js                                           pwa_service_worker
 ```
 
 ## Flask-Routen in Blueprints, nc/routes/ (361)
@@ -580,611 +580,623 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
    231-234    starte
 ```
 
-## Top-Level-Symbole in bot.py (598 Funktionen, 4 Klassen)
+## Top-Level-Symbole in bot.py (610 Funktionen, 4 Klassen)
 
 ```
- 27168-27190  _abbruch_datenbank_unlesbar
-  2927-2928   _abo_key
-  2948-2966   _abo_probe_dump
- 27290-27306  _abschied_wachen
- 27309-27327  _abschluss
- 17327-17334  _ad_allowlist
- 18514-18520  _agent_for
- 18523-18539  _ai_telemetry
- 19091-19109  _alert
- 22661-22711  _alert_monitor_loop
- 19796-19853  _alte_beilagen_einsammeln
- 23098-23160  _announce_loop
-  3879-3889   _anthropic_key
-  3892-3894   _anthropic_model
- 10900-10903  _arg_int
-  2919-2924   _as_dict
- 26854-26863  _async_exc_handler
- 19280-19302  _audio_tap_cmd
- 20365-20424  _audio_tap_melden
- 19316-19340  _audio_tap_sammler
- 23433-23482  _aufnahme_an_server
- 10248-10285  _aufnahme_beim_stopp_sichern
- 19738-19759  _aufnahme_chat_ausklang
- 19722-19735  _aufnahme_chat_beginnen
- 19881-19902  _aufnahme_chat_dienst
- 20106-20178  _aufnahme_chat_einarbeiten
- 19717-19719  _aufnahme_chat_modus
- 19905-19954  _aufnahme_chat_nachtrag
- 19762-19793  _aufnahme_chat_vormerken
- 19872-19878  _aufnahme_chat_wecken
- 25970-25972  _aufnahme_deckel
- 19957-19983  _aufnahme_fertigmachen
- 23347-23416  _aufnahme_nach_discord
- 10288-10306  _aufnahme_platz_frei
- 10173-10218  _aufnahme_verteilen
- 27254-27274  _aufnahmen_abschliessen
- 27193-27251  _aufraeumen
- 11189-11258  _auth_cookie
- 11143-11185  _auth_guard
-  2147-2152   _auto_on
- 21080-21106  _auto_restream_loop
- 14450-14492  _avatar_frames_laden
- 17377-17390  _azrael_brain_kontext
- 24401-24416  _azrael_broadcast_reply
- 24298-24323  _azrael_chat_reply
- 24270-24295  _azrael_chat_should_reply
- 24329-24331  _azrael_gate_cfg
-  4425-4441   _azrael_ki
- 18542-18556  _azrael_live_state
-  4444-4467   _azrael_lokal
- 22107-22121  _azrael_overlay_state
- 18598-18606  _azrael_persona_kern
- 18973-19027  _azrael_proactive_loop
- 18362-18418  _azrael_reaction_to_chats
- 24334-24341  _azrael_reply_all_chats
-  4470-4485   _azrael_schweigt_melden
- 24257-24267  _azrael_self_names
- 24369-24398  _azrael_send_to
- 14411-14447  _azrael_spricht
- 14776-14789  _azrael_stimme_stumm
- 18562-18595  _azrael_system
- 22795-22798  _backup_active
- 22876-22889  _backup_loop
-  5684-5707   _betreiber_pruefen
- 26059-26063  _betrieb
- 26927-26936  _brain_crowdsec_snap
- 27095-27098  _brain_db_health
- 25261-25301  _brain_fragen
- 22582-22591  _brain_growth_loop
- 11576-11603  _brain_growth_snapshot
-  2838-2872   _brain_hint_delay
- 26999-27034  _brain_moderation_snap
-  7004-7032   _brain_notify
- 27101-27123  _brain_recording_snap
- 26939-26996  _brain_restream_health
- 27126-27139  _brain_tiktok_status_snap
- 12417-12438  _browser_push
- 14856-14860  _build_restream_cmd
-  5710-5737   _can_stop_tracking
-  2258-2280   _capture_set_cookies
- 13049-13052  _cfg_get
- 13055-13057  _cfg_set
- 21818-21853  _channel_set_all
- 13492-13495  _chat_connected
- 13498-13514  _chat_disconnected
- 19866-19869  _chat_einarbeiten_async
-  9664-9694   _chat_is_forum
- 19686-19711  _chat_listener_abbauen
-  9836-9871   _chat_migriert
-  9874-9875   _chat_migriert_async
- 13528-13530  _chat_sanitize
- 13477-13489  _chat_stat
-  4297-4309   _check_ai_models_sync
- 11771-11814  _classify_pool_anonymity
-   924-946    _claude_chat_sync_metered
- 10945-10951  _client_ip
- 23899-23913  _clip_chat_ass
- 23244-23290  _clip_prune
- 23293-23303  _clip_recfile_for
- 23810-23887  _clip_schneiden
- 23916-23922  _clip_should_velocity
- 23485-23571  _clip_to_discord
- 20067-20072  _clips_abwarten
-  4079-4088   _close_ai_session
- 24447-24462  _cohost_broadcast
- 24432-24433  _cohost_cfg
- 24489-24501  _cohost_fire_highlight
- 24436-24444  _cohost_gate
- 24465-24486  _cohost_highlight
-  7346-7407   _cookie_alarm_loop
-  2348-2349   _cookie_autofetch_info
-  2332-2336   _cookie_autorefresh_info
- 26524-26546  _cookie_bezug_loop
- 26549-26574  _cookie_bezug_runde
-  2235-2239   _cookie_header
- 10954-10959  _cookie_sicher
-  2361-2375   _cookies_selbst_holen
-  4575-4577   _create_index_safe
-  7232-7259   _daily_summary_loop
-  3405-3430   _darf_ytdlp_nachschlagen
- 12585-12606  _dashboard_adresse
- 10974-10978  _dashboard_hostnamen
-  1544-1574   _dashboard_trackings_umziehen
- 23890-23896  _datei_weg
- 22635-22658  _db_maintenance_loop
-  7182-7229   _db_vacuum_loop
- 12609-12618  _deck_intern_url
- 17350-17374  _detect_foreign_ad
-  1825-1836   _diag_path_owner
- 18842-18887  _director_finalize
- 20355-20362  _director_for
- 18791-18839  _director_mark
- 23723-23726  _disc_state_get
- 23729-23736  _disc_state_set
- 23419-23430  _discord_aufnahme_gilden
- 22563-22572  _discord_bot_starten
- 22526-22537  _discord_einladung_merken
- 22575-22579  _discord_invite
- 22540-22560  _discord_kontext
- 23684-23720  _discord_live_thread
- 19030-19042  _discord_notify
- 22498-22523  _discord_ops_alert
- 23582-23680  _discord_post_user
- 23163-23169  _discord_stop
-  7262-7343   _disk_alarm_loop
- 26395-26446  _disk_autoclean
- 26710-26723  _disk_guard_loop
- 14390-14397  _drossel_hoeher
- 14386-14387  _drossel_stufe
- 14400-14408  _drossel_zuruecksetzen
- 12787-12789  _dump_all_threads
- 26066-26080  _einstellungen_startzeile
-  2407-2488   _ensure_cookie_file_netscape
-  9765-9768   _ensure_notify_topic
- 11921-11958  _ensure_proxy_ready
-  9704-9727   _ensure_topic
-   767-769    _env_int
-   772-774    _env_int_range
- 19075-19088  _event_webhook
- 13275-13288  _evolution_loop
-  6410-6444   _extract_file_payload
-  1526-1541   _fanout_ziele
- 27330-27395  _fatal_vom_botteil
- 25975-25990  _fd_grenze_anheben
-  5252-5262   _fehler_text
- 11670-11688  _fetch_proxy_list
- 19655-19683  _fetch_tiktok_room_id
-   852-855    _ff_cmd
- 20080-20103  _ffprobe_masse
- 14314-14330  _fifo_schreiber_wecken
- 14102-14107  _find_chromium
-  3800-3802   _find_external_recorder
-  2551-2553   _find_stream_urls
- 13098-13123  _fire_webhooks
-  8295-8305   _fork_safe
-   957-970    _freeai_chat_sync_metered
-  4067-4076   _get_ai_session
-  8123-8163   _get_live_info
-  3248-3255   _get_resolve_semaphore
-  8836-9271   _handle_single_tracking
- 26179-26181  _hb
- 26184-26201  _hb_while
- 21330-21341  _healthz_fuer_aufrufer
- 26225-26253  _heap_zurueckgeben
- 11262-11279  _herkunft_guard
- 13542-13544  _highlight_cfg
- 13547-13576  _highlight_observe
- 12621-12631  _htmlov_basis_url
- 14174-14182  _htmlov_bild_schreiben
- 14143-14171  _htmlov_dauerbrowser
- 14122-14140  _htmlov_screenshot_cmd
- 14110-14119  _htmlov_url
- 19342-19352  _httpx_proxy
- 13131-13143  _in_quiet_hours
- 27154-27165  _init_db_oder_abbruch
- 28009-28040  _install_fast_eventloop
- 10795-10849  _install_fast_json
- 12792-12808  _install_faulthandler
- 21126-21135  _intel_ensure_schema
- 21178-21213  _intel_index_loop
- 21147-21162  _intel_index_one
- 21138-21144  _intel_semantic
-  5662-5682   _is_authorized
-  8662-8683   _is_dead
-  2047-2054   _is_process_running
-  7034-7041   _is_quiet_hours
-  1415-1424   _is_upload_window
-  5084-5099   _iso
- 10962-10971  _ist_lokal
- 10884-10897  _json_error_handler
-  4141-4160   _ki_nach_deckwahl
-  4218-4227   _ki_rueckfall_melden
-  8537-8544   _kick_cluster_gefunden
-  8472-8534   _kick_cluster_weiter
-  7083-7125   _kick_follower_count
-  7067-7070   _kick_slug
-  8442-8469   _kick_ws_pause
- 27142-27151  _kickmod_boot
- 26490-26493  _lagebild_discord_aufnahme
- 26503-26507  _lagebild_kick_chat
- 26496-26500  _lagebild_overlay
- 26510-26512  _lagebild_spendenziel
- 26477-26487  _lagebild_upload
- 13160-13162  _latest_popularity
-  1981-1990   _laufstand
- 26665-26707  _laufstand_loop
- 26103-26141  _leistung_erheben
-  8012-8039   _link_video_senden
-  8823-8834   _live_check_frist_melden
-  2982-2995   _live_ohne_stream
- 20763-20812  _live_react_loop
- 20427-20749  _live_react_worker
-  3648-3762   _live_status_aufloesen
- 18421-18432  _live_transcript_push
- 20751-20761  _live_users
- 18890-18970  _living_title_loop
- 22801-22873  _local_backup_scan
-  5018-5047   _lock_update
- 10866-10880  _log_5xx
- 26144-26176  _log_schleuse_pruefen
-   842-849    _log_sicher
- 14868-14880  _looks_like_codec_err
- 14863-14865  _looks_like_source_expired
-  8381-8390   _loop_erholt
-  8347-8378   _loop_fehler
- 12811-12820  _loop_heartbeat
- 25881-25914  _loop_lag_monitor
- 25928-25948  _loop_stockung_melden
- 25951-25961  _loop_takt_starten
- 12823-12896  _loop_watchdog_thread
- 18298-18315  _loyalty_add
- 18289-18295  _loyalty_get
- 18318-18326  _loyalty_top
-  5363-5382   _manual_status
-  8685-8686   _mark_dead
- 12141-12157  _marketing_loop
- 24348-24366  _maybe_handle_command
- 26809-26833  _maybe_hype_clip
- 23213-23241  _meme_klassifizieren
- 19986-19988  _meme_reel_an
- 19991-20064  _meme_zusammenschnitt
-  4562-4567   _migrate_columns
- 24631-24642  _mod_is_exempt
- 24645-24650  _mod_warn_first
- 24653-24656  _mod_warn_text
- 13317-13336  _modlog
- 13300-13314  _modlog_schreiben
-  1108-1110   _multistream_targets
-  3433-3469   _nachschlag_ytdlp
-  8308-8309   _nc_create_subprocess_exec
-  8312-8313   _nc_create_subprocess_shell
- 12255-12272  _news_loop
- 13359-13361  _normalize_ingest
-  2769-2786   _note_check_duration
-  9759-9762   _notify_topic_name
-  4163-4168   _nur_free
-  4171-4175   _nur_free_sync
-  4178-4215   _nur_lokal_sync
-  2973-2979   _offline_ergebnis
-  3472-3495   _ohne_url_melden
- 18447-18455  _oracle_memories
- 18742-18776  _oracle_memorize
- 18458-18471  _oracle_persona
- 18440-18444  _oracle_recent_text
- 13765-13766  _ov_atomic_write
- 13756-13758  _ov_bar
- 17255-17267  _ov_clip_text
- 13761-13762  _ov_oneline
- 13855-13916  _overlay_kanalweit
- 22156-22214  _overlay_push
- 14056-14099  _overlay_render_size
- 13919-13946  _overlay_sendebild_schreiben
- 13428-13432  _overlay_session_reset
- 22123-22125  _overlay_src_ok
- 13775-13787  _overlay_takt
- 17337-17347  _own_invites
- 14051-14053  _parse_size
- 14841-14850  _pause_avatar_feeder
-  7657-7690   _pause_resume_cmd
-  2286-2330   _persist_refreshed_cookies
-  2189-2221   _pick_checked_pull_proxy
- 11028-11043  _pin_auth_value
- 11132-11133  _pin_clear_fail
- 11096-11099  _pin_global_gesperrt
- 11049-11060  _pin_hmac_schluessel
- 11102-11109  _pin_locked
- 11112-11129  _pin_note_fail
- 11063-11084  _pin_ok
- 21951-21976  _piper_pick_model
- 22036-22101  _piper_say
- 13060-13095  _post_json_threaded
- 14030-14048  _probe_video_size
-  2075-2092   _proc_is_recorder
- 11890-11918  _proxy_pool_refresh_loop
-  2155-2186   _proxy_report_recording
-  9410-9494   _pruef_runde
-  9369-9407   _pruefstand_melden
- 26010-26021  _pruefung_verworfen
- 12777-12779  _prune_stall_dumps
-  2352-2358   _pull_proxy_still
- 19046-19072  _push_notify
- 11326-11328  _pwa_dir
- 11739-11756  _quick_validate_proxy
- 13126-13128  _quiet_hours_config
- 11291-11324  _rate_guard
-  2998-3026   _raumsperre_fragen
- 18259-18265  _react_warn
-  8210-8249   _reap_proc
- 10981-10997  _rebinding_melden
- 10103-10170  _rec_auto_abschalten
- 10050-10100  _rec_frueh_getrennt
-  9915-9995   _rec_kategorie_melden
-  9998-10047  _rec_totstreak_fortschreiben
-  2809-2831   _record_check_outcome
-   837-839    _redact_stream_urls
- 11817-11887  _refresh_proxy_pool
-  2586-2677   _resolve_via_html
-  3029-3225   _resolve_via_webcast_api_v2
-  3293-3381   _resolve_via_ytdlp
- 23956-24085  _resolve_youtube_ingest
-  2562-2583   _resolver_stumm
- 13411-13422  _restream_active_sources
- 14495-14640  _restream_avatar_feeder_start
- 14643-14653  _restream_avatar_feeder_stop
- 20181-20319  _restream_chat_guardian
- 13579-13664  _restream_chat_push
- 13741-13751  _restream_chat_push_async
- 14333-14350  _restream_chatbild_start
- 27037-27092  _restream_durchreicher
- 14823-14838  _restream_fueller_cmd
- 14185-14311  _restream_html_overlay_start
- 14353-14373  _restream_html_overlay_stop
- 21064-21077  _restream_liste_abgleichen
- 13370-13393  _restream_overlay_files
- 20815-20847  _restream_platform_state
- 21023-21058  _restream_resume_after_restart
- 13695-13712  _restream_soll_schreiben
- 13715-13738  _restream_status_schreiben
- 14701-14773  _restream_tts_enqueue_wav
- 13992-14024  _restream_tts_feeder
- 13989-13990  _restream_tts_fifo_path
- 14656-14683  _restream_tts_start
- 14685-14699  _restream_tts_stop
- 20853-21020  _restream_verify_loop
- 22766-22778  _retention_loop
- 22760-22763  _retention_scan
-  2930-2932   _room_is_abo
-  6447-6602   _run_ai_call
- 12919-12932  _run_async_from_flask
- 27998-28006  _run_selfcheck_and_exit
- 22781-22792  _s3_client
-  8712-8782   _safe_send
-  5326-5342   _sample_net_throughput
- 27978-27995  _sc_bericht
- 27919-27975  _sc_dienste
- 27826-27916  _sc_ki_und_stimme
- 27777-27823  _sc_umgebung
-  2875-2905   _schedule_next_check
- 22714-22757  _scheduler_loop
-  4570-4572   _schema_pk
- 12935-12940  _scraper_session
- 24659-24698  _screen_full
- 12317-12354  _sec_headers
-  2546-2548   _select_stream_from_data_section
- 27687-27774  _selfcheck
-  9771-9805   _send_live_notice
-  1438-1442   _should_defer_upload
- 23306-23344  _shrink_for_discord
- 11331-11364  _sicheres_ziel
- 22594-22632  _sicherheits_erinnerung_loop
- 26730-26747  _sign_health_check
- 26750-26769  _sign_health_loop
-  5102-5132   _sitzung_bestimmen
- 21313-21323  _sparen_lage
-  8325-8336   _spawn
- 28431-28461  _spawn_from_flask
- 26024-26030  _speicher_maps
- 26033-26048  _speicher_pflegen
- 19354-19652  _start_chat_listener
- 25993-26007  _start_gesperrt
- 12899-12916  _start_loop_watchdog
- 12203-12252  _stats_loop
- 12182-12185  _stats_output_path
- 12188-12200  _stats_write
- 21988-22002  _stimme_saubern
- 22009-22033  _stimme_schon_gesagt
-  9350-9366   _storage_cleanup_loop
- 26789-26796  _story_for
-  3824-3830   _stream_url_expiry
-  3832-3837   _stream_url_ttl
- 17300-17307  _streamer_persona_get
- 22898-23056  _system_backup
- 23065-23095  _system_backup_loop
- 12737-12755  _task_auf_bot_schleife
- 25538-25554  _telegram_befehlsmenue
-  8393-8439   _telegram_polling_fehler
- 25570-25605  _telegram_starten
-  1496-1523   _telegram_ziele
- 11691-11730  _test_proxy
- 12113-12129  _testpush_resolve_live
- 20075-20077  _text_schreiben
-  7979-7987   _tg_botname
-  7937-7976   _tg_ki_dialog
-  9823-9833   _tg_migriert_laden
-  9819-9820   _tg_migriert_pfad
-  8688-8709   _tg_sprache_setzen
-  9633-9643   _tg_topics_load_into_mem
-  9630-9631   _tg_topics_path
-  9645-9652   _tg_topics_save
- 11000-11010  _token_ok
-  9730-9746   _topic_anlegen
-  9655-9662   _topic_forget
- 13146-13157  _tracking_max_duration
-  4832-4846   _tracking_remove_cleanup
-  4863-4875   _tracking_resume_cleanup
-  1883-1906   _try_attach_file_handler
- 21978-21986  _tts_cleanup
- 26449-26469  _tunnel_lage
- 26610-26662  _tunnel_wacht_loop
- 21481-21534  _twitch_channel_status
- 24701-24849  _twitch_chat_loop
- 23742-23755  _twitch_clip_versuchen
- 24512-24618  _twitch_eventsub_loop
-  1627-1647   _upload_queue_abarbeiten
-  1474-1494   _upload_queue_add
-  1592-1600   _upload_queue_count
-  1650-1694   _upload_queue_eintrag
-  1444-1448   _upload_queue_load
-  1697-1730   _upload_queue_nachher
-  1434-1436   _upload_queue_path
-  1577-1581   _upload_queue_remove
-  1468-1472   _upload_queue_save
-  1451-1466   _upload_queue_schreibbar
-  1584-1590   _upload_queue_update
- 10221-10245  _upload_rest_sichern
-  1602-1624   _upload_window_loop
-  8183-8190   _uptime_s
- 13347-13356  _url_host
-  3498-3596   _url_nachschlag
-   917-921    _usage_record_claude
- 26902-26924  _v37_pause_source
- 26866-26876  _v37_restream_restart
- 26879-26899  _v37_unpause_source
-  8611-8655   _verbindung_verloren
-  7128-7171   _viewer_sample_loop
- 11136-11139  _wants_html
-  8193-8207   _warn_empty_env
- 26256-26381  _watchdog_loop
- 24229-24237  _wchat_thank_ok
- 26577-26607  _werkzeug_wacht_loop
- 19114-19152  _whisper_get_model
-  8284-8292   _whisper_native_section
- 18246-18252  _whisper_pool
- 19246-19278  _whisper_segments
- 19154-19170  _whisper_stumm
- 19173-19243  _whisper_transcribe
- 13828-13852  _write_restream_overlay
- 13790-13825  _write_restream_overlay_async
- 24873-24972  _youtube_api_chat_loop
- 21537-21640  _youtube_api_status
- 21643-21710  _youtube_channel_status
- 24975-25141  _youtube_chat_loop
- 23758-23783  _youtube_clip_versuchen
- 24091-24104  _youtube_restream_autoconfig
- 24107-24131  _youtube_restream_autoconfig_inner
- 24198-24226  _youtube_send
- 21774-21815  _youtube_set_channel
- 24134-24168  _yt_access_token
- 24171-24186  _yt_live_chat_id
- 24194-24195  _yt_sendrate_cfg
- 24852-24867  _yt_timeout
-  3272-3273   _ytdlp_detect_available
-  3288-3290   _ytdlp_einzeln
-  3275-3286   _ytdlp_note_result
- 12782-12784  _zombie_child_count
- 26083-26100  _zustand_kennzahlen
-  8059-8083   about
-  4751-4755   add_ai_log_entry
-  5140-5234   add_recording
-  4807-4824   add_tracking
-  6605-6638   ai
-  4318-4417   ai_chat
-  4517-4527   ai_history_append
-  4529-4534   ai_history_clear
-  4506-4515   ai_history_load
-  4491-4504   ai_rate_limit_check
-  6667-6675   aireset
- 18609-18628  azrael_chat
- 25146-25249  brain_cmd
-  3840-3845   build_recording_cmd
-  4827-4830   bulk_add_trackings
-  7410-7469   bulkadd
-  9497-9613   check_all_trackings
-  4878-4890   claim_live_transition
- 17393-18178  class KickModerator
- 14883-17143  class RestreamManager
-  5050-5051   class _AufnahmeLockVerloren
-  8547-8608   class _KickClusterSuche
- 12001-12043  classify_proxy_anonymity
-  6713-6910   cleanup
-  5603-5609   cleanup_old_recordings
-  5075-5082   clear_recording
- 23786-23807  clip_moment
-  7532-7608   cookies_cmd
-  7611-7654   cookies_datei_cmd
-  4798-4804   count_trackings_for_chat
-  4738-4749   decide_preferred_recorder
-  6105-6252   diag
- 25420-25481  einnahmen_cmd
-  4699-4715   finish_recording_attempt
-  4851-4853   get_all_active_trackings
-  5236-5239   get_all_recordings
-  4677-4680   get_archive_entry
-  2392-2397   get_cookie_health
-  5306-5312   get_event_log
-  4722-4736   get_last_recording_attempt
-  3599-3641   get_live_status
-  5317-5320   get_priority_poll_interval
-  4717-4720   get_recent_recording_attempts
-  5241-5244   get_recording_by_id
-  4007-4036   get_redis
-  5597-5601   get_storage_stats
-  5356-5358   get_tiktok_status_distribution
-  4892-4901   get_tracking_state
-  4848-4849   get_trackings_for_group
- 10309-10777  handle_recording_finished
- 25530-25535  hilfe_cmd
-  4585-4650   init_db
-  5879-5917   live
-  8785-8815   live_check_worker
-  4091-4138   llm_chat
-  4248-4289   llm_chat_sync
-  4233-4245   llm_list_models
-  5265-5298   log_event
-  2009-2042   log_recording_failure
-  7804-7853   logs_cmd
- 27398-27677  main
-  6641-6664   on_ai_media
-  7930-7934   on_ai_reply
-  8042-8056   on_azrael_mention
-  8088-8118   on_callback
-  9878-9896   on_chat_migration
-  7996-8009   on_link_video
- 18634-18739  oracle_handle
-  7693-7696   pause_tracking
-  5652-5657   profile_keyboard
-  5832-5876   quelle
-  7755-7801   quota
-  9273-9347   reaper_loop
-  5352-5354   record_tiktok_status
-  6680-6710   recstatus
-  4038-4046   redis_get_json
-  4049-4055   redis_set_json
- 25557-25567  report_cmd
- 12046-12048  report_proxy_result
-  2680-2722   resolve_tiktok_live_stream
-  7699-7702   resume_tracking
- 25608-25861  run_bot
- 12634-12728  run_flask
-  4758-4764   save_tiktok_check
-  5054-5073   set_recording_file
-  4856-4860   set_tracking_paused
- 25515-25527  spenden_cmd
-  9902-9913   split_and_send_video
-  5742-5784   start
-  4683-4697   start_recording_attempt
-  6913-6951   stats
-  5521-5574   stop_manual_recording
-  7705-7752   stoprec
-  7052-7060   summary_cmd
-  7856-7927   sysres
-  6254-6398   teststream
-  5786-5827   tiktok
-  7472-7529   topusers
-  5954-6011   track
-  5919-5951   track_exact
-  6036-6103   tracklist
-  5385-5519   trigger_manual_recording
-  4980-5015   try_acquire_recording_lock
- 25484-25512  unpause_cmd
-  6013-6034   untrack
- 25304-25417  update_cmd
+ 27441-27463  _abbruch_datenbank_unlesbar
+  2932-2933   _abo_key
+  2953-2971   _abo_probe_dump
+ 27563-27579  _abschied_wachen
+ 27582-27600  _abschluss
+ 17371-17378  _ad_allowlist
+ 18534-18540  _agent_for
+ 18543-18559  _ai_telemetry
+ 19202-19220  _alert
+ 22776-22826  _alert_monitor_loop
+ 19907-19964  _alte_beilagen_einsammeln
+ 23213-23275  _announce_loop
+  3884-3894   _anthropic_key
+  3897-3899   _anthropic_model
+ 10941-10944  _arg_int
+  2924-2929   _as_dict
+ 27127-27136  _async_exc_handler
+ 19391-19413  _audio_tap_cmd
+ 20476-20535  _audio_tap_melden
+ 19427-19451  _audio_tap_sammler
+ 23548-23597  _aufnahme_an_server
+ 10289-10326  _aufnahme_beim_stopp_sichern
+ 19849-19870  _aufnahme_chat_ausklang
+ 19833-19846  _aufnahme_chat_beginnen
+ 19992-20013  _aufnahme_chat_dienst
+ 20217-20289  _aufnahme_chat_einarbeiten
+ 19828-19830  _aufnahme_chat_modus
+ 20016-20065  _aufnahme_chat_nachtrag
+ 19873-19904  _aufnahme_chat_vormerken
+ 19983-19989  _aufnahme_chat_wecken
+ 26243-26245  _aufnahme_deckel
+ 20068-20094  _aufnahme_fertigmachen
+ 23462-23531  _aufnahme_nach_discord
+ 10329-10347  _aufnahme_platz_frei
+ 10214-10259  _aufnahme_verteilen
+ 27527-27547  _aufnahmen_abschliessen
+ 27466-27524  _aufraeumen
+ 24479-24488  _auszeit_gescheitert
+ 11230-11299  _auth_cookie
+ 11184-11226  _auth_guard
+  2152-2157   _auto_on
+ 21191-21217  _auto_restream_loop
+ 14491-14533  _avatar_frames_laden
+ 24462-24465  _azrael_angesprochen
+ 17421-17434  _azrael_brain_kontext
+ 24601-24621  _azrael_broadcast_reply
+ 24413-24444  _azrael_chat_reply
+ 24385-24410  _azrael_chat_should_reply
+ 24529-24531  _azrael_gate_cfg
+  4430-4446   _azrael_ki
+ 18562-18576  _azrael_live_state
+  4449-4472   _azrael_lokal
+ 24468-24473  _azrael_nur_lesend
+ 22222-22236  _azrael_overlay_state
+ 18618-18626  _azrael_persona_kern
+ 19081-19138  _azrael_proactive_loop
+ 24447-24459  _azrael_quote
+ 18382-18438  _azrael_reaction_to_chats
+ 24534-24541  _azrael_reply_all_chats
+  4475-4490   _azrael_schweigt_melden
+ 24372-24382  _azrael_self_names
+ 24569-24598  _azrael_send_to
+ 14452-14488  _azrael_spricht
+ 14817-14830  _azrael_stimme_stumm
+ 18582-18615  _azrael_system
+ 22910-22913  _backup_active
+ 22991-23004  _backup_loop
+  5689-5712   _betreiber_pruefen
+ 26332-26336  _betrieb
+ 27200-27209  _brain_crowdsec_snap
+ 27368-27371  _brain_db_health
+ 25534-25574  _brain_fragen
+ 22697-22706  _brain_growth_loop
+ 11617-11644  _brain_growth_snapshot
+  2843-2877   _brain_hint_delay
+ 27272-27307  _brain_moderation_snap
+  7009-7037   _brain_notify
+ 27374-27396  _brain_recording_snap
+ 27212-27269  _brain_restream_health
+ 27399-27412  _brain_tiktok_status_snap
+ 12458-12479  _browser_push
+ 14897-14901  _build_restream_cmd
+  5715-5742   _can_stop_tracking
+  2263-2285   _capture_set_cookies
+ 13090-13093  _cfg_get
+ 13096-13098  _cfg_set
+ 21929-21968  _channel_set_all
+ 13533-13536  _chat_connected
+ 13539-13555  _chat_disconnected
+ 19977-19980  _chat_einarbeiten_async
+ 18812-18832  _chat_hype
+  9705-9735   _chat_is_forum
+ 24491-24523  _chat_ki_einstufen
+ 19797-19822  _chat_listener_abbauen
+ 18835-18847  _chat_meme_pruefen
+  9877-9912   _chat_migriert
+  9915-9916   _chat_migriert_async
+ 13569-13571  _chat_sanitize
+ 13518-13530  _chat_stat
+  4302-4314   _check_ai_models_sync
+ 11812-11855  _classify_pool_anonymity
+   929-951    _claude_chat_sync_metered
+ 10986-10992  _client_ip
+ 24014-24028  _clip_chat_ass
+ 23359-23405  _clip_prune
+ 23408-23418  _clip_recfile_for
+ 23925-24002  _clip_schneiden
+ 24031-24037  _clip_should_velocity
+ 23600-23686  _clip_to_discord
+ 20178-20183  _clips_abwarten
+  4084-4093   _close_ai_session
+ 24652-24667  _cohost_broadcast
+ 24637-24638  _cohost_cfg
+ 24694-24706  _cohost_fire_highlight
+ 24641-24649  _cohost_gate
+ 24670-24691  _cohost_highlight
+  7387-7448   _cookie_alarm_loop
+  2353-2354   _cookie_autofetch_info
+  2337-2341   _cookie_autorefresh_info
+ 26797-26819  _cookie_bezug_loop
+ 26822-26847  _cookie_bezug_runde
+  2240-2244   _cookie_header
+ 10995-11000  _cookie_sicher
+  2366-2380   _cookies_selbst_holen
+  4580-4582   _create_index_safe
+  7273-7300   _daily_summary_loop
+  3410-3435   _darf_ytdlp_nachschlagen
+ 12626-12647  _dashboard_adresse
+ 11015-11019  _dashboard_hostnamen
+  1549-1579   _dashboard_trackings_umziehen
+ 24005-24011  _datei_weg
+ 22750-22773  _db_maintenance_loop
+  7223-7270   _db_vacuum_loop
+ 12650-12659  _deck_intern_url
+ 17394-17418  _detect_foreign_ad
+  1830-1841   _diag_path_owner
+ 18902-18947  _director_finalize
+ 20466-20473  _director_for
+ 18851-18899  _director_mark
+ 23838-23841  _disc_state_get
+ 23844-23851  _disc_state_set
+ 23534-23545  _discord_aufnahme_gilden
+ 22678-22687  _discord_bot_starten
+ 22641-22652  _discord_einladung_merken
+ 22690-22694  _discord_invite
+ 22655-22675  _discord_kontext
+ 23799-23835  _discord_live_thread
+ 19141-19153  _discord_notify
+ 22613-22638  _discord_ops_alert
+ 23697-23795  _discord_post_user
+ 23278-23284  _discord_stop
+  7303-7384   _disk_alarm_loop
+ 26668-26719  _disk_autoclean
+ 26983-26996  _disk_guard_loop
+ 14431-14438  _drossel_hoeher
+ 14427-14428  _drossel_stufe
+ 14441-14449  _drossel_zuruecksetzen
+ 12828-12830  _dump_all_threads
+ 26339-26353  _einstellungen_startzeile
+  2412-2493   _ensure_cookie_file_netscape
+  9806-9809   _ensure_notify_topic
+ 11962-11999  _ensure_proxy_ready
+  9745-9768   _ensure_topic
+   772-774    _env_int
+   777-779    _env_int_range
+ 19186-19199  _event_webhook
+ 13316-13329  _evolution_loop
+  6415-6449   _extract_file_payload
+  1531-1546   _fanout_ziele
+ 27603-27668  _fatal_vom_botteil
+ 26248-26263  _fd_grenze_anheben
+  5257-5267   _fehler_text
+ 11711-11729  _fetch_proxy_list
+ 19766-19794  _fetch_tiktok_room_id
+   857-860    _ff_cmd
+ 20191-20214  _ffprobe_masse
+ 14355-14371  _fifo_schreiber_wecken
+ 14143-14148  _find_chromium
+  3805-3807   _find_external_recorder
+  2556-2558   _find_stream_urls
+ 13139-13164  _fire_webhooks
+  8336-8346   _fork_safe
+   962-975    _freeai_chat_sync_metered
+  4072-4081   _get_ai_session
+  8164-8204   _get_live_info
+  3253-3260   _get_resolve_semaphore
+  8877-9312   _handle_single_tracking
+ 26452-26454  _hb
+ 26457-26474  _hb_while
+ 21441-21452  _healthz_fuer_aufrufer
+ 26498-26526  _heap_zurueckgeben
+ 11303-11320  _herkunft_guard
+ 13583-13585  _highlight_cfg
+ 13588-13617  _highlight_observe
+ 12662-12672  _htmlov_basis_url
+ 14215-14223  _htmlov_bild_schreiben
+ 14184-14212  _htmlov_dauerbrowser
+ 14163-14181  _htmlov_screenshot_cmd
+ 14151-14160  _htmlov_url
+ 19453-19463  _httpx_proxy
+ 13172-13184  _in_quiet_hours
+ 27427-27438  _init_db_oder_abbruch
+ 28282-28313  _install_fast_eventloop
+ 10836-10890  _install_fast_json
+ 12833-12849  _install_faulthandler
+ 21237-21246  _intel_ensure_schema
+ 21289-21324  _intel_index_loop
+ 21258-21273  _intel_index_one
+ 21249-21255  _intel_semantic
+  5667-5687   _is_authorized
+  8703-8724   _is_dead
+  2052-2059   _is_process_running
+  7039-7046   _is_quiet_hours
+  1420-1429   _is_upload_window
+  5089-5104   _iso
+ 11003-11012  _ist_lokal
+ 10925-10938  _json_error_handler
+  4146-4165   _ki_nach_deckwahl
+  4223-4232   _ki_rueckfall_melden
+  8578-8585   _kick_cluster_gefunden
+  8513-8575   _kick_cluster_weiter
+  7088-7130   _kick_follower_count
+  7072-7075   _kick_slug
+  8483-8510   _kick_ws_pause
+ 27415-27424  _kickmod_boot
+ 26763-26766  _lagebild_discord_aufnahme
+ 26776-26780  _lagebild_kick_chat
+ 26769-26773  _lagebild_overlay
+ 26783-26785  _lagebild_spendenziel
+ 26750-26760  _lagebild_upload
+ 13201-13203  _latest_popularity
+  1986-1995   _laufstand
+ 26938-26980  _laufstand_loop
+ 26376-26414  _leistung_erheben
+  8053-8080   _link_video_senden
+  8864-8875   _live_check_frist_melden
+  2987-3000   _live_ohne_stream
+ 20874-20923  _live_react_loop
+ 20538-20860  _live_react_worker
+  3653-3767   _live_status_aufloesen
+ 18441-18452  _live_transcript_push
+ 20862-20872  _live_users
+ 19008-19078  _living_title_loop
+ 22916-22988  _local_backup_scan
+  5023-5052   _lock_update
+ 10907-10921  _log_5xx
+ 26417-26449  _log_schleuse_pruefen
+   847-854    _log_sicher
+ 14909-14921  _looks_like_codec_err
+ 14904-14906  _looks_like_source_expired
+  8422-8431   _loop_erholt
+  8388-8419   _loop_fehler
+ 12852-12861  _loop_heartbeat
+ 26154-26187  _loop_lag_monitor
+ 26201-26221  _loop_stockung_melden
+ 26224-26234  _loop_takt_starten
+ 12864-12937  _loop_watchdog_thread
+ 18318-18335  _loyalty_add
+ 18309-18315  _loyalty_get
+ 18338-18346  _loyalty_top
+  5368-5387   _manual_status
+  8726-8727   _mark_dead
+ 12182-12198  _marketing_loop
+ 24548-24566  _maybe_handle_command
+ 27082-27106  _maybe_hype_clip
+ 23328-23356  _meme_klassifizieren
+ 20097-20099  _meme_reel_an
+ 20102-20175  _meme_zusammenschnitt
+  4567-4572   _migrate_columns
+ 24836-24847  _mod_is_exempt
+ 24850-24855  _mod_warn_first
+ 24858-24861  _mod_warn_text
+ 13358-13377  _modlog
+ 13341-13355  _modlog_schreiben
+  1113-1115   _multistream_targets
+  3438-3474   _nachschlag_ytdlp
+  8349-8350   _nc_create_subprocess_exec
+  8353-8354   _nc_create_subprocess_shell
+ 12296-12313  _news_loop
+ 13400-13402  _normalize_ingest
+  2774-2791   _note_check_duration
+  9800-9803   _notify_topic_name
+  4168-4173   _nur_free
+  4176-4180   _nur_free_sync
+  4183-4220   _nur_lokal_sync
+  2978-2984   _offline_ergebnis
+  3477-3500   _ohne_url_melden
+ 18467-18475  _oracle_memories
+ 18762-18796  _oracle_memorize
+ 18478-18491  _oracle_persona
+ 18460-18464  _oracle_recent_text
+ 13806-13807  _ov_atomic_write
+ 13797-13799  _ov_bar
+ 17299-17311  _ov_clip_text
+ 13802-13803  _ov_oneline
+ 13896-13957  _overlay_kanalweit
+ 22271-22329  _overlay_push
+ 14097-14140  _overlay_render_size
+ 13960-13987  _overlay_sendebild_schreiben
+ 13469-13473  _overlay_session_reset
+ 22238-22240  _overlay_src_ok
+ 13816-13828  _overlay_takt
+ 17381-17391  _own_invites
+ 14092-14094  _parse_size
+ 14882-14891  _pause_avatar_feeder
+  7698-7731   _pause_resume_cmd
+  2291-2335   _persist_refreshed_cookies
+  2194-2226   _pick_checked_pull_proxy
+ 11069-11084  _pin_auth_value
+ 11173-11174  _pin_clear_fail
+ 11137-11140  _pin_global_gesperrt
+ 11090-11101  _pin_hmac_schluessel
+ 11143-11150  _pin_locked
+ 11153-11170  _pin_note_fail
+ 11104-11125  _pin_ok
+ 22066-22091  _piper_pick_model
+ 22151-22216  _piper_say
+ 13101-13136  _post_json_threaded
+ 14071-14089  _probe_video_size
+  2080-2097   _proc_is_recorder
+ 11931-11959  _proxy_pool_refresh_loop
+  2160-2191   _proxy_report_recording
+  9451-9535   _pruef_runde
+  9410-9448   _pruefstand_melden
+ 26283-26294  _pruefung_verworfen
+ 12818-12820  _prune_stall_dumps
+  2357-2363   _pull_proxy_still
+ 19157-19183  _push_notify
+ 11367-11369  _pwa_dir
+ 11780-11797  _quick_validate_proxy
+ 13167-13169  _quiet_hours_config
+ 11332-11365  _rate_guard
+  3003-3031   _raumsperre_fragen
+ 18279-18285  _react_warn
+  8251-8290   _reap_proc
+ 11022-11038  _rebinding_melden
+ 10144-10211  _rec_auto_abschalten
+ 10091-10141  _rec_frueh_getrennt
+  9956-10036  _rec_kategorie_melden
+ 10039-10088  _rec_totstreak_fortschreiben
+  2814-2836   _record_check_outcome
+   842-844    _redact_stream_urls
+ 11858-11928  _refresh_proxy_pool
+  2591-2682   _resolve_via_html
+  3034-3230   _resolve_via_webcast_api_v2
+  3298-3386   _resolve_via_ytdlp
+ 24071-24200  _resolve_youtube_ingest
+  2567-2588   _resolver_stumm
+ 13452-13463  _restream_active_sources
+ 14536-14681  _restream_avatar_feeder_start
+ 14684-14694  _restream_avatar_feeder_stop
+ 20292-20430  _restream_chat_guardian
+ 13620-13705  _restream_chat_push
+ 13782-13792  _restream_chat_push_async
+ 14374-14391  _restream_chatbild_start
+ 27310-27365  _restream_durchreicher
+ 14864-14879  _restream_fueller_cmd
+ 14226-14352  _restream_html_overlay_start
+ 14394-14414  _restream_html_overlay_stop
+ 21175-21188  _restream_liste_abgleichen
+ 13411-13434  _restream_overlay_files
+ 20926-20958  _restream_platform_state
+ 21134-21169  _restream_resume_after_restart
+ 13736-13753  _restream_soll_schreiben
+ 13756-13779  _restream_status_schreiben
+ 14742-14814  _restream_tts_enqueue_wav
+ 14033-14065  _restream_tts_feeder
+ 14030-14031  _restream_tts_fifo_path
+ 14697-14724  _restream_tts_start
+ 14726-14740  _restream_tts_stop
+ 20964-21131  _restream_verify_loop
+ 22881-22893  _retention_loop
+ 22875-22878  _retention_scan
+  2935-2937   _room_is_abo
+  6452-6607   _run_ai_call
+ 12960-12973  _run_async_from_flask
+ 28271-28279  _run_selfcheck_and_exit
+ 22896-22907  _s3_client
+  8753-8823   _safe_send
+  5331-5347   _sample_net_throughput
+ 28251-28268  _sc_bericht
+ 28192-28248  _sc_dienste
+ 28099-28189  _sc_ki_und_stimme
+ 28050-28096  _sc_umgebung
+  2880-2910   _schedule_next_check
+ 22829-22872  _scheduler_loop
+  4575-4577   _schema_pk
+ 12976-12981  _scraper_session
+ 24864-24903  _screen_full
+ 12358-12395  _sec_headers
+  2551-2553   _select_stream_from_data_section
+ 27960-28047  _selfcheck
+  9812-9846   _send_live_notice
+  1443-1447   _should_defer_upload
+ 23421-23459  _shrink_for_discord
+ 11372-11405  _sicheres_ziel
+ 22709-22747  _sicherheits_erinnerung_loop
+ 27003-27020  _sign_health_check
+ 27023-27042  _sign_health_loop
+  5107-5137   _sitzung_bestimmen
+ 21424-21434  _sparen_lage
+  8366-8377   _spawn
+ 28704-28734  _spawn_from_flask
+ 26297-26303  _speicher_maps
+ 26306-26321  _speicher_pflegen
+ 19465-19763  _start_chat_listener
+ 26266-26280  _start_gesperrt
+ 12940-12957  _start_loop_watchdog
+ 12244-12293  _stats_loop
+ 12223-12226  _stats_output_path
+ 12229-12241  _stats_write
+ 22103-22117  _stimme_saubern
+ 22124-22148  _stimme_schon_gesagt
+  9391-9407   _storage_cleanup_loop
+ 27062-27069  _story_for
+  3829-3835   _stream_url_expiry
+  3837-3842   _stream_url_ttl
+ 17344-17351  _streamer_persona_get
+ 23013-23171  _system_backup
+ 23180-23210  _system_backup_loop
+ 12778-12796  _task_auf_bot_schleife
+ 25811-25827  _telegram_befehlsmenue
+  8434-8480   _telegram_polling_fehler
+ 25843-25878  _telegram_starten
+  1501-1528   _telegram_ziele
+ 11732-11771  _test_proxy
+ 12154-12170  _testpush_resolve_live
+ 20186-20188  _text_schreiben
+  8020-8028   _tg_botname
+  7978-8017   _tg_ki_dialog
+  9864-9874   _tg_migriert_laden
+  9860-9861   _tg_migriert_pfad
+  8729-8750   _tg_sprache_setzen
+  9674-9684   _tg_topics_load_into_mem
+  9671-9672   _tg_topics_path
+  9686-9693   _tg_topics_save
+ 18953-18981  _titel_setzen
+ 18984-19005  _titel_verteilen
+ 11041-11051  _token_ok
+  9771-9787   _topic_anlegen
+  9696-9703   _topic_forget
+ 13187-13198  _tracking_max_duration
+  4837-4851   _tracking_remove_cleanup
+  4868-4880   _tracking_resume_cleanup
+  1888-1911   _try_attach_file_handler
+ 22093-22101  _tts_cleanup
+ 26722-26742  _tunnel_lage
+ 26883-26935  _tunnel_wacht_loop
+ 21592-21645  _twitch_channel_status
+ 24906-25067  _twitch_chat_loop
+ 23857-23870  _twitch_clip_versuchen
+ 24717-24823  _twitch_eventsub_loop
+  1632-1652   _upload_queue_abarbeiten
+  1479-1499   _upload_queue_add
+  1597-1605   _upload_queue_count
+  1655-1699   _upload_queue_eintrag
+  1449-1453   _upload_queue_load
+  1702-1735   _upload_queue_nachher
+  1439-1441   _upload_queue_path
+  1582-1586   _upload_queue_remove
+  1473-1477   _upload_queue_save
+  1456-1471   _upload_queue_schreibbar
+  1589-1595   _upload_queue_update
+ 10262-10286  _upload_rest_sichern
+  1607-1629   _upload_window_loop
+  8224-8231   _uptime_s
+ 13388-13397  _url_host
+  3503-3601   _url_nachschlag
+   922-926    _usage_record_claude
+ 27175-27197  _v37_pause_source
+ 27139-27149  _v37_restream_restart
+ 27152-27172  _v37_unpause_source
+  8652-8696   _verbindung_verloren
+  7168-7212   _viewer_sample_loop
+ 11177-11180  _wants_html
+  8234-8248   _warn_empty_env
+ 26529-26654  _watchdog_loop
+ 24344-24352  _wchat_thank_ok
+ 26850-26880  _werkzeug_wacht_loop
+ 19225-19263  _whisper_get_model
+  8325-8333   _whisper_native_section
+ 18266-18272  _whisper_pool
+ 19357-19389  _whisper_segments
+ 19265-19281  _whisper_stumm
+ 19284-19354  _whisper_transcribe
+ 13869-13893  _write_restream_overlay
+ 13831-13866  _write_restream_overlay_async
+ 25179-25238  _youtube_api_chat_loop
+ 21648-21751  _youtube_api_status
+ 21754-21821  _youtube_channel_status
+ 25241-25414  _youtube_chat_loop
+ 23873-23898  _youtube_clip_versuchen
+ 24206-24219  _youtube_restream_autoconfig
+ 24222-24246  _youtube_restream_autoconfig_inner
+ 24313-24341  _youtube_send
+ 21885-21926  _youtube_set_channel
+ 24249-24283  _yt_access_token
+ 25114-25173  _yt_api_nachricht
+ 25093-25111  _yt_bezahlt
+ 24286-24301  _yt_live_chat_id
+ 24309-24310  _yt_sendrate_cfg
+ 25070-25090  _yt_timeout
+  3277-3278   _ytdlp_detect_available
+  3293-3295   _ytdlp_einzeln
+  3280-3291   _ytdlp_note_result
+ 12823-12825  _zombie_child_count
+  7133-7165   _zuschauer_holen
+ 26356-26373  _zustand_kennzahlen
+  8100-8124   about
+  4756-4760   add_ai_log_entry
+  5145-5239   add_recording
+  4812-4829   add_tracking
+  6610-6643   ai
+  4323-4422   ai_chat
+  4522-4532   ai_history_append
+  4534-4539   ai_history_clear
+  4511-4520   ai_history_load
+  4496-4509   ai_rate_limit_check
+  6672-6680   aireset
+ 18629-18648  azrael_chat
+ 25419-25522  brain_cmd
+  3845-3850   build_recording_cmd
+  4832-4835   bulk_add_trackings
+  7451-7510   bulkadd
+  9538-9654   check_all_trackings
+  4883-4895   claim_live_transition
+ 17437-18198  class KickModerator
+ 14924-17187  class RestreamManager
+  5055-5056   class _AufnahmeLockVerloren
+  8588-8649   class _KickClusterSuche
+ 12042-12084  classify_proxy_anonymity
+  6718-6915   cleanup
+  5608-5614   cleanup_old_recordings
+  5080-5087   clear_recording
+ 23901-23922  clip_moment
+  7573-7649   cookies_cmd
+  7652-7695   cookies_datei_cmd
+  4803-4809   count_trackings_for_chat
+  4743-4754   decide_preferred_recorder
+  6110-6257   diag
+ 25693-25754  einnahmen_cmd
+  4704-4720   finish_recording_attempt
+  4856-4858   get_all_active_trackings
+  5241-5244   get_all_recordings
+  4682-4685   get_archive_entry
+  2397-2402   get_cookie_health
+  5311-5317   get_event_log
+  4727-4741   get_last_recording_attempt
+  3604-3646   get_live_status
+  5322-5325   get_priority_poll_interval
+  4722-4725   get_recent_recording_attempts
+  5246-5249   get_recording_by_id
+  4012-4041   get_redis
+  5602-5606   get_storage_stats
+  5361-5363   get_tiktok_status_distribution
+  4897-4906   get_tracking_state
+  4853-4854   get_trackings_for_group
+ 10350-10818  handle_recording_finished
+ 25803-25808  hilfe_cmd
+  4590-4655   init_db
+  5884-5922   live
+  8826-8856   live_check_worker
+  4096-4143   llm_chat
+  4253-4294   llm_chat_sync
+  4238-4250   llm_list_models
+  5270-5303   log_event
+  2014-2047   log_recording_failure
+  7845-7894   logs_cmd
+ 27671-27950  main
+  6646-6669   on_ai_media
+  7971-7975   on_ai_reply
+  8083-8097   on_azrael_mention
+  8129-8159   on_callback
+  9919-9937   on_chat_migration
+  8037-8050   on_link_video
+ 18654-18759  oracle_handle
+  7734-7737   pause_tracking
+  5657-5662   profile_keyboard
+  5837-5881   quelle
+  7796-7842   quota
+  9314-9388   reaper_loop
+  5357-5359   record_tiktok_status
+  6685-6715   recstatus
+  4043-4051   redis_get_json
+  4054-4060   redis_set_json
+ 25830-25840  report_cmd
+ 12087-12089  report_proxy_result
+  2685-2727   resolve_tiktok_live_stream
+  7740-7743   resume_tracking
+ 25881-26134  run_bot
+ 12675-12769  run_flask
+  4763-4769   save_tiktok_check
+  5059-5078   set_recording_file
+  4861-4865   set_tracking_paused
+ 25788-25800  spenden_cmd
+  9943-9954   split_and_send_video
+  5747-5789   start
+  4688-4702   start_recording_attempt
+  6918-6956   stats
+  5526-5579   stop_manual_recording
+  7746-7793   stoprec
+  7057-7065   summary_cmd
+  7897-7968   sysres
+  6259-6403   teststream
+  5791-5832   tiktok
+  7513-7570   topusers
+  5959-6016   track
+  5924-5956   track_exact
+  6041-6108   tracklist
+  5390-5524   trigger_manual_recording
+  4985-5020   try_acquire_recording_lock
+ 25757-25785  unpause_cmd
+  6018-6039   untrack
+ 25577-25690  update_cmd
 ```
 
 ## nc/ — öffentliche Symbole
@@ -1196,6 +1208,7 @@ abo.py                 room_is_abo
 abwehrlage.py          auswerten, configure, crowdsec_status, crowdsec_via_lapi, cscli_bin, cscli_path, darf_journal_lesen, ssh_angriffe, sudo_hinweis
 admod.py               build_allowlist
 aidb.py                add_log_entry, conv_messages
+antwortquote.py        befund, kurz, lage, leeren, zaehlen
 archive.py             add_archive_entry, andere_kopien, class BestandUnbekannt, compute_recording_fingerprint, configure, delete_archive_entry, dublette_loeschen, evaluate_archive_rule, finde_ohne_eintrag, get_archive_entries_paged, get_archive_entry, hat_quelle, run_archive_file_check, uebernehmen, unter_wurzel
 archivename.py         open_unique
 archiverules.py        add_archive_rule, delete_archive_rule, list_archive_rules, run_archive_rules
@@ -1295,6 +1308,7 @@ kindprozess.py         alle_beenden, ausfuehren, beenden, lage, zuruecksetzen
 kiwahl.py              azrael_lage, azrael_wahl, backend, beschriftung, brain_kette, deck_lage, deck_setzen, deck_wahl, deckel_befund, etikett, gesamtzeit, herkunft, herkunft_loeschen, herkunft_setzen, herkunft_von, llm_zeiten, lokal_installiert, lokal_stand, lokal_zuerst, lokales_modell, normal, provider, vorrang, wartezeit, weg_zaehlen, zeitlimit
 lagebild.py            bauen, dienst_quelle, dienste, dienste_lesen, restream_lage
 lastvorsorge.py        freie_kerne, jung, startstufe
+lastzuordnung.py       befund, leeren, messen, rolle, schnappschuss, verbrauch, zuletzt, zusatz
 laufstand.py           befehl, veraltet, vergleich
 ledger.py              add_entry, class LedgerError, crosscheck, ensure_schema, entries, export_csv, summary, verify_chain
 leitstand.py           bauen, drohnen, ereignis, ereignisse, kette, tafeln
@@ -1330,6 +1344,7 @@ persona.py             —
 piper_voices.py        available, bin_pfad, configure, data_dir, list_voices, resolve, resolve_model_path, roots, voice_dirs, voice_roots
 piperarbeiter.py       main
 piperdienst.py         an, beenden, lage, sprechen
+plattformlage.py       abhilfe, befunde, erfolg, fehler, leeren
 preflight.py           configure
 procdiag.py            dump_all_threads, prune_stall_dumps, zombie_child_count
 profildetail.py        datum, felder, kennzahlen, kontotyp, verlauf
@@ -1394,6 +1409,7 @@ tgantwort.py           angesprochen, echte_antwort, entscheiden, frage_ohne_name
 tgmarkdown.py          html_zu_md, teilen
 tiktokcheck.py         account_exists, configure
 tiktokheaders.py       configure
+titelplan.py           abstand, class Plan, gewaehlt, wiederholen
 tonspur.py             class Fehlschlag, garantie, garantie_cmd, hat_ton, hat_tonspur, ist_tonlos_fehler, nachruest_cmd, pruef_cmd, pruefen, sichern, stille_eingabe
 trackingdb.py          add_tracking_tag, bulk_add_trackings, ci_key, claim_transition, configure, empfaenger, get_all_active_trackings, get_all_tags_with_counts, get_priority_poll_interval, get_state, get_tags_for_tracking, get_tracking_priority, get_trackings_for_group, remove_tracking, remove_tracking_tag, resolve_tracked_user, set_tracking_paused, set_tracking_priority
 tunnelwacht.py         lage, meldung, probe, probe_cmd
@@ -1413,13 +1429,14 @@ ytdlpdienst.py         alle_beenden, anzahl, ausfuehren, laeufe_max, lage
 ytdlpurl.py            nur_frische, urls_aus_json
 ytoauth.py             access_token, authorize_url, configure, exchange_code, forget, invalidate_access, revoke, set_channel, status, upload_clip
 zeitglaetter.py        ausdruck, bsf_args, filter_text, verfuegbar
+zuschauer.py           jetzt_je, leeren, merken, summe, takt_s, verlauf
 ```
 
 ## brain/ — öffentliche Symbole
 
 ```
 __init__.py            class Brain, get_brain
-agents.py              class Agent, class AgentManager, class AnalyticsAgent, class DatabaseAgent, class DiskAgent, class GrafanaAgent, class HealthAgent, class LearningAgent, class PrometheusAgent, class ProxyHealthAgent, class RecordingAgent, class RecoveryAgent, class RestreamSentinelAgent, class ScoutAgent, class SentinelAgent, class SwapAgent, class ToxicityAgent, class UptimeAgent
+agents.py              class Agent, class AgentManager, class AnalyticsAgent, class AntwortAgent, class DatabaseAgent, class DiskAgent, class GrafanaAgent, class HealthAgent, class LastAgent, class LearningAgent, class PlattformAgent, class PrometheusAgent, class ProxyHealthAgent, class RecordingAgent, class RecoveryAgent, class RestreamSentinelAgent, class ScoutAgent, class SentinelAgent, class SwapAgent, class ToxicityAgent, class UptimeAgent
 knowledge.py           class KnowledgeGraph
 llm.py                 class BudgetExhausted, class LLMRuntime, ohne_denkblock
 memory.py              class Memory
