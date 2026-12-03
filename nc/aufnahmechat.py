@@ -273,17 +273,68 @@ def clips_offen(video_pfad) -> int:
     return OFFEN.get(video_pfad, 0)
 
 
-def clip_merken(video_pfad, clip_pfad, grund="") -> None:
+# v5.13.1 (Review #236): wann eine Aufnahme zuletzt einen Clip vorgemerkt
+# hat. Vorgemerkte Clips schuetzt geschuetzt() vor der Retention — aber nur,
+# solange ein Zusammenschnitt noch kommen kann. Endet eine Aufnahme, ohne dass
+# jemand ihre Clips nimmt (Recorder-Fehler vor dem Fertigmachen), stuende der
+# Schutz sonst, bis die Sitzung aus CLIPS faellt, und die Clip-Retention
+# griffe bei bis zu 64 x 40 Clips nicht.
+ZULETZT = {}                          # video_pfad -> monotonic des letzten Clips
+SCHUTZ_MAX_S = 12 * 3600.0
+
+
+def clip_merken(video_pfad, clip_pfad, grund="", jetzt=None) -> None:
     liste = CLIPS.setdefault(video_pfad, [])
     if len(liste) < MAX_CLIPS:
         liste.append((clip_pfad, grund or ""))
+    ZULETZT[video_pfad] = time.monotonic() if jetzt is None else jetzt
     while len(CLIPS) > MAX_SITZUNGEN:
-        CLIPS.popitem(last=False)
+        ZULETZT.pop(CLIPS.popitem(last=False)[0], None)
 
 
 def clips_nehmen(video_pfad) -> list:
-    """Die Clips einer fertigen Aufnahme, in Entstehungsreihenfolge."""
+    """Die Clips einer fertigen Aufnahme, in Entstehungsreihenfolge. Danach
+    schuetzt sie nichts mehr — ausser ein Zusammenschnitt haelt sie."""
+    ZULETZT.pop(video_pfad, None)
     return list(CLIPS.pop(video_pfad, []))
+
+
+# v5.13.1: Clips, die ein Zusammenschnitt gerade verarbeitet. Am 02./03.12.
+# scheiterte er zweimal an „Impossible to open '…/clips/clip_….mp4'": die
+# Liste stand fest, dann wartete der Zusammenschnitt in der Encode-
+# Warteschlange (bis zu 40 min), und die Clip-Retention (hoechstens 50 Clips,
+# im Log alle paar Minuten „1 alte Clips geloescht") nahm sich die aeltesten
+# — genau die dieser Aufnahme.
+IN_ARBEIT = collections.Counter()    # abspath -> Zahl der Zusammenschnitte
+
+
+def halten(pfade) -> None:
+    import os
+    for p in pfade:
+        IN_ARBEIT[os.path.abspath(p)] += 1
+
+
+def freigeben(pfade) -> None:
+    import os
+    for p in pfade:
+        k = os.path.abspath(p)
+        IN_ARBEIT[k] -= 1
+        if IN_ARBEIT[k] <= 0:
+            del IN_ARBEIT[k]
+
+
+def geschuetzt(jetzt=None) -> set:
+    """Clips, die die Retention nicht loeschen darf: vorgemerkt fuer den
+    Zusammenschnitt einer Aufnahme ODER gerade darin. -> abspath-Menge.
+
+    Vorgemerkt zaehlt nur, solange die Aufnahme in den letzten SCHUTZ_MAX_S
+    einen Clip gemerkt hat — eine, deren Ende nie ankam, gibt ihre Clips
+    danach frei. Was ein Zusammenschnitt haelt, bleibt immer geschuetzt."""
+    import os
+    jetzt = time.monotonic() if jetzt is None else jetzt
+    vorgemerkt = {os.path.abspath(c) for v, liste in list(CLIPS.items())
+                  if jetzt - ZULETZT.get(v, jetzt) < SCHUTZ_MAX_S for c, _g in liste}
+    return vorgemerkt | set(IN_ARBEIT)
 
 
 def concat_liste(pfade) -> str:

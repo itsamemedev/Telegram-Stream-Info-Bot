@@ -441,3 +441,25 @@ def deck_lage() -> dict:
             "lokal_modell": lokales_modell() if oben else None,
             "zaehler": dict(HERKUNFT_ZAEHLER)}
 
+
+
+def deckel_befund(st):
+    """v5.13.1: hat ein Stundendeckel AZRAEL-Antworten abgelehnt? -> None oder
+    (schwere, bereich, befund, abhilfe) fuer den Selbsttest.
+
+    Am 03.12. stand beim Betreiber BRAIN_LLM_MAX_CALLS_H=30 — ein Wert aus der
+    Zeit vor v5.9-W202, als der Deckel noch die Vorgabe war. Die Live-Kommentare
+    brauchten ihn auf, und AZRAEL antwortete im Chat niemandem mehr; der
+    Selbsttest sagte dazu nichts. Ein Deckel, der nichts ablehnt, ist kein
+    Befund — nur abgelehnte Antworten sind einer."""
+    st = st or {}
+    b = st.get("budget") or {}
+    abgelehnt = int(st.get("budget_denied") or 0) + int(st.get("reserve_denied") or 0)
+    befund = None
+    if b.get("max_h") and abgelehnt:
+        befund = ("gelb", "KI",
+                  "Stundendeckel BRAIN_LLM_MAX_CALLS_H=%s hat %d AZRAEL-Antworten abgelehnt "
+                  "(diese Stunde %s verbraucht)" % (b["max_h"], abgelehnt, b.get("used_h", "?")),
+                  "BRAIN_LLM_MAX_CALLS_H=0 setzen (Vorgabe seit v5.9: kein Deckel, die "
+                  "Inferenz-Plaetze bremsen) oder den Wert heben")
+    return befund

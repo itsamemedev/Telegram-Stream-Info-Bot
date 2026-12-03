@@ -269,7 +269,8 @@ class LLMRuntime:
         kette = self._chain()
         if backends is not None:
             kette = [x for x in kette if x in backends]
-        budget_grund = self._deckel_grund(rang) if "llamacpp" in kette else None
+        budget_grund = (self._deckel_grund(rang, ausdruecklich=vorrang is not None)
+                        if "llamacpp" in kette else None)
         if budget_grund:
             kette = [x for x in kette if x != "llamacpp"]
             if not kette:
@@ -326,13 +327,25 @@ class LLMRuntime:
         return {"ok": False, "error": " — ".join(gruende) or "kein Backend konfiguriert",
                 "backend": None, "ms": round((time.time() - t0) * 1000, 1)}
 
-    def _deckel_grund(self, rang: int):
+    def _deckel_grund(self, rang: int, ausdruecklich: bool = True):
         """Warum lokal NICHT gefragt wird (Stundendeckel oder Reserve) — None,
-        wenn es gefragt werden darf. Ohne Deckel (Vorgabe seit W202) immer None."""
+        wenn es gefragt werden darf. Ohne Deckel (Vorgabe seit W202) immer None.
+
+        v5.13.1: die Reserve gilt auch fuer ``reaktion``. Die Live-Kommentare
+        zum TikTok-Transkript laufen von selbst — am 03.12. rund 140 je Stunde
+        gegen einen Deckel von 30 — und verbrauchten den Deckel bis auf null;
+        wer AZRAEL danach im Chat ansprach, bekam „Stundenbudget verbraucht".
+        Nur ein ``gespraech`` darf die Reserve anbrechen.
+
+        `ausdruecklich`: nur wer einen Vorrang NENNT, ist gemeint. Ohne Angabe
+        (Router, Agenten, Tier 4) gilt wie vorher nur der Deckel selbst — der
+        Rang „reaktion" ist dort bloss die Warteschlangen-Vorgabe, keine
+        Aussage, dass hier eine Live-Reaktion fragt."""
         b = self.budget()
-        nebenbei = rang == RANG["nebenbei"]
+        automatisch = (rang == RANG["nebenbei"]
+                       or (ausdruecklich and rang >= RANG["reaktion"]))
         if not b["max_h"] or not (b["remaining"] <= 0
-                                  or (nebenbei and b["remaining"] <= _reserve())):
+                                  or (automatisch and b["remaining"] <= _reserve())):
             return None
         with self._stats_lock:
             self._stats["reserve_denied" if b["remaining"] > 0

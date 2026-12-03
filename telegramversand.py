@@ -430,7 +430,15 @@ def _teile_freigeben(filepath):
         return
     if aufgabe.cancelled() or aufgabe.exception() is not None:
         return                          # ebenfalls dort schon geraeumt
-    _nc_videoteil.teile_entfernen(aufgabe.result().get("praefix") or f"{filepath}_part")
+    praefix = aufgabe.result().get("praefix") or f"{filepath}_part"
+    # v5.13.1: im Thread. Synchron hielt das Loeschen von 86 Teilen auf voller
+    # Platte den Event-Loop 5 s an (Log 02.12. 23:05). Abgegeben statt
+    # abgewartet: wir stehen im finally des Versands, und ein await hier
+    # wuerde bei einem Abbruch mittendrin selbst abgebrochen.
+    try:
+        asyncio.get_running_loop().run_in_executor(None, _nc_videoteil.teile_entfernen, praefix)
+    except RuntimeError:
+        _nc_videoteil.teile_entfernen(praefix)      # kein laufender Loop (Abbau)
 
 
 def teil_pause_s(env=None) -> float:

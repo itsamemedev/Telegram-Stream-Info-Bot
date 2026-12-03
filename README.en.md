@@ -121,7 +121,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 slash commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>live detection + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolith · 28,367 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
+    BOT["bot.py<br/>monolith · 28,514 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
     BOT -->|configure| NC["nc/ — 185 domain modules<br/>39 blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — own brain.db<br/>rules · memory · knowledge graph<br/>16 watchdog agents"]:::brain
@@ -554,8 +554,8 @@ python3 -m pytest -k w145          # one wave on its own
 python3 tools/ncpatch.py find "donations"      # where is something in bot.py?
 ```
 
-`bot.py` has 28,367 lines and is never read in full — the navigation map
-`.claude/INDEX.md` knows 395 routes and 675 functions with line numbers. Before
+`bot.py` has 28,514 lines and is never read in full — the navigation map
+`.claude/INDEX.md` knows 395 routes and 678 functions with line numbers. Before
 every pull request the full verification chain from
 **[`docs/en/CONTRIBUTING.md`](docs/en/CONTRIBUTING.md)** runs: lint, templates,
 documentation figures, locks against silent failure paths and giant functions,
@@ -574,6 +574,11 @@ deploy/      Prometheus, Grafana, alert rules      docs/      guides, changelog
 ---
 
 ## 🆕 New in v5.13
+
+**“Sign of Life” (5.13.1)** — AZRAEL moves during the break and speaks when
+he answers; viewer questions on Kick, Twitch and YouTube take priority over the
+automatic live comments again. The self-test only reports what is stuck right
+now, and a model refusal never becomes the channel title again.
 
 **“Night Watch” (5.13.0)** — the restream can go live around the clock
 (`RESTREAM_DAUERSENDUNG=1`): when none of the tracked users is live, it sends a
@@ -854,7 +859,7 @@ Every wave on its own: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Current version | **5.13.0** — “Night Watch” (2026.11) |
+| Current version | **5.13.1** — “Sign of Life” (2026.11) |
 | Flask routes | 395 (34 in `bot.py` · 361 in `nc/routes/`) |
 | Discord slash commands | 67 |
 | Domain modules | 185 in `nc/` (+39 in `nc/routes/`, +3 in `nc/intel/`), 10 in `brain/` |

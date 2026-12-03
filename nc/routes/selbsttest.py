@@ -27,8 +27,10 @@ from flask import Blueprint, jsonify
 
 from nc import ctx as _ctx
 from nc import fehlertext as _nc_fehlertext
+from nc import kiwahl as _nc_kiwahl
 from nc import restream_targets as _nc_rst
 from nc import restreamstate as _nc_rsstate
+from nc import schleifenlage as _nc_schleifenlage
 from nc.routes import abwehr as _nc_routes_abwehr
 
 bp = Blueprint("selbsttest", __name__)
@@ -99,12 +101,32 @@ def api_selftest():
         # Das Wertvollste hier: _LOOP_FEHLER weiss, WELCHE Schleife klemmt.
         # Faellt _backup_loop aus, laufen Backups nicht — das sah man bisher
         # nirgends, weil die Schleifen auf log.debug abfingen.
-        for name, st in sorted(c["_LOOP_FEHLER"].items()):
-            alter = time.monotonic() - st[0]
-            _st_befund(b, "rot", "Schleife",
-                       f"{name} ist gestoert (letzte Meldung vor {int(alter)}s, "
-                       f"{st[1]} weitere unterdrueckt)",
-                       f"journalctl -u tiktok-bot | grep 'Schleife {name}'")
+        # v5.13.1: nach dem LETZTEN Fehler, nicht nach dem Eintrag — ein
+        # Timeout vor 18 Stunden hielt das Urteil sonst dauerhaft auf
+        # „kaputt" (nc/schleifenlage.py).
+        gestoert = []
+        for name, st in sorted(list(c["_LOOP_FEHLER"].items())):
+            schwere, alter, anzahl = _nc_schleifenlage.lage(st, time.monotonic())
+            if schwere == "rot":
+                gestoert.append(name)
+                _st_befund(b, "rot", "Schleife",
+                           f"{name} ist gestoert (letzter Fehler vor {int(alter)}s, "
+                           f"{anzahl} insgesamt)",
+                           f"journalctl -u tiktok-bot | grep 'Schleife {name}'")
+            elif schwere == "gelb":
+                _st_befund(b, "gelb", "Schleife",
+                           f"{name} war gestoert (letzter Fehler vor {alter / 3600:.1f} h, "
+                           f"{anzahl} insgesamt) — seither ruhig",
+                           f"journalctl -u tiktok-bot | grep 'Schleife {name}'")
+
+        # ── v5.13.1: lokale KI — lehnt ein Stundendeckel Antworten ab? ──
+        try:
+            from brain import get_brain
+            _kb = _nc_kiwahl.deckel_befund(get_brain().llm.stats())
+            if _kb:
+                _st_befund(b, *_kb)
+        except Exception as e:
+            _c().log.info("api_selftest: KI-Deckel nicht pruefbar (%s)", e)
 
         # ── Restream: sendet ueberhaupt etwas? ──────────────────────────
         _m = _mgr()
@@ -314,7 +336,7 @@ def api_selftest():
                             "broadcast": c["_YT_INGEST_CACHE"].get("broadcast", ""),
                             "grund": yt_grund},
                 "db_backend": c["DB_BACKEND"],
-                "schleifen_gestoert": sorted(c["_LOOP_FEHLER"].keys()),
+                "schleifen_gestoert": gestoert,
             })
     except Exception as e:
         log.error("api_selftest: %s", e, exc_info=True)

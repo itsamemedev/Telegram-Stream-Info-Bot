@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.13.0"
-CODENAME = "Nachtwache"
+VERSION = "5.13.1"
+CODENAME = "Lebenszeichen"
 RELEASE = "2026.11"
 
 
@@ -23,6 +23,22 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.13.1",
+        "date": "2026-12",
+        "title": "Lebenszeichen",
+        # Patch-Fassung: die Fehler aus den Logs vom 02./03.12. und der
+        # Selbsttest, der 18 Stunden auf „kaputt" stand.
+        "highlights": [
+            "AZRAEL bewegt sich in der Pause: der Fueller zeichnet die bewegte Figur (Ruhe, Sprechen, AFK) selbst — vorher stand dort das Standbild, und die Drossel nahm die bewegte Figur bei voller Box ganz heraus",
+            "AZRAEL antwortet wieder im Kick-, Twitch- und YouTube-Chat: Fragen an ihn haben Vorrang vor den Live-Kommentaren, die das Stundenbudget des lokalen Modells aufgebraucht hatten; auf Kick haengt „@azrael“ nicht mehr an einem vorgeschalteten LLM-Aufruf; der Selbsttest nennt einen Deckel, der Antworten ablehnt",
+            "Selbsttest: eine Schleife gilt nur als gestoert, solange ihr letzter Fehler frisch ist — ein einzelner Kick-Timeout hielt das Urteil 18 Stunden auf „kaputt“",
+            "Keine Absage des Modells mehr als Kanaltitel („I'm sorry, but I cannot assist…“ stand auf Kick) und keine vorgelesene Absage als Reaktion",
+            "Meme-Zusammenschnitt: die Clip-Retention loescht keine Clips mehr, die ein wartender Zusammenschnitt noch braucht („Impossible to open“)",
+            "Uploads mit Ton, der mitten in der Aufnahme kaputt ist (NaN-Samples, „42 Kanaele“): zweiter Lauf mit Stille statt fuenf gescheiterter Versuche",
+            "Error-Log: TikTokLive-Payload-Dumps einmal je Ereignistyp, „tee-Ziel unbekannt“ heisst jetzt „alle“, Chat-Einbrennen mit Rueckweg ist eine Warnung; sieben Platten-/DB-Zugriffe vom Event-Loop in Threads",
+        ],
+    },
     {
         "version": "5.13.0",
         "date": "2026-11",

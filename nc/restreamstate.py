@@ -116,7 +116,7 @@ RESOLVE_LIVE = {"fn": None}  # async (username, session, mode=...) -> dict
 # v5.13: der Füller-Befehl mit dem geltenden Pausenbild. Nur der Bot kennt
 # RESTREAM_AVATAR und die Bildmaße des Senders; das Deck ruft nach einem Upload
 # fueller_neu() auf.
-FUELLER_CMD = {"fn": None}   # () -> list
+FUELLER_CMD = {"fn": None}   # (rid) -> list — v5.13.1 je Restream (Pausen-AZRAEL)
 
 
 def haken(name):
@@ -142,8 +142,11 @@ def fueller_neu() -> int:
     # list(): der Manager legt Einträge auf dem Bot-Loop an und weg, diese
     # Funktion läuft im Thread der Deck-Anfrage. Ohne Manager läuft keine
     # Sendung, und es gibt nichts zu tauschen.
-    infos = list((getattr(MGR["obj"], "_procs", {}) or {}).values())
-    bruecken = [b for b in ((i or {}).get("bruecke") for i in infos) if b is not None]
+    infos = list((getattr(MGR["obj"], "_procs", {}) or {}).items())
+    # v5.13.1: je Restream gebaut — jeder Fueller liest den Feeder SEINES
+    # Restreams (der bewegte AZRAEL der Pause, nc/restreamcmd.fueller).
+    bruecken = [(rid, b) for rid, b in ((r, (i or {}).get("bruecke")) for r, i in infos)
+                if b is not None]
     if bruecken and bauen is None:
         # Laufende Sendungen, aber der Bot hat seinen Bauer nicht eingetragen:
         # der Upload meldete Erfolg, und auf Sendung bliebe das alte Bild.
@@ -151,10 +154,9 @@ def fueller_neu() -> int:
             "Pausenbild: kein Füller-Bauer registriert (FUELLER_CMD) — %d laufende "
             "Sendung(en) zeigen das neue Bild erst nach dem nächsten Start.", len(bruecken))
         bruecken = []
-    cmd = bauen() if bruecken else None
     getauscht = 0
-    for br in bruecken:
-        if br.fueller_tauschen(cmd):
+    for rid, br in bruecken:
+        if br.fueller_tauschen(bauen(rid)):
             getauscht += 1
     return getauscht
 

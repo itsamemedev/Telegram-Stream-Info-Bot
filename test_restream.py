@@ -3086,76 +3086,77 @@ def test_v40_version():
        BUILD_STAMP und nc.version NICHT auseinanderlaufen (schon dreimal
        passiert: Modul auf neu, Footer blieb auf alt)."""
     from nc import version as v
-    # ANKER GEWANDERT (v5.13.0, nicht der Vertrag): 5.12.1 -> 5.13.0. Dieser Test
+    # ANKER GEWANDERT (v5.13.1, nicht der Vertrag): 5.13.0 -> 5.13.1. Dieser Test
     # wandert absichtlich mit jeder Fassung mit — er ist die Stelle, an der
     # ein halber Versionssprung auffliegt (Modul hochgezaehlt, Footer nicht).
-    assert v.VERSION == "5.13.0" and v.current()["version"] == "5.13.0"
-    assert v.summary_line().startswith("NIGHTCRAWLER v5.13.0")
+    assert v.VERSION == "5.13.1" and v.current()["version"] == "5.13.1"
+    assert v.summary_line().startswith("NIGHTCRAWLER v5.13.1")
     top = v.latest()
-    assert top["version"] == "5.13.0" and len(top["highlights"]) >= 3
-    assert [c["version"] for c in v.changelog()][:5] == ["5.13.0", "5.12.1", "5.12.0", "5.11.4", "5.11.3"]
+    assert top["version"] == "5.13.1" and len(top["highlights"]) >= 3
+    assert [c["version"] for c in v.changelog()][:5] == ["5.13.1", "5.13.0", "5.12.1", "5.12.0", "5.11.4"]
     assert v.changelog()[-1]["version"] == "3.7"   # Historie erhalten
     # Der Sprung darf die Vorgaengerfassung nicht ausraeumen. Beim
     # Umhaengen der Highlights ist genau das die Gefahr — man verschiebt
     # versehentlich ALLE statt der neuen, und 4.4 steht danach leer im
     # "Was ist neu"-Panel.
     vor = v.changelog()[1]
-    assert vor["version"] == "5.12.1" and len(vor["highlights"]) >= 5, \
-        f"5.12.1 hat nur noch {len(vor['highlights'])} Highlights — beim Sprung " \
-        f"auf 5.13.0 ist die Vorgaengerfassung ausgeraeumt worden"
-    assert len(v.changelog()[2]["highlights"]) >= 5, "5.12.0 ausgeraeumt"
-    assert len(v.changelog()[3]["highlights"]) >= 5, "5.11.4 ausgeraeumt"
-    assert len(v.changelog()[4]["highlights"]) >= 5, "5.11.3 ausgeraeumt"
-    assert len(v.changelog()[5]["highlights"]) >= 5, "5.11.2 ausgeraeumt"
-    assert len(v.changelog()[6]["highlights"]) >= 5, "5.11.1 ausgeraeumt"
-    assert len(v.changelog()[7]["highlights"]) >= 5, "5.11.0 ausgeraeumt"
-    assert len(v.changelog()[8]["highlights"]) >= 5, "5.10.0 ausgeraeumt"
-    assert len(v.changelog()[9]["highlights"]) >= 5, "5.9.0 ausgeraeumt"
-    assert len(v.changelog()[10]["highlights"]) >= 5, "5.8.0 ausgeraeumt"
-    assert len(v.changelog()[11]["highlights"]) >= 5, "5.7.0 ausgeraeumt"
-    assert len(v.changelog()[12]["highlights"]) >= 5, "5.6.0 ausgeraeumt"
-    assert len(v.changelog()[13]["highlights"]) >= 5, "5.5.0 ausgeraeumt"
-    assert len(v.changelog()[14]["highlights"]) >= 5, "5.4.0 ausgeraeumt"
-    assert len(v.changelog()[15]["highlights"]) >= 5, "5.3.1 ausgeraeumt"
-    assert len(v.changelog()[16]["highlights"]) >= 5, "5.3.0 ausgeraeumt"
-    assert len(v.changelog()[17]["highlights"]) >= 5, "5.2.1 ausgeraeumt"
-    assert len(v.changelog()[18]["highlights"]) >= 5, "5.2.0 ausgeraeumt"
-    assert len(v.changelog()[19]["highlights"]) >= 5, "5.1.1 ausgeraeumt"
-    assert len(v.changelog()[20]["highlights"]) >= 5, "5.1.0 ausgeraeumt"
-    assert len(v.changelog()[21]["highlights"]) >= 5, "5.0.0 ausgeraeumt"
-    assert len(v.changelog()[22]["highlights"]) >= 5, "4.6.23 ausgeraeumt"
-    assert len(v.changelog()[23]["highlights"]) >= 5, "4.6.22 ausgeraeumt"
-    assert len(v.changelog()[24]["highlights"]) >= 5, "4.6.21 ausgeraeumt"
-    assert len(v.changelog()[25]["highlights"]) >= 4, "4.6.20 ausgeraeumt"
-    assert len(v.changelog()[26]["highlights"]) >= 5, "4.6.19 ausgeraeumt"
-    assert len(v.changelog()[27]["highlights"]) >= 5, "4.6.18 ausgeraeumt"
-    assert len(v.changelog()[28]["highlights"]) >= 5, "4.6.17 ausgeraeumt"
-    assert len(v.changelog()[29]["highlights"]) >= 5, "4.6.16 ausgeraeumt"
-    assert len(v.changelog()[30]["highlights"]) >= 5, "4.6.15 ausgeraeumt"
-    assert len(v.changelog()[31]["highlights"]) >= 5, "4.6.14 ausgeraeumt"
-    assert len(v.changelog()[32]["highlights"]) >= 5, "4.6.13 ausgeraeumt"
-    assert len(v.changelog()[33]["highlights"]) >= 5, "4.6.12 ausgeraeumt"
-    assert len(v.changelog()[34]["highlights"]) >= 5, "4.6.11 ausgeraeumt"
-    assert len(v.changelog()[35]["highlights"]) >= 5, "4.6.10 ausgeraeumt"
-    assert len(v.changelog()[36]["highlights"]) >= 5, "4.6.9 ausgeraeumt"
-    assert len(v.changelog()[37]["highlights"]) >= 5, "4.6.8 ausgeraeumt"
-    assert len(v.changelog()[38]["highlights"]) >= 5, "4.6.7 ausgeraeumt"
-    assert len(v.changelog()[39]["highlights"]) >= 5, "4.6.6 ausgeraeumt"
-    assert len(v.changelog()[40]["highlights"]) >= 5, "4.6.5 ausgeraeumt"
-    assert len(v.changelog()[41]["highlights"]) >= 5, "4.6.4 ausgeraeumt"
-    assert len(v.changelog()[42]["highlights"]) >= 5, "4.6.3 ausgeraeumt"
-    assert len(v.changelog()[43]["highlights"]) >= 5, "4.6.2 ausgeraeumt"
-    assert len(v.changelog()[44]["highlights"]) >= 5, "4.6.1 ausgeraeumt"
-    assert len(v.changelog()[45]["highlights"]) >= 5, "4.6 ausgeraeumt"
-    assert len(v.changelog()[46]["highlights"]) >= 5, "4.5.3 ausgeraeumt"
-    assert len(v.changelog()[47]["highlights"]) >= 5, "4.5.2 ausgeraeumt"
-    assert len(v.changelog()[48]["highlights"]) >= 5, "4.5.1 ausgeraeumt"
-    assert len(v.changelog()[49]["highlights"]) >= 5, "4.5 ausgeraeumt"
-    assert len(v.changelog()[51]["highlights"]) >= 10, "4.4 ausgeraeumt"
+    assert vor["version"] == "5.13.0" and len(vor["highlights"]) >= 5, \
+        f"5.13.0 hat nur noch {len(vor['highlights'])} Highlights — beim Sprung " \
+        f"auf 5.13.1 ist die Vorgaengerfassung ausgeraeumt worden"
+    assert len(v.changelog()[2]["highlights"]) >= 5, "5.12.1 ausgeraeumt"
+    assert len(v.changelog()[3]["highlights"]) >= 5, "5.12.0 ausgeraeumt"
+    assert len(v.changelog()[4]["highlights"]) >= 5, "5.11.4 ausgeraeumt"
+    assert len(v.changelog()[5]["highlights"]) >= 5, "5.11.3 ausgeraeumt"
+    assert len(v.changelog()[6]["highlights"]) >= 5, "5.11.2 ausgeraeumt"
+    assert len(v.changelog()[7]["highlights"]) >= 5, "5.11.1 ausgeraeumt"
+    assert len(v.changelog()[8]["highlights"]) >= 5, "5.11.0 ausgeraeumt"
+    assert len(v.changelog()[9]["highlights"]) >= 5, "5.10.0 ausgeraeumt"
+    assert len(v.changelog()[10]["highlights"]) >= 5, "5.9.0 ausgeraeumt"
+    assert len(v.changelog()[11]["highlights"]) >= 5, "5.8.0 ausgeraeumt"
+    assert len(v.changelog()[12]["highlights"]) >= 5, "5.7.0 ausgeraeumt"
+    assert len(v.changelog()[13]["highlights"]) >= 5, "5.6.0 ausgeraeumt"
+    assert len(v.changelog()[14]["highlights"]) >= 5, "5.5.0 ausgeraeumt"
+    assert len(v.changelog()[15]["highlights"]) >= 5, "5.4.0 ausgeraeumt"
+    assert len(v.changelog()[16]["highlights"]) >= 5, "5.3.1 ausgeraeumt"
+    assert len(v.changelog()[17]["highlights"]) >= 5, "5.3.0 ausgeraeumt"
+    assert len(v.changelog()[18]["highlights"]) >= 5, "5.2.1 ausgeraeumt"
+    assert len(v.changelog()[19]["highlights"]) >= 5, "5.2.0 ausgeraeumt"
+    assert len(v.changelog()[20]["highlights"]) >= 5, "5.1.1 ausgeraeumt"
+    assert len(v.changelog()[21]["highlights"]) >= 5, "5.1.0 ausgeraeumt"
+    assert len(v.changelog()[22]["highlights"]) >= 5, "5.0.0 ausgeraeumt"
+    assert len(v.changelog()[23]["highlights"]) >= 5, "4.6.23 ausgeraeumt"
+    assert len(v.changelog()[24]["highlights"]) >= 5, "4.6.22 ausgeraeumt"
+    assert len(v.changelog()[25]["highlights"]) >= 5, "4.6.21 ausgeraeumt"
+    assert len(v.changelog()[26]["highlights"]) >= 4, "4.6.20 ausgeraeumt"
+    assert len(v.changelog()[27]["highlights"]) >= 5, "4.6.19 ausgeraeumt"
+    assert len(v.changelog()[28]["highlights"]) >= 5, "4.6.18 ausgeraeumt"
+    assert len(v.changelog()[29]["highlights"]) >= 5, "4.6.17 ausgeraeumt"
+    assert len(v.changelog()[30]["highlights"]) >= 5, "4.6.16 ausgeraeumt"
+    assert len(v.changelog()[31]["highlights"]) >= 5, "4.6.15 ausgeraeumt"
+    assert len(v.changelog()[32]["highlights"]) >= 5, "4.6.14 ausgeraeumt"
+    assert len(v.changelog()[33]["highlights"]) >= 5, "4.6.13 ausgeraeumt"
+    assert len(v.changelog()[34]["highlights"]) >= 5, "4.6.12 ausgeraeumt"
+    assert len(v.changelog()[35]["highlights"]) >= 5, "4.6.11 ausgeraeumt"
+    assert len(v.changelog()[36]["highlights"]) >= 5, "4.6.10 ausgeraeumt"
+    assert len(v.changelog()[37]["highlights"]) >= 5, "4.6.9 ausgeraeumt"
+    assert len(v.changelog()[38]["highlights"]) >= 5, "4.6.8 ausgeraeumt"
+    assert len(v.changelog()[39]["highlights"]) >= 5, "4.6.7 ausgeraeumt"
+    assert len(v.changelog()[40]["highlights"]) >= 5, "4.6.6 ausgeraeumt"
+    assert len(v.changelog()[41]["highlights"]) >= 5, "4.6.5 ausgeraeumt"
+    assert len(v.changelog()[42]["highlights"]) >= 5, "4.6.4 ausgeraeumt"
+    assert len(v.changelog()[43]["highlights"]) >= 5, "4.6.3 ausgeraeumt"
+    assert len(v.changelog()[44]["highlights"]) >= 5, "4.6.2 ausgeraeumt"
+    assert len(v.changelog()[45]["highlights"]) >= 5, "4.6.1 ausgeraeumt"
+    assert len(v.changelog()[46]["highlights"]) >= 5, "4.6 ausgeraeumt"
+    assert len(v.changelog()[47]["highlights"]) >= 5, "4.5.3 ausgeraeumt"
+    assert len(v.changelog()[48]["highlights"]) >= 5, "4.5.2 ausgeraeumt"
+    assert len(v.changelog()[49]["highlights"]) >= 5, "4.5.1 ausgeraeumt"
+    assert len(v.changelog()[50]["highlights"]) >= 5, "4.5 ausgeraeumt"
+    assert len(v.changelog()[52]["highlights"]) >= 10, "4.4 ausgeraeumt"
     # Und keine Zeile darf in ZWEI Fassungen stehen.
     doppelt = set(top["highlights"]) & set(vor["highlights"])
-    assert not doppelt, f"in 5.13.0 und 5.12.1 gleichzeitig: {list(doppelt)[:1]}"
-    ok("v5.13.0: nc.version — 5.13.0 + Changelog mit Historie, 5.12.1 bis 4.5 und 4.4 unversehrt")
+    assert not doppelt, f"in 5.13.1 und 5.13.0 gleichzeitig: {list(doppelt)[:1]}"
+    ok("v5.13.1: nc.version — 5.13.1 + Changelog mit Historie, 5.13.0 bis 4.5 und 4.4 unversehrt")
 
     src = open("bot.py").read()
     assert 'BOT_VERSION = _nc_version.VERSION' in src, "BOT_VERSION nicht zentralisiert"
@@ -3167,7 +3168,7 @@ def test_v40_version():
         "BUILD_STAMP haengt nicht an nc.version"
     # ANKER GEWANDERT (v4.3, nicht der Vertrag): der Stempel folgt RELEASE
     # und VERSION, beide aus nc/version.py.
-    assert v.build_stamp() == "2026.11 · v5.13.0", v.build_stamp()
+    assert v.build_stamp() == "2026.11 · v5.13.1", v.build_stamp()
     # v4.1-W26: Anker mitgewandert. Die Route liegt jetzt in
     # nc/routes/auskunft.py — der VERTRAG ist unveraendert (es gibt sie, und
     # sie meldet die Version), nur ihre Fundstelle nicht.
@@ -5042,14 +5043,23 @@ def test_v42_w34_azrael_feeder():
     # geratenen Zeichenzahl — damit waechst es mit.
     _ende = src.find("\ndef ", j + 1)
     feeder = src[j:_ende if _ende > 0 else len(src)]
-    assert "stop.wait(takt)" in feeder, \
+    # ANKER GEWANDERT (v5.13.1, nicht der Vertrag): Takt und Leserende stehen
+    # in nc/fifoschreiber.py — der Takt jetzt ABSOLUT (takt_weiter), weil der
+    # relative langsamer lief als die Zeitstempel. Am Verhalten geprueft in
+    # _test_v5131_logfehler_welle1 (echte FIFO, zwei Leser).
+    fs = open("nc/fifoschreiber.py", encoding="utf-8").read()
+    assert "_nc_fifoschreiber.schreiben(" in feeder and "stop.wait(warten)" in fs \
+        and "takt_weiter(naechst, takt, uhr())" in fs, \
         "kein fester Takt — ein stehender Overlay-Input stallt den ganzen ffmpeg"
-    assert "BrokenPipeError" in feeder, "Writer endet nicht, wenn ffmpeg weg ist"
+    assert "BrokenPipeError" in fs and "isinstance(e, OSError)" in fs, \
+        "Writer endet nicht, wenn ffmpeg weg ist"
     # ANKER GEWANDERT (v4.2-W62): der Writer kennt drei Zustaende statt eines
     # Booleschen, das Umschalten heisst deshalb "zust, i = echt, 0". Die
     # Eigenschaft ist dieselbe — der Bildzaehler faellt beim Wechsel auf 0
     # zurueck, sonst setzt die neue Schleife mitten in der Bewegung ein.
-    assert "zust, i = echt, 0" in feeder, \
+    # ANKER GEWANDERT (v5.13.1): der Zustand liegt im Dict `zug` (die
+    # Bildquelle ist eine eigene Funktion, die der Schreiber je Takt ruft).
+    assert 'zug["zust"], zug["i"] = echt, 0' in feeder, \
         "Umschalten mitten in der Bewegung — der Kiefer springt"
     # v4.2-W62: und es sind wirklich drei. Ohne diese Zusicherung faellt ein
     # spaeterer Rueckbau auf zwei Schleifen hier nicht auf.
@@ -5096,7 +5106,10 @@ def test_v42_w34_azrael_feeder():
     assert _start in _flach, \
         "Feeder nicht ausgelagert — zweimal ffprobe plus zweimal ffmpeg (je eine " \
         "komplette Schleife nach rohem RGBA) blockieren sonst den Event-Loop"
-    assert src.count("_restream_avatar_feeder_stop(rid)") >= 2, \
+    # ANKER GEWANDERT (v5.13.1, nicht der Vertrag): der Stopp beim Abbau laeuft
+    # im Thread, der Feeder-Start raeumt mit dem Schluessel seiner Rolle.
+    assert "asyncio.to_thread(_restream_avatar_feeder_stop, rid)" in src and \
+        '_restream_avatar_feeder_stop(rid if rolle == "sender" else f"{rolle}:{rid}")' in src, \
         "Feeder wird nie gestoppt — Thread und FIFO bleiben liegen"
     assert _flach.find(_start) < _flach.find("avatar_feed=_av_feed"), \
         "Feeder startet nach dem Kommandobau"
@@ -8831,7 +8844,9 @@ def test_v40_w124_offline_meldung_ins_thema():
     # Sender 2: Fan-Out am Ende der Aufnahme — der, der real feuert.
     _fan = src[src.index("# F30: OFFLINE-Notification BEVOR Upload startet"):]
     _fan = _fan[:_fan.index("# Upload an alle Fan-Out Chats")]
-    assert "claim_live_transition(ftid, going_live=False)" in _fan, \
+    # ANKER GEWANDERT (v5.13.1, nicht der Vertrag): der Claim laeuft im Thread
+    # (der Commit ging ueber TLS zu MariaDB und hielt den Loop an).
+    assert "asyncio.to_thread(claim_live_transition, ftid, going_live=False)" in _fan, \
         "Fan-Out-Block nicht mehr am erwarteten Anker"
     assert "_send_live_notice(" in _fan, \
         "Offline-Meldung am Aufnahme-Ende geht wieder in den Hauptchat"

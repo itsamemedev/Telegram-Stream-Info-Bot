@@ -66,7 +66,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 comandos"]:::ein --> BOT
     TT["🎥 TikTok<br/>detección en directo + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolito · 28.367 líneas"]:::core
+    BOT["bot.py<br/>monolito · 28.514 líneas"]:::core
     BOT -->|configure| NC["nc/ — 185 módulos<br/>39 blueprints"]:::lib
     BOT --> BRAIN["brain/ — 16 agentes vigilantes"]:::brain
     BOT --> DB[("SQLite o MariaDB<br/>+ ajustes")]:::db
@@ -322,6 +322,12 @@ Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ## 🆕 Novedades en v5.13
 
+**“Señal de vida” (5.13.1)** — AZRAEL se mueve durante la pausa y habla
+cuando responde; las preguntas del público en Kick, Twitch y YouTube vuelven a
+tener prioridad sobre los comentarios automáticos. El autodiagnóstico solo
+informa de lo que está atascado ahora, y una negativa del modelo nunca vuelve a
+ser el título del canal.
+
 **“Guardia nocturna” (5.13.0)** — el restream puede emitir las 24 horas
 (`RESTREAM_DAUERSENDUNG=1`): si ninguno de los usuarios seguidos está en
 directo, emite una imagen de pausa hasta que el siguiente entre en directo — en
@@ -466,7 +472,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.13.0** — “Guardia nocturna” (2026.11) |
+| Versión actual | **5.13.1** — “Señal de vida” (2026.11) |
 | Rutas Flask | 395 (34 en `bot.py` · 361 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 14 |
