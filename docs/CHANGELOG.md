@@ -23,6 +23,11 @@ Funktionen wie Kick. Es fehlen auch noch ein paar neue Wächter."
   Einheiten vom Tageskontingent (10 000) — Vorgabe dort 30 Minuten
   (`LIVING_TITLE_YOUTUBE_ABSTAND_S`), ein Fehlschlag wartet zehn. Welche
   Plattformen: `LIVING_TITLE_PLATTFORMEN` (Vorgabe `kick,twitch,youtube`).
+  Weil der Titel jetzt jede Minute verteilt wird, leert die Schleife ihn
+  nach einer Pause und bei jedem Nutzerwechsel: sonst stünde nach der
+  Pause wieder das alte Thema da, nach einer Übergabe sogar mit dem
+  @Namen des vorigen Nutzers (gefunden im Review, Vertrag fährt die
+  Schleife fünf Runden lang).
 - **Zuschauer von allen Plattformen.** Die Kurve, `/metrics` und der
   Tagesbericht lasen nur Kick. Jetzt je Plattform ein Ring
   (`nc/zuschauer.py`), YouTube alle fünf Minuten (drei Einheiten je Abfrage);

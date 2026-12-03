@@ -19014,6 +19014,7 @@ async def _living_title_loop():
         log.info("Living-Titles: LIVING_TITLE_PLATTFORMEN ist leer — Loop aus.")
         return
     ziel = ""                   # der Titel, den alle Plattformen tragen sollen
+    ziel_fuer = ""              # ... und für welchen Nutzer er gilt
     last_set = 0.0
     war_pause = False
     while True:
@@ -19035,8 +19036,16 @@ async def _living_title_loop():
             if war_pause:
                 war_pause = False
                 last_set = 0.0          # sofort wieder ein Thema, sobald Transkript da ist
-            if not user:
+                # Seit v5.14 wird ziel jede Minute verteilt. Ohne Leeren trug die
+                # Sendung nach der Pause wieder das Thema von VORHER, überschrieb
+                # den Pausentitel, ohne dass ein neues Thema da war — und nach
+                # der Übergabe an den nächsten Live-Nutzer mit dessen falschem
+                # @Namen (Review zu PR #237).
                 ziel = ""
+            if user != ziel_fuer:
+                # Nutzerwechsel ohne Pause: derselbe Fall, eine Schicht tiefer.
+                ziel, ziel_fuer, last_set = "", user, 0.0
+            if not user:
                 _TITELPLAN.vergessen()   # nächster Stream startet frisch
             elif now - last_set >= max(60, LIVING_TITLE_INTERVAL_S):
                 recent = _oracle_recent_text(user, 40)

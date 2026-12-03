@@ -49202,6 +49202,62 @@ def _test_v514_gleichstand():
     PL.leeren()
     ok("v5.14: Living-Title auf Kick, Twitch und YouTube — Fehlschlag laut und gezaehlt")
 
+    # (11b) Review zu PR #237: seit v5.14 wird das Ziel jede Minute verteilt.
+    # Nach der Pause und nach einem Nutzerwechsel darf kein altes Thema mehr
+    # hinaus — erst ein neues. Die Schleife laeuft hier wirklich, fuenf Runden:
+    #   0 alice, Thema   1 Pause   2 alice, zu wenig Transkript
+    #   3 bob, Thema     4 carol ohne Pause, zu wenig Transkript
+    # Runde 2 ist DERSELBE Nutzer: mit bob dort deckte die Leerung beim
+    # Nutzerwechsel die Pause mit ab, und die Mutationsprobe auf die
+    # Pausen-Leerung entwischte.
+    from nc import kiabsage as _KA
+    runden = [("alice", False, "x" * 400, "Minecraft Bauen"), ("alice", True, "", ""),
+              ("alice", False, "", ""), ("bob", False, "y" * 400, "Talk"),
+              ("carol", False, "", "")]
+    schritt, verteilt, schleifenfehler = {"i": 0}, [], []
+
+    class _Ende(BaseException):
+        pass
+
+    async def _lt_sleep(_s):
+        schritt["i"] += 1
+        if schritt["i"] >= len(runden):
+            raise _Ende()
+
+    async def _lt_verteilen(t, _now, art):
+        verteilt.append((schritt["i"], t, art))
+
+    async def _lt_ki(_msgs, timeout=0):
+        return runden[schritt["i"]][3], None
+    ns = ausfuehren(["_living_title_loop"], {
+        "_nc_titelplan": type("TP", (), {"gewaehlt": staticmethod(lambda: ("kick",))}),
+        "_auto_on": lambda *a: True, "LIVING_TITLE": True, "LIVING_TITLE_INTERVAL_S": 600,
+        "LIVING_TITLE_TEMPLATE": "{user} LIVE: {topic}",
+        "_restream_active": lambda: {"user": "@" + runden[schritt["i"]][0], "rid": 7},
+        "_time_mod": type("T", (), {"monotonic": staticmethod(lambda: 1000.0 + 60 * schritt["i"])}),
+        "_nc_rsstate": type("R", (), {"pausiert": staticmethod(lambda rid: runden[schritt["i"]][1])}),
+        "_nc_rscfg": type("C", (), {"pause_titel": staticmethod(lambda: "PAUSE")}),
+        "_titel_verteilen": _lt_verteilen,
+        "_TITELPLAN": type("P", (), {"vergessen": staticmethod(lambda: None)}),
+        "_oracle_recent_text": lambda u, n: runden[schritt["i"]][2],
+        "ai_chat": _lt_ki, "_nc_kiabsage": _KA,
+        "_nc_meldetakt": type("M", (), {"melden": staticmethod(lambda *a: (True, 0)),
+                                        "zusatz": staticmethod(lambda w: "")}),
+        "_loop_fehler": lambda n, e: schleifenfehler.append(repr(e)),
+        "asyncio": type("A", (), {"sleep": staticmethod(_lt_sleep)}),
+        "log": type("L", (), {"info": staticmethod(lambda *a: None),
+                              "warning": staticmethod(lambda *a: None)})})
+    try:
+        _aio.run(ns["_living_title_loop"]())
+    except _Ende:
+        pass
+    assert not schleifenfehler, schleifenfehler
+    assert verteilt == [(0, "@alice LIVE: Minecraft Bauen", "Living-Title"), (1, "PAUSE", "Pausentitel"),
+                        (3, "@bob LIVE: Talk", "Living-Title")], \
+        ("nach Pause oder Nutzerwechsel ging das alte Thema wieder hinaus — mit dem "
+         "@Namen des vorigen Nutzers: %r" % verteilt)
+    ok("v5.14: nach Pause und Nutzerwechsel kein altes Thema — erst ein neues")
+
     # (12) Zuschauerkurve aus allen Plattformen; die Drossel nennt die Last.
     vs = quelle("_viewer_sample_loop")
     assert "_nc_zuschauer.PLATTFORMEN" in vs and "_nc_zuschauer.summe(" in vs
