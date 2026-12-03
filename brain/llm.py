@@ -328,11 +328,17 @@ class LLMRuntime:
 
     def _deckel_grund(self, rang: int):
         """Warum lokal NICHT gefragt wird (Stundendeckel oder Reserve) — None,
-        wenn es gefragt werden darf. Ohne Deckel (Vorgabe seit W202) immer None."""
+        wenn es gefragt werden darf. Ohne Deckel (Vorgabe seit W202) immer None.
+
+        v5.13.1: die Reserve gilt auch fuer ``reaktion``. Die Live-Kommentare
+        zum TikTok-Transkript laufen von selbst — am 03.12. rund 140 je Stunde
+        gegen einen Deckel von 30 — und verbrauchten den Deckel bis auf null;
+        wer AZRAEL danach im Chat ansprach, bekam „Stundenbudget verbraucht".
+        Nur ein ``gespraech`` darf die Reserve anbrechen."""
         b = self.budget()
-        nebenbei = rang == RANG["nebenbei"]
+        automatisch = rang >= RANG["reaktion"]
         if not b["max_h"] or not (b["remaining"] <= 0
-                                  or (nebenbei and b["remaining"] <= _reserve())):
+                                  or (automatisch and b["remaining"] <= _reserve())):
             return None
         with self._stats_lock:
             self._stats["reserve_denied" if b["remaining"] > 0

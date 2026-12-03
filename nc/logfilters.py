@@ -1,9 +1,11 @@
 """nc.logfilters — Logging-Filter/-Handler ohne Bot-Abhängigkeiten.
 
 _WerkzeugScannerFilter: dämpft Portscanner-Noise im Flask-Access-Log.
+_TikTokLiveParseFilter: ein unlesbares Webcast-Ereignis als EINE Zeile je Typ.
 _DiscordErrorHandler: throttled Fehler-Spiegelung (Callback-injiziert)."""
 
 import logging
+import re
 import time as _time_mod
 
 from nc.logschleuse import schwaerzen   # v4.2-W132: Bot-Token nie nach aussen
@@ -96,3 +98,53 @@ class _DiscordErrorHandler(logging.Handler):
                 _bp("log.error", "error", schwaerzen(record.getMessage())[:120], "")   # F98
         except Exception:
             pass
+
+
+class _TikTokLiveParseFilter(logging.Filter):
+    """v5.13.1: ein Webcast-Ereignis, das TikTokLive nicht dekodieren kann —
+    einmal je Typ als WARNING mit Grund und Abhilfe, danach auf DEBUG.
+
+    Im Error-Log vom 02./03.12. standen dreizehn Bloecke dieser Art, je rund
+    15 Zeilen Traceback durch die Bibliothek plus der rohe Payload:
+
+        AttributeError: property 'type' of 'CompetitionEvent' object has no setter
+        Broken Payload: b'\\n8\\n\\x19WebcastCompetitionMessage…
+
+    Der Fehler liegt in TikTokLive/betterproto (unter Python 3.14), nicht im
+    Bot; betroffen ist nur dieses eine Ereignis, Chat und Geschenke laufen
+    weiter. Als ERROR verdeckt er die Zeilen, die wirklich etwas bedeuten —
+    dieselbe Klasse wie die Scanner-Zeilen oben. Herabgestuft, nicht
+    verschluckt: die erste Meldung je Typ bleibt sichtbar."""
+
+    _TYP = re.compile(r"Webcast\w+Message")
+    _GRUND = re.compile(r"^(\w+(?:Error|Exception): .+)$", re.M)
+
+    def __init__(self):
+        super().__init__()
+        self.gesehen = {}          # Typ -> Zahl der Faelle
+
+    def filter(self, record):
+        if record.levelno < logging.ERROR:
+            return True
+        msg = record.getMessage()
+        if "Broken Payload" not in msg:
+            return True
+        m = self._TYP.search(msg)
+        typ = m.group(0) if m else "unbekanntes Ereignis"
+        g = self._GRUND.search(msg)
+        grund = g.group(1)[:160] if g else "Dekodierfehler"
+        n = self.gesehen.get(typ, 0) + 1
+        self.gesehen[typ] = n
+        record.exc_info = None
+        if n == 1:
+            record.levelno, record.levelname = logging.WARNING, "WARNING"
+            record.msg = ("TikTokLive kann %s nicht lesen (%s) — das Ereignis wird "
+                          "uebersprungen, Chat und Geschenke laufen weiter. Ein Fehler "
+                          "der Bibliothek, nicht des Bots; Abhilfe: pip install -U "
+                          "TikTokLive betterproto. Weitere Faelle stehen auf DEBUG.")
+            record.args = (typ, grund)
+        else:
+            record.levelno, record.levelname = logging.DEBUG, "DEBUG"
+            record.msg = "TikTokLive: %s erneut nicht lesbar (%d. Fall)"
+            record.args = (typ, n)
+        return True

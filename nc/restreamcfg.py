@@ -215,6 +215,14 @@ def dauersendung() -> bool:
     return _flag(os.getenv("RESTREAM_DAUERSENDUNG", "0"))
 
 
+def pause_avatar() -> bool:
+    """v5.13.1: AZRAEL bewegt sich in der Pause — der Fueller zeichnet die
+    Figur aus einem eigenen Feeder (nc/restreamcmd.fueller). Vorgabe an: das
+    Standbild war genau der gemeldete Fehler („bewegt sich in der Pause
+    nicht"). Aus kostet die Figur nichts; dann steht wieder das Pausenbild."""
+    return _flag(os.getenv("RESTREAM_PAUSE_AVATAR", "1"))
+
+
 def pause_titel() -> str:
     """v5.13: Kanaltitel während der Pause (Kick, wie die Living Titles).
     Leer schaltet das Setzen ab."""

@@ -32881,7 +32881,7 @@ def _w179_manager(baum, namen, extra):
     # Fueller ueber _restream_fueller_cmd. In diesen Attrappen ist sie aus.
     ns = {"asyncio": _aio, "log": _lg.getLogger("w179"), "_time_mod": _t,
           "log_event": lambda *a, **k: None, "_COMMUNITY_PINGED": {},
-          "_nc_rsstate": _rs, "_restream_fueller_cmd": lambda: []}
+          "_nc_rsstate": _rs, "_restream_fueller_cmd": lambda rid=None: []}
     ns.update(extra)
     _cfg = ns.get("_nc_rscfg")
     if _cfg is not None and not hasattr(_cfg, "dauersendung"):
@@ -40774,10 +40774,18 @@ def _test_v55_w196_azrael_an_qwen():
             raise AssertionError("Eigeninitiative hat die Reserve der Gespraeche verbraucht")
         except _llm.BudgetExhausted as e:
             assert "Reserve" in str(e), e
-        assert rt.chat([{"role": "user", "content": "x"}], vorrang="reaktion")["ok"], \
-            "die Reserve gilt nur der Eigeninitiative — eine Live-Reaktion darf sie nehmen"
+        # ENTSCHEIDUNG GEAENDERT (v5.13.1): die Reserve gilt auch der
+        # Live-Reaktion. W196 liess sie die Reserve nehmen; am 03.12. haben
+        # die Live-Kommentare (rund 140 je Stunde) den Deckel 30 bis auf null
+        # verbraucht, und Zuschauer, die AZRAEL im Chat ansprachen, bekamen
+        # nichts mehr. Nur ein Gespraech bricht die Reserve an.
+        try:
+            rt.chat([{"role": "user", "content": "x"}], vorrang="reaktion")
+            raise AssertionError("eine Live-Reaktion hat die Reserve der Gespraeche verbraucht")
+        except _llm.BudgetExhausted as e:
+            assert "Reserve" in str(e), e
         assert rt.chat([{"role": "user", "content": "x"}], vorrang="gespraech")["ok"]
-        assert rt.stats()["reserve_denied"] == 1
+        assert rt.stats()["reserve_denied"] == 2
     # Ohne timings (anderer Server): gecacht None, nicht 0 — 0 waere eine Behauptung.
     rt._zeiten_merken({"choices": []})
     assert rt.stats()["letzte_zeiten"]["gecacht"] is None
@@ -40850,7 +40858,9 @@ def _test_v55_w196_azrael_an_qwen():
     km = next(n for n in baum.body if isinstance(n, _ast.ClassDef) and n.name == "KickModerator")
     meth = {n.name: _ast.unparse(n) for n in km.body if isinstance(n, _ast.AsyncFunctionDef)}
     assert "zweck='gespraech'" in meth["_reply"] and "zweck='reaktion'" in meth["react"]
-    assert "_nc_kiwahl.gesamtzeit('reaktion')" in meth["react"], \
+    # ANKER GEWANDERT (v5.13.1, nicht der Vertrag): die Grenze folgt dem Zweck
+    # (react(..., zweck=...)), Vorgabe bleibt die Reaktion.
+    assert "_nc_kiwahl.gesamtzeit(_nc_kiwahl.vorrang(zweck))" in meth["react"], \
         "die aeussere Grenze der Reaktion schneidet die lokale Antwort ab"
     for m in ("_reply", "react"):
         assert "_azrael_persona_kern()" in meth[m], m
@@ -47845,7 +47855,10 @@ def _test_v513_dauersendung_pausenbild():
     assert "_nc_pausenbild.waehlen(RESTREAM_AVATAR)" in _ast.unparse(fc)
     klasse = next(n for n in baum.body if getattr(n, "name", "") == "RestreamManager")
     st = next(f for f in klasse.body if getattr(f, "name", "") == "start")
-    assert "_restream_fueller_cmd()" in _ast.unparse(st), "der Sendestart nimmt das Pausenbild nicht"
+    # ANKER GEWANDERT (v5.13.1, nicht der Vertrag): je Restream und im Thread
+    # (der Pausen-AZRAEL laedt Frames).
+    assert "asyncio.to_thread(_restream_fueller_cmd, rid)" in _ast.unparse(st), \
+        "der Sendestart nimmt das Pausenbild nicht"
 
     # (5) start(_pause=True): keine Aufloesung, Bruecke ohne erste Adresse und
     # mit sofort freiem Fueller, Status live, Pause vermerkt, KEIN Live-Ping.
@@ -47884,7 +47897,7 @@ def _test_v513_dauersendung_pausenbild():
     async def _ablauf():
         m, spur, warten = _rst_start_manager(baum, {"_nc_bruecke": _ty.SimpleNamespace(Bruecke=_Br),
                                                     "_nc_rscfg": cfg,
-                                                    "_restream_fueller_cmd": lambda: ["FUELLER"]})
+                                                    "_restream_fueller_cmd": lambda rid=None: ["FUELLER"]})
         pings = []
         m._live_ping = lambda rid, ziele: pings.append(rid)
         m._source_watch = _ewig
@@ -48323,9 +48336,10 @@ def _test_v513_pausenbild_deck():
         with _mock.patch.object(_lg.getLogger("TikTokBot"), "error") as _err:
             assert RS.fueller_neu() == 0 and not b1.cmds, "ohne Bauer wird nichts getauscht"
         assert _err.called, "laufende Sendungen ohne Bauer: der Upload meldete still Erfolg"
-        RS.FUELLER_CMD["fn"] = lambda: ["ffmpeg", "neu"]
-        assert RS.fueller_neu() == 1 and b1.cmds == [["ffmpeg", "neu"]] and b2.cmds, \
-            (b1.cmds, b2.cmds)
+        # v5.13.1: je Restream gebaut — der Bauer bekommt die rid (Pausen-AZRAEL).
+        RS.FUELLER_CMD["fn"] = lambda rid: ["ffmpeg", "neu"] if rid == 1 else ["ffmpeg", "zwei"]
+        assert RS.fueller_neu() == 1 and b1.cmds == [["ffmpeg", "neu"]] \
+            and b2.cmds == [["ffmpeg", "zwei"]], (b1.cmds, b2.cmds)
         RS.MGR["obj"] = None
         assert RS.fueller_neu() == 0
 
@@ -48379,7 +48393,7 @@ def _test_v513_pausenbild_deck():
         j = cl.delete("/api/restream/pausenbild").get_json()
         assert j["getauscht"] == 0, "nichts geloescht, trotzdem jede Sendung neu gestartet"
         # Ein Tausch, der scheitert, macht den Upload nicht ungeschehen — laut.
-        RS.FUELLER_CMD["fn"] = lambda: (_ for _ in ()).throw(RuntimeError("kaputt"))
+        RS.FUELLER_CMD["fn"] = lambda rid: (_ for _ in ()).throw(RuntimeError("kaputt"))
         j = cl.post("/api/restream/pausenbild", data=jpg,
                     content_type="application/octet-stream").get_json()
         assert j["ok"] and j["getauscht"] == 0 and PB.eigenes(), j
@@ -48440,6 +48454,279 @@ def _test_v513_pausenbild_deck():
         "nicht in der Vorlage: das Deck lehnt unbekannte Namen ab (W178)"
     ok("v5.13 Welle B: Pausenbild im Deck — Masse aus den Bytes (PNG/JPEG, C4 ist kein SOF), "
        "atomar abgelegt, Zuruecksetzen, Vorschau, Tausch in jede laufende Sendung, 24/7-Schalter")
+
+
+def _test_v5131_logfehler_welle1():
+    """v5.13.1 Welle 1: die Fehler aus den Logs vom 02./03.12. und der
+    Selbsttest „urteil: kaputt". Jede Zusicherung hat ihr Fehlerbild im
+    Produktionslog; die Begruendungen stehen an den Stellen im Code."""
+    import ast as _ast
+    import asyncio as _aio
+    import logging as _lg
+    import os as _os
+    import time
+    from unittest import mock as _mock
+    from nc import aufnahmechat as AC
+    from nc import kiabsage as KA
+    from nc import kiwahl as KW
+    from nc import logfilters as LF
+    from nc import restreamcfg as RC
+    from nc import restreamcmd as RCMD
+    from nc import schleifenlage as SL
+    from nc import videoteil as V
+    import pruefhilfen as P
+
+    baum = _ast.parse(open("bot.py", encoding="utf-8").read())
+    fn = {n.name: n for n in _ast.walk(baum)
+          if isinstance(n, (_ast.FunctionDef, _ast.AsyncFunctionDef))}
+
+    def quelle(name):
+        return _ast.unparse(fn[name])
+
+    # (1) Selbsttest: gestoert ist, was GERADE klemmt. Ein Timeout vor 18 h
+    # hielt das Urteil sonst dauerhaft auf „kaputt".
+    e = SL.neu(1000.0)
+    assert SL.lage(e, 1000.0 + 60)[0] == "rot"
+    assert SL.lage(e, 1000.0 + 64832)[0] == "gelb", "18 h alt, seither ruhig — kein rot"
+    assert SL.lage(e, 1000.0 + 90000)[0] is None, "nach einem Tag keine Aussage mehr"
+    SL.fehler(e, 90000.0)
+    assert SL.lage(e, 90010.0)[:1] == ("rot",) and SL.lage(e, 90010.0)[2] == 2, \
+        "ein neuer Fehler macht eine alte Schleife wieder rot"
+    alt = [5000.0, 3]                       # Eintrag von vor v5.13.1
+    assert SL.lage(alt, 5010.0) == ("rot", 10.0, 4)
+    SL.fehler(alt, 7000.0)
+    assert alt == [5000.0, 3, 7000.0, 5], alt
+    lf = quelle("_loop_fehler")
+    assert "_nc_schleifenlage.neu(now)" in lf and "_nc_schleifenlage.fehler(st, now)" in lf
+    assert "_LOOP_FEHLER.pop(name, None)" in quelle("_loop_erholt")
+    vs = quelle("_viewer_sample_loop")
+    assert "_loop_erholt('_viewer_sample_loop')" in vs and "netz_folge >= 3" in vs, \
+        "ein einzelner Kick-Timeout macht den Selbsttest wieder rot"
+    st_src = open("nc/routes/selbsttest.py", encoding="utf-8").read()
+    st_baum = _ast.unparse(_ast.parse(st_src))
+    assert "_nc_schleifenlage.lage(st, time.monotonic())" in st_baum
+    assert "'schleifen_gestoert': gestoert" in st_baum, \
+        "der Kontext fuehrt wieder jede Schleife, die je einen Fehler hatte"
+
+    # (2) Ein Stundendeckel, der AZRAEL-Antworten ablehnt, steht im Selbsttest.
+    assert KW.deckel_befund({"budget": {"max_h": 0, "used_h": 3}, "budget_denied": 9}) is None
+    assert KW.deckel_befund({"budget": {"max_h": 30, "used_h": 30}, "budget_denied": 0}) is None
+    bf = KW.deckel_befund({"budget": {"max_h": 30, "used_h": 30}, "budget_denied": 42,
+                           "reserve_denied": 1})
+    assert bf[0] == "gelb" and "43" in bf[2] and "BRAIN_LLM_MAX_CALLS_H=0" in bf[3], bf
+    assert "_nc_kiwahl.deckel_befund(get_brain().llm.stats())" in st_baum
+
+    # (3) Chat-Antworten sind Gespraeche, Co-Host-Kommentare Eigeninitiative.
+    reply = quelle("_azrael_chat_reply")
+    assert "zweck='gespraech'" in reply, "Chat-Fragen konkurrieren wieder mit den Live-Kommentaren"
+    assert "zweck='hype'" in quelle("_cohost_highlight") and KW.vorrang("hype") == "nebenbei"
+    az = open("nc/routes/azrael.py", encoding="utf-8").read()
+    assert az.count('zweck="gespraech"') == 2
+
+    # (4) Absagen des Modells sind keine Antwort und kein Titel.
+    for t in ("I'm sorry, but I cannot assist with that request", "Sorry, I can't help",
+              "As an AI language model", "Tut mir leid, dabei kann ich nicht helfen",
+              "Leider kann ich dabei nicht helfen", "Als KI kann ich das nicht"):
+        assert KA.ist_absage(t) and KA.thema(t) == ("", "absage"), t
+    for t in ("Leider hat der Streamer recht", "Ich kann das gut verstehen",
+              "Sorryyy für die Verspätung im Stream"):
+        assert not KA.ist_absage(t), t
+    assert KA.thema("Unverständlicher Gesprächsmitschnitt, kein klares Thema")[1] == "kein_thema"
+    assert KA.thema('"Kindheitstraumata."') == ("Kindheitstraumata", None)
+    assert KA.thema("eins zwei drei vier fünf sechs sieben acht") == \
+        ("eins zwei drei vier fünf sechs", None), "der Auftrag sagt maximal fuenf Woerter"
+    lt = quelle("_living_title_loop")
+    assert "_nc_kiabsage.thema(txt)" in lt and "log.debug('living-title update" not in lt
+    assert "_nc_kiabsage.ist_absage(text)" in quelle("react")
+
+    # (5) Die Pause: AZRAEL zeichnet der Fueller selbst, bewegt.
+    RCMD.RESTREAM_FPS = 30
+    ohne = RCMD.fueller()
+    assert "-b:v" in ohne and ohne[ohne.index("-b:v") + 1] == "300k" and "-filter_complex" not in ohne
+    mit = RCMD.fueller(avatar=("/x/av.fifo", 350, 360, 10))
+    fc = mit[mit.index("-filter_complex") + 1]
+    assert "/x/av.fifo" in mit and mit[mit.index("-pix_fmt") + 1] == "rgba", mit
+    import re as _re
+    h = int(_re.search(r"scale=-2:(\d+)", fc).group(1))
+    assert h * 350 / 360 <= 720 * 0.92 + 2, ("die Figur ist breiter als die Leinwand", h)
+    assert h % 2 == 0 and "overlay=" in fc and "realtime" in fc and "[v]" in mit
+    assert mit[mit.index("-b:v") + 1] == "900k", "eine bewegte Figur in 300k zerfaellt in Bloecke"
+    klein = RCMD.fueller(bild="/x/p.png", avatar=("/x/av.fifo", 350, 360, 10))
+    hk = int(_re.search(r"scale=-2:(\d+)", klein[klein.index("-filter_complex") + 1]).group(1))
+    assert hk < h and "/x/p.png" in klein, "vor dem eigenen Bild steht die Figur klein"
+    with _mock.patch.dict(_os.environ, {"RESTREAM_PAUSE_AVATAR": ""}):
+        _os.environ.pop("RESTREAM_PAUSE_AVATAR")
+        assert RC.pause_avatar() is True
+    with _mock.patch.dict(_os.environ, {"RESTREAM_PAUSE_AVATAR": "0"}):
+        assert RC.pause_avatar() is False
+    fu = quelle("_restream_fueller_cmd")
+    assert "_pause_avatar_feeder(rid)" in fu and "herkunft != 'eigen'" in fu
+    feed = quelle("_restream_avatar_feeder_start")
+    assert "_nc_fifoschreiber.schreiben(" in feed and "wieder_oeffnen=wieder_oeffnen" in feed
+    assert "wieder_oeffnen = _nc_fifoschreiber.wieder_oeffnen(rolle)" in feed
+    from nc import fifoschreiber as FS
+    assert FS.wieder_oeffnen("pause") is True and FS.wieder_oeffnen("sender") is False
+    # Absoluter Takt: eine Schreibzeit von 30 ms verkuerzt die Wartezeit, statt
+    # sich auf den Takt zu addieren (relativ: 10 fps -> 7,7 fps).
+    n1, w1 = FS.takt_weiter(100.0, 0.1, 100.03)
+    assert abs(n1 - 100.1) < 1e-9 and abs(w1 - 0.07) < 1e-9, (n1, w1)
+    n2, w2 = FS.takt_weiter(n1, 0.1, 100.25)          # schon zu spaet -> sofort
+    assert abs(n2 - 100.2) < 1e-9 and w2 == 0.0
+    n3, w3 = FS.takt_weiter(n2, 0.1, 105.0)           # Haenger: nicht nachholen
+    assert n3 == 105.0 and w3 == 0.0
+    zeit, plan = 0.0, 0.0
+    for _ in range(600):                              # 60 s bei 10 fps, je 30 ms Schreiben
+        zeit += 0.03
+        plan, w = FS.takt_weiter(plan, 0.1, zeit)
+        zeit += w
+    assert abs(zeit - 60.0) < 0.2, ("der Strom driftet gegen seine Zeitstempel", zeit)
+    # Am Verhalten: ein Fueller-Neustart (zweiter Leser) bekommt wieder Bilder —
+    # nur mit wieder_oeffnen; der Sender-Writer endet mit seinem Leser.
+    if hasattr(_os, "mkfifo"):
+        import threading as _th
+        heim_f = P.verzeichnis()
+
+        def _zwei_leser(wieder):
+            fifo = _os.path.join(heim_f, "av_%d.fifo" % wieder)
+            _os.mkfifo(fifo)
+            stop = _th.Event()
+            ende = []
+            t = _th.Thread(target=lambda: ende.append(FS.schreiben(
+                fifo, stop, 0.01, lambda: b"BILD", wieder_oeffnen=wieder)), daemon=True)
+            t.start()
+            gelesen = []
+            for _ in range(2):
+                fd = _os.open(fifo, _os.O_RDONLY | _os.O_NONBLOCK)
+                frist = time.monotonic() + 2.0
+                daten = b""
+                while len(daten) < 8 and time.monotonic() < frist:
+                    try:
+                        daten += _os.read(fd, 64)
+                    except BlockingIOError:
+                        time.sleep(0.01)
+                _os.close(fd)
+                gelesen.append(daten)
+                time.sleep(0.1)
+            stop.set()
+            _fd = _os.open(fifo, _os.O_RDONLY | _os.O_NONBLOCK)   # weckt open()
+            t.join(2)
+            _os.close(_fd)
+            return gelesen, ende, t.is_alive()
+        gelesen, ende, lebt = _zwei_leser(True)
+        assert gelesen[0].startswith(b"BILD") and gelesen[1].startswith(b"BILD"), \
+            ("der neu gestartete Fueller bekommt kein Bild — die Pause stuende schwarz", gelesen)
+        assert not lebt and ende == ["stop"], (ende, lebt)
+        gelesen, ende, lebt = _zwei_leser(False)
+        assert gelesen[0].startswith(b"BILD") and gelesen[1] == b"" and ende == ["leser_weg"], \
+            ("der Sender-Writer lebt nach seinem Leser weiter", gelesen, ende)
+        # Riegel: ein Pfad, der keine FIFO ist, wird nie beschrieben.
+        normal = _os.path.join(heim_f, "keine.fifo")
+        halt, ende = _th.Event(), []
+        t = _th.Thread(target=lambda: ende.append(FS.schreiben(
+            normal, halt, 0.01, lambda: b"X", wieder_oeffnen=True)), daemon=True)
+        t.start()
+        t.join(1.0)
+        halt.set()
+        t.join(2.0)
+        assert ende == ["keine_fifo"] and not _os.path.exists(normal), \
+            ("der Writer legt eine Datei an und schreibt sie voll", ende)
+    else:
+        print("  (kein mkfifo auf dieser Plattform — FIFO-Lauf uebersprungen)")
+    assert "rolle='pause'" in quelle("_pause_avatar_feeder")
+    assert "asyncio.to_thread(_restream_avatar_feeder_stop, f'pause:{rid}')" in \
+        quelle("_nebenlaeufer_abraeumen"), "der Pausen-Feeder ueberlebt das Sendungsende"
+
+    # (6) Clips eines Zusammenschnitts sind vor der Retention sicher.
+    AC.CLIPS.clear()
+    AC.IN_ARBEIT.clear()
+    AC.clip_merken("/rec/a.mp4", "/rec/clips/c1.mp4", "hype")
+    assert _os.path.abspath("/rec/clips/c1.mp4") in AC.geschuetzt()
+    AC.clips_nehmen("/rec/a.mp4")
+    assert not AC.geschuetzt()
+    AC.halten(["/rec/clips/c2.mp4", "/rec/clips/c2.mp4"])
+    AC.freigeben(["/rec/clips/c2.mp4"])
+    assert _os.path.abspath("/rec/clips/c2.mp4") in AC.geschuetzt(), "zwei Zusammenschnitte"
+    AC.freigeben(["/rec/clips/c2.mp4"])
+    assert not AC.geschuetzt() and not AC.IN_ARBEIT
+    assert "_nc_aufnahmechat.geschuetzt()" in quelle("_clip_prune")
+    mz = quelle("_meme_zusammenschnitt")
+    assert "_nc_aufnahmechat.halten(pfade)" in mz and "_nc_aufnahmechat.freigeben(pfade)" in mz
+    halt = next(n for n in _ast.walk(fn["_meme_zusammenschnitt"]) if isinstance(n, _ast.Try))
+    assert "freigeben" in _ast.unparse(halt.finalbody), "ein Fehler haelt die Clips fuer immer"
+
+    # (7) Ton mitten in der Aufnahme kaputt: zweiter Lauf mit Stille.
+    for zeile in ("[aac @ 0x5] Input contains (near) NaN/+-Inf",
+                  "[aost#0:1/aac @ 0x5] Error encoding a frame: Invalid argument",
+                  "[SWR @ 0x7] Rematrix is needed between 42 channels and stereo"):
+        assert V.ton_fehler(zeile), zeile
+    assert not V.ton_fehler("[h264 @ 0x5] error while decoding MB 3 4") and not V.ton_fehler("")
+    laeufe = []
+    heim = P.verzeichnis()
+    quelle_mp4 = _os.path.join(heim, "a.mp4")
+    P.attrappe(quelle_mp4, 50 * 1024 * 1024)
+
+    async def _ff(cmd, deckel, **kw):
+        if "-segment_time" not in cmd:
+            return 0, b"", b""
+        laeufe.append((list(cmd), deckel))
+        if not any("anullsrc" in c for c in cmd):
+            return 1, b"", (b"[aist#0:1/aac @ 0x5] [dec:aac @ 0x6] Error submitting packet\n"
+                            b"[aac @ 0x7] Input contains (near) NaN/+-Inf\n")
+        ziel = cmd[-1].replace("%03d", "000")
+        open(ziel, "wb").write(b"\0" * 1024)
+        return 0, b"", b""
+
+    async def _messen(p):
+        return 600.0, False
+
+    async def _pt(liste):
+        return liste, liste
+    with _mock.patch.object(V._kind, "ausfuehren", _ff), \
+         _mock.patch.object(V, "messen", _messen), \
+         _mock.patch.object(V, "_pruefe_teile", _pt):
+        gut, fehler = _aio.run(V.neu_kodieren(quelle_mp4, quelle_mp4 + "_dcpart9", 9))
+    assert fehler is None and gut and len(laeufe) == 2, (fehler, len(laeufe))
+    assert not any("anullsrc" in c for c in laeufe[0][0]) and \
+        any("anullsrc" in c for c in laeufe[1][0]), "der zweite Lauf traegt keine Stille"
+    assert laeufe[0][1] >= 600 * 5, "der Deckel liegt wieder bei 3x Laufzeit"
+
+    # (8) TikTokLive: ein unlesbares Ereignis ist EINE Warnung je Typ.
+    filt = LF._TikTokLiveParseFilter()
+
+    def _rec(msg, lvl=_lg.ERROR):
+        return _lg.LogRecord("TikTokLive", lvl, "client.py", 392, msg, None, None,
+                             func="_parse_webcast_response_message")
+    dump = ("Traceback (most recent call last):\n  File \"x\", line 1\n"
+            "AttributeError: property 'type' of 'CompetitionEvent' object has no setter\n\n"
+            "Broken Payload:\nb'\\n8\\n\\x19WebcastCompetitionMessage\\x10'")
+    r1, r2 = _rec(dump), _rec(dump)
+    assert filt.filter(r1) and r1.levelno == _lg.WARNING and "WebcastCompetitionMessage" \
+        in r1.getMessage() and "no setter" in r1.getMessage() and "Payload" not in r1.getMessage()
+    assert filt.filter(r2) and r2.levelno == _lg.DEBUG and "2." in r2.getMessage()
+    echt_fehler = _rec("Verbindung verloren: 403")
+    assert filt.filter(echt_fehler) and echt_fehler.levelno == _lg.ERROR, "echte Fehler bleiben laut"
+
+    # (9) Synchrone Platte/DB nicht mehr auf dem Loop (Fundstellen aus dem Log).
+    for name, stelle in (("handle_recording_finished", "asyncio.to_thread(claim_live_transition"),
+                         ("_resolve_via_ytdlp", "asyncio.to_thread(_ensure_cookie_file_netscape)"),
+                         ("_piper_say", "asyncio.to_thread(_tts_cleanup)"),
+                         ("_clip_schneiden", "asyncio.to_thread(os.makedirs, CLIP_DIR"),
+                         ("_nebenlaeufer_abraeumen", "asyncio.to_thread(_restream_tts_stop, rid)")):
+        assert stelle in quelle(name), (name, stelle)
+    st = next(n for n in _ast.walk(baum) if isinstance(n, _ast.ClassDef) and n.name == "RestreamManager")
+    start = next(f for f in st.body if getattr(f, "name", "") == "start")
+    assert "asyncio.to_thread(_restream_tts_start, rid)" in _ast.unparse(start)
+    tv = _ast.parse(open("telegramversand.py", encoding="utf-8").read())
+    tf = next(n for n in tv.body if getattr(n, "name", "") == "_teile_freigeben")
+    assert "run_in_executor(None, _nc_videoteil.teile_entfernen, praefix)" in _ast.unparse(tf)
+
+    # (10) Kleinkram aus demselben Log: „tee-Ziel unbekannt", ERROR trotz Rueckweg.
+    assert "'all tee outputs failed' in _low" in _ast.unparse(st)
+    ein = quelle("_aufnahme_chat_einarbeiten")
+    assert "log.warning if versuch == 'einbrennen' else log.error" in ein
+    ok("v5.13.1 Welle 1: Selbsttest nach dem letzten Fehler, Chat-Antworten vor Live-Kommentaren, "
+       "AZRAEL bewegt sich in der Pause, keine Absage als Titel, Clips sicher vor der Retention, "
+       "Ton-Rueckfall beim Neukodieren, TikTokLive-Dumps gedaempft, Loop entlastet")
 
 def main():
     tmp, rid = richte_testdatenbank_ein()
@@ -48950,6 +49237,7 @@ def main():
     _test_v513_dauersendung_pausenbild()
     _test_v513_tonkopf_reparatur()
     _test_v513_pausenbild_deck()
+    _test_v5131_logfehler_welle1()
     _test_v5114_tg1_telegram_start_wiederholt()
     _test_v5114_tg2_untrack_wie_stoppknopf()
     _test_v5114_dc5_schleifen_ueberleben_neustartfenster()

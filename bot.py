@@ -636,6 +636,9 @@ from nc import discordziele as _nc_discordziele  # v4.2-W168: ein Clip-Kanal
 from nc import discordaufnahme as _nc_dcaufnahme  # v4.2-W175: ganze Aufnahme nach Discord
 from nc import uploadschlange as _nc_uschlange  # v4.2-W175: Warteschlange wiederholt Fehlschlaege
 from nc import pausenbild as _nc_pausenbild  # v5.13: Pausenbild der 24/7-Sendung
+from nc import schleifenlage as _nc_schleifenlage  # v5.13.1: gestoert ist, was gerade klemmt
+from nc import kiabsage as _nc_kiabsage  # v5.13.1: eine Absage des Modells ist keine Antwort
+from nc import fifoschreiber as _nc_fifoschreiber  # v5.13.1: Takt + Wiederoeffnen
 from nc import linkvideo as _nc_linkvideo  # v4.2-W169: Link gepostet -> Video als Antwort
 from nc import aufnahmesitzung as _nc_sitzung  # v4.2-W44: die Klammer um die Segmente EINES Streams
 from nc import chatfolge as _nc_chatfolge  # v4.2-W47: wie oft der TikTok-Chat neu darf
@@ -1999,6 +2002,9 @@ def _laufstand():
 
 _werkzeug_logger = logging.getLogger("werkzeug")
 _werkzeug_logger.addFilter(_WerkzeugScannerFilter())
+# v5.13.1: unlesbare Webcast-Ereignisse (Bibliotheksfehler) einmal je Typ statt
+# je Fall 15 Zeilen Traceback plus Payload im Error-Log.
+logging.getLogger("TikTokLive").addFilter(_nc_logfilters._TikTokLiveParseFilter())
 
 def log_recording_failure(username, duration, returncode=None, stderr_text=""):
     """B120: Level nach Ursache statt pauschal ERROR.
@@ -3316,7 +3322,8 @@ async def _resolve_via_ytdlp(username: str):
     proxy = get_random_proxy()
     if proxy:
         cmd += ["--proxy", proxy]
-    if _ensure_cookie_file_netscape():
+    # v5.13.1: im Thread — die Pruefung laedt das Cookie-Jar (Log 03.12. 00:06).
+    if await asyncio.to_thread(_ensure_cookie_file_netscape):
         cmd += ["--cookies", COOKIE_FILE]
     cmd.append(url)
     try:
@@ -7123,6 +7130,7 @@ async def _viewer_sample_loop():
     slug = _kick_slug()
     if not slug:
         return
+    netz_folge = 0
     while True:
         try:
             await asyncio.sleep(60)
@@ -7140,8 +7148,19 @@ async def _viewer_sample_loop():
             cnt = ls.get("viewer_count")
             if cnt is not None:
                 _VIEWER_SAMPLES.append((_time_mod.time(), int(cnt)))
+            netz_folge = 0
+            _loop_erholt("_viewer_sample_loop")
         except asyncio.CancelledError:
             return
+        except (asyncio.TimeoutError, aiohttp.ClientError) as e:
+            # v5.13.1: EIN Timeout gegen die Kick-API hielt den Selbsttest 18
+            # Stunden auf „kaputt". Eine Stichprobe, die einmal ausfaellt,
+            # ist eine fehlende Minute in der Kurve; gemeldet wird erst, wenn
+            # sie drei Minuten in Folge ausfaellt.
+            netz_folge += 1
+            if netz_folge >= 3:
+                _loop_fehler("_viewer_sample_loop", e)
+            continue
         except Exception as e:
             # Vorher stilles continue: faellt die Stichprobe dauerhaft aus,
             # bleibt die Zuschauerkurve leer und niemand erfaehrt warum.
@@ -8315,7 +8334,10 @@ def _spawn(coro, *, name: str = None):
 
 
 # B138: gedrosselte Fehlermeldung fuer periodische Schleifen.
-_LOOP_FEHLER = {}          # name -> [letzte_meldung_monotonic, unterdrueckt]
+# v5.13.1: name -> [letzte_meldung, unterdrueckt, letzter_fehler, anzahl] —
+# Aufbau und Deutung in nc/schleifenlage.py (der Selbsttest las bis dahin
+# „steht im Register" als „klemmt jetzt", fuer immer).
+_LOOP_FEHLER = {}
 _LOOP_FEHLER_STILLE = 900  # 15 min
 
 
@@ -8339,9 +8361,10 @@ def _loop_fehler(name, exc):
     now = _time_mod.monotonic()
     st = _LOOP_FEHLER.get(name)
     if st is None:
-        _LOOP_FEHLER[name] = [now, 0]
+        _LOOP_FEHLER[name] = _nc_schleifenlage.neu(now)
         log.error("Schleife %s gestoert: %s", name, exc, exc_info=True)
         return
+    _nc_schleifenlage.fehler(st, now)
     if now - st[0] >= _LOOP_FEHLER_STILLE:
         unterdrueckt = st[1]
         st[0], st[1] = now, 0
@@ -8350,6 +8373,18 @@ def _loop_fehler(name, exc):
                   exc_info=True)
     else:
         st[1] += 1
+
+
+def _loop_erholt(name):
+    """v5.13.1: eine Schleife arbeitet nach einem Fehler wieder — aus dem
+    Register, damit der Selbsttest sie nicht weiter als gestoert fuehrt, und
+    EINE Zeile, die sagt, dass es vorbei ist (sonst bliebe die Fehlerzeile
+    die letzte Auskunft im Log)."""
+    st = _LOOP_FEHLER.pop(name, None)
+    if st is not None:
+        _schwere, alter, anzahl = _nc_schleifenlage.lage(st, _time_mod.monotonic())
+        log.info("Schleife %s laeuft wieder (%d Fehler, der letzte vor %.0f s).",
+                 name, anzahl, alter)
 
 
 def _telegram_polling_fehler(exc):
@@ -10589,7 +10624,10 @@ async def handle_recording_finished(proc, tid, chat_id, username, output_file,
             # Meldung entfällt.
             _quiet = _is_quiet_hours()
             for ftid, fchat in target_paare:
-                if claim_live_transition(ftid, going_live=False) and fchat is not None:
+                # v5.13.1: im Thread — der Commit ging ueber TLS zu MariaDB und
+                # hielt den Loop an (Log 03.12. 00:07).
+                if (await asyncio.to_thread(claim_live_transition, ftid, going_live=False)
+                        and fchat is not None):
                     if _quiet:
                         log.info("@%s OFFLINE — Notification unterdrückt "
                                  "(Quiet Hours, chat %s).", username, fchat)
@@ -14454,9 +14492,16 @@ def _avatar_frames_laden(schleife, maske):
     return [roh[i:i + gross] for i in range(0, len(roh) - gross + 1, gross)], w, h
 
 
-def _restream_avatar_feeder_start(rid):
+def _restream_avatar_feeder_start(rid, rolle="sender"):
     """v4.2-W34: schiebt AZRAELs Frames in eine FIFO — Ruhe oder Sprechen, je
        nachdem ob gerade eine Reaktion frisch ist. -> (fifo, w, h, fps) oder None.
+
+       v5.13.1 `rolle="pause"`: ein zweiter Feeder je Restream fuer den
+       FUELLER der Sendebruecke — AZRAEL bewegt sich in der Pause (Begruendung
+       an nc/restreamcmd.fueller). Unterschied zum Sender: die Fueller-Wache
+       startet den Fueller neu (Absturz, neues Pausenbild), der Writer muss
+       die FIFO dann wieder oeffnen, statt zu enden — sonst wartete der neue
+       Fueller ewig auf ein erstes Bild, und die Pause stuende schwarz.
 
        Scheitert irgendetwas daran, gibt es None zurueck und der Kommandobauer
        nimmt die feste Schleife aus W32: dann bewegt sich AZRAEL weiter, nur
@@ -14470,7 +14515,9 @@ def _restream_avatar_feeder_start(rid):
     """
     # v4.2-W179: ein Start ueberschrieb _AVATARFEED[rid], ohne den alten
     # Feeder zu beenden — der lief weiter, je Reconnect einer mehr.
-    _restream_avatar_feeder_stop(rid)
+    schluessel = rid if rolle == "sender" else f"{rolle}:{rid}"
+    wieder_oeffnen = _nc_fifoschreiber.wieder_oeffnen(rolle)
+    _restream_avatar_feeder_stop(schluessel)
     ruhe = _avatar_frames_laden(RESTREAM_AVATAR_LOOP, RESTREAM_AVATAR_ALPHA)
     if not ruhe:
         return None
@@ -14519,7 +14566,8 @@ def _restream_avatar_feeder_start(rid):
             vorrat[_z] = _b
     d = os.path.join(RECORDINGS_DIR, "overlay_live")
     os.makedirs(d, exist_ok=True)
-    fifo = os.path.join(d, f"avatar_{rid}.fifo")
+    fifo = os.path.join(d, f"avatar_{rid}.fifo" if rolle == "sender"
+                        else f"avatar_{rolle}_{rid}.fifo")
     try:
         if os.path.exists(fifo):
             os.unlink(fifo)
@@ -14536,59 +14584,56 @@ def _restream_avatar_feeder_start(rid):
     # Sendung. Wanduhr, weil die Chat-Stempel dieselbe benutzen.
     begonnen = _time_mod.time()
 
+    zug = {"i": 0, "zust": None}
+
+    def _bild():
+        """Das naechste Bild: Ruhe, Sprechen oder AFK, am Schleifenanfang
+        gewechselt — sonst springt der Kiefer beim Umschalten."""
+        # ZWEI UHREN, EINE BENUTZT: _RESTREAM_CHAT und _AZRAEL_REACTION
+        # stempeln beide mit time(). Das dritte Signal, _KICK_MOD.last_spoken,
+        # laeuft auf monotonic() und gehoert deshalb NICHT in dieselbe
+        # Rechnung — es ist ohnehin abgedeckt, weil _azrael_spricht() es liest
+        # und Sprechen jeden anderen Zustand schlaegt.
+        # BH-10: ueber eine Kopie — zwischen `if ring` und `ring[-1]` kann der
+        # Restream-Start den Ring ausduennen.
+        letzte = _nc_channels.letzte_zeit()
+        soll = _nc_avloop.zustand(
+            _azrael_spricht(),
+            _nc_avloop.ruhe_seit(_time_mod.time(), letzte, _AZRAEL_REACTION.get("ts"),
+                                 begonnen),
+            RESTREAM_AVATAR_AFK_S)
+        bilder, echt = _nc_avloop.schleife(soll, vorrat)
+        if echt != zug["zust"]:
+            if zug["zust"] is not None:
+                log.info("Avatar #%s: %s -> %s", schluessel, zug["zust"], echt)
+            zug["zust"], zug["i"] = echt, 0
+        b = bilder[zug["i"] % len(bilder)]
+        zug["i"] += 1
+        return b
+
     def _writer():
+        # v5.13.1: Takt, Wiederoeffnen und der FIFO-Riegel stehen in
+        # nc/fifoschreiber.py — dort am Verhalten geprueft.
         try:
-            with open(fifo, "wb") as f:
-                takt, i, zust = 1.0 / fps, 0, None
-                while not stop.is_set():
-                    # ZWEI UHREN, EINE BENUTZT: _RESTREAM_CHAT und
-                    # _AZRAEL_REACTION stempeln beide mit time(). Das dritte
-                    # Signal, _KICK_MOD.last_spoken, laeuft auf monotonic()
-                    # und gehoert deshalb NICHT in dieselbe Rechnung — es ist
-                    # ohnehin abgedeckt, weil _azrael_spricht() es liest und
-                    # Sprechen jeden anderen Zustand schlaegt.
-                    # BH-10: ueber eine Kopie — zwischen `if ring` und
-                    # `ring[-1]` kann der Restream-Start den Ring ausduennen.
-                    letzte = _nc_channels.letzte_zeit()
-                    soll = _nc_avloop.zustand(
-                        _azrael_spricht(),
-                        _nc_avloop.ruhe_seit(_time_mod.time(), letzte,
-                                             _AZRAEL_REACTION.get("ts"),
-                                             begonnen),
-                        RESTREAM_AVATAR_AFK_S)
-                    bilder, echt = _nc_avloop.schleife(soll, vorrat)
-                    if echt != zust:
-                        # Am Schleifenanfang wechseln, nicht mitten in der Bewegung —
-                        # sonst springt der Kiefer beim Umschalten.
-                        if zust is not None:
-                            log.info("Avatar #%s: %s -> %s", rid, zust, echt)
-                        zust, i = echt, 0
-                    try:
-                        f.write(bilder[i % len(bilder)])
-                        f.flush()
-                    except (BrokenPipeError, OSError):
-                        return                     # ffmpeg weg → Writer endet
-                    except Exception as e:
-                        # BH-9: hier stand `pass` — ein dauerhaft kaputtes
-                        # Bild lief ohne eine Zeile weiter, und ffmpeg wartete
-                        # am Avatar-Eingang (ein stallender Eingang stallt den
-                        # ganzen Sender). Gedrosselt, erste Meldung sofort.
-                        _loop_fehler(f"avatar-fifo#{rid}", e)
-                    i += 1
-                    stop.wait(takt)
+            ende = _nc_fifoschreiber.schreiben(
+                fifo, stop, 1.0 / fps, _bild, wieder_oeffnen=wieder_oeffnen,
+                fehler=lambda e: _loop_fehler(f"avatar-fifo#{schluessel}", e))
+            if ende == "keine_fifo" and not stop.is_set():
+                log.warning("Avatar-Feeder #%s: %s ist keine FIFO mehr — Writer endet "
+                            "(der naechste Sendestart legt sie neu an).", schluessel, fifo)
         except Exception as e:
-            # BH-9: dasselbe fuer alles ausserhalb des Schreibens (Zustand,
-            # Schleifenwahl, open). Vorher endete der Writer hier wortlos, und
-            # AZRAEL stand still. Nach stop() ist ein Fehler beim Abbau kein
-            # Befund — der Stopp weckt open() absichtlich.
+            # BH-9: dasselbe fuer alles ausserhalb des Schreibens. Vorher endete
+            # der Writer hier wortlos, und AZRAEL stand still. Nach stop() ist
+            # ein Fehler beim Abbau kein Befund — der Stopp weckt open().
             if not stop.is_set():
-                _loop_fehler(f"avatar-fifo#{rid}", e)
+                _loop_fehler(f"avatar-fifo#{schluessel}", e)
 
     th = threading.Thread(target=_writer, daemon=True)
     th.start()
-    _AVATARFEED[rid] = {"fifo": fifo, "stop": stop, "thread": th}
+    _AVATARFEED[schluessel] = {"fifo": fifo, "stop": stop, "thread": th,
+                               "masse": (fifo, w, h, fps)}
     log.info("Avatar-Feeder #%s: %dx%d @%sfps, %s%s",
-             rid, w, h, fps,
+             schluessel, w, h, fps,
              ", ".join("%d %s" % (len(v), k) for k, v in vorrat.items()),
              "" if _nc_avloop.AFK in vorrat else
              " — AFK-Schleife fehlt, die Figur bleibt in Ruhe")
@@ -14775,11 +14820,34 @@ _nc_rscmd.configure(
     TTS_VOICE_GAIN=_TTS_VOICE_GAIN)
 
 
-def _restream_fueller_cmd():
+def _restream_fueller_cmd(rid=None):
     """v5.13: der Fueller der Sendebruecke mit dem gewaehlten Pausenbild —
-    eigenes Bild, sonst AZRAEL (RESTREAM_AVATAR), sonst die Flaeche."""
-    bild, _herkunft = _nc_pausenbild.waehlen(RESTREAM_AVATAR)
-    return _nc_rscmd.fueller(bild=bild)
+    eigenes Bild, sonst AZRAEL (RESTREAM_AVATAR), sonst die Flaeche.
+
+    v5.13.1: mit `rid` zeichnet der Fueller den BEWEGTEN AZRAEL aus einem
+    eigenen Feeder (nc/restreamcmd.fueller). Ohne eigenes Bild ersetzt die
+    Figur das Standbild — sonst stuende AZRAEL doppelt da, einmal still.
+    Faellt der Feeder aus (Schleifen fehlen), bleibt es beim Standbild.
+    Laedt Frames (ffmpeg): nur im Thread aufrufen."""
+    bild, herkunft = _nc_pausenbild.waehlen(RESTREAM_AVATAR)
+    avatar = None
+    if rid is not None and _nc_rscfg.pause_avatar():
+        avatar = _pause_avatar_feeder(rid)
+    if avatar and herkunft != "eigen":
+        bild = None
+    return _nc_rscmd.fueller(bild=bild, avatar=avatar)
+
+
+def _pause_avatar_feeder(rid):
+    """Der laufende Pausen-Feeder von #rid, sonst ein neuer. -> masse oder None.
+
+    Ein neues Pausenbild aus dem Deck (fueller_neu) baut nur den Fueller neu —
+    der Feeder laeuft weiter und wird vom neuen Fueller wieder geoeffnet.
+    Ihn mitzustarten hiesse, die drei Schleifen jedes Mal neu zu dekodieren."""
+    st = _AVATARFEED.get(f"pause:{rid}")
+    if st and st["thread"].is_alive() and not st["stop"].is_set():
+        return st["masse"]
+    return _restream_avatar_feeder_start(rid, rolle="pause")
 
 
 _nc_rsstate.FUELLER_CMD["fn"] = _restream_fueller_cmd   # v5.13: Bildtausch aus dem Deck
@@ -15307,6 +15375,10 @@ class RestreamManager:
                             if f"#{_idx}" in _line:
                                 _hit = _nm
                                 break
+                    # v5.13.1: „All tee outputs failed" nennt kein Ziel, weil es
+                    # ALLE betrifft — im Log stand dafuer „tee-Ziel unbekannt".
+                    if _hit is None and "all tee outputs failed" in _low:
+                        _hit = "alle"
                     _key = _hit or "unbekannt"
                     _st = getattr(self, "_tee_fail", None)
                     if _st is None:
@@ -15669,7 +15741,9 @@ class RestreamManager:
                         "sauberen Quell-Keyframes, sonst ruckelt eine Plattform.", rid)
         if transcode:
             self._drossel_vorsorge(rid)       # v4.2-W108: VOR Feeder und Bauer
-        tts_fifo = _restream_tts_start(rid)   # self-gated auf RESTREAM_TTS; Stimme auch im Copy-Modus
+        # self-gated auf RESTREAM_TTS; Stimme auch im Copy-Modus. v5.13.1: im
+        # Thread — makedirs/mkfifo standen unter Plattenlast auf dem Loop.
+        tts_fifo = await asyncio.to_thread(_restream_tts_start, rid)
         # v4.2-W39: beide Starter liefen SYNCHRON in dieser Coroutine — der
         # Rest, den die Loop-Welle von v4.2 uebrig gelassen hat. Das Overlay
         # bringt einen Chromium-Kaltstart mit (Preflight-Screenshot, Deckel
@@ -15783,8 +15857,10 @@ class RestreamManager:
                                                "speed": None, "out_time": "00:00:00", "size_mb": 0}}
         _nc_rutil.freigeben(self, rid)   # ab hier greift `rid in self._procs`
         if _bruecke_an:
+            # v5.13.1: im Thread — mit dem Pausen-AZRAEL laedt das Frames.
+            _fue_cmd = await asyncio.to_thread(_restream_fueller_cmd, rid)
             _br = _nc_bruecke.Bruecke(
-                _br_fds[1], _restream_fueller_cmd(), _nc_rscmd.zubringer,
+                _br_fds[1], _fue_cmd, _nc_rscmd.zubringer,
                 self._bruecke_quelle(row["source_username"], rid),
                 erste_url=src, luecke_s=_nc_rscfg.bruecke_luecke(),
                 offline_s=_nc_rscfg.bruecke_offline(),
@@ -16716,10 +16792,13 @@ class RestreamManager:
         (Ausgang von _relay_loop)."""
         if info is not None:
             await self._relays_abraeumen(info)
-        _restream_tts_stop(rid)
+        await asyncio.to_thread(_restream_tts_stop, rid)    # v5.13.1: Platte, nicht Loop
         await asyncio.to_thread(_restream_html_overlay_stop, rid)
         await asyncio.to_thread(_nc_chatbild.beenden, rid)       # v5.9-W205
-        _restream_avatar_feeder_stop(rid)
+        # v5.13.1: im Thread (unlink der FIFO stand unter Plattenlast auf dem
+        # Loop), und der Pausen-Feeder geht mit.
+        await asyncio.to_thread(_restream_avatar_feeder_stop, rid)
+        await asyncio.to_thread(_restream_avatar_feeder_stop, f"pause:{rid}")
 
     async def _relays_abraeumen(self, info):
         """V37-INDEP: Relay-Tasks canceln und ihre ffmpeg-Prozesse ernten.
@@ -17517,11 +17596,18 @@ class KickModerator:
             self.stats["replied"] += 1
             _modlog("reply", "bot", text.strip(), {"to": sender})
 
-    async def react(self, statement: str, context=None, source=None):
+    async def react(self, statement: str, context=None, source=None, zweck="reaktion"):
         """AZRAEL reagiert LIVE (vor der Kamera) auf eine Aussage/Behauptung —
            menschlich, emotional und passend zum aktuellen Stream-Kontext, mit Logik
            + moralischem Kompass; stellt Zweifelhaftes in Frage, bleibt aber als KI
-           transparent (kein absolutes Urteil). Via das LLM. Returns (text, err)."""
+           transparent (kein absolutes Urteil). Via das LLM. Returns (text, err).
+
+           v5.13.1 `zweck`: wer AZRAEL im Chat anspricht, ist ein ``gespraech``,
+           kein ``reaktion``. Bis dahin lief JEDE Antwort hier als Reaktion —
+           auch die an den Zuschauer, der ihn auf Kick fragt —, und die
+           Live-Kommentare zum TikTok-Transkript (am 03.12. rund 140 je Stunde)
+           verbrauchten das Stundenbudget, bevor ein Zuschauer drankam:
+           „AZRAEL reagiert nicht mehr auf die Chats"."""
         statement = (statement or "").strip()
         if not statement:
             return None, "leere Aussage"
@@ -17549,8 +17635,9 @@ class KickModerator:
                 # ueberdauern (Warten auf den Platz + Rechnen), sonst schneidet
                 # sie die Antwort ab, die Qwen gerade fertig hat.
                 text, err = await asyncio.wait_for(
-                    ai_chat(msgs, zweck="reaktion"),
-                    timeout=max(REACTION_AI_TIMEOUT, _nc_kiwahl.gesamtzeit("reaktion")) + 20)
+                    ai_chat(msgs, zweck=zweck),
+                    timeout=max(REACTION_AI_TIMEOUT,
+                                _nc_kiwahl.gesamtzeit(_nc_kiwahl.vorrang(zweck))) + 20)
             except asyncio.TimeoutError:
                 text, err = None, "timeout (Reaction-Budget)"
         if err or not text:
@@ -17564,6 +17651,13 @@ class KickModerator:
                         "AZRAEL → AI-Chat." % (REACTION_AI_PROVIDER, err or "leere Antwort"))
             return None, (err or "keine Antwort")
         text = text.strip()
+        if _nc_kiabsage.ist_absage(text):
+            # v5.13.1: eine Absage des Modells („I'm sorry, but I cannot
+            # assist…") ist keine Reaktion — AZRAEL haette sie vorgelesen und
+            # in drei Chats geschrieben.
+            _react_warn("absage", "AZRAEL: das Modell lehnte die Antwort ab (%s) — "
+                        "AZRAEL schweigt dazu." % " ".join(text.split())[:80])
+            return None, "Modell lehnte ab"
         audio = ""
         _dir = _LIVE_DIRECTORS.get(source) if source else None
         if _OVERLAY.get("voice_enabled") and _OVERLAY.get("voice_engine") == "piper" \
@@ -18833,7 +18927,17 @@ async def _living_title_loop():
                         {"role": "system", "content": "Nenne das aktuelle Thema des Streams in maximal "
                                                       "5 Wörtern. Deutsch, ohne Anführungszeichen, ohne Punkt."},
                         {"role": "user", "content": recent[-2000:]}], timeout=25)
-                    topic = " ".join(str(txt or "").split()).strip(' "\'.').strip()[:60]
+                    # v5.13.1: „I'm sorry, but I cannot assist with that request"
+                    # stand am 03.12. als Kanaltitel auf Kick (nc/kiabsage.py).
+                    topic, _ungueltig = _nc_kiabsage.thema(txt)
+                    if _ungueltig and txt:
+                        last_set = now           # alter Titel bleibt, naechster Versuch im Takt
+                        laut, weg = _nc_meldetakt.melden("living-title", _ungueltig, now)
+                        if laut:
+                            log.warning("Living-Title: kein neues Thema (%s: %s) — der "
+                                        "bisherige Titel bleibt.%s", _ungueltig,
+                                        " ".join(str(txt).split())[:80],
+                                        _nc_meldetakt.zusatz(weg))
                     if topic:
                         title = LIVING_TITLE_TEMPLATE.replace("{user}", "@" + user).replace("{topic}", topic)[:130]
                         if title != last_title:
@@ -18846,7 +18950,13 @@ async def _living_title_loop():
                                 log.info("📺 Living-Title gesetzt: %s", title)
                             else:
                                 last_set = now - LIVING_TITLE_INTERVAL_S + 120   # Retry in 2min
-                                log.debug("living-title update: %s", uerr)
+                                # v5.13.1: vorher log.debug — ein Titel, der nie
+                                # gesetzt wird, sah aus wie ein Thema ohne Wechsel.
+                                laut, weg = _nc_meldetakt.melden("living-title", "update", now)
+                                if laut:
+                                    log.warning("Living-Title nicht gesetzt (%s) — neuer "
+                                                "Versuch in 2 min.%s", uerr or "?",
+                                                _nc_meldetakt.zusatz(weg))
                         else:
                             last_set = now
         except Exception as e:
@@ -19881,6 +19991,16 @@ async def _meme_zusammenschnitt(username, output_file):
             log.info("Meme-Zusammenschnitt @%s: nur %d der %d Clips liegen noch vor — "
                      "kein Zusammenschnitt (Clip-Aufraeumen?).", username, len(pfade), len(clips))
         return None
+    # v5.13.1: bis zum Ende gegen die Clip-Retention gesperrt (nc/aufnahmechat).
+    _nc_aufnahmechat.halten(pfade)
+    try:
+        return await _meme_schneiden(username, pfade, clips)
+    finally:
+        _nc_aufnahmechat.freigeben(pfade)
+
+
+async def _meme_schneiden(username, pfade, clips):
+    """Zusammenschnitt und Versand — die Clips sind waehrenddessen gehalten."""
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     ziel = os.path.join(CLIP_DIR, f"memes_{re.sub(r'[^A-Za-z0-9_]', '_', username)}_{ts}.mp4")
     liste = ziel + ".txt"
@@ -20024,10 +20144,16 @@ def _aufnahme_chat_einarbeiten(video, chat, modus, username):
                          "eingebrannt" if versuch == "einbrennen" else "als Untertitelspur",
                          _time_mod.monotonic() - t0)
                 return os.path.getsize(video)
-            log.error("Aufnahme-Chat @%s: %s scheiterte (rc=%s): %s — %s", username, versuch,
-                      r.returncode, (r.stderr or "").strip()[-300:] or "kein stderr",
-                      "versuche Untertitelspur." if versuch == "einbrennen"
-                      else "Aufnahme bleibt ohne Chat.")
+            # v5.13.1: das Einbrennen hat einen Rueckweg (Untertitelspur) — sein
+            # Scheitern ist eine Warnung, erst das zweite ein Fehler. Und die
+            # letzten ZEILEN statt der letzten 300 Zeichen: im Log stand „es"
+            # als Grund, abgeschnitten mitten im Wort.
+            _zeilen = [z for z in (r.stderr or "").strip().splitlines() if z.strip()][-3:]
+            (log.warning if versuch == "einbrennen" else log.error)(
+                "Aufnahme-Chat @%s: %s scheiterte (rc=%s): %s — %s", username, versuch,
+                r.returncode, " | ".join(_zeilen)[-400:] or "kein stderr",
+                "versuche Untertitelspur." if versuch == "einbrennen"
+                else "Aufnahme bleibt ohne Chat.")
     except (OSError, subprocess.SubprocessError) as e:
         log.error("Aufnahme-Chat @%s: Einarbeiten scheiterte (%s: %s) — Aufnahme bleibt "
                   "ohne Chat.", username, type(e).__name__, e)
@@ -21931,7 +22057,7 @@ async def _piper_say(text, rate=None, source_user=None):
     _erg = await _nc_piperdienst.sprechen(mp, text, out, length)
     if _erg is not None:
         if _erg and os.path.exists(out):
-            _tts_cleanup()
+            await asyncio.to_thread(_tts_cleanup)     # v5.13.1: Platte, nicht Loop
             await _restream_tts_enqueue_wav(out, source_user=source_user)
             return f"/api/tts/{fn}"
         _laut, _weg = _nc_meldetakt.melden("piper", "arbeiter", _time_mod.monotonic())
@@ -21951,7 +22077,7 @@ async def _piper_say(text, rate=None, source_user=None):
             log.warning("Piper-TTS rc=%s: %s", proc.returncode,
                         (err or b"")[:200].decode("utf-8", "replace"))
             return None
-        _tts_cleanup()
+        await asyncio.to_thread(_tts_cleanup)         # v5.13.1: Platte, nicht Loop
         await _restream_tts_enqueue_wav(out, source_user=source_user)   # AZRAEL-Stimme in den Restream-Ton (V37-P7b: pro Quelle routbar)
         return f"/api/tts/{fn}"
     except (asyncio.TimeoutError, OSError) as e:
@@ -23125,6 +23251,9 @@ def _clip_prune():
                 "Clip-Retention uebersprungen, die Upload-Warteschlange ist nicht "
                 "zu lesen: %s" % e))
             return
+        # v5.13.1: dazu die Clips, die ein Zusammenschnitt noch braucht
+        # (vorgemerkt oder gerade in Arbeit) — sonst „Impossible to open".
+        wartend |= _nc_aufnahmechat.geschuetzt()
         files = [os.path.join(CLIP_DIR, f) for f in os.listdir(CLIP_DIR) if f.endswith(".mp4")
                  and os.path.abspath(os.path.join(CLIP_DIR, f)) not in wartend]
         files.sort(key=os.path.getmtime)        # ältester zuerst
@@ -23677,7 +23806,8 @@ async def _clip_schneiden(username, reason, caption, recfile):
         return None
     start = max(0.0, dur - win)
     real = dur - start
-    os.makedirs(CLIP_DIR, exist_ok=True)
+    # v5.13.1: im Thread — makedirs stand unter Plattenlast Sekunden auf dem Loop.
+    await asyncio.to_thread(os.makedirs, CLIP_DIR, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     out = os.path.join(CLIP_DIR, f"clip_{re.sub(r'[^A-Za-z0-9_]', '_', username)}_{ts}.mp4")
     cap = _clip_caption_escape(caption or reason or f"@{username} LIVE")
@@ -24168,7 +24298,10 @@ async def _azrael_chat_reply(platform, user, text):
         if mod is None:
             return None
         ctx = f"Chat-Nachricht von {user} auf {platform}. Antworte kurz (1 Satz)."
-        rtext, rerr = await mod.react(text, context=ctx, source=f"{platform}:{user}")
+        # v5.13.1: jemand hat AZRAEL angesprochen — Vorrang vor den
+        # Live-Kommentaren (Begruendung an react()).
+        rtext, rerr = await mod.react(text, context=ctx, source=f"{platform}:{user}",
+                                      zweck="gespraech")
         if rerr or not rtext:
             return None
         return str(rtext)[:400]
@@ -24326,7 +24459,8 @@ async def _cohost_highlight(hit):
     seed = _nc_cohost.prompt_seed("highlight", hit or {})
     ctx = "Live-Stream, der Chat reagiert stark auf das aktuelle Geschehen."
     try:
-        text, err = await _KICK_MOD.react(seed, context=ctx, source="cohost")
+        # v5.13.1: Eigeninitiative — darf die Reserve fuer Gespraeche nicht verbrauchen.
+        text, err = await _KICK_MOD.react(seed, context=ctx, source="cohost", zweck="hype")
     except Exception as e:
         log.debug("cohost-highlight react: %s", e)
         return

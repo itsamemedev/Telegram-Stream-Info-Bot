@@ -201,7 +201,8 @@ def api_azrael_react():
     if ctx is not None:   # mitgeschickter Kontext wird auch als aktueller gespeichert
         _nc_azrael.CONTEXT.update(text=str(ctx)[:400], ts=time.time())
     try:
-        text, err = _c().run_async(mod.react(statement, context=ctx),
+        # v5.13.1: der Betreiber wartet im Deck — Vorrang wie ein Gespraech.
+        text, err = _c().run_async(mod.react(statement, context=ctx, zweck="gespraech"),
                                    timeout=_zahl("AI_FLASK_TIMEOUT", 300))
     except RuntimeError as e:
         return _fehler(e)
@@ -357,7 +358,8 @@ def api_azrael_live_test():
         return jsonify(ok=False, error=_t("Bot-Loop startet noch"), transient=True), 503
     try:
         text, err = _c().run_async(
-            mod.react(statement, context=_t("Manuell ausgelöste Test-Reaktion:")),
+            mod.react(statement, context=_t("Manuell ausgelöste Test-Reaktion:"),
+                      zweck="gespraech"),
             timeout=_zahl("AI_FLASK_TIMEOUT", 300))
     except RuntimeError as e:
         return _fehler(e)

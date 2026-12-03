@@ -459,7 +459,7 @@ def _cookie_datei():
 FUELLER_GRUND = "0x0b0f17"
 
 
-def fueller(breite=720, hoehe=1280, bild=None):
+def fueller(breite=720, hoehe=1280, bild=None, avatar=None):
     """v4.2-W130: das Pausenbild der Sendebruecke — laeuft durchgehend.
 
     Hochformat 720x1280 wie eine TikTok-Quelle: der Sender skaliert ohnehin
@@ -477,25 +477,61 @@ def fueller(breite=720, hoehe=1280, bild=None):
     einmal, danach wiederholt der Filter das fertige Bild aus dem Speicher.
     Der Takt kommt aus `realtime`: `-re` bremst nur das Einlesen, und ein
     Einzelbild ist nach einem Lesevorgang fertig — ohne Bremse liefe die
-    Schleife so schnell, wie die CPU kann."""
+    Schleife so schnell, wie die CPU kann.
+
+    v5.13.1 `avatar`: (fifo, breite, hoehe, fps) eines Avatar-Feeders. Der
+    Betreiber am 03.12.: „der Avatar von AZRAEL bewegt sich in der Pause
+    nicht und reagiert nicht mehr auf die Chats". Das Pausenbild war das
+    STANDBILD von AZRAEL, und die bewegte Figur liegt im Sender — dort nimmt
+    sie die Drossel ab Stufe 4 heraus, und bei einer ausgelasteten Box
+    startete jede Sendung auf Stufe 5. In der Pause ist die Figur aber der
+    Inhalt, nicht die Verzierung: der Fueller zeichnet sie deshalb selbst,
+    aus demselben Feeder wie der Sender (Ruhe, Sprechen, AFK), also bewegt
+    sie sich und spricht, wenn AZRAEL antwortet. Ohne eigenes Bild steht sie
+    gross in der Mitte, mit eigenem Bild klein unten davor. Die Bitrate
+    steigt dafuer auf 900k: eine bewegte Figur in 300k zerfaellt in Bloecke,
+    und der Sender kodiert ohnehin neu."""
     fps = max(15, min(60, RESTREAM_FPS))
     if bild:
         eingang = ["-i", bild]
-        bildkette = ["-vf", ("scale=%d:%d:force_original_aspect_ratio=decrease,"
-                             "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:color=%s,format=yuv420p,"
-                             "loop=loop=-1:size=1:start=0,fps=%d,realtime"
-                             % (breite, hoehe, breite, hoehe, FUELLER_GRUND, fps))]
+        grund = ("scale=%d:%d:force_original_aspect_ratio=decrease,"
+                 "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:color=%s,format=yuv420p,"
+                 "loop=loop=-1:size=1:start=0,fps=%d"
+                 % (breite, hoehe, breite, hoehe, FUELLER_GRUND, fps))
     else:
         eingang = ["-re", "-f", "lavfi", "-i",
                    "color=c=%s:s=%dx%d:r=%d" % (FUELLER_GRUND, breite, hoehe, fps)]
-        bildkette = []
+        grund = None
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "warning", "-nostats",
            *eingang,
-           *_nc_tonspur.stille_eingabe(),
-           "-map", "0:v:0", "-map", "1:a:0", *bildkette,
-           "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
-           "-pix_fmt", "yuv420p", "-g", str(max(1, int(fps * BRUECKE_GOP_S))),
-           "-b:v", "300k"]
+           *_nc_tonspur.stille_eingabe()]
+    if avatar:
+        fifo, aw, ah, afps = avatar
+        # Wie im Sender (build): roher RGBA-Strom, die Transparenz steckt drin.
+        cmd += ["-thread_queue_size", "512", "-f", "rawvideo", "-pix_fmt", "rgba",
+                "-s", "%dx%d" % (aw, ah), "-framerate", str(afps), "-i", fifo]
+        # Gross ohne eigenes Bild, klein vor dem eigenen Bild — und nie
+        # breiter als 92 % der Leinwand: die Schleifen sind fast quadratisch
+        # (350x360), 62 % der Hoehe waeren 770 px Breite bei 720 px Leinwand,
+        # und overlay schnitte die Schultern ab. -2 und //2*2 halten die Masse
+        # gerade (yuv420p verlangt es).
+        fig_h = min(hoehe * (0.40 if bild else 0.62), breite * 0.92 * ah / max(1, aw))
+        fig_h = int(fig_h) // 2 * 2
+        unten = "H-h-H*0.06" if bild else "(H-h)/2+H*0.04"
+        kette = ("[0:v]%s[g];[2:v]scale=-2:%d,format=rgba[f];"
+                 "[g][f]overlay=(W-w)/2:%s:eof_action=repeat:shortest=0,"
+                 "format=yuv420p,realtime[v]"
+                 % (grund or "format=yuv420p", fig_h, unten))
+        cmd += ["-filter_complex", kette, "-map", "[v]", "-map", "1:a:0"]
+        rate = "900k"
+    else:
+        cmd += ["-map", "0:v:0", "-map", "1:a:0"]
+        if grund:
+            cmd += ["-vf", grund + ",realtime"]
+        rate = "300k"
+    cmd += ["-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
+            "-pix_fmt", "yuv420p", "-g", str(max(1, int(fps * BRUECKE_GOP_S))),
+            "-b:v", rate]
     cmd += list(_nc_tonspur.AAC_ARGS)
     cmd += ["-muxdelay", "0", "-muxpreload", "0", "-f", "mpegts", "pipe:1"]
     return _ff_cmd(cmd, threads=1)

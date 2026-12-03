@@ -286,6 +286,38 @@ def clips_nehmen(video_pfad) -> list:
     return list(CLIPS.pop(video_pfad, []))
 
 
+# v5.13.1: Clips, die ein Zusammenschnitt gerade verarbeitet. Am 02./03.12.
+# scheiterte er zweimal an „Impossible to open '…/clips/clip_….mp4'": die
+# Liste stand fest, dann wartete der Zusammenschnitt in der Encode-
+# Warteschlange (bis zu 40 min), und die Clip-Retention (hoechstens 50 Clips,
+# im Log alle paar Minuten „1 alte Clips geloescht") nahm sich die aeltesten
+# — genau die dieser Aufnahme.
+IN_ARBEIT = collections.Counter()    # abspath -> Zahl der Zusammenschnitte
+
+
+def halten(pfade) -> None:
+    import os
+    for p in pfade:
+        IN_ARBEIT[os.path.abspath(p)] += 1
+
+
+def freigeben(pfade) -> None:
+    import os
+    for p in pfade:
+        k = os.path.abspath(p)
+        IN_ARBEIT[k] -= 1
+        if IN_ARBEIT[k] <= 0:
+            del IN_ARBEIT[k]
+
+
+def geschuetzt() -> set:
+    """Clips, die die Retention nicht loeschen darf: vorgemerkt fuer den
+    Zusammenschnitt einer Aufnahme ODER gerade darin. -> abspath-Menge."""
+    import os
+    vorgemerkt = {os.path.abspath(c) for liste in list(CLIPS.values()) for c, _g in liste}
+    return vorgemerkt | set(IN_ARBEIT)
+
+
 def concat_liste(pfade) -> str:
     """Inhalt einer concat-Liste mit ABSOLUTEN Pfaden.
 

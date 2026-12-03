@@ -431,7 +431,22 @@ async def kopier_teilen(pfad, praefix, ziel_mb):
     return gut, None
 
 
-async def neu_kodieren(pfad, praefix, ziel_mb, _tiefe=0):
+# v5.13.1: Zeilen, an denen ffmpeg beim Neukodieren am TON scheitert. Am
+# 02./03.12. dreimal, je bis zu fuenf Versuche der Warteschlange: der Decoder
+# lieferte mitten in der Aufnahme NaN-Samples („Input contains (near)
+# NaN/+-Inf" -> der AAC-Encoder bricht ab) oder einen Rahmen mit „42 Kanaelen"
+# („Rematrix is needed between 42 channels and stereo"). Der Kopf ist dabei
+# gesund — die Reparatur aus v5.13 sieht nur ihn, und `messen()` dekodiert nur
+# die erste Sekunde. Das Bild ist in Ordnung.
+_TON_FEHLER = re.compile(r"\[(?:aist|aost|af)#|\b(?:dec|enc):aac\b|Rematrix|NaN/\+-Inf", re.I)
+
+
+def ton_fehler(stderr_text) -> bool:
+    """Scheiterte ffmpeg am Ton (nicht am Bild)?"""
+    return bool(_TON_FEHLER.search(stderr_text or ""))
+
+
+async def neu_kodieren(pfad, praefix, ziel_mb, _tiefe=0, _stille=False):
     """Letzter Ausweg: mit erzwungenen Keyframes neu kodieren.
 
     WARUM ES DAS BRAUCHT (B70): der Segment-Muxer mit -c copy kann NUR an
@@ -444,6 +459,7 @@ async def neu_kodieren(pfad, praefix, ziel_mb, _tiefe=0):
     _anmelden(praefix)          # AUF-2, s. kopier_teilen
     await asyncio.to_thread(teile_entfernen, praefix)          # AUF-5: Reste eines frueheren Laufs
     laenge, ton_ersetzen = await messen(pfad)
+    ton_ersetzen = ton_ersetzen or _stille
     groesse_mb = os.path.getsize(pfad) / 1024 / 1024
     if not laenge or laenge <= 0:
         laenge = max(30.0, groesse_mb)          # grobe Annahme
@@ -495,8 +511,11 @@ async def neu_kodieren(pfad, praefix, ziel_mb, _tiefe=0):
         # Grosszuegig: Neukodieren ist deutlich langsamer als Kopieren.
         # v4.2-W174: durch die Encode-Warteschlange — ein Upload darf warten,
         # eine Aufnahme nebenan darf nicht zerfallen.
+        # v5.13.1: Deckel 5x statt 3x Laufzeit. Am 02.12. lief die Box mit
+        # Load 14 bis 49 auf 8 Kernen, eine Aufnahme scheiterte viermal an
+        # „re-encode timeout" — ein Upload darf langsam sein, nur nicht nie.
         async with _encodeschlange.platz("zerlegen-neu-kodieren"):
-            rc, _, stderr = await _kind.ausfuehren(cmd, max(600, int(laenge * 3)),
+            rc, _, stderr = await _kind.ausfuehren(cmd, max(900, int(laenge * 5)),
                                                    art="ffmpeg-reencode",
                                                    stdout=_kind.DEVNULL)
     except asyncio.TimeoutError:
@@ -507,7 +526,18 @@ async def neu_kodieren(pfad, praefix, ziel_mb, _tiefe=0):
         return None, f"re-encode exception: {e}"
     if rc != 0:
         await asyncio.to_thread(teile_entfernen, praefix)
-        return None, _ffmpeg_stderr_tail(stderr.decode(errors="ignore"), 600)
+        text = stderr.decode(errors="ignore")
+        if not ton_ersetzen and ton_fehler(text):
+            laut, weg = _takt.melden("videoteil-ton", "mitten", time.monotonic())
+            if laut:
+                log.warning("Tonspur von %s ist mitten in der Aufnahme beschaedigt (%s) — "
+                            "die Upload-Teile bekommen Stille statt des Tons, das Bild "
+                            "bleibt. Die Aufnahme selbst bleibt unangetastet.%s",
+                            os.path.basename(pfad),
+                            _ffmpeg_stderr_tail(text, 160).replace("\n", " | "),
+                            _takt.zusatz(weg))
+            return await neu_kodieren(pfad, praefix, ziel_mb, _tiefe, _stille=True)
+        return None, _ffmpeg_stderr_tail(text, 600)
 
     _, gut = await _pruefe_teile(teile(praefix, _TEIL_NEU))
     if not gut:
