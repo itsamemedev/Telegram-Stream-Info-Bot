@@ -29,7 +29,9 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
   Stunde) brauchten den Stundendeckel `BRAIN_LLM_MAX_CALLS_H=30` auf, bevor
   ein Zuschauer drankam. Chat-Fragen sind jetzt Gespräche mit Vorrang, die
   Reserve (`BRAIN_LLM_RESERVE`) gilt auch der Live-Reaktion, und der
-  Selbsttest meldet einen Deckel, der Antworten ablehnt. Empfehlung:
+  Selbsttest meldet einen Deckel, der Antworten ablehnt. Auch bei
+  `AZRAEL_LLM=auto` fragt der lokale Rückweg mit dem Vorrang des Zwecks
+  (Review #236). Empfehlung:
   `BRAIN_LLM_MAX_CALLS_H=0` (Vorgabe seit v5.9). Auf Kick hing „@azrael"
   zusätzlich an `auto_reply`/`auto_moderate` und an einem eigenen
   LLM-Aufruf, der die Nachricht vorher einstufte — bei leerem Budget
@@ -45,7 +47,10 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
   Wörter ebenfalls nicht.
 - **Meme-Zusammenschnitt: „Impossible to open clip_…".** Die Clip-Retention
   löschte die Clips, während der Zusammenschnitt in der Encode-Warteschlange
-  wartete. Vorgemerkte und laufende Clips sind jetzt geschützt.
+  wartete. Vorgemerkte und laufende Clips sind jetzt geschützt — aber nur,
+  solange ein Zusammenschnitt kommt: bei `MEME_REEL=0` wird nichts vorgemerkt,
+  und eine Aufnahme, deren Ende nie ankam, gibt ihre Clips nach 12 h frei
+  (Review #236).
 - **Uploads scheiterten fünfmal am selben Ton.** NaN-Samples und ein Rahmen
   mit „42 Kanälen" mitten in der Aufnahme — der Kopf war gesund. Scheitert
   das Neukodieren am Ton, folgt ein Lauf mit Stille; der Deckel liegt bei 5×

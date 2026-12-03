@@ -30352,8 +30352,10 @@ def _test_v42_w167_upload_wartet_nicht_auf_chat():
 
     async def _ewig(*_a):
         await _aio.sleep(3600)
+    # ANKER GEWANDERT (v5.13.1, Review #236): MEME_REEL liest jetzt
+    # _meme_reel_an() statt os.getenv direkt — Aussage unveraendert.
     ns = {"_nc_tonspur": _Ton, "os": __import__("os"), "_spawn": lambda c, name=None: c.close(),
-          "_meme_zusammenschnitt": _ewig,
+          "_meme_zusammenschnitt": _ewig, "_meme_reel_an": lambda: True,
           "_aufnahme_chat_vormerken": lambda p, u, w: gemerkt.append((p, u, w)) or True,
           "_aufnahme_chat_wecken": lambda: geweckt.append(1),
           "_aufnahme_chat_einarbeiten": _ewig, "_chat_einarbeiten_async": _ewig,
@@ -48688,6 +48690,49 @@ def _test_v5131_logfehler_welle1():
     assert "_nc_aufnahmechat.halten(pfade)" in mz and "_nc_aufnahmechat.freigeben(pfade)" in mz
     halt = next(n for n in _ast.walk(fn["_meme_zusammenschnitt"]) if isinstance(n, _ast.Try))
     assert "freigeben" in _ast.unparse(halt.finalbody), "ein Fehler haelt die Clips fuer immer"
+    # (6b) Review #236: geschuetzt ist nur, was ein Zusammenschnitt noch braucht.
+    # Eine Aufnahme, deren Ende nie ankam, gibt ihre Clips nach SCHUTZ_MAX_S frei.
+    AC.CLIPS.clear()
+    AC.ZULETZT.clear()
+    AC.clip_merken("/rec/b.mp4", "/rec/clips/c3.mp4", "hype", jetzt=100.0)
+    assert _os.path.abspath("/rec/clips/c3.mp4") in AC.geschuetzt(jetzt=100.0 + AC.SCHUTZ_MAX_S - 1)
+    assert not AC.geschuetzt(jetzt=100.0 + AC.SCHUTZ_MAX_S + 1), \
+        "eine Aufnahme ohne Ende schuetzt ihre Clips vor der Retention fuer immer"
+    AC.clip_merken("/rec/b.mp4", "/rec/clips/c4.mp4", "hype", jetzt=100.0 + AC.SCHUTZ_MAX_S)
+    assert len(AC.geschuetzt(jetzt=100.0 + AC.SCHUTZ_MAX_S + 1)) == 2, \
+        "ein neuer Clip verlaengert den Schutz der ganzen Aufnahme nicht"
+    AC.clips_nehmen("/rec/b.mp4")
+    assert not AC.ZULETZT and not AC.geschuetzt(jetzt=0.0)
+    for i in range(AC.MAX_SITZUNGEN + 3):
+        AC.clip_merken("/rec/v%d.mp4" % i, "/rec/clips/v%d.mp4" % i, jetzt=1.0)
+    assert len(AC.ZULETZT) == len(AC.CLIPS) == AC.MAX_SITZUNGEN, "verdraengte Sitzung bleibt im Zeitregister"
+    AC.CLIPS.clear()
+    AC.ZULETZT.clear()
+    # MEME_REEL=0: nichts vormerken, und was waehrend der Aufnahme schon
+    # vorgemerkt war, gibt das Ende frei — sonst schuetzte es niemand frei.
+    assert "os.getenv('MEME_REEL', '1') != '0'" in quelle("_meme_reel_an")
+    fm = next(n for n in _ast.walk(fn["_aufnahme_fertigmachen"])
+              if isinstance(n, _ast.If) and "_meme_reel_an()" in _ast.unparse(n.test))
+    assert "_nc_aufnahmechat.clips_nehmen(output_file)" in _ast.unparse(fm.orelse), \
+        "ohne Zusammenschnitt bleiben die vorgemerkten Clips geschuetzt"
+    merk = next(n for n in _ast.walk(fn["_clip_schneiden"]) if isinstance(n, _ast.If)
+                and "clip_merken" in _ast.unparse(n.body[0]))
+    assert "_meme_reel_an()" in _ast.unparse(merk.test), \
+        "Clips werden vorgemerkt (und geschuetzt), obwohl kein Zusammenschnitt kommt"
+    assert "_ton.get('lage') == 'fehlgeschlagen'" in _ast.unparse(merk.orelse), \
+        "die Warnung zum stummen Clip haengt jetzt an MEME_REEL"
+    # (6c) Review #236: AZRAEL bei `auto` — der lokale Rueckweg in ai_chat
+    # fragt mit dem Vorrang des Zwecks, sonst bricht eine Live-Reaktion die
+    # Reserve der Gespraeche an.
+    azk = next(n for n in _ast.walk(fn["_azrael_ki"]) if isinstance(n, _ast.Call)
+               and _ast.unparse(n.func) == "ai_chat")
+    assert {k.arg: _ast.unparse(k.value) for k in azk.keywords}.get("vorrang") == \
+        "_nc_kiwahl.vorrang(zweck)", "AZRAEL fragt bei auto ohne Vorrang"
+    lokal = [n for n in _ast.walk(fn["ai_chat"]) if isinstance(n, _ast.Call)
+             and _ast.unparse(n.func) == "asyncio.to_thread"
+             and _ast.unparse(n.args[0]) == "get_brain().llm.chat"]
+    assert lokal and all(len(c.args) >= 6 and _ast.unparse(c.args[5]) == "vorrang" for c in lokal), \
+        "der lokale Rueckweg in ai_chat verliert den Vorrang"
 
     # (7) Ton mitten in der Aufnahme kaputt: zweiter Lauf mit Stille.
     for zeile in ("[aac @ 0x5] Input contains (near) NaN/+-Inf",

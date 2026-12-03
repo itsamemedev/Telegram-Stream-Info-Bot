@@ -273,16 +273,29 @@ def clips_offen(video_pfad) -> int:
     return OFFEN.get(video_pfad, 0)
 
 
-def clip_merken(video_pfad, clip_pfad, grund="") -> None:
+# v5.13.1 (Review #236): wann eine Aufnahme zuletzt einen Clip vorgemerkt
+# hat. Vorgemerkte Clips schuetzt geschuetzt() vor der Retention — aber nur,
+# solange ein Zusammenschnitt noch kommen kann. Endet eine Aufnahme, ohne dass
+# jemand ihre Clips nimmt (Recorder-Fehler vor dem Fertigmachen), stuende der
+# Schutz sonst, bis die Sitzung aus CLIPS faellt, und die Clip-Retention
+# griffe bei bis zu 64 x 40 Clips nicht.
+ZULETZT = {}                          # video_pfad -> monotonic des letzten Clips
+SCHUTZ_MAX_S = 12 * 3600.0
+
+
+def clip_merken(video_pfad, clip_pfad, grund="", jetzt=None) -> None:
     liste = CLIPS.setdefault(video_pfad, [])
     if len(liste) < MAX_CLIPS:
         liste.append((clip_pfad, grund or ""))
+    ZULETZT[video_pfad] = time.monotonic() if jetzt is None else jetzt
     while len(CLIPS) > MAX_SITZUNGEN:
-        CLIPS.popitem(last=False)
+        ZULETZT.pop(CLIPS.popitem(last=False)[0], None)
 
 
 def clips_nehmen(video_pfad) -> list:
-    """Die Clips einer fertigen Aufnahme, in Entstehungsreihenfolge."""
+    """Die Clips einer fertigen Aufnahme, in Entstehungsreihenfolge. Danach
+    schuetzt sie nichts mehr — ausser ein Zusammenschnitt haelt sie."""
+    ZULETZT.pop(video_pfad, None)
     return list(CLIPS.pop(video_pfad, []))
 
 
@@ -310,11 +323,17 @@ def freigeben(pfade) -> None:
             del IN_ARBEIT[k]
 
 
-def geschuetzt() -> set:
+def geschuetzt(jetzt=None) -> set:
     """Clips, die die Retention nicht loeschen darf: vorgemerkt fuer den
-    Zusammenschnitt einer Aufnahme ODER gerade darin. -> abspath-Menge."""
+    Zusammenschnitt einer Aufnahme ODER gerade darin. -> abspath-Menge.
+
+    Vorgemerkt zaehlt nur, solange die Aufnahme in den letzten SCHUTZ_MAX_S
+    einen Clip gemerkt hat — eine, deren Ende nie ankam, gibt ihre Clips
+    danach frei. Was ein Zusammenschnitt haelt, bleibt immer geschuetzt."""
     import os
-    vorgemerkt = {os.path.abspath(c) for liste in list(CLIPS.values()) for c, _g in liste}
+    jetzt = time.monotonic() if jetzt is None else jetzt
+    vorgemerkt = {os.path.abspath(c) for v, liste in list(CLIPS.items())
+                  if jetzt - ZULETZT.get(v, jetzt) < SCHUTZ_MAX_S for c, _g in liste}
     return vorgemerkt | set(IN_ARBEIT)
 
 

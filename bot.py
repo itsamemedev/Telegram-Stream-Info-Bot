@@ -4315,13 +4315,15 @@ def _check_ai_models_sync(timeout: float = 1.5):
 # solange Tokens fließen; das Frontend zeigt Laden→Denken→Antwort live an.
 
 
-async def ai_chat(messages, model=None, timeout=None, zweck=None):
+async def ai_chat(messages, model=None, timeout=None, zweck=None, vorrang=None):
     """Einheitlicher Chat für die Reaction Engine. Default-Provider 'pollinations' (KOSTENLOS,
        KEIN API-Key, nc.freeai mit Basen-Rotation).
 
        v5.5-W196 `zweck`: spricht AZRAEL als Persona (Gespraech, Reaktion,
        Eigeninitiative), entscheidet AZRAEL_LLM — bei `lokal` nur Qwen, ohne
-       Claude und ohne stillen Wechsel in die Cloud (_azrael_lokal)."""
+       Claude und ohne stillen Wechsel in die Cloud (_azrael_lokal). `vorrang`
+       (v5.13.1, von _azrael_ki bei `auto`) traegt der lokale Rueckweg weiter —
+       sonst naehme eine Live-Reaktion die Reserve der Gespraeche (brain/llm.py)."""
     if zweck is not None:
         return await _azrael_ki(messages, model, timeout, zweck)
     if not _ai_backend_logged["done"]:
@@ -4397,7 +4399,7 @@ async def ai_chat(messages, model=None, timeout=None, zweck=None):
             # waehrend unten freeai ein zweites Mal gefragt wurde.
             _res = await asyncio.wait_for(
                 asyncio.to_thread(get_brain().llm.chat, messages, timeout,
-                                  None, ["llamacpp"]),
+                                  None, ["llamacpp"], vorrang),
                 timeout=timeout + 10)
             if _res.get("ok"):
                 _nc_kiwahl.herkunft_setzen("lokal")
@@ -4431,7 +4433,8 @@ async def _azrael_ki(messages, model, timeout, zweck):
     if (_nc_kiwahl.azrael_wahl() == _nc_kiwahl.LOKAL
             and not any(m.get("images") for m in messages)):
         return await _azrael_lokal(messages, _nc_kiwahl.vorrang(zweck))
-    txt, err = await ai_chat(messages, model=model, timeout=timeout)
+    txt, err = await ai_chat(messages, model=model, timeout=timeout,
+                             vorrang=_nc_kiwahl.vorrang(zweck))
     # AZRAEL_WEG fuehrt die Cloud seit W196 als "cloud" (/healthz liest es so).
     _h = {"free": "cloud"}.get(_nc_kiwahl.herkunft(), _nc_kiwahl.herkunft())
     _nc_kiwahl.weg_zaehlen((_h or "cloud") if txt else "verworfen", err or "")
@@ -19967,12 +19970,22 @@ async def _aufnahme_fertigmachen(output_file, username):
     gespeicherten Aufnahme — dauerhaft vorgemerkt, also auch nach einem
     Neustart mittendrin."""
     erg = await _nc_tonspur.sichern(output_file, wer=f"@{username}")
-    if os.getenv("MEME_REEL", "1") != "0":
+    if _meme_reel_an():
         _spawn(_meme_zusammenschnitt(username, output_file), name=f"meme-reel-{username}")
+    else:
+        # v5.13.1 (Review #236): ohne Zusammenschnitt braucht niemand die
+        # vorgemerkten Clips — sonst schuetzte sie geschuetzt() weiter vor der
+        # Clip-Retention (MEME_REEL waehrend der Aufnahme abgeschaltet).
+        _nc_aufnahmechat.clips_nehmen(output_file)
     if await asyncio.to_thread(_aufnahme_chat_vormerken, output_file, username,
                                "nach dem Ende"):
         _aufnahme_chat_wecken()
     return erg
+
+
+def _meme_reel_an() -> bool:
+    """MEME_REEL zur Laufzeit — die Deck-Einstellung wirkt ohne Neustart."""
+    return os.getenv("MEME_REEL", "1") != "0"
 
 
 async def _meme_zusammenschnitt(username, output_file):
@@ -23843,9 +23856,11 @@ async def _clip_schneiden(username, reason, caption, recfile):
             # Quelle ohne Tonspur hinaus, und als erster Clip nahm er dem ganzen
             # Zusammenschnitt den Ton (gemessen, nc/aufnahmechat.clip_cmd).
             _ton = await _nc_tonspur.sichern(out, wer=f"Clip @{username}", timeout=120)
-            if _ton.get("lage") != "fehlgeschlagen":
+            # v5.13.1 (Review #236): nur vormerken, wenn ein Zusammenschnitt
+            # kommt — ein vorgemerkter Clip ist vor der Retention geschuetzt.
+            if _ton.get("lage") != "fehlgeschlagen" and _meme_reel_an():
                 _nc_aufnahmechat.clip_merken(recfile, out, reason)   # v4.2-W159: fuer den Zusammenschnitt
-            else:
+            elif _ton.get("lage") == "fehlgeschlagen":
                 log.warning("Clip @%s bleibt ohne Ton (Grund oben) — er geht einzeln hinaus, "
                             "aber nicht in den Zusammenschnitt.", username)
             try:
