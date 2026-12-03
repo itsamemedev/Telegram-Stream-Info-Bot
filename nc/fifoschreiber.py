@@ -47,21 +47,24 @@ def wieder_oeffnen(rolle) -> bool:
 
 
 def ist_fifo(pfad) -> bool:
-    try:
-        return stat.S_ISFIFO(os.stat(pfad).st_mode)
-    except OSError:
-        return False
+    # Ohne except: verschwindet der Pfad zwischen exists und stat (Abbau),
+    # wirft stat — und der Aufrufer meldet es, statt es zu raten.
+    return os.path.exists(pfad) and stat.S_ISFIFO(os.stat(pfad).st_mode)
 
 
-def schreiben(fifo, stop, takt, bild, wieder_oeffnen=False, fehler=None,
+def schreiben(fifo, stop, takt, bild, wieder_oeffnen=False, melden=None,
               uhr=time.monotonic):
     """Schreibt `bild()` je Takt in `fifo`, bis `stop` gesetzt ist.
 
     `bild()` liefert die Bytes des naechsten Bilds; wirft es, meldet
-    `fehler(exc)` (gedrosselt beim Aufrufer), und der Takt laeuft weiter —
+    `melden(exc)` (gedrosselt beim Aufrufer), und der Takt laeuft weiter —
     ein stallender Eingang stallt den ganzen ffmpeg (BH-9). Ohne
     `wieder_oeffnen` endet der Writer, sobald der Leser weg ist. -> Grund
-    des Endes: 'stop', 'leser_weg' oder 'keine_fifo'."""
+    des Endes: 'stop', 'leser_weg' oder 'keine_fifo'.
+
+    Ein abgerissener Leser (BrokenPipe) ist kein Fehler, sondern der Normalfall
+    eines Fueller-Neustarts — er wird nicht gemeldet. Jeder andere OSError
+    (open scheitert, Platte) schon."""
     while not stop.is_set():
         if not ist_fifo(fifo):
             return "keine_fifo"
@@ -72,15 +75,18 @@ def schreiben(fifo, stop, takt, bild, wieder_oeffnen=False, fehler=None,
                     try:
                         f.write(bild())
                         f.flush()
-                    except (BrokenPipeError, OSError):
-                        break                                  # Leser weg
                     except Exception as e:
-                        if fehler is not None:
-                            fehler(e)
+                        if isinstance(e, OSError):
+                            break                              # Leser weg
+                        if melden is not None:
+                            melden(e)
                     naechst, warten = takt_weiter(naechst, takt, uhr())
                     stop.wait(warten)
-        except (BrokenPipeError, OSError):
-            pass        # close() nach einem abgerissenen Leser — kein Befund
+        except OSError as e:
+            # close() nach einem abgerissenen Leser wirft BrokenPipe — kein
+            # Befund. Alles andere (open scheitert) schon.
+            if not isinstance(e, BrokenPipeError) and melden is not None:
+                melden(e)
         if not wieder_oeffnen:
             return "leser_weg"
     return "stop"

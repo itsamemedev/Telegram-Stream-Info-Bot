@@ -26,7 +26,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **28.367 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **28.507 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -42,7 +42,7 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
 `find` antwortet aus `.claude/INDEX.md` — 395 Routen (34 in `bot.py`, 361 in
-`nc/routes/`), 67 Slash-Commands, 675 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`nc/routes/`), 67 Slash-Commands, 678 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -71,7 +71,7 @@ Auf diesem Windows-Rechner heißt der Interpreter **`python`** (3.13.12);
     brain_bridge.py      Adapter Bot ↔ brain/ (M2)
     brain/               KI-Kern: state, rules, router, agents, memory,
                          semantic, knowledge, scheduler, llm, report
-    nc/                  219 Fachmodule: db, scraping, restream, oauth, ledger,
+    nc/                  222 Fachmodule: db, scraping, restream, oauth, ledger,
                          i18n, …
     nc/routes/           41 Flask-Blueprints mit 361 weiteren API-Routen
     locales/             de.json, en.json, es.json — der Übersetzungskatalog
@@ -1378,6 +1378,25 @@ statischer Text (Knöpfe, Kopfzeilen, Hinweise) landet damit nie im Katalog und
 bleibt in der englischen Oberfläche deutsch. Bis das behoben ist: neuer Text in
 solchen Ansichten als `${T('…')}`, das findet der Extraktor.
 
+**Ein Register, das nie vergisst, meldet die Vergangenheit.** Der Selbsttest
+stand am 03.12. auf „kaputt", weil `_LOOP_FEHLER` einen einzigen Kick-Timeout
+von vor 18 Stunden hielt — kein Erfolgsweg setzte ihn zurück. Seit v5.13.1
+zählt der letzte Fehler (`nc/schleifenlage.py`: frisch rot, bis 24 h gelb,
+dann nichts). **Wer einen Fehlerzustand speichert, speichert auch, wann er
+zuletzt zutraf.**
+
+**Ein Vorrang, den die Quelle nicht setzt, gilt nicht.** W196 baute Vorrang und
+Reserve für Gespräche — aber `react()` schickte jede Antwort als „reaktion",
+auch die an den Zuschauer, der AZRAEL anspricht. Die Live-Kommentare (rund 140
+je Stunde) brauchten den Deckel auf, und im Chat antwortete AZRAEL niemandem
+mehr. Seit v5.13.1 sagt der Aufrufer, wofür er fragt (`react(..., zweck=)`).
+
+**Eine Figur, die nur der Sender zeichnet, verschwindet mit der Drossel.** In
+der Pause ist AZRAEL der Inhalt; der Sender nimmt ihn ab Drossel-Stufe 4 aus dem
+Bild, und auf einer ausgelasteten Box startete jede Sendung auf Stufe 5. Seit
+v5.13.1 zeichnet ihn der Füller selbst (`nc/restreamcmd.fueller`,
+`nc/fifoschreiber.py`).
+
 **Einmal-`await` ohne Supervisor.** Jeder Long-Running-Client braucht Reconnect
 mit Backoff **und** ein Abbruchkriterium für deterministische Fehler.
 
@@ -1404,7 +1423,7 @@ Ledger-Einträge sind append-only mit Hash-Kette; Korrektur = Gegenbuchung.
 
 ## Sicherheit
 
-`.env` hat rund 629 Variablen und enthält Cookies, OAuth-Tokens und Stream-Keys — sie
+`.env` hat rund 630 Variablen und enthält Cookies, OAuth-Tokens und Stream-Keys — sie
 liegt nie im Archiv und wird nie ausgegeben. Beim Logging von
 `streamlink`/`ffmpeg`-Kommandos werden Cookie-Header redacted (F4); dieser
 Redact-Pfad darf bei Änderungen an der Kommandozeile nicht umgangen werden. Das

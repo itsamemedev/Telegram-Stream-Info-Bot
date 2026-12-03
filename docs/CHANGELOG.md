@@ -9,6 +9,55 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.13.1] — 2026-12-03 · „Lebenszeichen" (Logs vom 02./03.12., AZRAEL in der Pause)
+
+### Behoben
+
+- **AZRAEL steht in der Pause still.** Das Pausenbild war AZRAELs Standbild,
+  die bewegte Figur liegt im Sender — und dort nimmt die Drossel sie ab Stufe 4
+  heraus. Bei Load 5 bis 49 auf 8 Kernen startete jede Sendung auf Stufe 5.
+  Jetzt zeichnet der Füller die Figur selbst, aus einem eigenen Feeder (Ruhe,
+  Sprechen, AFK): sie bewegt sich und spricht, wenn AZRAEL antwortet. Ohne
+  eigenes Bild groß in der Mitte, mit eigenem Bild klein davor;
+  `RESTREAM_PAUSE_AVATAR=0` schaltet sie ab. Der Writer öffnet die FIFO nach
+  jedem Füller-Neustart wieder, taktet absolut (der relative Takt lief
+  langsamer als seine Zeitstempel) und beschreibt nie einen Pfad, der keine
+  FIFO ist (`nc/fifoschreiber.py`).
+- **AZRAEL antwortet nicht mehr auf die Chats.** Jede Antwort lief als
+  „Reaktion" — auch die an einen Zuschauer, der ihn auf Kick, Twitch oder
+  YouTube anspricht. Die Live-Kommentare zum TikTok-Transkript (rund 140 je
+  Stunde) brauchten den Stundendeckel `BRAIN_LLM_MAX_CALLS_H=30` auf, bevor
+  ein Zuschauer drankam. Chat-Fragen sind jetzt Gespräche mit Vorrang, die
+  Reserve (`BRAIN_LLM_RESERVE`) gilt auch der Live-Reaktion, und der
+  Selbsttest meldet einen Deckel, der Antworten ablehnt. Empfehlung:
+  `BRAIN_LLM_MAX_CALLS_H=0` (Vorgabe seit v5.9). Auf Kick hing „@azrael"
+  zusätzlich an `auto_reply`/`auto_moderate` und an einem eigenen
+  LLM-Aufruf, der die Nachricht vorher einstufte — bei leerem Budget
+  verschwand die Frage ohne Zeile. Jetzt wie auf Twitch und YouTube: direkte
+  Ansprache zuerst, ohne Einstufung.
+- **Selbsttest „kaputt" wegen eines Timeouts von gestern.** `_LOOP_FEHLER`
+  vergaß nie. Jetzt zählt der letzte Fehler: frisch rot, bis 24 h gelb,
+  danach nichts (`nc/schleifenlage.py`); die Zuschauer-Stichprobe meldet erst
+  ab drei Ausfällen in Folge.
+- **„I'm sorry, but I cannot assist with that request" als Kanaltitel.**
+  Absagen des Modells werden erkannt (`nc/kiabsage.py`) — kein Titel, keine
+  vorgelesene Reaktion; Titel ohne Thema („unverständlich") und über sechs
+  Wörter ebenfalls nicht.
+- **Meme-Zusammenschnitt: „Impossible to open clip_…".** Die Clip-Retention
+  löschte die Clips, während der Zusammenschnitt in der Encode-Warteschlange
+  wartete. Vorgemerkte und laufende Clips sind jetzt geschützt.
+- **Uploads scheiterten fünfmal am selben Ton.** NaN-Samples und ein Rahmen
+  mit „42 Kanälen" mitten in der Aufnahme — der Kopf war gesund. Scheitert
+  das Neukodieren am Ton, folgt ein Lauf mit Stille; der Deckel liegt bei 5×
+  statt 3× Laufzeit.
+- **Error-Log:** unlesbare TikTokLive-Ereignisse (Bibliotheksfehler,
+  `CompetitionEvent`) einmal je Typ als Warnung statt je Fall mit Payload;
+  „tee-Ziel unbekannt" → „alle"; Chat-Einbrennen mit Untertitel-Rückweg ist
+  eine Warnung. Sieben synchrone Platten-/DB-Zugriffe aus dem Log liegen jetzt
+  im Thread.
+
+---
+
 ## [5.13.0] — 2026-11-27 · „Nachtwache" (24/7-Sendung, Tonspuren zurück)
 
 Gewünscht vom Betreiber am 27.11.: „für die Zeit, wo kein getrackter User live

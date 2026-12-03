@@ -48520,6 +48520,18 @@ def _test_v5131_logfehler_welle1():
     reply = quelle("_azrael_chat_reply")
     assert "zweck='gespraech'" in reply, "Chat-Fragen konkurrieren wieder mit den Live-Kommentaren"
     assert "zweck='hype'" in quelle("_cohost_highlight") and KW.vorrang("hype") == "nebenbei"
+    # Kick: „@azrael" vor Gate und LLM-Einstufung — wie Twitch und YouTube.
+    km = next(n for n in baum.body if isinstance(n, _ast.ClassDef) and n.name == "KickModerator")
+    hd = next(f for f in km.body if getattr(f, "name", "") == "_handle")
+    def _zeile(pred):
+        return min((n.lineno for n in _ast.walk(hd) if pred(n)), default=10 ** 9)
+    ansprache = _zeile(lambda n: isinstance(n, _ast.Call)
+                       and _ast.unparse(n.func) == "_azrael_chat_should_reply")
+    einstufung = _zeile(lambda n: isinstance(n, _ast.Call) and _ast.unparse(n.func) == "self._classify")
+    gate = _zeile(lambda n: isinstance(n, _ast.If) and "auto_reply" in _ast.unparse(n.test)
+                  and "auto_moderate" in _ast.unparse(n.test) and isinstance(n.test, _ast.UnaryOp))
+    assert ansprache < gate < einstufung, \
+        ("auf Kick haengt die Antwort an auto_reply und einem LLM-Aufruf", ansprache, gate, einstufung)
     az = open("nc/routes/azrael.py", encoding="utf-8").read()
     assert az.count('zweck="gespraech"') == 2
 

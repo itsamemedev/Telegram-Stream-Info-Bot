@@ -14617,7 +14617,7 @@ def _restream_avatar_feeder_start(rid, rolle="sender"):
         try:
             ende = _nc_fifoschreiber.schreiben(
                 fifo, stop, 1.0 / fps, _bild, wieder_oeffnen=wieder_oeffnen,
-                fehler=lambda e: _loop_fehler(f"avatar-fifo#{schluessel}", e))
+                melden=lambda e: _loop_fehler(f"avatar-fifo#{schluessel}", e))
             if ende == "keine_fifo" and not stop.is_set():
                 log.warning("Avatar-Feeder #%s: %s ist keine FIFO mehr — Writer endet "
                             "(der naechste Sendestart legt sie neu an).", schluessel, fifo)
@@ -17840,6 +17840,18 @@ class KickModerator:
                 return
         except Exception as e:
             log.debug("oracle hook: %s", e)
+        # v5.13.1: direkte Ansprache ZUERST und ohne Klassifizierung — wie auf
+        # Twitch und YouTube. Bis hierher antwortete AZRAEL auf Kick nur, wenn
+        # auto_reply/auto_moderate an war, der Semaphor frei UND ein eigener
+        # LLM-Aufruf (_classify) die Nachricht vorher eingestuft hatte. Bei
+        # verbrauchtem Budget scheiterte schon die Einstufung, und „@azrael"
+        # verschwand ohne Zeile: „reagiert nicht mehr auf die Chats". Harte
+        # Verstoesse (Shield, Bannwoerter, Spam) sind oben schon behandelt.
+        if _azrael_chat_should_reply(content, "azrael", platform="kick"):
+            _r = await _azrael_chat_reply("kick", sender, content)
+            if _r:
+                await _azrael_broadcast_reply("kick", sender, _r, session)
+            return
         # BUGHUNT: nur klassifizieren wenn überhaupt eine KI-Aktion aktiv ist —
         # sonst unnötige KI-Last bei jedem Chat-Event.
         if not (self.cfg.get("auto_reply") or self.cfg.get("auto_moderate")):
@@ -17883,14 +17895,8 @@ class KickModerator:
                 if now - self._last_reply >= 12:    # Cooldown gegen Spam-Replies
                     self._last_reply = now
                     await self._reply(sender, content, session)
-            # V37-SENTINEL-REACH: AZRAEL antwortet auf direkte Ansprache (@azrael)
-            # auch im Kick-Chat — dieselbe Logik wie Twitch/YouTube. Vorher
-            # antwortete AZRAEL auf Kick NUR auf erkannte Fragen (auto_reply),
-            # nicht auf namentliche Ansprache. Shield screent in _azrael_chat_reply.
-            elif _azrael_chat_should_reply(content, "azrael", platform="kick"):
-                _r = await _azrael_chat_reply("kick", sender, content)
-                if _r:
-                    await _azrael_broadcast_reply("kick", sender, _r, session)
+            # V37-SENTINEL-REACH: die direkte Ansprache steht seit v5.13.1 oben,
+            # vor Gate und Einstufung (Begruendung dort).
 
     async def _kick_ereignis(self, frame, session):
         """v4.2-W171: ein Kick-Ereignis ({event, data}) verarbeiten — egal ob es
