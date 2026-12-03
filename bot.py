@@ -10624,10 +10624,7 @@ async def handle_recording_finished(proc, tid, chat_id, username, output_file,
             # Meldung entfällt.
             _quiet = _is_quiet_hours()
             for ftid, fchat in target_paare:
-                # v5.13.1: im Thread — der Commit ging ueber TLS zu MariaDB und
-                # hielt den Loop an (Log 03.12. 00:07).
-                if (await asyncio.to_thread(claim_live_transition, ftid, going_live=False)
-                        and fchat is not None):
+                if await asyncio.to_thread(claim_live_transition, ftid, going_live=False) and fchat is not None:   # v5.13.1
                     if _quiet:
                         log.info("@%s OFFLINE — Notification unterdrückt "
                                  "(Quiet Hours, chat %s).", username, fchat)
@@ -14515,9 +14512,9 @@ def _restream_avatar_feeder_start(rid, rolle="sender"):
     """
     # v4.2-W179: ein Start ueberschrieb _AVATARFEED[rid], ohne den alten
     # Feeder zu beenden — der lief weiter, je Reconnect einer mehr.
+    _restream_avatar_feeder_stop(rid if rolle == "sender" else f"{rolle}:{rid}")
     schluessel = rid if rolle == "sender" else f"{rolle}:{rid}"
     wieder_oeffnen = _nc_fifoschreiber.wieder_oeffnen(rolle)
-    _restream_avatar_feeder_stop(schluessel)
     ruhe = _avatar_frames_laden(RESTREAM_AVATAR_LOOP, RESTREAM_AVATAR_ALPHA)
     if not ruhe:
         return None
@@ -20000,63 +19997,58 @@ async def _meme_zusammenschnitt(username, output_file):
     # v5.13.1: bis zum Ende gegen die Clip-Retention gesperrt (nc/aufnahmechat).
     _nc_aufnahmechat.halten(pfade)
     try:
-        return await _meme_schneiden(username, pfade, clips)
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        ziel = os.path.join(CLIP_DIR, f"memes_{re.sub(r'[^A-Za-z0-9_]', '_', username)}_{ts}.mp4")
+        liste = ziel + ".txt"
+        gruende = ", ".join(dict.fromkeys(g for _c, g in clips if g))[:300]
+        try:
+            await asyncio.to_thread(_text_schreiben, liste, _nc_aufnahmechat.concat_liste(pfade))
+            rc, err = 1, b""
+            for neu in (False, True):
+                # v4.2-W174: durch die Encode-Warteschlange (der zweite Versuch kodiert neu).
+                async with _nc_encode.platz("meme-zusammenschnitt", username):
+                    rc, _o, err = await _nc_kind.ausfuehren(
+                        _nc_aufnahmechat.zusammenschnitt_cmd(liste, ziel, neu=neu,
+                                                             threads=FFMPEG_THREADS_BG),
+                        600, art="ffmpeg-memes", stdout=_nc_kind.DEVNULL)
+                if rc == 0 and os.path.isfile(ziel) and os.path.getsize(ziel) > 1024:
+                    break
+            if rc != 0:
+                log.error("Meme-Zusammenschnitt @%s scheiterte (rc=%s): %s", username, rc,
+                          (err or b"")[-300:].decode("utf-8", "ignore"))
+                return None
+        finally:
+            await asyncio.to_thread(_datei_weg, liste)
+        log.info("🎬 Meme-Zusammenschnitt @%s: %d Clips → %s", username, len(pfade),
+                 os.path.basename(ziel))
+        titel = f"🎬 Highlights & Memes @{username} — {len(pfade)} Momente" + \
+            (f" ({gruende})" if gruende else "")
+        await _clip_to_discord(username, ziel, titel)
+        # v5.8-W199: Telegram nur auf ausdruecklichen Wunsch. W159 hat den
+        # Zusammenschnitt gebaut, weil „der Hype-Director keine Memes
+        # zusammenschneidet" — dass er auch in jede Telegram-Gruppe des Trackings
+        # geht, hat niemand verlangt, und der Betreiber wollte es nicht.
+        if (os.getenv("MEME_REEL_TELEGRAM", "0") or "0").strip().lower() in ("1", "true", "yes", "on"):
+            app = globals().get("bot_app")
+            # v5.12: dieselbe Empfaengerregel wie die Aufnahme (aktiv, gross/klein egal).
+            rows = await db_async(lambda c: _nc_trackingdb.empfaenger(c, username))
+            # v4.2-W162: das Upload-Fenster gilt auch hier. Die Aufnahme derselben
+            # Sitzung wird ausserhalb des Fensters aufgeschoben (UPLOAD_WINDOW_*,
+            # „ohne dass grosse Videos den Chat fluten") — der Zusammenschnitt ging
+            # sofort hinaus, oft mitten in der Nacht und vor der Aufnahme selbst.
+            _spaeter = _should_defer_upload()
+            # v4.2-W168: Discord-/track-Ziele sind nur Discord (oben _clip_to_discord).
+            for gid in _telegram_ziele(list(dict.fromkeys(
+                    r["group_id"] for r in rows if r["group_id"] and not r["paused"])), username):
+                if app is None:
+                    continue
+                if _spaeter:
+                    await asyncio.to_thread(_upload_queue_add, gid, ziel, username, None, None)
+                else:
+                    await split_and_send_video(gid, ziel, app, username)
+        return ziel
     finally:
         _nc_aufnahmechat.freigeben(pfade)
-
-
-async def _meme_schneiden(username, pfade, clips):
-    """Zusammenschnitt und Versand — die Clips sind waehrenddessen gehalten."""
-    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    ziel = os.path.join(CLIP_DIR, f"memes_{re.sub(r'[^A-Za-z0-9_]', '_', username)}_{ts}.mp4")
-    liste = ziel + ".txt"
-    gruende = ", ".join(dict.fromkeys(g for _c, g in clips if g))[:300]
-    try:
-        await asyncio.to_thread(_text_schreiben, liste, _nc_aufnahmechat.concat_liste(pfade))
-        rc, err = 1, b""
-        for neu in (False, True):
-            # v4.2-W174: durch die Encode-Warteschlange (der zweite Versuch kodiert neu).
-            async with _nc_encode.platz("meme-zusammenschnitt", username):
-                rc, _o, err = await _nc_kind.ausfuehren(
-                    _nc_aufnahmechat.zusammenschnitt_cmd(liste, ziel, neu=neu,
-                                                         threads=FFMPEG_THREADS_BG),
-                    600, art="ffmpeg-memes", stdout=_nc_kind.DEVNULL)
-            if rc == 0 and os.path.isfile(ziel) and os.path.getsize(ziel) > 1024:
-                break
-        if rc != 0:
-            log.error("Meme-Zusammenschnitt @%s scheiterte (rc=%s): %s", username, rc,
-                      (err or b"")[-300:].decode("utf-8", "ignore"))
-            return None
-    finally:
-        await asyncio.to_thread(_datei_weg, liste)
-    log.info("🎬 Meme-Zusammenschnitt @%s: %d Clips → %s", username, len(pfade),
-             os.path.basename(ziel))
-    titel = f"🎬 Highlights & Memes @{username} — {len(pfade)} Momente" + \
-        (f" ({gruende})" if gruende else "")
-    await _clip_to_discord(username, ziel, titel)
-    # v5.8-W199: Telegram nur auf ausdruecklichen Wunsch. W159 hat den
-    # Zusammenschnitt gebaut, weil „der Hype-Director keine Memes
-    # zusammenschneidet" — dass er auch in jede Telegram-Gruppe des Trackings
-    # geht, hat niemand verlangt, und der Betreiber wollte es nicht.
-    if (os.getenv("MEME_REEL_TELEGRAM", "0") or "0").strip().lower() in ("1", "true", "yes", "on"):
-        app = globals().get("bot_app")
-        # v5.12: dieselbe Empfaengerregel wie die Aufnahme (aktiv, gross/klein egal).
-        rows = await db_async(lambda c: _nc_trackingdb.empfaenger(c, username))
-        # v4.2-W162: das Upload-Fenster gilt auch hier. Die Aufnahme derselben
-        # Sitzung wird ausserhalb des Fensters aufgeschoben (UPLOAD_WINDOW_*,
-        # „ohne dass grosse Videos den Chat fluten") — der Zusammenschnitt ging
-        # sofort hinaus, oft mitten in der Nacht und vor der Aufnahme selbst.
-        _spaeter = _should_defer_upload()
-        # v4.2-W168: Discord-/track-Ziele sind nur Discord (oben _clip_to_discord).
-        for gid in _telegram_ziele(list(dict.fromkeys(
-                r["group_id"] for r in rows if r["group_id"] and not r["paused"])), username):
-            if app is None:
-                continue
-            if _spaeter:
-                await asyncio.to_thread(_upload_queue_add, gid, ziel, username, None, None)
-            else:
-                await split_and_send_video(gid, ziel, app, username)
-    return ziel
 
 
 async def _clips_abwarten(output_file):

@@ -8637,7 +8637,10 @@ def _test_v42_w61_avatar_faellt_vor_dem_panel():
     assert "drossel_avatar_aus(_drossel_stufe(rid))" in flach[max(0, _i - 400):_i], \
         "die Drossel-Pruefung steht nicht unmittelbar vor dem Feeder-Start"
     # Das open() ist der Grund — bleibt es blockierend, bleibt die Pruefung noetig.
-    assert 'with open(fifo, "wb") as f:' in flach, \
+    # ANKER GEWANDERT (v5.13.1, nicht der Vertrag): der Writer steht in
+    # nc/fifoschreiber.py, der Feeder ruft ihn.
+    _fs = open(_os.path.join(hier, "nc", "fifoschreiber.py"), encoding="utf-8").read()
+    assert 'with open(fifo, "wb") as f:' in _fs and "_nc_fifoschreiber.schreiben(" in flach, \
         "der Writer oeffnet die FIFO anders — die Begruendung oben neu pruefen"
     ok("W61: bei gedrosseltem Avatar startet kein Feeder, der niemanden findet")
 
@@ -30087,7 +30090,10 @@ def _test_v42_w163_chat_nachtrag_statt_beilage():
         wq = [{"file": _os.path.join(heim, "memes_u.mp4")}]
         ns2 = {"os": _os, "CLIP_DIR": heim, "CLIP_MAX_AGE_DAYS": 0, "CLIP_MAX_COUNT": 1,
                "_time_mod": _tm, "log": _lg.getLogger("w163"),
-               "_UPLOAD_QUEUE_LOCK": _th.Lock(), "_upload_queue_load": lambda: wq}
+               "_UPLOAD_QUEUE_LOCK": _th.Lock(), "_upload_queue_load": lambda: wq,
+               # ANKER GEWANDERT (v5.13.1, nicht der Vertrag): die Retention fragt
+               # dazu nc.aufnahmechat.geschuetzt() (Clips eines Zusammenschnitts).
+               "_nc_aufnahmechat": __import__("types").SimpleNamespace(geschuetzt=set)}
         exec(compile(_ast.Module(body=[pr], type_ignores=[]), "bot.py", "exec"), ns2)
         ns2["_clip_prune"]()
         assert sorted(_os.listdir(heim)) == ["clip_c.mp4", "memes_u.mp4"], \
@@ -33150,8 +33156,13 @@ def _test_v42_w179_restream_lebenszyklus():
 
     # ── (6)(8) PROZESSENDE raeumt alles ab: Feeder UND unabhaengige Relays.
     nb = _ast.unparse(_fn("_nebenlaeufer_abraeumen", rm))
-    for teil in ("_restream_tts_stop(rid)", "asyncio.to_thread(_restream_html_overlay_stop, rid)",
-                 "_restream_avatar_feeder_stop(rid)", "self._relays_abraeumen(info)"):
+    # ANKER GEWANDERT (v5.13.1, nicht der Vertrag): TTS-Stopp und Feeder-Stopp
+    # laufen im Thread (Plattenlast hielt den Loop an), dazu der Pausen-Feeder.
+    for teil in ("asyncio.to_thread(_restream_tts_stop, rid)",
+                 "asyncio.to_thread(_restream_html_overlay_stop, rid)",
+                 "asyncio.to_thread(_restream_avatar_feeder_stop, rid)",
+                 "asyncio.to_thread(_restream_avatar_feeder_stop, f'pause:{rid}')",
+                 "self._relays_abraeumen(info)"):
         assert teil in nb, teil
     mo = _ast.unparse(_fn("_monitor", rm))
     assert "await self._nebenlaeufer_abraeumen(rid, info)" in mo
@@ -42516,9 +42527,21 @@ def _test_bh8_bh9_bh11_restream_start():
         assert not all(isinstance(s, _ast.Pass) for s in h.body), \
             "BH-9: Zeile %d schluckt den Fehler wieder still" % h.lineno
         if h.type is not None and _ast.unparse(h.type) == "Exception":
-            assert "_loop_fehler(f'avatar-fifo#{rid}'" in _ast.unparse(h), _ast.unparse(h)
+            # ANKER GEWANDERT (v5.13.1, nicht der Vertrag): der Schluessel ist
+            # fuer den Sender die rid, fuer den Pausen-Feeder „pause:<rid>".
+            assert "_loop_fehler(f'avatar-fifo#{schluessel}'" in _ast.unparse(h), _ast.unparse(h)
             melder += 1
-    assert melder == 2, "BH-9: Bild-Schreiben UND Schleife melden ueber _loop_fehler"
+    # ANKER GEWANDERT (v5.13.1, nicht der Vertrag): das Bild-Schreiben steht in
+    # nc/fifoschreiber.schreiben und meldet ueber den Rueckruf `melden`, den
+    # der Writer mit _loop_fehler belegt. Die Schleife meldet weiter selbst.
+    assert melder == 1, "BH-9: die Schleife meldet nicht ueber _loop_fehler"
+    assert "melden=lambda e: _loop_fehler(f'avatar-fifo#{schluessel}', e)" in _ast.unparse(writer), \
+        "BH-9: das Bild-Schreiben meldet nicht ueber _loop_fehler"
+    _fsb = _ast.parse(open("nc/fifoschreiber.py", encoding="utf-8").read())
+    _sch = next(f for f in _fsb.body if getattr(f, "name", "") == "schreiben")
+    assert sum(1 for h in _ast.walk(_sch) if isinstance(h, _ast.ExceptHandler)
+               and "melden(e)" in _ast.unparse(h)) == 2, \
+        "BH-9: im Schreiber schluckt ein Fehlerpfad den Grund wieder still"
     ok("BH-8/BH-9/BH-11: Bruecken-Fehlstart ist ein Fehlstart, Avatar-Fehler laut, "
        "Ping nennt die Ziele dieses Restreams")
 
