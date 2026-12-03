@@ -39,7 +39,7 @@
 | **For whom** | Operators who want this on **their own** hardware — one Linux server, no SaaS, no third-party platform between stream and targets |
 | **Runs on** | Ubuntu/Debian with systemd, Python 3.12–3.14, ffmpeg, streamlink, yt-dlp — database SQLite or MariaDB |
 | **Operated through** | Telegram, Discord (67 slash commands) and a web deck with four themes in German, English and Spanish — settings right in the deck |
-| **Monitoring** | 16 watchdog agents, real-time situation map, Prometheus and Grafana with alert rules |
+| **Monitoring** | 19 watchdog agents, real-time situation map, Prometheus and Grafana with alert rules |
 | **Quality** | over a thousand contracts, CI on three Python versions and against the frozen production state, `pip-audit`, CodeQL |
 | **License** | GPL-3.0-or-later |
 
@@ -77,7 +77,7 @@
 | **Chat & moderation** | SENTINEL-SHIELD (doxxing / hate / threats) · shared moderation heuristic across Kick, Twitch, YouTube · foreign-advertising detection with an own-channel allowlist · banned words · timeout escalation |
 | **AI (AZRAEL)** | Chat answers when addressed · live reactions to the broadcast · speech output (Piper) · persona system · multi-backend: Anthropic (with key) → local ik_llama.cpp with Qwen3-14B-Uncensored (preferred as soon as it runs) → free APIs · budget and tier control |
 | **Brain (`brain/`)** | State machine · rule-based tier-1 decisions with a why-log · long-term memory · knowledge graph (triple store) · semantic search · forecasts · weekly report |
-| **Sentinel fleet** | 16 watchdog agents (health, recovery, scout, analytics, learning, sentinel, disk, swap, restream, toxicity, uptime, recording, proxy, datenbank, prometheus, grafana) with Telegram alarms, individually switchable |
+| **Sentinel fleet** | 19 watchdog agents (health, recovery, scout, analytics, learning, sentinel, disk, swap, restream, toxicity, uptime, recording, proxy, datenbank, prometheus, grafana, last, antwort, plattform) with Telegram alarms, individually switchable |
 | **Community** | Recognition of regular viewers · loyalty points & ranks · Discord XP, levels, daily streak · live ping · highlight share · community events |
 | **Money** | Donation telemetry (estimates) · separate revenue journal (`nc/ledger.py`) with a hash chain and CSV export for the tax office |
 | **Dashboard** | 395 Flask routes · live panels · brain visualisation with a learning curve · overlay for OBS · installable PWA (Android) · QR login |
@@ -121,10 +121,10 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 slash commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>live detection + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolith · 28,514 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
+    BOT["bot.py<br/>monolith · 28,778 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
     BOT -->|configure| NC["nc/ — 185 domain modules<br/>39 blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
-    BR --> BRAIN["brain/ — own brain.db<br/>rules · memory · knowledge graph<br/>16 watchdog agents"]:::brain
+    BR --> BRAIN["brain/ — own brain.db<br/>rules · memory · knowledge graph<br/>19 watchdog agents"]:::brain
     BOT --> DB[("SQLite or MariaDB<br/>+ settings")]:::db
     BOT --> PROM["/metrics → Prometheus → Grafana"]:::lib
     BOT --> OUT["🟢 Kick · 🟣 Twitch · 🔴 YouTube"]:::out
@@ -414,7 +414,7 @@ switched off individually. AZRAEL answers through Anthropic (with a key),
 locally through ik_llama.cpp (Qwen3-14B-Uncensored, `sudo bash tools/ikllama.sh`) as soon as it runs, otherwise through free APIs —
 with budget and tier control.
 
-### 🛰️ The 16 watchdogs
+### 🛰️ The 19 watchdogs
 
 | Agent | Watches | Agent | Watches |
 |---|---|---|---|
@@ -426,6 +426,8 @@ with budget and tier control.
 | `sentinel` | CrowdSec, blind defence | `swap` | swap usage, with OOM protection |
 | `disk` | disk space, hours until full | `datenbank` | response time, growth, journal, schema |
 | `prometheus` | the alert hub itself: reachable, scrapes the bot, rules, firing alerts — restarts it | `grafana` | login, data source, dashboard — restarts it |
+| `last` | who occupies the cores (Whisper, language model, encodes, Chromium …), with a remedy | `antwort` | AZRAEL addressed but no reply — per platform, with the reason |
+| `plattform` | title and viewers on Kick, Twitch, YouTube — consecutive failures, with a remedy | | |
 
 Every agent runs isolated — a dead one can never stop the tick. Switch off:
 `BRAIN_AGENT_<NAME>=0`.
@@ -554,8 +556,8 @@ python3 -m pytest -k w145          # one wave on its own
 python3 tools/ncpatch.py find "donations"      # where is something in bot.py?
 ```
 
-`bot.py` has 28,514 lines and is never read in full — the navigation map
-`.claude/INDEX.md` knows 395 routes and 678 functions with line numbers. Before
+`bot.py` has 28,778 lines and is never read in full — the navigation map
+`.claude/INDEX.md` knows 395 routes and 690 functions with line numbers. Before
 every pull request the full verification chain from
 **[`docs/en/CONTRIBUTING.md`](docs/en/CONTRIBUTING.md)** runs: lint, templates,
 documentation figures, locks against silent failure paths and giant functions,
@@ -570,6 +572,19 @@ templates/   deck, brain page, overlay, PWA        website/   public site
 locales/     de · en · es                          tools/     installer, update.sh, checks
 deploy/      Prometheus, Grafana, alert rules      docs/      guides, changelog
 ```
+
+---
+
+## 🆕 New in v5.14
+
+**“Level Playing Field” (5.14.0)** — Twitch and YouTube can do what Kick can:
+the living title and the break title are set on all three platforms (YouTube
+at most every 30 minutes, because of the quota), the viewer curve counts all
+three, and AZRAEL answers questions, moderates and clips chat hype from every
+chat. Super Chats, Super Stickers and new members on YouTube get an overlay and
+a thank-you. Three new watchdogs say **who** occupies the cores, **where**
+AZRAEL was addressed and did not reply, and **which** platform refuses the
+title or the viewer count — each with a remedy.
 
 ---
 
@@ -859,12 +874,12 @@ Every wave on its own: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Current version | **5.13.1** — “Sign of Life” (2026.11) |
+| Current version | **5.14.0** — “Level Playing Field” (2026.12) |
 | Flask routes | 395 (34 in `bot.py` · 361 in `nc/routes/`) |
 | Discord slash commands | 67 |
-| Domain modules | 185 in `nc/` (+39 in `nc/routes/`, +3 in `nc/intel/`), 10 in `brain/` |
-| Sentinel agents | 14 |
-| Configuration variables | ~600 |
+| Domain modules | 227 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
+| Sentinel agents | 19 |
+| Configuration variables | ~637 |
 | Languages | German (source), English, Spanish |
 
 Next big step: keep taking `bot.py` apart — **[`docs/en/ROADMAP.md`](docs/en/ROADMAP.md)**.

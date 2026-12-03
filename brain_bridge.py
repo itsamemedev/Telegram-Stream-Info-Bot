@@ -883,7 +883,28 @@ def _register_agents() -> None:
     # v4.2-W146: Datenbank-Wächter (14.) — Latenz, Zuwachs, -wal, Schema,
     # Einstellungen (nc/dbgesundheit.py ueber den injizierten Accessor).
     b.agents.register(DatabaseAgent(b, db_health=_ctx.get("db_health")))
+    _register_gleichstand(b)
     _register_beobachtung(b)
+
+
+def _register_gleichstand(b) -> None:
+    """v5.14: Last-, Antwort- und Plattform-Waechter (17.–19.). Ihre Messung
+    liegt bot-frei in nc/ (lastzuordnung, antwortquote, plattformlage) — die
+    Bruecke reicht sie direkt hinein wie bei den Beobachtungs-Waechtern, und
+    bot.py fuellt die Zaehler, ohne die Bruecke zu kennen."""
+    import time as _t
+    from brain import AntwortAgent, LastAgent, PlattformAgent
+    from nc import antwortquote as aq
+    from nc import lastzuordnung as lz
+    from nc import plattformlage as pl
+
+    def _antwort():
+        lage = aq.lage(_t.monotonic())
+        lage["befund"] = aq.befund(lage)
+        return lage
+    b.agents.register(LastAgent(b, last_lage=lambda: lz.messen(_t.monotonic())))
+    b.agents.register(AntwortAgent(b, antwort_lage=_antwort))
+    b.agents.register(PlattformAgent(b, plattform_lage=lambda: pl.befunde(_t.time())))
 
 
 def _register_beobachtung(b) -> None:

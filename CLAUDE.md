@@ -26,7 +26,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **28.514 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **28.778 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -42,7 +42,7 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
 `find` antwortet aus `.claude/INDEX.md` — 395 Routen (34 in `bot.py`, 361 in
-`nc/routes/`), 67 Slash-Commands, 678 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`nc/routes/`), 67 Slash-Commands, 690 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -71,7 +71,7 @@ Auf diesem Windows-Rechner heißt der Interpreter **`python`** (3.13.12);
     brain_bridge.py      Adapter Bot ↔ brain/ (M2)
     brain/               KI-Kern: state, rules, router, agents, memory,
                          semantic, knowledge, scheduler, llm, report
-    nc/                  222 Fachmodule: db, scraping, restream, oauth, ledger,
+    nc/                  227 Fachmodule: db, scraping, restream, oauth, ledger,
                          i18n, …
     nc/routes/           41 Flask-Blueprints mit 361 weiteren API-Routen
     locales/             de.json, en.json, es.json — der Übersetzungskatalog
@@ -276,10 +276,10 @@ es gibt keinen stillen `except`, sondern ein **stilles `return`**.
 und drei ganz ohne Zeile; `_whisper_transcribe` verschluckte jeden Fehler auf
 `debug`. Ein `log.debug` erscheint in einem INFO- oder ERROR-Log **nie** —
 für den Betreiber ist ein Fehlerpfad auf `debug` dasselbe wie `pass`.
-`tools/blindstellen.py` misst diese Klasse, Bestand **503** (v5.6-W197: drei
+`tools/blindstellen.py` misst diese Klasse, Bestand **515** (v5.6-W197: drei
 verschwanden mit totem Code; v5.8-W200: sechs begründet dazu; v5.9-W202: vier;
 v5.11-W209: eine, s. u.; v5.11.4: eine weniger — die Upload-Schlange liest
-streng statt still `[]` zu liefern; v5.12.1: zwei, s. u.), und wie bei
+streng statt still `[]` zu liefern; v5.12.1: zwei, s. u.; v5.14: zwölf, s. u.), und wie bei
 W65/W66 wird nur das Wachstum gesperrt. Die zehn aus v4.2-W130 sind keine
 Fehlerpfade, sondern der TS-Paketleser der Sendebrücke: `None` heißt dort
 „dieses Paket trägt keinen Zeitstempel", rund 4000-mal je Sekunde. Eine
@@ -329,6 +329,17 @@ Und die zwei aus v5.12.1: `nc.videoteil._ton_kaputt()` → `False` heisst „kei
 Tonspur, also nichts zu ersetzen", und `nc.aufnahmechat.kopf_masse()` →
 `(0, 0, 0.0, None)` heisst „ffmpeg nennt keinen Stream" — der Aufrufer sagt
 das laut (`_aufnahme_chat_einarbeiten`: „ist nicht lesbar", warning).
+Und die zwölf aus v5.14: sieben `return []` in den drei neuen Wächtern
+(`LastAgent`, `AntwortAgent`, `PlattformAgent`) heissen „kein Befund" — wie
+bei den neunzehn davor; `nc.lastzuordnung` → `None`/`""` heisst „ohne /proc
+unbekannt", „keine frische Messung" und „nichts anzufügen"; `_zuschauer_holen()`
+→ `(None, "")` heisst „dort nicht eingerichtet" — wäre das ein Befund, stünde
+er auf jeder Installation ohne Twitch dauerrot (W85); `nc.youtube_api._text_von()`
+→ `""` heisst „Systemzeile, kein Zuschauertext". Jeder echte Ausfall geht durch
+`nc/plattformlage.py` (ab drei in Folge, mit Abhilfe). Dazu zwei stille
+`except` in `nc/lastzuordnung.py`, beide der Zustand, der gemessen wird: ein
+Prozess endet zwischen `listdir` und `open`, und ein Load, den das System
+nicht nennt, heisst „unbekannt".
 
 **ffprobe öffnet jeden Decoder — und gibt auf, wenn einer nicht aufgeht.**
 Am 26./27.11. scheiterten Discord- und Telegram-Uploads in Serie: „Alle Teile
@@ -1423,7 +1434,7 @@ Ledger-Einträge sind append-only mit Hash-Kette; Korrektur = Gegenbuchung.
 
 ## Sicherheit
 
-`.env` hat rund 630 Variablen und enthält Cookies, OAuth-Tokens und Stream-Keys — sie
+`.env` hat rund 637 Variablen und enthält Cookies, OAuth-Tokens und Stream-Keys — sie
 liegt nie im Archiv und wird nie ausgegeben. Beim Logging von
 `streamlink`/`ffmpeg`-Kommandos werden Cookie-Header redacted (F4); dieser
 Redact-Pfad darf bei Änderungen an der Kommandozeile nicht umgangen werden. Das

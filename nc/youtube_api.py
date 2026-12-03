@@ -67,18 +67,43 @@ def list_params(live_chat_id, page_token=""):
     return p
 
 
+# v5.14: snippet.type -> eigene Klasse. Der API-Weg las bis dahin nur
+# displayMessage — ein Super Chat kam als gewoehnliche Zeile an (kein Overlay,
+# kein Dank), und Systemereignisse („X wurde gesperrt", geloeschte Nachricht)
+# standen als Zuschauertext im Sendebild. Unbekannte Typen sind „sonst" und
+# erscheinen nirgends.
+TYPEN = {"textMessageEvent": "text", "superChatEvent": "superchat",
+         "superStickerEvent": "supersticker", "newSponsorEvent": "mitglied",
+         "memberMilestoneChatEvent": "mitglied", "membershipGiftingEvent": "geschenk"}
+
+
+def _text_von(sn, typ):
+    """Der Zuschauertext je Typ: beim Super Chat der Kommentar, nicht die
+    Systemzeile mit dem Betrag; beim Jubilaeum der Kommentar des Mitglieds."""
+    if typ == "superchat":
+        return (sn.get("superChatDetails") or {}).get("userComment") or ""
+    if typ == "mitglied":
+        return (sn.get("memberMilestoneChatDetails") or {}).get("userComment") or ""
+    if typ == "text":
+        return sn.get("displayMessage") or (
+            (sn.get("textMessageDetails") or {}).get("messageText") or "")
+    return ""
+
+
 def parse_messages(data):
     """(messages, next_page_token, polling_ms). messages = Liste normalisierter
-       Dicts {id, author, channel_id, text, is_mod, is_owner, is_sponsor}.
-       Robust gegen fehlende Felder (leere Antwort → [])."""
+       Dicts {id, author, channel_id, text, is_mod, is_owner, is_sponsor,
+       typ, betrag, stufe, anzahl}. Robust gegen fehlende Felder (leere
+       Antwort → []). Ohne snippet.type gilt eine Zeile als Text."""
     if not isinstance(data, dict):
         return [], "", 5000
     out = []
     for it in (data.get("items") or []):
         sn = it.get("snippet") or {}
         ad = it.get("authorDetails") or {}
-        text = sn.get("displayMessage") or (
-            (sn.get("textMessageDetails") or {}).get("messageText") or "")
+        typ = TYPEN.get(sn.get("type") or "textMessageEvent", "sonst")
+        text = _text_von(sn, typ)
+        geld = sn.get("superChatDetails") or sn.get("superStickerDetails") or {}
         out.append({
             "id": it.get("id") or "",
             "author": ad.get("displayName") or "",
@@ -88,6 +113,10 @@ def parse_messages(data):
             "is_owner": bool(ad.get("isChatOwner")),
             "is_sponsor": bool(ad.get("isChatSponsor")),
             "published_at": sn.get("publishedAt") or "",
+            "typ": typ,
+            "betrag": str(geld.get("amountDisplayString") or ""),
+            "stufe": str((sn.get("newSponsorDetails") or {}).get("memberLevelName") or ""),
+            "anzahl": int((sn.get("membershipGiftingDetails") or {}).get("giftMembershipsCount") or 0),
         })
     try:
         poll = int(data.get("pollingIntervalMillis") or 0)

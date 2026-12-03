@@ -13022,7 +13022,11 @@ def _test_v42_w57_verwarnung_auf_allen_plattformen():
     assert '_modlog("warn", "auto-mod-youtube"' in zweig, \
         "die YouTube-Verwarnung wird nicht protokolliert"
     # ... und danach darf NICHT trotzdem noch getimeoutet werden.
-    assert "continue" in zweig.split('_modlog("warn"')[1][:400], \
+    # v5.14: der Zweig steht seither in _yt_api_nachricht (eine Nachricht je
+    # Aufruf) — dort beendet ``return`` den Durchlauf, was in der Schleife
+    # ``continue`` war. Gebrochen war nur der Anker, nicht die Aussage.
+    assert re.search(r"\b(continue|return)\b",
+                     zweig.split('_modlog("warn"')[1][:400]), \
         "nach der Verwarnung laeuft der Timeout-Zweig weiter — dann ist die " \
         "Verwarnung wirkungslos und der Zuschauer bekommt beides"
     ok("W57: die Verwarnung erreicht den Chat und ersetzt den Timeout")
@@ -21202,8 +21206,9 @@ def _test_v42_w112_lagebild():
                 if isinstance(z, _ast.Assign) and getattr(z.targets[0], "id", "") == "name":
                     registriert.add(z.value.value)
     # ANKER GEWANDERT (v4.2-W146): der Datenbank-Waechter, vierzehn;
-    # (v4.2-W148): Prometheus und Grafana, sechzehn.
-    assert len(registriert) == 16, registriert
+    # (v4.2-W148): Prometheus und Grafana, sechzehn; (v5.14): Last-,
+    # Antwort- und Plattformwache, neunzehn.
+    assert len(registriert) == 19, registriert
     assert registriert == set(L.ORT), (registriert ^ set(L.ORT))
     for ort in L.ORT.values():
         assert ort.startswith("ziel:") or ort in L.STATIONEN, ort
@@ -48808,6 +48813,435 @@ def _test_v5131_logfehler_welle1():
        "AZRAEL bewegt sich in der Pause, keine Absage als Titel, Clips sicher vor der Retention, "
        "Ton-Rueckfall beim Neukodieren, TikTokLive-Dumps gedaempft, Loop entlastet")
 
+
+def _test_v514_gleichstand():
+    """v5.14 „Gleichstand": Twitch und YouTube auf Kick-Stand (Living-Title,
+    Zuschauer, Hype-Signale, KI-Einstufung, Super Chats per API, laute
+    Auszeiten) und drei neue Waechter (Last, Antwort, Plattform). Jede
+    Zusicherung hat ihr Fehlerbild in den Logs vom 02./03.12. oder in der
+    Meldung des Betreibers; die Begruendungen stehen an den Stellen im Code."""
+    import ast as _ast
+    import asyncio as _aio
+    import os as _os
+    from unittest import mock as _mock
+    from nc import antwortquote as AQ
+    from nc import lagebild as LB
+    from nc import lastzuordnung as LZ
+    from nc import plattformlage as PL
+    from nc import titelplan as TP
+    from nc import youtube_api as YA
+    from nc import zuschauer as ZS
+
+    src = open("bot.py", encoding="utf-8").read()
+    baum = _ast.parse(src)
+    fn = {n.name: n for n in _ast.walk(baum)
+          if isinstance(n, (_ast.FunctionDef, _ast.AsyncFunctionDef))}
+
+    def quelle(name):
+        return _ast.unparse(fn[name])
+
+    def rufe(name):
+        return {_ast.unparse(c.func) for c in _ast.walk(fn[name]) if isinstance(c, _ast.Call)}
+
+    def ausfuehren(namen, ns):
+        """Funktionen aus bot.py in einen Namensraum mit Attrappen holen."""
+        for n in namen:
+            exec(compile(_ast.Module(body=[fn[n]], type_ignores=[]), "bot.py", "exec"), ns)
+        return ns
+
+    # (1) Titelplan: alle drei Plattformen, YouTube mit Abstand (Kontingent),
+    # ein Fehlschlag wartet, derselbe Titel wird nicht neu gesetzt.
+    with _mock.patch.dict(_os.environ, {}, clear=False):
+        for k in ("LIVING_TITLE_PLATTFORMEN", "LIVING_TITLE_YOUTUBE_ABSTAND_S"):
+            _os.environ.pop(k, None)
+        assert TP.gewaehlt() == ("kick", "twitch", "youtube")
+        assert TP.abstand("youtube") == 1800.0 and TP.abstand("kick") == 60.0
+        _os.environ["LIVING_TITLE_YOUTUBE_ABSTAND_S"] = "kaputt"
+        with _mock.patch.object(TP.log, "warning") as _warn:
+            assert TP.abstand("youtube") == 1800.0, "ein unlesbarer Wert faellt auf die Vorgabe"
+            assert TP.abstand("youtube") == 1800.0
+        assert _warn.call_count == 1 and "LIVING_TITLE_YOUTUBE_ABSTAND_S" in _warn.call_args[0], \
+            "ein Tippfehler in der .env fiel still auf die Vorgabe — oder meldete sich jede Minute"
+        _os.environ["LIVING_TITLE_YOUTUBE_ABSTAND_S"] = "5"
+        assert TP.abstand("youtube") == 30.0, "nie unter 30 s — sonst jede Minute auf YouTube"
+        _os.environ["LIVING_TITLE_PLATTFORMEN"] = "Kick; youtube"
+        assert TP.gewaehlt() == ("kick", "youtube")
+        _os.environ.pop("LIVING_TITLE_YOUTUBE_ABSTAND_S")
+        _os.environ.pop("LIVING_TITLE_PLATTFORMEN")
+        pl = TP.Plan()
+        alle = ("kick", "twitch", "youtube")
+        assert pl.faellig("A", 0.0, alle) == list(alle)
+        pl.gemerkt("kick", "A", 0.0)
+        pl.gemerkt("youtube", "A", 0.0)
+        pl.gescheitert("twitch", 0.0)
+        assert pl.faellig("A", 10.0, alle) == [], "gleicher Titel, Fehlschlag wartet"
+        assert pl.faellig("B", 61.0, alle) == ["kick"], pl.faellig("B", 61.0, alle)
+        assert pl.faellig("B", 121.0, alle) == ["kick", "twitch"]
+        assert pl.faellig("B", 1801.0, alle) == list(alle), "YouTube erst nach 30 min"
+        pl.gescheitert("youtube", 1801.0)
+        assert "youtube" not in pl.faellig("C", 1801.0 + 599, alle)
+        assert "youtube" in pl.faellig("C", 1801.0 + 601, alle)
+        pl.vergessen()
+        assert pl.faellig("C", 1801.0, alle) == list(alle)
+    ok("v5.14: Titelplan — drei Plattformen, YouTube 30 min, Fehlschlag wartet")
+
+    # (2) Zuschauer je Plattform, Summe nur aus frischen Werten.
+    ZS.leeren()
+    ZS.merken("kick", 10, 1000.0)
+    ZS.merken("twitch", 5, 1000.0)
+    ZS.merken("youtube", 7, 50.0)           # aelter als HALTEN_S (950 s > 900 s)
+    ZS.merken("tiktok", 99, 1000.0)          # keine eigene Plattform
+    assert ZS.jetzt_je(1000.0) == {"kick": 10, "twitch": 5}
+    assert ZS.summe(1000.0) == 15, "eine eingefrorene YouTube-Zahl zaehlt nicht mit"
+    assert ZS.summe(5000.0) is None, "keine frische Zahl ist keine Null"
+    assert ZS.verlauf("kick") == [(1000.0, 10)]
+    with _mock.patch.dict(_os.environ, {"ZUSCHAUER_TAKT_YOUTUBE_S": ""}):
+        assert ZS.takt_s("youtube") == 300.0 and ZS.takt_s("kick") == 60.0
+    with _mock.patch.dict(_os.environ, {"ZUSCHAUER_TAKT_YOUTUBE_S": "10"}):
+        assert ZS.takt_s("youtube") == 60.0
+    with _mock.patch.dict(_os.environ, {"ZUSCHAUER_TAKT_KICK_S": "1min"}), \
+            _mock.patch.object(ZS.log, "warning") as _warn:
+        assert ZS.takt_s("kick") == 60.0 and ZS.takt_s("kick") == 60.0
+    assert _warn.call_count == 1, "unlesbarer Takt: einmal laut, nicht still und nicht jede Minute"
+    ZS.leeren()
+    ok("v5.14: Zuschauer — je Plattform, Summe nur aus frischen Werten")
+
+    # (3) Plattformlage: ab drei Fehlschlaegen in Folge ein Befund mit Abhilfe.
+    PL.leeren()
+    for i in range(2):
+        PL.fehler("titel", "twitch", "HTTP 401", 100.0 + i)
+    assert PL.befunde(200.0) == [], "zwei Fehlschlaege sind ein Haenger, kein Zustand"
+    assert PL.fehler("titel", "twitch", "HTTP 401", 160.0) == 3
+    b = PL.befunde(400.0)
+    assert len(b) == 1 and b[0][1] == "twitch" and "Twitch verbinden" in b[0][2] \
+        and "channel:manage:broadcast" in b[0][2] and "(5 min)" in b[0][2], b
+    PL.erfolg("titel", "twitch")
+    assert PL.befunde(400.0) == [], "ein Erfolg setzt die Folge zurueck"
+    assert "kontingent erschoepft" in PL.abhilfe("youtube", "quotaExceeded")
+    assert "YouTube verbinden" in PL.abhilfe("youtube", "invalid_grant")
+    assert "Tunnel" in PL.abhilfe("kick", "TimeoutError: ")
+    PL.leeren()
+    ok("v5.14: Plattformlage — Folge ab drei, Erfolg setzt zurueck, Abhilfe je Grund")
+
+    # (4) Antwortquote: je Plattform, mit Grundklasse.
+    AQ.leeren()
+    assert AQ.kurz("LLM-Stundenbudget verbraucht (30/30)") == "budget"
+    assert AQ.kurz("I'm sorry, but I cannot assist") == "absage"
+    assert AQ.kurz("nur lesend") == "nur lesend" and AQ.kurz("") == "leer"
+    assert AQ.kurz("offline") == "offline"
+    for i in range(3):
+        AQ.zaehlen("twitch", "verworfen", 100.0 + i, "LLM-Stundenbudget verbraucht (30/30)")
+        AQ.zaehlen("kick", "beantwortet", 100.0 + i)
+    lage = AQ.lage(110.0)
+    assert lage["gefragt"] == 6 and lage["beantwortet"] == 3 and lage["gruende"] == {"budget": 3}
+    bf = AQ.befund(lage)
+    assert bf and "twitch (3-mal)" in bf[1] and "kick" not in bf[1] and "budget (3)" in bf[1], \
+        "eine Gesamtquote von 50 % waere ein gruenes Licht ueber einem toten Twitch-Chat"
+    assert AQ.befund(AQ.lage(110.0 + AQ.FENSTER_S + 10)) is None, "aus dem Fenster gefallen"
+    try:
+        AQ.zaehlen("kick", "vielleicht", 1.0)
+        raise AssertionError("ein unbekannter Ausgang wurde still gezaehlt")
+    except ValueError:
+        pass
+    AQ.leeren()
+    ok("v5.14: Antwortquote — je Plattform, Grund als Klasse, Fenster")
+
+    # (5) Lastzuordnung gegen ein nachgebautes /proc: Rolle aus der
+    # Kommandozeile, comm mit Leerzeichen und Klammern, nur Prozesse in beiden
+    # Messungen zaehlen.
+    proc = _ph.verzeichnis("nc-pruef-proc-")
+    def prozess(pid, komm, cmd, takte):
+        d = _os.path.join(proc, str(pid))
+        _os.makedirs(d, exist_ok=True)
+        felder = ["S"] + ["0"] * 10 + [str(takte), "0"] + ["0"] * 10
+        with open(_os.path.join(d, "stat"), "w") as f:
+            f.write("%d (%s) %s\n" % (pid, komm, " ".join(felder)))
+        with open(_os.path.join(d, "cmdline"), "wb") as f:
+            f.write(cmd.encode().replace(b" ", b"\0"))
+    prozess(11, "ffmpeg", "ffmpeg -i pipe:0 -c:v libx264 -f flv rtmp://x", 100)
+    prozess(12, "llama (server) x", "/opt/llama-server -m m.gguf", 50)
+    LZ.leeren()
+    a = LZ.messen(0.0, proc=proc, load1=20.0, kerne=8)
+    assert a["gemessen"] is False and a["befund"] is None, "die erste Messung hat keinen Vergleich"
+    prozess(11, "ffmpeg", "ffmpeg -i pipe:0 -c:v libx264 -f flv rtmp://x", 100 + 100 * 60)
+    prozess(12, "llama (server) x", "/opt/llama-server -m m.gguf", 50 + 300 * 60)
+    prozess(13, "neu", "python3 whisper", 10 ** 6)        # neu: zaehlt nicht
+    with _mock.patch.object(LZ.os, "sysconf", lambda n: 100):
+        b = LZ.messen(60.0, proc=proc, load1=20.0, kerne=8)
+    assert b["gemessen"] and b["rollen"] == {"llm": 3.0, "restream": 1.0}, b["rollen"]
+    sch, text, abhilfe = b["befund"]
+    assert sch == "fehler" and "llm 3.0" in text and "BRAIN_LLM_PLAETZE" in abhilfe, b
+    z = LZ.zusatz(61.0)
+    assert "llm 3.0" in z and "BRAIN_LLM_PLAETZE" in z
+    assert LZ.zusatz(61.0 + 901) == "", "eine alte Zuordnung waere eine Behauptung"
+    assert LZ.befund(9.0, 8, {"llm": 1.0}) is None, "Load 9 auf 8 Kernen ist keine Ueberlast"
+    assert LZ.befund(11.0, 8, {})[0] == "warn" and "unbekannt" in LZ.befund(11.0, 8, {})[1]
+    assert LZ.schnappschuss(_os.path.join(proc, "fehlt")) is None, "ohne /proc: unbekannt"
+    assert LZ.rolle("yt-dlp -o recordings/x.mp4") == "aufnahme"
+    assert LZ.rolle("") == "sonstiges"
+    LZ.leeren()
+    ok("v5.14: Lastzuordnung — Kerne je Rolle aus /proc, Abhilfe fuer die groesste")
+
+    # (6) YouTube-API: Super Chat, Sticker, Mitgliedschaft, Systemzeilen.
+    def item(typ, **sn):
+        sn["type"] = typ
+        return {"id": typ, "snippet": sn, "authorDetails": {"displayName": "U", "channelId": "C"}}
+    msgs, _np, _poll = YA.parse_messages({"items": [
+        item("superChatEvent", displayMessage="€5.00 from U: hallo",
+             superChatDetails={"amountDisplayString": "€5.00", "userComment": "hallo azrael"}),
+        item("superStickerEvent", displayMessage="x", superStickerDetails={"amountDisplayString": "€2.00"}),
+        item("newSponsorEvent", displayMessage="Willkommen", newSponsorDetails={"memberLevelName": "Gold"}),
+        item("membershipGiftingEvent", displayMessage="x",
+             membershipGiftingDetails={"giftMembershipsCount": 5}),
+        item("userBannedEvent", displayMessage="X wurde gesperrt"),
+        {"id": "alt", "snippet": {"displayMessage": "hi"}, "authorDetails": {"displayName": "V"}},
+    ]})
+    assert [m["typ"] for m in msgs] == ["superchat", "supersticker", "mitglied", "geschenk", "sonst", "text"]
+    assert msgs[0]["text"] == "hallo azrael" and msgs[0]["betrag"] == "€5.00"
+    assert msgs[1]["betrag"] == "€2.00" and msgs[2]["stufe"] == "Gold" and msgs[3]["anzahl"] == 5
+    assert msgs[4]["text"] == "", "eine Systemzeile ist kein Zuschauertext"
+    assert msgs[5]["text"] == "hi", "ohne snippet.type bleibt es Text (Bestand)"
+    ok("v5.14: YouTube-API — Super Chat/Sticker/Mitglied/Geschenk erkannt, Systemzeilen still")
+
+    # (7) Waechter: Bewertung, Registrierung, Ort im Lagebild.
+    from brain import AntwortAgent, LastAgent, PlattformAgent
+    metr = []
+
+    class _Mem:
+        def record_metric(self, k, v):
+            metr.append((k, v))
+
+    class _B:
+        memory = _Mem()
+    la = LastAgent(_B(), last_lage=lambda: {"gemessen": True, "rollen": {"llm": 3.0},
+                                            "befund": ("fehler", "Box ueberlastet", "weniger")})
+    assert la.run({}) == [], "eine Runde Ueberlast ist kein Zustand"
+    r = la.run({})
+    assert r and r[0]["level"] == "crit" and "Abhilfe: weniger" in r[0]["text"]
+    assert ("kerne_llm", 3.0) in metr
+    assert LastAgent(_B()).run({}) == [] and LastAgent(_B(), lambda: {"gemessen": False}).run({}) == []
+    aa = AntwortAgent(_B(), antwort_lage=lambda: {"gefragt": 4, "beantwortet": 0,
+                                                  "befund": ("warn", "AZRAEL schweigt")})
+    assert aa.run({}) == [{"level": "warn", "text": "AZRAEL schweigt"}]
+    assert ("azrael_antwortquote", 0.0) in metr
+    pa = PlattformAgent(_B(), plattform_lage=lambda: [("warn", "twitch", "Twitch: Titel …")])
+    assert pa.run({}) == [{"level": "warn", "plattform": "twitch", "text": "Twitch: Titel …"}]
+    bb = open("brain_bridge.py", encoding="utf-8").read()
+    bbaum = _ast.parse(bb)
+    reg = next(n for n in bbaum.body if getattr(n, "name", "") == "_register_agents")
+    assert "_register_gleichstand(b)" in _ast.unparse(reg)
+    gl = _ast.unparse(next(n for n in bbaum.body if getattr(n, "name", "") == "_register_gleichstand"))
+    for teil in ("LastAgent(b, last_lage=", "AntwortAgent(b, antwort_lage=",
+                 "PlattformAgent(b, plattform_lage=", "lz.messen(", "aq.befund(", "pl.befunde("):
+        assert teil in gl, teil
+    for name, ort in (("last", "kern"), ("antwort", "chat"), ("plattform", "chat")):
+        assert LB.ORT[name] == ort
+    dash = open("templates/dashboard.html", encoding="utf-8").read()
+    for name in ("last:T('Lastwache')", "antwort:T('Antwortwache')", "plattform:T('Plattformwache')"):
+        assert name in dash, name
+    ok("v5.14: Last-, Antwort- und Plattform-Waechter bewerten, sind registriert und verortet")
+
+    # (8) Hype-Signale aus allen drei Chats, an EINER Stelle.
+    for wo in ("_handle", "_twitch_chat_loop", "_yt_api_nachricht", "_youtube_chat_loop"):
+        assert "_chat_hype" in rufe(wo), "%s gibt kein Hype-Signal" % wo
+    assert "_KICK_MEME_FENSTER" not in src and "_KICK_MSG_TIMES" not in src
+    gesp = []
+    ns = ausfuehren(["_chat_hype"], {
+        "_time_mod": type("T", (), {"monotonic": staticmethod(lambda: 500.0)}),
+        "DIRECTOR_ENABLED": True, "MEME_CLIP_ENABLED": True, "MEME_CLIP_ASK_S": 30,
+        "_CHAT_MSG_TIMES": [], "_CHAT_VELO_LAST": 0.0,
+        "_CHAT_MEME_FENSTER": type("F", (), {"merken": lambda self, *a: gesp.append(("merken",) + a)})(),
+        "_CHAT_MEME_LETZTE_FRAGE": [480.0],
+        "_clip_should_velocity": lambda t: len(t) >= 2,
+        "_restream_active": lambda: {"user": "quelle"},
+        "_spawn": lambda coro, name="": (gesp.append(("spawn", name)), coro.close()),
+        "clip_moment": lambda *a: _aio.sleep(0),
+        "_chat_meme_pruefen": lambda p: _aio.sleep(0)})
+    ns["_chat_hype"]("twitch", "u", "a")
+    assert ("spawn", "meme-pruefen") not in gesp, "Meme-Frage vor Ablauf des Takts"
+    ns["_chat_hype"]("youtube", "u", "b")
+    assert gesp.count(("spawn", "clip-chat-velocity")) == 1, gesp
+    ns["_chat_hype"]("kick", "u", "c")
+    assert gesp.count(("spawn", "clip-chat-velocity")) == 1, "zwei Clips binnen 60 s"
+    assert ("merken", "youtube", "u: b", 500.0) in gesp
+    ns["_CHAT_MEME_LETZTE_FRAGE"][0] = 400.0
+    ns["_chat_hype"]("kick", "u", "d")
+    assert ("spawn", "meme-pruefen") in gesp, "faellige Meme-Frage nicht gestellt"
+    ok("v5.14: Hype-Signale aus Kick, Twitch und YouTube — ein Takt, ein Clip je Minute")
+
+    # (9) KI-Einstufung und laute Auszeiten auf Twitch und YouTube.
+    assert "log.debug('twitch-timeout" not in quelle("_twitch_chat_loop")
+    for wo in ("_twitch_chat_loop", "_yt_api_nachricht", "_chat_ki_einstufen"):
+        assert "_auszeit_gescheitert" in rufe(wo), wo
+    for wo in ("_twitch_chat_loop", "_yt_api_nachricht"):
+        assert "_chat_ki_einstufen" in quelle(wo), wo
+    yt = fn["_yt_timeout"]
+    assert all(isinstance(r.value, _ast.Tuple) for r in _ast.walk(yt) if isinstance(r, _ast.Return)), \
+        "_yt_timeout liefert wieder nur bool — der Aufrufer bucht dann jede Auszeit"
+    assert "_yt_api_nachricht" in rufe("_youtube_api_chat_loop")
+    assert "_maybe_handle_command" in rufe("_youtube_chat_loop"), "Scrape ohne Befehle"
+    modlog, auszeiten, antworten = [], [], []
+
+    class _Mod:
+        cfg = {"auto_reply": True, "auto_moderate": True, "sensitivity": 0.7}
+        _sema = _aio.Semaphore(1)
+
+        def __init__(self, cls):
+            self.cls = cls
+
+        async def _classify(self, t):
+            return self.cls
+
+    async def _aus():
+        auszeiten.append(1)
+        return False, "HTTP 403"
+
+    async def _antwort(p, w, t, ansprache=True):
+        antworten.append(("chat", p, ansprache))
+        return "ok"
+
+    async def _sende(p, w, a, ansprache=True):
+        antworten.append(("sende", p, ansprache))
+    kan = {"obj": _Mod({"toxic": 0.9, "question": False})}
+    gescheitert = []
+    ns = ausfuehren(["_chat_ki_einstufen"], {
+        "_nc_channels": type("C", (), {"KICK_MOD": kan}),
+        "_modlog": lambda *a: modlog.append(a),
+        "_auszeit_gescheitert": lambda *a: gescheitert.append(a),
+        "_time_mod": type("T", (), {"monotonic": staticmethod(lambda: 1000.0)}),
+        "_FREMD_FRAGE_LETZTE": {}, "_azrael_chat_reply": _antwort,
+        "_azrael_broadcast_reply": _sende})
+    _aio.run(ns["_chat_ki_einstufen"]("twitch", "boese", "x", _aus))
+    assert auszeiten and modlog[-1][0] == "flag" and gescheitert == [("twitch", "boese", "HTTP 403")], \
+        "eine Auszeit, die nicht greift, wurde als timeout gebucht"
+    kan["obj"] = _Mod({"toxic": 0.1, "question": True})
+    _aio.run(ns["_chat_ki_einstufen"]("youtube", "fragt", "wie?", None))
+    _aio.run(ns["_chat_ki_einstufen"]("youtube", "fragt", "noch?", None))
+    assert antworten == [("chat", "youtube", False), ("sende", "youtube", False)], \
+        "Auto-Antwort auf Fragen: einmal je 12 s, und sie zaehlt nicht als Ansprache"
+    ok("v5.14: KI-Einstufung auf Twitch/YouTube, gescheiterte Auszeiten laut")
+
+    # (10) Antwortquote an den Stellen, an denen AZRAEL antwortet.
+    AQ.leeren()
+    gesendet = []
+
+    async def _send_to(p, msg, session=None):
+        gesendet.append(p)
+        return "sent" if p == "kick" else "offline"
+    erlaubt = [True]
+    ns = ausfuehren(["_azrael_broadcast_reply", "_azrael_quote"], {
+        "_nc_replygate": type("G", (), {"allow": staticmethod(lambda *a: (erlaubt[0], "zu schnell"))}),
+        "_AZRAEL_GATE": None, "_azrael_gate_cfg": lambda: {},
+        "_time_mod": type("T", (), {"monotonic": staticmethod(lambda: 50.0)}),
+        "log": type("L", (), {"debug": staticmethod(lambda *a: None)}),
+        "_azrael_reply_all_chats": lambda: False, "_azrael_send_to": _send_to,
+        "_nc_antwortquote": AQ})
+    _aio.run(ns["_azrael_broadcast_reply"]("kick", "u", "hallo"))
+    _aio.run(ns["_azrael_broadcast_reply"]("twitch", "u", "hallo"))
+    erlaubt[0] = False
+    _aio.run(ns["_azrael_broadcast_reply"]("youtube", "u", "hallo"))
+    _aio.run(ns["_azrael_broadcast_reply"]("youtube", "u", "hallo", ansprache=False))
+    l = AQ.lage(60.0)
+    assert l["je_plattform"] == {"kick": {"gefragt": 1, "beantwortet": 1},
+                                 "twitch": {"gefragt": 1, "beantwortet": 0},
+                                 "youtube": {"gefragt": 1, "beantwortet": 0}}, l
+    assert l["gruende"] == {"offline": 1, "bremse": 1}, l["gruende"]
+    AQ.leeren()
+    cr = quelle("_azrael_chat_reply")
+    assert cr.count("_azrael_quote(ansprache, platform") == 4, "Shield/Moderator/Fehler/Absage zaehlen"
+    assert "_azrael_nur_lesend" in rufe("_twitch_chat_loop") and "_azrael_nur_lesend" in rufe("_youtube_chat_loop")
+    ok("v5.14: jede Ansprache zaehlt — beantwortet, Bremse, offline, nur lesend")
+
+    # (11) Living-Title auf allen Plattformen; ein Fehlschlag wird gezaehlt,
+    # „dort nicht eingerichtet" nicht.
+    lt = quelle("_living_title_loop")
+    assert "_titel_verteilen" in lt and "_KICK_MOD.update_channel" not in lt
+    assert "_nc_rsstate.pausiert(" in lt and "_nc_rscfg.pause_titel()" in lt   # v5.13 bleibt
+    ts = quelle("_titel_setzen")
+    for teil in ("_KICK_MOD.update_channel(", "_twoauth.update_channel(", "_youtube_set_channel("):
+        assert teil in ts, teil
+    # nc.twitchoauth.status() traegt „ready", kein „connected": wer danach
+    # fragt, haelt Twitch fuer immer getrennt (so stand es bis v5.14 in
+    # _channel_set_all, und der Deck-Knopf setzte nie einen Twitch-Titel).
+    from nc import twitchoauth as _TWO
+    assert "connected" not in _TWO.status()
+    falsch = [n for n in _ast.walk(baum) if isinstance(n, _ast.Call)
+              and _ast.unparse(n.func).endswith(".get") and n.args
+              and isinstance(n.args[0], _ast.Constant) and n.args[0].value == "connected"
+              and "_twoauth.status()" in _ast.unparse(n.func)]
+    assert not falsch, [_ast.unparse(n) for n in falsch]
+    # _KICK_MOD ist ein Objekt auf Modul-Ebene und damit immer wahr — die
+    # Pruefung „nicht eingerichtet" muss an den Zugangsdaten haengen.
+    import re as _re
+    assert _re.search(r"if not \(KICK_CLIENT_ID and KICK_CLIENT_SECRET\):\s+"
+                      r"return \(False, 'Kick nicht konfiguriert', False\)", ts), ts[:600]
+    PL.leeren()
+    gesetzt, logs = [], []
+
+    async def _setzen(p, t):
+        gesetzt.append(p)
+        return {"kick": (True, "", True), "twitch": (False, "HTTP 401", True),
+                "youtube": (False, "YouTube-OAuth nicht verbunden", False)}[p]
+    plan = TP.Plan()
+    _log = type("L", (), {"info": staticmethod(lambda *a: logs.append(("info",) + a)),
+                          "warning": staticmethod(lambda *a: logs.append(("warn",) + a))})
+    ns = ausfuehren(["_titel_verteilen"], {
+        "_TITELPLAN": plan, "_nc_titelplan": TP, "_titel_setzen": _setzen,
+        "_nc_plattformlage": PL, "_time_mod": type("T", (), {"time": staticmethod(lambda: 0.0)}),
+        "_nc_meldetakt": type("M", (), {"melden": staticmethod(lambda *a: (True, 0)),
+                                        "zusatz": staticmethod(lambda w: "")}),
+        "log": _log})
+    with _mock.patch.dict(_os.environ, {"LIVING_TITLE_PLATTFORMEN": "kick,twitch,youtube"}):
+        _aio.run(ns["_titel_verteilen"]("T1", 0.0, "Living-Title"))
+        _aio.run(ns["_titel_verteilen"]("T1", 30.0, "Living-Title"))
+    assert gesetzt == ["kick", "twitch", "youtube"], "Wiederholung vor Ablauf der Wartezeit"
+    assert plan.gesetzt["kick"][0] == "T1" and set(plan.versuch) == {"twitch", "youtube"}
+    assert PL._FOLGE == {("titel", "twitch"): [1, "HTTP 401", 0.0]}, PL._FOLGE
+    warn = [x for x in logs if x[0] == "warn"]
+    assert len(warn) == 1 and "Twitch verbinden" in warn[0][5], warn
+    PL.leeren()
+    ok("v5.14: Living-Title auf Kick, Twitch und YouTube — Fehlschlag laut und gezaehlt")
+
+    # (12) Zuschauerkurve aus allen Plattformen; die Drossel nennt die Last.
+    vs = quelle("_viewer_sample_loop")
+    assert "_nc_zuschauer.PLATTFORMEN" in vs and "_nc_zuschauer.summe(" in vs
+    assert "_loop_erholt('_viewer_sample_loop')" in vs and "netz_folge >= 3" in vs   # v5.13.1
+    # Eine Runde der Schleife mit Attrappen: Kick liefert, Twitch scheitert,
+    # YouTube ist nicht eingerichtet — gemerkt, gezaehlt, summiert.
+    ZS.leeren()
+    PL.leeren()
+    proben, erholt = [], []
+    schlaf = {"n": 0}
+
+    async def _sleep(_s):
+        schlaf["n"] += 1
+        if schlaf["n"] > 1:
+            raise _aio.CancelledError()
+
+    async def _holen(p):
+        return {"kick": (10, ""), "twitch": (None, "HTTP 401"), "youtube": (None, "")}[p]
+    ns = ausfuehren(["_viewer_sample_loop"], {
+        "asyncio": type("A", (), {"sleep": staticmethod(_sleep), "CancelledError": _aio.CancelledError,
+                                  "TimeoutError": _aio.TimeoutError}),
+        "_RESTREAM_ACTIVE_ALL": {1: object()},
+        "_time_mod": type("T", (), {"monotonic": staticmethod(lambda: 5000.0),
+                                    "time": staticmethod(lambda: 7000.0)}),
+        "_nc_zuschauer": ZS, "_nc_plattformlage": PL, "_zuschauer_holen": _holen,
+        "_VIEWER_SAMPLES": proben, "_loop_erholt": erholt.append,
+        "_loop_fehler": lambda *a: (_ for _ in ()).throw(AssertionError(a))})
+    _aio.run(ns["_viewer_sample_loop"]())
+    assert ZS.jetzt_je(7000.0) == {"kick": 10}, "die Zahl wurde geholt, aber nicht gemerkt"
+    assert proben == [(7000.0, 10)] and erholt == ["_viewer_sample_loop"], proben
+    assert PL._FOLGE == {("zuschauer", "twitch"): [1, "HTTP 401", 7000.0]}, \
+        "nur der echte Fehlschlag zaehlt, „nicht eingerichtet“ nicht"
+    ZS.leeren()
+    PL.leeren()
+    zh = quelle("_zuschauer_holen")
+    assert "_twitch_channel_status()" in zh and "_youtube_channel_status()" in zh
+    assert "_nc_lastzuordnung.zusatz(" in src
+    ok("v5.14: Zuschauer von allen Plattformen, Drossel-Meldung nennt die Last")
+
+
 def main():
     tmp, rid = richte_testdatenbank_ein()
     ok("db_conn aus nc.dbwrap: echtes Schema angelegt, Commit durchgelaufen")
@@ -49318,6 +49752,7 @@ def main():
     _test_v513_tonkopf_reparatur()
     _test_v513_pausenbild_deck()
     _test_v5131_logfehler_welle1()
+    _test_v514_gleichstand()
     _test_v5114_tg1_telegram_start_wiederholt()
     _test_v5114_tg2_untrack_wie_stoppknopf()
     _test_v5114_dc5_schleifen_ueberleben_neustartfenster()
