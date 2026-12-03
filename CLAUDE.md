@@ -71,7 +71,7 @@ Auf diesem Windows-Rechner heißt der Interpreter **`python`** (3.13.12);
     brain_bridge.py      Adapter Bot ↔ brain/ (M2)
     brain/               KI-Kern: state, rules, router, agents, memory,
                          semantic, knowledge, scheduler, llm, report
-    nc/                  227 Fachmodule: db, scraping, restream, oauth, ledger,
+    nc/                  230 Fachmodule: db, scraping, restream, oauth, ledger,
                          i18n, …
     nc/routes/           41 Flask-Blueprints mit 361 weiteren API-Routen
     locales/             de.json, en.json, es.json — der Übersetzungskatalog
@@ -1277,6 +1277,16 @@ Konsolenzeile, nur leere Diagramme. Gefunden hat es das Messen im Browser
 mit Kontext (`header .bar`), und nach einem Umbau die Seite **mit echten
 Daten** rendern — ohne `stats.json` war der Fehler unsichtbar.
 
+**Eine id schlägt die Klasse — auch in der Media-Query für das Handy.** Seit
+W208 trugen `#pnl_ov_update` und `#pnl_ov_stats` ihre Spaltenzahl per id, und
+die einspaltige Regel `.ls-raster>.ls-feld` darunter verlor. Es entstanden
+implizite Spalten, und jedes Panel danach war **2 px** breit: die Übersicht
+war auf dem Handy ab dem Software-Stand leer, das Stream-Archiv inklusive.
+Aufgefallen ist es erst in v5.15 beim Rendern bei 390 px, wieder über
+`getBoundingClientRect` — kein Fehler, keine Konsolenzeile. Seither prüft der
+v5.15-Vertrag, dass jede id mit Spaltenzahl in der schmalen Regel steht.
+**Nach jeder Änderung an der Übersicht auch die schmale Breite rendern.**
+
 **Der Betrieb läuft auf MariaDB** (`DB_BACKEND=mariadb`, seit 11/2026), und
 seit v5.3.1 (W194) richtet der Installer sie bei **neuen** Installationen als
 Vorgabe ein. Die Vorgabe **im Code** (`bot.py`: `DB_BACKEND=sqlite`) bleibt
@@ -1479,7 +1489,7 @@ müssen deshalb einzeln verifizierbar und rückrollbar sein.
 |---|---|
 | `nc-navigation` | **Zuerst.** Etwas finden, ohne den Monolithen zu durchsuchen |
 | `nightcrawler` | Änderungen an `bot.py`, `nc/`, `brain/` — Anker-Patching, Validierung |
-| `html-templates` | `templates/*.html`, `website/*.html` — fünf Deck-Themen (Messing, Blaupause, Kontrast, Phosphor, Leitstand), Übersicht als Leitstand, Prüfkette |
+| `html-templates` | `templates/*.html`, `website/*.html` — sechs Deck-Themen (Messing, Blaupause, Kontrast, Phosphor, Leitstand, Signal), Übersicht als Leitstand, Prüfkette |
 | `nc-betrieb` | Deploy, systemd, Log-Lesen, Rollback, CrowdSec, Kick-Störungen |
 | `nc-datenbank` | SQL und Schema unter SQLite **und** MariaDB |
 | `nc-ki-backends` | `nc/freeai`, `brain/llm`, AZRAEL, Tier-Modell, Budget |

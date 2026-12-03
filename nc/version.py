@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.14.0"
-CODENAME = "Gleichstand"
+VERSION = "5.15.0"
+CODENAME = "Signal"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,21 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.15.0",
+        "date": "2026-12",
+        "title": "Signal",
+        # Die Übersicht im Stil des Videos vom 03.12.: Netz, Lagematrix,
+        # Sendung · live, Prüfzeile, Thema Signal.
+        "highlights": [
+            "Netz der Verbindungen: Quelle, Nutzer, Sendebruecke, Kick/Twitch/YouTube, AZRAEL, Discord, Stationen und Waechter — bewegt ist nur die Kante, ueber die gerade Daten fliessen; ein gestoerter Restream ist eine Kante ohne Fluss",
+            "Lagematrix der letzten 30 Minuten je Tab: jede Zelle traegt die schlechteste Lage ihrer Minute, ungesehene Minuten bleiben leer, der Stoeranteil zaehlt nur ueber Gesehenes; ein Klick springt zum Tab",
+            "Sendung · live: Zuschauer aller drei Plattformen mit Stundenkurve, Chat je Minute, Antwortquote von AZRAEL, laufende Sendungen, Latenz des Event-Loops und belegte KI-Plaetze — keine Zahl ist nicht null",
+            "Pruefzeile ueber der Lieferkette: wie viele Quellen die Uebersicht lesen konnte und welche nicht",
+            "Neues Thema „Signal“: Orange auf Schwarz mit gefuellten Titelleisten, jede Farbe mindestens AA, Rot vom Orange getrennt",
+            "Auf dem Handy war die Uebersicht ab dem Software-Stand leer (jedes Panel 2 px breit, seit W208) — behoben",
+        ],
+    },
     {
         "version": "5.14.0",
         "date": "2026-12",

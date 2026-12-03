@@ -21,7 +21,9 @@ import time
 
 from flask import Blueprint, jsonify
 
+from nc import antwortquote as _nc_antwortquote
 from nc import brainstate as _nc_brainstate
+from nc import channels as _nc_channels
 from nc import community as _nc_community
 from nc import discordstate as _nc_discordstate
 from nc import einstellungen as _nc_einst
@@ -29,11 +31,16 @@ from nc import eventquery as _nc_eventquery
 from nc import highlights as _nc_highlights
 from nc import kiwahl as _nc_kiwahl
 from nc import lagebild as _nc_lagebild
+from nc import lageverlauf as _nc_lageverlauf
 from nc import leitstand as _nc_leitstand
+from nc import looplag as _nc_looplag
 from nc import mcpdienste as _nc_mcp
 from nc import meldetakt as _takt
+from nc import netzbild as _nc_netzbild
+from nc import sendelage as _nc_sendelage
 from nc import stats as _nc_stats
 from nc import systemprobe as _nc_probe
+from nc import zuschauer as _nc_zuschauer
 from nc.dbwrap import db_conn
 from nc.routes import lagebild as _rlagebild
 from nc.routes import restream as _rrestream
@@ -128,6 +135,24 @@ def _ereignisse():
              "summary": r["summary"]} for r in rows]
 
 
+def _sendung():
+    """v5.15: die Rohdaten fuer „Sendung · live" — alles aus nc/-Registern,
+    die der Bot fuellt (Zuschauer, Antwortquote, Loop-Messung)."""
+    jetzt = time.time()
+    seit = jetzt - _nc_sendelage.VERLAUF_S
+    return {"je": _nc_zuschauer.jetzt_je(jetzt),
+            "verlauf": {p: _nc_zuschauer.verlauf(p, seit) for p in _nc_sendelage.PLATTFORMEN},
+            "antwort": _nc_antwortquote.lage(jetzt),
+            "loop": _nc_looplag.lage()}
+
+
+def _chats():
+    """v5.15: Twitch und YouTube — verbunden und ob ein Fehler ansteht. Nur
+    Ja/Nein, nie der Fehlertext: der steht im Restream-Tab (W-CHAT)."""
+    return {p: {"verbunden": bool(st.get("connected")), "fehler": bool(st.get("error"))}
+            for p, st in _nc_channels.WCHAT_STATUS.items()}
+
+
 # (Name, Funktion, Gueltigkeit in s). Die Ereignisse und die Lieferkette
 # altern schnell; Einstellungen, MCP und die 14-Tage-Zaehlung kaum.
 QUELLEN = (
@@ -141,6 +166,8 @@ QUELLEN = (
     ("insights", _insights, 120),
     ("einstellungen", _einstellungen, 60),
     ("mcp", _nc_mcp.lage, 60),
+    ("sendung", _sendung, 6),
+    ("chats", _chats, 6),
 )
 
 # Eine gescheiterte Quelle wird nicht bei jedem Abruf neu gefragt, aber
@@ -177,5 +204,13 @@ def api_leitstand():
         gelesen[name] = ok
         if ok:
             roh[name] = daten
-    return jsonify(_nc_leitstand.bauen(roh, gelesen, time.time(),
-                                       ort_von_name=_nc_lagebild.ORT))
+    jetzt = time.time()
+    aus = _nc_leitstand.bauen(roh, gelesen, jetzt, ort_von_name=_nc_lagebild.ORT)
+    # v5.15: Netz, Lagematrix und „Sendung · live" (Video vom 03.12.). Jede
+    # Lage entscheidet ihr Modul; die Matrix merkt sich die Tafeln dieses
+    # Abrufs — die schlechteste Lage der Minute gewinnt (nc/lageverlauf.py).
+    _nc_lageverlauf.merken(aus["tafeln"], jetzt)
+    aus["matrix"] = _nc_lageverlauf.matrix([t for t, _nr, _k in _nc_leitstand.TAFELN], jetzt)
+    aus["netz"] = _nc_netzbild.bauen(roh, gelesen)
+    aus["sendung"] = _nc_sendelage.bauen(roh, gelesen, jetzt)
+    return jsonify(aus)

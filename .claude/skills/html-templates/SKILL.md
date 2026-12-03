@@ -1,6 +1,6 @@
 ---
 name: html-templates
-description: Eigenstaendige HTML-Oberflaechen fuer NIGHTCRAWLER und LAFAP bauen — Token-System, die fuenf Deck-Themen Messing (dunkel, Vorgabe), Blaupause (hell), Kontrast (WCAG AAA), Phosphor (Nacht) und Leitstand (Neonblau), die Übersicht als Leitstand, Pruefkette vor jeder Auslieferung. Nutze dies bei jeder Aenderung an templates/*.html oder website/*.html.
+description: Eigenstaendige HTML-Oberflaechen fuer NIGHTCRAWLER und LAFAP bauen — Token-System, die sechs Deck-Themen Messing (dunkel, Vorgabe), Blaupause (hell), Kontrast (WCAG AAA), Phosphor (Nacht), Leitstand (Neonblau) und Signal (Orange auf Schwarz), die Übersicht als Leitstand, Pruefkette vor jeder Auslieferung. Nutze dies bei jeder Aenderung an templates/*.html oder website/*.html.
 ---
 
 # HTML-Oberflaechen fuer NIGHTCRAWLER
@@ -51,6 +51,16 @@ Thema nicht gruen aussehen; auch das prueft der Vertrag.
 die Anmutung, die der Betreiber per Video fuer die Übersicht gezeigt hat. Jede
 Farbe >= 4,5:1 (AA) auf dem Panel, Rot bleibt Rot; der W207-Vertrag rechnet
 nach wie bei Phosphor.
+
+**Signal** (v5.15, nur Deck). Orange auf Schwarz, Mono, **gefuellte**
+Titelleisten — die zweite Video-Vorlage des Betreibers (03.12.). Jede Farbe
+>= 4,5:1 auf dem Panel, die Tinte (`--sig-tinte`) >= 4,5:1 auf dem Orange,
+und Rot ist vom Orange getrennt (Blauanteil): ein Fehler darf nicht wie die
+Titelleiste aussehen. **Tags in der Titelleiste bleiben dunkle Chips** mit
+eigener Farbe — die erste Fassung setzte die Tinte als Schrift, und auf dem
+dunklen Tag-Grund stand eine schwarze Pille ohne Text; ein Tag mit
+Lagefarbe wurde Orange auf Orange. Gesehen im Render, nicht im Lesen: nach
+jeder Aenderung an einem Thema die Übersicht mit echten Daten rendern.
 
 **Ein neues Thema** braucht drei Dinge, sonst faellt `_test_v42_w140_phosphor_thema`:
 einen Token-Block `html[data-theme="name"]{…}`, einen Eintrag in `NC_THEMEN`,
@@ -118,6 +128,21 @@ ein Vertrag prüft das. Bewegung steht still bei „Ruhig" (`nc_ls_ruhig`), bei
 `prefers-reduced-motion`, im Kontrast-Thema und wenn die Übersicht nicht
 sichtbar ist. Jeder Tab der Leiste braucht eine Tafel `ls_t_<tab>` — wer einen
 Tab hinzufügt, trägt ihn in `nc.leitstand.TAFELN` ein, sonst fällt der Vertrag.
+
+**Netz, Lagematrix, Sendung (v5.15).** Dieselbe Regel eine Ebene weiter:
+welche Kante es gibt und ob über sie etwas fließt, entscheidet
+`nc/netzbild.py`; welche Lage eine Minute hatte, `nc/lageverlauf.py` (die
+**schlechteste** der Minute, ungesehene Minuten leer); die Lage von „Sendung ·
+live“ `nc/sendelage.py` (keine Zahl ist nicht null). Bewegt ist nur eine
+Kante mit `fluss` — und sie steht im Kontrast-Thema still. Das Netz liegt mit
+festem Keim aus und rechnet nur neu, wenn sich die Knotenmenge ändert.
+
+**Ein Panel mit Spaltenzahl per id** (`#pnl_ov_update{grid-column:span 8}`)
+schlägt die einspaltige Klassenregel für schmale Schirme. Es entstehen
+implizite Spalten, und jedes Panel danach ist 2 px breit — so war die
+Übersicht auf dem Handy seit W208 ab dem Software-Stand leer. Wer einer id
+eine Spaltenzahl gibt, trägt sie in die `@media (max-width:700px)`-Regel ein;
+der v5.15-Vertrag prüft das.
 
 ## Was zu vermeiden ist
 

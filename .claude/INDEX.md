@@ -217,7 +217,7 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
     82  GET              /api/kickmod/status                              api_kickmod_status   [nc/routes/kickmod.py]
    235  POST             /api/kickmod/stop                                api_kickmod_stop   [nc/routes/kickmod.py]
     66  GET              /api/lagebild                                    api_lagebild   [nc/routes/lagebild.py]
-   173  GET              /api/leitstand                                   api_leitstand   [nc/routes/leitstand.py]
+   200  GET              /api/leitstand                                   api_leitstand   [nc/routes/leitstand.py]
    428  GET              /api/loyalty/leaderboard                         api_loyalty_leaderboard   [nc/routes/auskunft.py]
     79  POST             /api/marketing/config                            api_marketing_config   [nc/routes/marketing.py]
    111  GET              /api/marketing/preview                           api_marketing_preview   [nc/routes/marketing.py]
@@ -1208,7 +1208,7 @@ abo.py                 room_is_abo
 abwehrlage.py          auswerten, configure, crowdsec_status, crowdsec_via_lapi, cscli_bin, cscli_path, darf_journal_lesen, ssh_angriffe, sudo_hinweis
 admod.py               build_allowlist
 aidb.py                add_log_entry, conv_messages
-antwortquote.py        befund, kurz, lage, leeren, zaehlen
+antwortquote.py        befund, kurz, lage, leeren, stumme, zaehlen
 archive.py             add_archive_entry, andere_kopien, class BestandUnbekannt, compute_recording_fingerprint, configure, delete_archive_entry, dublette_loeschen, evaluate_archive_rule, finde_ohne_eintrag, get_archive_entries_paged, get_archive_entry, hat_quelle, run_archive_file_check, uebernehmen, unter_wurzel
 archivename.py         open_unique
 archiverules.py        add_archive_rule, delete_archive_rule, list_archive_rules, run_archive_rules
@@ -1307,11 +1307,12 @@ kickzentrifugo.py      als_frame, antwort_fehler, class KickZentrifugoFehler, co
 kindprozess.py         alle_beenden, ausfuehren, beenden, lage, zuruecksetzen
 kiwahl.py              azrael_lage, azrael_wahl, backend, beschriftung, brain_kette, deck_lage, deck_setzen, deck_wahl, deckel_befund, etikett, gesamtzeit, herkunft, herkunft_loeschen, herkunft_setzen, herkunft_von, llm_zeiten, lokal_installiert, lokal_stand, lokal_zuerst, lokales_modell, normal, provider, vorrang, wartezeit, weg_zaehlen, zeitlimit
 lagebild.py            bauen, dienst_quelle, dienste, dienste_lesen, restream_lage
+lageverlauf.py         leeren, matrix, merken
 lastvorsorge.py        freie_kerne, jung, startstufe
 lastzuordnung.py       befund, leeren, messen, rolle, schnappschuss, verbrauch, zuletzt, zusatz
 laufstand.py           befehl, veraltet, vergleich
 ledger.py              add_entry, class LedgerError, crosscheck, ensure_schema, entries, export_csv, summary, verify_chain
-leitstand.py           bauen, drohnen, ereignis, ereignisse, kette, tafeln
+leitstand.py           bauen, drohnen, ereignis, ereignisse, kette, pruefung, tafeln
 linkvideo.py           abklingzeit_s, an, aufraeumen, ausgabe_lesen, befehl, bildunterschrift, configure, darf, grund, holen, ist_tiktok, links, max_dauer_s, sperre, werkzeug
 livecache.py           aufraeumen, aufraeumen_faellig, dauer, einflug, frisch, holen, schluessel, setzen, statistik, zaehle, zaehler_zuruecksetzen
 livefolge.py           beste_url, braucht_url_nachschlag, hat_stream_url, last_dehnung, live_gesehen, offline_bestaetigt, poll_abstand, ruhezeit
@@ -1331,6 +1332,7 @@ modheuristics.py       caps_ratio, count_links, count_mentions, escalation_minut
 modki.py               frage, lies_klassifikation, lies_schimpfwoerter
 modstats.py            ist_moderation, plattform, quellen, sql_bedingung, verdichte, zaehlt
 netstat.py             sum_bytes, throughput_kbps
+netzbild.py            bauen
 news.py                absaetze, aktive_agenten, azrael_creator_take, build_items, class NewsConfig, class NewsState, collect_facts, config, configure, creator_activity, creator_dossier_generate, creator_facts_line, enabled, generate, item_id, merge, output_path, phrase, phrase_impl, read_items, render_json, should_generate, state, state_save, write_items
 notes.py               add_annotation, delete_annotation, set_recording_note, set_tracking_notes, toggle_bookmark
 oauthpage.py           kick, twitch
@@ -1382,6 +1384,7 @@ schriftzeichen.py      emoji_hinweis, emoji_pakete_fehlen, schrift_von, tabelle,
 scoring.py             build_report, compute_quality_score
 scraper.py             class TikTokScraper, configure_scraper
 sendebruecke.py        ausnahme_text, class Bruecke, class TsUmschreiber, ist_keyframe, pat_pmt_pid, pes_zeit, pid, pmt_stroeme, pmt_urteil, video_pid, weiche_grund
+sendelage.py           bauen
 sendrate.py            allow, default_config, new_state, snapshot
 shield.py              —
 sicherpfad.py          sicher_join, sicherer_name, unter

@@ -2725,7 +2725,11 @@ html[data-theme="kontrast"] .ls-tafel{border-width:2px}
 }
 @media (max-width:700px){
   .ls-raster{grid-template-columns:minmax(0,1fr)}
-  .ls-raster>.ls-feld{grid-column:1/-1;grid-row:auto}
+  /* #pnl_ov_update und #pnl_ov_stats tragen oben „span 8"/„span 4" per id —
+     das schlug diese Klassenregel, schuf implizite Spalten, und jedes Panel
+     danach war 2 px breit (gemessen bei 390 px, seit W208). Die ids gehören
+     deshalb hierher. */
+  .ls-raster>.ls-feld,.ls-raster>#pnl_ov_update,.ls-raster>#pnl_ov_stats{grid-column:1/-1;grid-row:auto}
   .ls-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
   .ls-kette{grid-template-columns:repeat(2,minmax(0,1fr))}
   .ls-paar{grid-template-columns:minmax(0,1fr)}
@@ -2773,6 +2777,142 @@ html:not([data-theme="kontrast"]) #hauptinhalt .panel{
 .ls-kette li[data-tab]{cursor:pointer}
 .ls-kette li[data-tab]:hover,.ls-kette li[data-tab]:focus-visible{outline:1px solid var(--ls-c);outline-offset:-1px}
 @media (max-width:700px){.ls-bk-satz{display:none}}
+
+/* ═══ v5.15: NETZ, LAGEMATRIX, SENDUNG — die Übersicht im Stil des Videos ═══
+   Der Betreiber zeigte am 03.12. ein Video: schwarzer Grund, dichte
+   Mono-Panels mit orangen Titelleisten, ein Knotennetz, eine Risikomatrix und
+   ein „live"-Panel mit großen Zählern. Die Lage jedes Knotens, jeder Zelle und
+   des Panels kommt aus nc/ (netzbild, lageverlauf, sendelage); dieses CSS
+   färbt nur nach data-lage. Bewegt sind allein die Kanten, über die gerade
+   Daten fließen — sie stehen mit .ruhig, reduzierter Bewegung und im
+   Kontrast-Thema still (die Regeln dafür stehen beim Leitstand oben). */
+.ls-pruef{--ls-c:var(--text-faint);display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;
+  gap:12px;margin:0 0 12px;font:600 10px/1.2 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--text-dim)}
+.ls-pruef-t{color:var(--ls-c)}
+.ls-pruef-b{position:relative;height:3px;background:var(--border)}
+.ls-pruef-b i{position:absolute;left:0;top:0;bottom:0;background:var(--ls-c);transition:width .4s ease}
+.ls-pruef-z{color:var(--text);font-variant-numeric:tabular-nums}
+.ls-pruef-f{grid-column:1/-1;font-weight:400;letter-spacing:.04em;text-transform:none;color:var(--text-faint)}
+
+.ls-netz{grid-column:span 7}
+.ls-sendung{grid-column:span 5}
+.ls-matrix{grid-column:1/-1}
+.ls-netz-svg{display:block;width:100%;height:auto;aspect-ratio:600/340}
+.ls-netz-svg line{stroke:var(--ls-c);stroke-opacity:.42;stroke-width:1;vector-effect:non-scaling-stroke}
+.ls-netz-svg line[data-art="intern"]{stroke-opacity:.18}
+.ls-netz-svg line.fluss{stroke-opacity:.85;stroke-dasharray:4 5;animation:ls-fluss 1.1s linear infinite}
+.ls-netz-svg circle{fill:color-mix(in srgb,var(--ls-c) 22%,var(--panel-solid));stroke:var(--ls-c);stroke-width:1.4}
+.ls-netz-svg g[data-art="kern"] circle{fill:var(--ls-c)}
+.ls-netz-svg text{font:600 9px/1 var(--mono);fill:var(--text-dim);letter-spacing:.04em}
+.ls-netz-svg g[data-art="kern"] text,.ls-netz-svg g[data-art="plattform"] text{fill:var(--text);font-size:10px}
+@keyframes ls-fluss{to{stroke-dashoffset:-18}}
+html[data-theme="kontrast"] .ls-netz-svg line.fluss{animation:none;stroke-dasharray:none}
+
+.ls-mx-z{display:grid;grid-template-columns:minmax(90px,140px) minmax(0,1fr) 130px 104px;gap:10px;align-items:center;
+  padding:3px 0;border-bottom:1px solid color-mix(in srgb,var(--border) 60%,transparent);font:11px/1.2 var(--mono)}
+.ls-mx-z[data-tab]{cursor:pointer}
+.ls-mx-z[data-tab]:hover,.ls-mx-z[data-tab]:focus-visible{background:color-mix(in srgb,var(--neon) 6%,transparent);outline:none}
+.ls-mx-z b{font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ls-mx-kopf{color:var(--text-faint);font-size:9px;letter-spacing:.12em;text-transform:uppercase;border-bottom-color:var(--border)}
+.ls-mx-zeit{display:flex;justify-content:space-between}
+.ls-mx-zeit i{font-style:normal}
+.ls-mx-zellen{display:grid;grid-template-columns:repeat(30,minmax(0,1fr));gap:2px;height:12px}
+.ls-mx-zellen i{display:block;background:var(--ls-c)}
+.ls-mx-zellen i[data-lage="ok"],.ls-mx-zellen i[data-lage="aus"]{opacity:.35}
+.ls-mx-zellen i.leer{background:none;border:1px dashed color-mix(in srgb,var(--border) 70%,transparent)}
+.ls-mx-anteil{display:grid;grid-template-columns:minmax(0,1fr) 36px;gap:6px;align-items:center}
+.ls-mx-anteil .ls-balken i{background:var(--amber)}
+.ls-mx-anteil em{font-style:normal;text-align:right;color:var(--text-dim);font-variant-numeric:tabular-nums}
+.ls-mx-tag{justify-self:start;padding:2px 6px;border:1px solid var(--ls-c);color:var(--ls-c);font-size:9px;
+  letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}
+
+#pnl_ls_sendung{--ls-c:var(--text-faint)}
+#pnl_ls_sendung .head .tag{color:var(--ls-c)}
+.ls-sg-reihe{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:10px}
+.ls-sg-gross{display:flex;flex-direction:column;gap:3px;padding:6px 8px;border-left:2px solid var(--neon)}
+.ls-sg-gross .v{font-size:26px;line-height:1;color:var(--text);font-variant-numeric:tabular-nums}
+.ls-sg-gross .l{font:600 9px/1.2 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--text-faint)}
+.ls-sg-mitte{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:12px;align-items:end}
+.ls-sg-zeit{display:block;width:100%;height:64px}
+.ls-sg-zeit line{stroke:var(--border)}
+.ls-sg-zeit path{fill:none;stroke-width:1.6;vector-effect:non-scaling-stroke}
+.ls-sg-saeulen{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;height:84px}
+.ls-sg-saeule{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;font:9px/1.2 var(--mono);
+  color:var(--text-faint);text-transform:uppercase;letter-spacing:.08em}
+.ls-sg-saeule .s{position:relative;flex:1;width:60%;background:color-mix(in srgb,var(--border) 50%,transparent)}
+.ls-sg-saeule .s i{position:absolute;left:0;right:0;bottom:0}
+.ls-sg-saeule b{color:var(--text);font-size:11px;font-weight:600}
+.ls-sg-mess{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;padding-top:8px;border-top:1px solid var(--border);
+  font:600 9px/1.2 var(--mono);letter-spacing:.12em;color:var(--text-faint)}
+.ls-sg-mess span[data-lage] b{color:var(--ls-c)}
+.ls-sg-mess b{color:var(--text);font-size:11px;letter-spacing:.02em;margin-left:4px}
+
+@media (max-width:1500px){ .ls-netz,.ls-sendung{grid-column:span 8} }
+@media (max-width:900px){
+  .ls-mx-z{grid-template-columns:minmax(70px,100px) minmax(0,1fr) 64px}
+  .ls-mx-z>.ls-mx-tag,.ls-mx-kopf>span:last-child{display:none}
+  .ls-mx-anteil{grid-template-columns:minmax(0,1fr)}
+  .ls-mx-anteil .ls-balken{display:none}
+  .ls-sg-reihe{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ls-sg-mitte{grid-template-columns:minmax(0,1fr)}
+}
+@media (pointer:coarse){ .ls-mx-z[data-tab]{min-height:44px} }
+
+/* v5.15: SIGNAL als Thema — Orange auf Schwarz, Mono, gefüllte Titelleisten,
+   wie im Video des Betreibers. Jede Text- und Signalfarbe >= AA (4,5:1) auf
+   dem Panel und die Tinte der Titelleiste >= AA auf dem Orange, im Vertrag
+   nachgerechnet. Rot bleibt Rot und ist vom Orange getrennt: ein Fehler darf
+   in einem orangen Thema nicht wie die Akzentfarbe aussehen. */
+html[data-theme="signal"]{
+  color-scheme: dark;
+
+  --bg:            #050505;
+  --bg2:           #080808;
+  --panel:         rgba(12,12,12,.94);
+  --panel-solid:   #0C0C0C;
+  --sunken:        #090909;
+  --sunken-2:      #070707;
+  --sunken-3:      #050505;
+  --grid-line:     rgba(255,138,42,.05);
+
+  --neon:          #FF8A2A;   /* Signalorange — Primaerakzent, Titelleisten */
+  --neon-dim:      #E07020;
+  --brass-deep:    #5A2A08;
+  --cyan:          #9FD8FF;   /* Information */
+  --magenta:       #D6A6FF;   /* Zweitakzent */
+  --amber:         #FFD84A;   /* Warnung — gelb, nicht orange */
+  --red:           #FF4D6A;   /* Fehler — rot mit Blaustich, nicht orange */
+  --ok:            #6BE39A;
+  --sig-tinte:     #0A0A0A;   /* Schrift auf der orangen Titelleiste */
+
+  --text:          #EDEDED;
+  --text-dim:      #B8B8B8;
+  --text-faint:    #8E8E8E;
+
+  --border:        rgba(255,255,255,.14);
+  --border-bright: rgba(255,138,42,.60);
+
+  --glow:          none;
+  --glow-cyan:     none;
+  --glow-mag:      none;
+  --glow-soft:     0 0 0 1px rgba(255,138,42,.35);
+  --shadow-card:   0 0 0 1px rgba(255,255,255,.04) inset;
+  --bezel:         linear-gradient(90deg, var(--neon), var(--neon));
+}
+html[data-theme="signal"] body{background:var(--bg)}
+html[data-theme="signal"] .panel .head{background:var(--neon);border-bottom-color:var(--neon);padding:6px 10px}
+html[data-theme="signal"] .panel .head h3{color:var(--sig-tinte);text-shadow:none;font-family:var(--mono);letter-spacing:.12em}
+html[data-theme="signal"] .panel .head h3::before{background:var(--sig-tinte);animation:none}
+/* Tags bleiben dunkle Chips auf dem Orange und behalten ihre eigene Farbe
+   (Lage, Hinweis). Die erste Fassung setzte die Tinte als Schrift — auf dem
+   dunklen --sunken-Grund stand dann eine schwarze Pille ohne lesbaren Text,
+   und ein Tag mit Lagefarbe (Software-Stand) wurde Orange auf Orange. */
+html[data-theme="signal"] .panel .head .tag{background:var(--panel-solid);border-color:var(--panel-solid);font-weight:600}
+html[data-theme="signal"] .panel .head .btn,html[data-theme="signal"] .panel .head .pnl-klapp{color:var(--sig-tinte);border-color:var(--sig-tinte);background:transparent}
+html[data-theme="signal"] .ls-tafel,html[data-theme="signal"] .ls-kpi,html[data-theme="signal"] .ls-marke,
+html[data-theme="signal"] .ls-rechts{background:var(--panel-solid)}
+html[data-theme="signal"] .ls-titel,html[data-theme="signal"] .ls-bereich-kopf h2{font-family:var(--mono)}
+html[data-theme="signal"] :focus-visible{outline:2px solid var(--neon);outline-offset:2px}
 
 /* v5.10-W207: LEITSTAND als Thema — Neonblau und Violett auf Nachtblau, wie
    der Betreiber es im Video gezeigt hat. Jede Text- und Signalfarbe >= AA
@@ -2848,9 +2988,9 @@ if(typeof window.T!=='function') window.T=function(s){return s;};
 /* v4.2-W137: drei Themen im Kreis — Messing, Blaupause, Kontrast. Ohne
    gespeicherte Wahl entscheidet das System: erhoehter Kontrast schlaegt
    hell/dunkel, weil er eine Beduerfnis-Angabe ist und keine Geschmacksfrage. */
-var NC_THEMEN=["messing","blaupause","kontrast","phosphor","leitstand"];
-var NC_THEMA_NAME={"messing":"Messing","blaupause":"Blaupause","kontrast":"Kontrast","phosphor":"Phosphor","leitstand":"Leitstand"};
-var NC_THEMA_ZEICHEN={"messing":"◐","blaupause":"◑","kontrast":"◒","phosphor":"◓","leitstand":"◈"};
+var NC_THEMEN=["messing","blaupause","kontrast","phosphor","leitstand","signal"];
+var NC_THEMA_NAME={"messing":"Messing","blaupause":"Blaupause","kontrast":"Kontrast","phosphor":"Phosphor","leitstand":"Leitstand","signal":"Signal"};
+var NC_THEMA_ZEICHEN={"messing":"◐","blaupause":"◑","kontrast":"◒","phosphor":"◓","leitstand":"◈","signal":"▣"};
 (function(){try{var t=localStorage.getItem("nc-theme");if(NC_THEMEN.indexOf(t)<0){t=matchMedia("(prefers-contrast: more)").matches?"kontrast":(matchMedia("(prefers-color-scheme: light)").matches?"blaupause":"messing");}document.documentElement.setAttribute("data-theme",t);}catch(e){}})();
 function ncNaechstesThema(cur){
   var i=NC_THEMEN.indexOf(cur); return NC_THEMEN[(i+1)%NC_THEMEN.length];
@@ -3059,6 +3199,14 @@ document.addEventListener("DOMContentLoaded",function(){
                   onclick="ncLeitstand.ruhigUmschalten()">Ruhig</button>
         </div>
       </div>
+      <!-- v5.15: die Prüfzeile — wie viele Quellen dieser Abruf lesen konnte
+           (nc.leitstand.pruefung). Im Video des Betreibers „READ 60 PAGES". -->
+      <div class="ls-pruef" id="ls_pruef" data-lage="unbekannt" role="status" aria-live="polite">
+        <span class="ls-pruef-t" id="ls_pruef_t">Prüfe Quellen …</span>
+        <span class="ls-pruef-b" aria-hidden="true"><i id="ls_pruef_b" style="width:0"></i></span>
+        <span class="ls-pruef-z" id="ls_pruef_z">– / –</span>
+        <span class="ls-pruef-f" id="ls_pruef_f"></span>
+      </div>
       <ol class="ls-kette" id="ls_kette" aria-label="Lieferkette einer Sendung"></ol>
       <div class="ls-moment" id="ls_moment" role="status" aria-live="polite" hidden></div>
       <div class="ls-raster" id="ls_raster">
@@ -3153,6 +3301,34 @@ document.addEventListener("DOMContentLoaded",function(){
             <a class="btn sm" id="up_zip" href="#" download>Als ZIP laden</a>
           </div>
         </div>
+      </div>
+
+      <!-- v5.15: NETZ, SENDUNG, LAGEMATRIX — die Übersicht im Stil des Videos
+           vom 03.12. Welche Kante, welche Lage, welche Zelle: nc/netzbild.py,
+           nc/sendelage.py, nc/lageverlauf.py. Das Deck legt aus und zeichnet. -->
+      <div class="panel ls-feld ls-netz" id="pnl_ls_netz">
+        <div class="head"><h3>◆ NETZ · VERBINDUNGEN</h3><span class="tag" id="ls_netz_tag">…</span></div>
+        <div class="body" style="padding:6px 8px">
+          <svg class="ls-netz-svg" id="ls_netz" viewBox="0 0 600 340" role="img"
+               aria-label="Netz der Verbindungen: Quelle, Nutzer, Sendebrücke, Plattformen, AZRAEL und Wächter"></svg>
+          <div class="lage-legende" aria-hidden="true">
+            <span><i style="background:var(--neon)"></i>in Ordnung</span>
+            <span><i style="background:var(--cyan)"></i>aktiv</span>
+            <span><i style="background:var(--amber)"></i>Warnung</span>
+            <span><i style="background:var(--red)"></i>Störung</span>
+            <span><i style="background:var(--text-faint)"></i>aus / nicht geladen</span>
+            <span>– – – Daten fließen</span>
+          </div>
+          <div id="ls_netz_text" class="sr-only" aria-live="polite"></div>
+        </div>
+      </div>
+      <div class="panel ls-feld ls-sendung" id="pnl_ls_sendung" data-lage="unbekannt">
+        <div class="head"><h3>◆ SENDUNG · LIVE</h3><span class="tag" id="ls_sendung_tag">…</span></div>
+        <div class="body" id="ls_sendung" aria-live="polite"><div class="ls-leer">wird geladen …</div></div>
+      </div>
+      <div class="panel ls-feld ls-matrix" id="pnl_ls_matrix">
+        <div class="head"><h3>◆ LAGEMATRIX · 30 MIN</h3><span class="tag" id="ls_matrix_tag">eine Spalte je Minute · leer = niemand hat hingesehen</span></div>
+        <div class="body" id="ls_matrix"><div class="ls-leer">wird geladen …</div></div>
       </div>
 
       <!-- v4.0-W90: Stream-Archiv — Bedeutungs-Suche über transkribierte Aufnahmen. -->
@@ -14338,7 +14514,7 @@ var ncLeitstand=(function(){
     var k=t.cloneNode(true), n=k.querySelector('.num'); if(n) n.remove();
     return (k.textContent||tab).trim();
   }
-  var DNAME={}, DGRUND={}, KETTE={}, WAHL={};
+  var DNAME={}, DGRUND={}, KETTE={}, WAHL={}, LAGE_TEXT={}, SGRUND={};
   function texte(){
     DNAME={encode:T('Encode-Schlange'),upload:T('Upload-Schlange'),discord_aufnahme:T('Discord-Aufnahme'),
       overlay:T('Overlay-Browser'),tunnel:T('Tunnelwache'),kick_chat:T('Kick-Chat'),spendenziel:T('Spendenziel')};
@@ -14353,6 +14529,10 @@ var ncLeitstand=(function(){
     KETTE={erfassen:T('Erfassen'),live:T('Live'),aufnahme:T('Aufnahme'),kodieren:T('Kodieren'),
       versand:T('Versand'),restream:T('Restream'),archiv:T('Archiv')};
     WAHL={lokal:T('LOKAL'),free:'FREE',auto:'AUTO',claude:'CLAUDE'};
+    LAGE_TEXT={fehler:T('Störung'),warn:T('Warnung'),unbekannt:T('nicht geladen'),aktiv:T('aktiv'),
+      ok:T('in Ordnung'),aus:T('aus')};
+    SGRUND={latenz:T('Loop steht'),latenz_zaeh:T('Loop zäh'),azrael_stumm:T('AZRAEL stumm'),
+      sendet:T('sendet'),ruhig:T('ruhig'),nicht_geladen:T('nicht geladen')};
   }
 
   function satz(t){
@@ -14532,6 +14712,109 @@ var ncLeitstand=(function(){
     }
   };
 
+  /* ── v5.15: Netz, Lagematrix, Sendung, Prüfzeile ─────────────────────
+     Im Stil des Videos, das der Betreiber am 03.12. gezeigt hat: ein dichtes
+     Knotennetz, eine Matrix der Lage über die Zeit und ein „live"-Panel mit
+     großen Zählern. Welche Kante es gibt, welche Lage ein Knoten, eine Zelle
+     oder das Panel hat, entscheiden nc/netzbild.py, nc/lageverlauf.py und
+     nc/sendelage.py. Hier wird nur ausgelegt und gezeichnet. */
+  var NETZ_B=600, NETZ_H=340, netzPos={}, netzSchl='';
+  var NETZ_R={kern:13,quelle:9,sender:9,azrael:9,plattform:8,nutzer:5.5,station:4,waechter:3};
+  var NETZ_RING={kern:0,station:.24,quelle:.46,sender:.46,azrael:.46,nutzer:.66,plattform:.86,waechter:.97};
+  var PFARBE={kick:'var(--neon)',twitch:'var(--magenta)',youtube:'var(--cyan)'};
+  function keim(s){ var h=0; for(var i=0;i<s.length;i++) h=(h*31+s.charCodeAt(i))%9973; return h/9973; }
+  function netzAuslegen(kn,ka){
+    /* Kraftmodell mit festem Keim: dasselbe Netz liegt bei jedem Abruf gleich.
+       Bekannte Knoten behalten ihren Platz, nur neue werden eingepasst. */
+    var cx=NETZ_B/2, cy=NETZ_H/2, rx=NETZ_B*0.46, ry=NETZ_H*0.44, idx={}, neu=0;
+    kn.forEach(function(k,i){ idx[k.id]=i;
+      if(!netzPos[k.id]){ neu++; var w=keim(k.id)*Math.PI*2, r=NETZ_RING[k.art]||0.8;
+        netzPos[k.id]={x:cx+Math.cos(w)*rx*r, y:cy+Math.sin(w)*ry*r}; } });
+    var runden=neu?(neu===kn.length?220:60):0;
+    for(var it=0;it<runden;it++){
+      var kuehl=1-it/runden;
+      for(var a=0;a<kn.length;a++){ var pa=netzPos[kn[a].id];
+        for(var b=a+1;b<kn.length;b++){ var pb=netzPos[kn[b].id], dx=pa.x-pb.x, dy=pa.y-pb.y, d2=dx*dx+dy*dy+0.01;
+          var f=Math.min(6,520/d2)*kuehl; pa.x+=dx*f*0.05; pa.y+=dy*f*0.05; pb.x-=dx*f*0.05; pb.y-=dy*f*0.05; } }
+      ka.forEach(function(e){ var p=netzPos[e.von], q=netzPos[e.nach]; if(!p||!q) return;
+        var dx=q.x-p.x, dy=q.y-p.y, s=0.012*kuehl; p.x+=dx*s; p.y+=dy*s; q.x-=dx*s; q.y-=dy*s; });
+      kn.forEach(function(k){ var p=netzPos[k.id], r=NETZ_RING[k.art]||0.8;
+        if(k.art==='kern'){ p.x=cx; p.y=cy; return; }
+        var dx=p.x-cx, dy=p.y-cy, ist=Math.sqrt((dx*dx)/(rx*rx)+(dy*dy)/(ry*ry))||1, zug=(r/ist-1)*0.08*kuehl;
+        p.x+=dx*zug; p.y+=dy*zug;
+        p.x=Math.max(14,Math.min(NETZ_B-14,p.x)); p.y=Math.max(12,Math.min(NETZ_H-12,p.y)); });
+    }
+    Object.keys(netzPos).forEach(function(id){ if(!(id in idx)) delete netzPos[id]; });
+  }
+  function netz(n){
+    var svg=$id('ls_netz'); if(!svg||!n) return;
+    var kn=n.knoten||[], ka=n.kanten||[];
+    var schl=kn.map(function(k){return k.id;}).join('|');
+    if(schl!==netzSchl){ netzAuslegen(kn,ka); netzSchl=schl; }
+    var lin=ka.map(function(e){ var p=netzPos[e.von], q=netzPos[e.nach]; if(!p||!q) return '';
+      return '<line data-lage="'+esc(e.lage)+'" data-art="'+esc(e.art)+'"'+(e.fluss?' class="fluss"':'')
+        +' x1="'+p.x.toFixed(1)+'" y1="'+p.y.toFixed(1)+'" x2="'+q.x.toFixed(1)+'" y2="'+q.y.toFixed(1)+'"/>'; }).join('');
+    var pkt=kn.map(function(k){ var p=netzPos[k.id], r=NETZ_R[k.art]||4;
+      var mitName=k.art!=='waechter'&&k.art!=='station';
+      return '<g data-lage="'+esc(k.lage)+'" data-art="'+esc(k.art)+'"><circle cx="'+p.x.toFixed(1)+'" cy="'+p.y.toFixed(1)+'" r="'+r+'"><title>'
+        +esc(k.name)+' · '+esc(LAGE_TEXT[k.lage]||k.lage)+'</title></circle>'
+        +(mitName?'<text x="'+(p.x+r+3).toFixed(1)+'" y="'+(p.y+3).toFixed(1)+'">'+esc(k.name)+'</text>':'')+'</g>'; }).join('');
+    svg.innerHTML='<g class="kanten">'+lin+'</g><g class="knoten">'+pkt+'</g>';
+    var tag=$id('ls_netz_tag'); if(tag) tag.textContent=kn.length+T(' Knoten · ')+ka.length+T(' Kanten')+(n.weitere?' · +'+n.weitere:'');
+    var sr=$id('ls_netz_text'); if(sr) sr.textContent=kn.filter(function(k){return k.lage==='fehler'||k.lage==='warn';})
+      .map(function(k){return k.name+': '+(LAGE_TEXT[k.lage]||k.lage);}).join('; ')||T('Alle Verbindungen in Ordnung');
+  }
+  function matrix(m,tafeln){
+    var box=$id('ls_matrix'); if(!box||!m) return;
+    var jetzt={}; (tafeln||[]).forEach(function(t){ jetzt[t.tab]=t.lage; });
+    var kopf='<div class="ls-mx-z ls-mx-kopf"><span></span><span class="ls-mx-zeit"><i>−30</i><i>−20</i><i>−10</i><i>'+esc(T('jetzt'))+'</i></span>'
+      +'<span>'+esc(T('Störanteil'))+'</span><span>'+esc(T('Lage'))+'</span></div>';
+    box.innerHTML=kopf+(m.zeilen||[]).map(function(z){
+      var l=jetzt[z.tab]||'unbekannt', a=z.stoer_anteil;
+      var zellen=(z.verlauf||[]).map(function(v){ return '<i'+(v?' data-lage="'+esc(v)+'"':' class="leer"')+'></i>'; }).join('');
+      return '<div class="ls-mx-z" data-tab="'+esc(z.tab)+'" tabindex="0" role="link"><b>'+esc(tabName(z.tab))+'</b>'
+        +'<span class="ls-mx-zellen" aria-hidden="true">'+zellen+'</span>'
+        +'<span class="ls-mx-anteil"><span class="ls-balken"><i style="width:'+(a==null?0:Math.round(a*100))+'%"></i></span>'
+        +'<em>'+(a==null?'–':Math.round(a*100)+'%')+'</em></span>'
+        +'<span class="ls-mx-tag" data-lage="'+esc(l)+'">'+esc(LAGE_TEXT[l]||l)+'</span></div>'; }).join('');
+  }
+  function linie(punkte){
+    if(!punkte||punkte.length<2) return '';
+    var max=Math.max.apply(null,punkte.map(function(p){return p[1];}).concat([1]));
+    return punkte.map(function(p,i){ var x=200-(p[0]/3600)*200, y=52-(p[1]/max)*48;
+      return (i?'L':'M')+x.toFixed(1)+' '+y.toFixed(1); }).join('');
+  }
+  function sendung(s){
+    var box=$id('ls_sendung'), pnl=$id('pnl_ls_sendung'); if(!box||!s) return;
+    if(pnl) pnl.setAttribute('data-lage',s.lage||'unbekannt');
+    var tag=$id('ls_sendung_tag'); if(tag) tag.textContent=SGRUND[s.grund]||s.grund||'';
+    if(s.lage==='unbekannt'){ box.innerHTML='<div class="ls-leer">'+esc(T('nicht geladen'))+'</div>'; return; }
+    var gross=[[T('Zuschauer'),zahl(s.zuschauer)],[T('Chat je Minute'),zahl(s.chat_rate)],
+      [T('AZRAEL antwortet'),s.quote==null?'–':Math.round(s.quote)+'%'],[T('Sendungen'),zahl(s.sendend)]]
+      .map(function(g){ return '<div class="ls-sg-gross"><span class="v mono">'+esc(g[1])+'</span><span class="l">'+esc(g[0])+'</span></div>'; }).join('');
+    var lin=(s.verlauf||[]).map(function(v){ var d=linie(v.punkte); return d?'<path d="'+d+'" style="stroke:'+PFARBE[v.plattform]+'"/>':''; }).join('');
+    var zeit='<svg class="ls-sg-zeit" viewBox="0 0 200 56" preserveAspectRatio="none" aria-hidden="true">'
+      +'<line x1="0" y1="54" x2="200" y2="54"/>'+lin+'</svg>';
+    var je=s.je||[], jmax=Math.max.apply(null,je.map(function(x){return x.zahl||0;}).concat([1]));
+    var saeulen=je.map(function(x){ var h=x.zahl==null?0:Math.round((x.zahl/jmax)*100);
+      return '<div class="ls-sg-saeule"><span class="s"><i style="height:'+h+'%;background:'+PFARBE[x.plattform]+'"></i></span>'
+        +'<b class="mono">'+esc(zahl(x.zahl))+'</b><span>'+esc(x.plattform)+'</span></div>'; }).join('');
+    var mess='<div class="ls-sg-mess"><span data-lage="'+esc(s.latenz_lage)+'">'+esc(T('LATENZ'))+' <b class="mono">'
+      +(s.latenz_p99_ms==null?'–':Math.round(s.latenz_p99_ms)+' ms')+'</b></span>'
+      +'<span>'+esc(T('SPITZE'))+' <b class="mono">'+(s.latenz_max_ms==null?'–':Math.round(s.latenz_max_ms)+' ms')+'</b></span>'
+      +'<span>'+esc(T('KI-PLÄTZE'))+' <b class="mono">'+esc(zahl(s.belegt,0))+'/'+esc(zahl(s.plaetze))+'</b></span></div>';
+    box.innerHTML='<div class="ls-sg-reihe">'+gross+'</div><div class="ls-sg-mitte">'+zeit+'<div class="ls-sg-saeulen">'+saeulen+'</div></div>'+mess;
+  }
+  function pruefung(p){
+    var el=$id('ls_pruef'); if(!el||!p) return;
+    var g=p.gesamt||0, k=p.gelesen||0;
+    el.setAttribute('data-lage',p.lage||'unbekannt');
+    var t=$id('ls_pruef_t'); if(t) t.textContent=T('PRÜFE ')+g+T(' QUELLEN');
+    var z=$id('ls_pruef_z'); if(z) z.textContent=k+' / '+g;
+    var b=$id('ls_pruef_b'); if(b) b.style.width=(g?Math.round(100*k/g):0)+'%';
+    var f=$id('ls_pruef_f'); if(f) f.textContent=(p.fehlend||[]).length?(T('nicht lesbar: ')+(p.fehlend||[]).join(', ')):T('alle gelesen');
+  }
+
   /* ── Zeichnen ──────────────────────────────────────────────────────── */
   function tafel(t){
     var el=$id('ls_t_'+t.tab); if(!el) return;
@@ -14584,6 +14867,11 @@ var ncLeitstand=(function(){
     kette(d.kette); kopf(d);
     (d.ereignisse||[]).slice().reverse().forEach(function(e){ ereignis(e,true); });
     drohnenSetzen(d.drohnen||[]);
+    /* v5.15: jedes Stück für sich — ein Fehler im Netz darf die Matrix nicht mitnehmen. */
+    try{ netz(d.netz); }catch(e){ var nz=$id('ls_netz_tag'); if(nz) nz.textContent=T('Ansicht nicht darstellbar'); }
+    try{ matrix(d.matrix,d.tafeln); }catch(e){ var mx=$id('ls_matrix'); if(mx) mx.innerHTML='<div class="ls-leer">'+esc(T('Ansicht nicht darstellbar'))+'</div>'; }
+    try{ sendung(d.sendung); }catch(e){ var sg=$id('ls_sendung'); if(sg) sg.innerHTML='<div class="ls-leer">'+esc(T('Ansicht nicht darstellbar'))+'</div>'; }
+    try{ pruefung(d.pruefung); }catch(e){}
     ankerMessen();
   }
 
@@ -14798,6 +15086,10 @@ var ncLeitstand=(function(){
       var kt=$id('ls_kette'), geh=function(e){ var li=e.target.closest&&e.target.closest('li[data-tab]');
         if(li&&(e.type==='click'||e.key==='Enter'||e.key===' ')){ e.preventDefault(); gotoView(li.getAttribute('data-tab')); } };
       if(kt){ kt.addEventListener('click',geh); kt.addEventListener('keydown',geh); }
+      /* v5.15: eine Zeile der Lagematrix springt in ihren Bereich. */
+      var mx=$id('ls_matrix'), mxGeh=function(e){ var z=e.target.closest&&e.target.closest('.ls-mx-z[data-tab]');
+        if(z&&(e.type==='click'||e.key==='Enter'||e.key===' ')){ e.preventDefault(); gotoView(z.getAttribute('data-tab')); } };
+      if(mx){ mx.addEventListener('click',mxGeh); mx.addEventListener('keydown',mxGeh); }
       window.addEventListener('resize',function(){ ankerMessen(); });
       if(window.ResizeObserver){ try{ new ResizeObserver(function(){ ankerMessen(); }).observe($id('hauptinhalt')); }catch(e){} }
       document.addEventListener('visibilitychange',function(){ if(!document.hidden){ laden(); anstossen(); } });

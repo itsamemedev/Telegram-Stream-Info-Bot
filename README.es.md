@@ -37,7 +37,7 @@
 | **Para qué** | Vigilancia en directo, grabación y restream multidestino de streams de TikTok, con moderación por IA en Kick, Twitch y YouTube |
 | **Para quién** | Operadores que lo quieren en hardware **propio** — un servidor Linux, sin SaaS, sin plataforma ajena entre el stream y los destinos |
 | **Funciona en** | Ubuntu/Debian con systemd, Python 3.12–3.14, ffmpeg, streamlink, yt-dlp — base de datos SQLite o MariaDB |
-| **Manejo** | Telegram, Discord (67 comandos) y un panel web con cuatro temas en alemán, inglés y español — los ajustes, directamente en el panel |
+| **Manejo** | Telegram, Discord (67 comandos) y un panel web con seis temas en alemán, inglés y español — los ajustes, directamente en el panel |
 | **Monitorización** | 19 agentes vigilantes, mapa de situación en tiempo real, Prometheus y Grafana con reglas de alerta |
 | **Calidad** | más de mil contratos, CI en tres versiones de Python y contra el estado de producción congelado, `pip-audit`, CodeQL |
 | **Licencia** | GPL-3.0-or-later |
@@ -263,7 +263,8 @@ núcleo, siete estaciones, los vigilantes en su puesto y los usuarios en
 directo) · Control · Streams · Comunidad · **Sistema** (recursos, túnel,
 Prometheus y Grafana, registro en vivo) · AZRAEL Brain · Operación · Insights ·
 **Ajustes**. Temas: Latón (oscuro) · Plano (claro) · Contraste (WCAG AAA) ·
-Fósforo (noche). Instalable como **PWA** en el móvil.
+Fósforo (noche) · Leitstand (azul neón) · Signal (naranja sobre
+negro). Instalable como **PWA** en el móvil.
 
 ---
 
@@ -322,7 +323,17 @@ Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
 
-## 🆕 Novedades en v5.14
+## 🆕 Novedades en v5.15
+
+**“Señal” (5.15.0)** — la vista general como sala de situación: una red de
+fuente, usuarios, puente de emisión, plataformas, AZRAEL y vigilantes en la
+que solo se mueven las aristas por las que ahora fluyen datos; una matriz de
+estado con los últimos 30 minutos de cada pestaña (el peor estado de cada
+minuto); y «Emisión · en vivo» con espectadores de las tres plataformas, chat
+por minuto, tasa de respuesta de AZRAEL y la latencia del bot. Una línea de
+comprobación dice cuántas fuentes se leyeron y cuáles no. Además, el tema
+**Signal** — naranja sobre negro con barras de título rellenas. En el móvil la
+vista general ya no queda vacía debajo del panel de software.
 
 **“Igualdad” (5.14.0)** — Twitch y YouTube pueden lo mismo que Kick: el
 título vivo y el título de pausa se ponen en las tres plataformas (YouTube como
@@ -487,7 +498,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.14.0** — “Igualdad” (2026.12) |
+| Versión actual | **5.15.0** — “Señal” (2026.12) |
 | Rutas Flask | 395 (34 en `bot.py` · 361 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |

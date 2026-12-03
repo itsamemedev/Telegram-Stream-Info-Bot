@@ -74,15 +74,22 @@ def lage(jetzt, fenster_s=FENSTER_S) -> dict:
     return aus
 
 
+def stumme(l, mindestens=3) -> list:
+    """-> [(plattform, gefragt)] — dort angesprochen, nie geantwortet.
+
+    v5.15: herausgeloest, weil das Panel „Sendung · live" der Übersicht
+    dieselbe Frage stellt wie der Waechter. Zwei Zaehlungen derselben Sache
+    zaehlen frueher oder spaeter verschieden."""
+    return [(p, jp["gefragt"]) for p, jp in sorted((l.get("je_plattform") or {}).items())
+            if jp.get("gefragt", 0) >= mindestens and not jp.get("beantwortet")]
+
+
 def befund(l, mindestens=3):
     """-> None oder (schwere, text) — auf einer Plattform gefragt, nie geantwortet.
 
     Je Plattform, nicht gesamt: antwortet AZRAEL auf Kick und auf Twitch nie,
     waere eine Gesamtquote von 60 % ein gruenes Licht ueber einem toten Chat."""
-    tot = []
-    for p, jp in sorted((l.get("je_plattform") or {}).items()):
-        if jp.get("gefragt", 0) >= mindestens and not jp.get("beantwortet"):
-            tot.append("%s (%d-mal)" % (p, jp["gefragt"]))
+    tot = ["%s (%d-mal)" % pg for pg in stumme(l, mindestens)]
     erg = None
     if tot:
         haupt = sorted((l.get("gruende") or {}).items(), key=lambda kv: -kv[1])[:2]
