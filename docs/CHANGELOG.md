@@ -9,6 +9,79 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.15.0] — 2026-12-03 · „Signal" (die Übersicht im Stil des Videos: Netz, Lagematrix, Sendung · live)
+
+Die Übersicht im Stil des Videos, das der Betreiber am 03.12. gezeigt hat:
+schwarzer Grund, dichte Mono-Panels mit orangen Titelleisten, ein
+Knotennetz, eine Matrix der Lage über die Zeit und ein „live"-Panel mit
+großen Zählern — angepasst an das, was dieser Bot wirklich misst.
+
+### Neu
+
+- **Netz · Verbindungen** (`nc/netzbild.py`). Quelle, verfolgte Nutzer,
+  Sendebrücke, die drei Plattformen, AZRAEL, Discord, die Stationen und die
+  Wächter als Knoten. Eine Kante gibt es nur, wo wirklich etwas läuft, und
+  bewegt ist nur die, über die gerade Daten fließen: ein gestörter Restream
+  ist eine Kante ohne Fluss, ein abgeschalteter Wächter steht ohne Kante,
+  eine Chat-Kante gibt es nur zu einem verbundenen Chat. Eine Sendungskante
+  gibt es nur zu einer Plattform, an die ein Restream wirklich ausgibt
+  (`nc.lagebild.sendeziele`, aus der Zielliste des Prozesses — nur die
+  Namen, nie die URL mit dem Key). Ein Ziel, das die Plattform als offline
+  bestätigt, das ffmpeg verworfen hat oder dessen Relay nicht mehr läuft,
+  ist eine Kante ohne Fluss; ein reiner Kick-Restream zeichnet keine Kante
+  zu Twitch und YouTube (Review zu #238). Kick folgt dem Dienst aus dem
+  Lagebild, nicht einer zweiten Zählung. Höchstens 16 Nutzerknoten, der Rest
+  als Zahl. Die Auslegung im Deck ist ein Kraftmodell mit festem Keim:
+  dasselbe Netz liegt bei jedem Abruf gleich.
+- **Lagematrix · 30 min** (`nc/lageverlauf.py`). Je Tab eine Zeile, je
+  Minute eine Zelle, und die Zelle trägt die **schlechteste** Lage der
+  Minute — ein Fehler, der zwischen zwei grünen Abrufen stand, verschwindet
+  sonst im grünen Ende. Ungesehene Minuten bleiben leer, und der Störanteil
+  zählt nur über Gesehenes: nie beobachtet ist nicht 0 % gestört. Ein Klick
+  auf die Zeile springt zum Tab.
+- **Sendung · live** (`nc/sendelage.py`). Zuschauer (Summe der frischen
+  Werte aller drei Plattformen), Chat je Minute, Antwortquote von AZRAEL,
+  laufende Sendungen, eine Stunde Zuschauerkurve je Plattform, Säulen je
+  Plattform, Latenz des Event-Loops (p99 und Spitze) und belegte KI-Plätze.
+  Keine Zahl ist nicht null: ohne frischen Wert steht „–", und ein Loop ohne
+  Takt hat keine Latenz von 0 ms, sondern eine unbekannte (W117). Die Lage
+  des Panels: Loop steht → Störung, AZRAEL auf einer Plattform stumm oder
+  Loop zäh → Warnung.
+- **Prüfzeile** über der Lieferkette (`nc.leitstand.pruefung`): „PRÜFE 12
+  QUELLEN · 9 / 12 · nicht lesbar: …" — wie viele Quellen der Leitstand
+  gelesen hat und welche nicht. Eine Übersicht, die eine Quelle nicht lesen
+  konnte, sagt das jetzt, statt die Lücke grün zu zeichnen.
+- **Thema „Signal" ▣.** Orange auf Schwarz, Mono, gefüllte Titelleisten.
+  Jede Text- und Signalfarbe ≥ 4,5:1 auf dem Panel, die Tinte auf der
+  Titelleiste ≥ 4,5:1 auf dem Orange, und Rot bleibt vom Orange getrennt —
+  ein Fehler darf in einem orangen Thema nicht wie die Titelleiste
+  aussehen. Der Vertrag rechnet nach.
+
+### Behoben
+
+- **Die Übersicht auf dem Handy war ab dem Software-Stand leer.**
+  `#pnl_ov_update` und `#pnl_ov_stats` trugen ihr `span 8`/`span 4` per id
+  und schlugen damit die einspaltige Regel für schmale Schirme. Das schuf
+  implizite Spalten, und jedes Panel danach war 2 px breit — gemessen bei
+  390 px, seit W208. Das Stream-Archiv war damit auf dem Handy unsichtbar.
+- **„Overlay-Browser: keine Antwort" sagte nicht, warum.** Der W170-Vertrag
+  fiel in der CI zweimal an `Target.createTarget: keine Antwort` — beim
+  ersten Start, nach 30 s, nicht nachzustellen (lokal 0,3 s, unter Volllast
+  bei nice 12 0,5 s). Ein Browser, der schläft (wartet auf Platte, D-Bus,
+  Netz), und einer, der rechnet (überlastet), sahen in der Meldung gleich
+  aus. Jetzt nennt sie Zustand, Prozesszahl und CPU-Sekunden der Gruppe
+  (`nc.overlaybrowser.gruppe_befund`). Dazu `--password-store=basic`: ohne
+  ihn fragt Chromium für ein neues Profil den Schlüsselbund über D-Bus, und
+  ein Dienst ohne Antwort hält den Browser-Thread bis zum D-Bus-Zeitlimit
+  (25 s) an. Das ist die naheliegende Erklärung, aber **nicht nachgemessen** —
+  die nächste Meldung zeigt, ob sie stimmt.
+
+### Ruhe
+
+Bewegt sind allein die Kanten, über die Daten fließen. Sie stehen still bei
+„Ruhig", bei reduzierter Bewegung, im Kontrast-Thema und wenn die Übersicht
+nicht sichtbar ist — dieselben Riegel wie der Leitstand.
+
 ## [5.14.0] — 2026-12-03 · „Gleichstand" (Twitch und YouTube auf Kick-Stand, drei neue Wächter)
 
 Der Betreiber am 03.12.: „Twitch und YouTube haben noch nicht die selben

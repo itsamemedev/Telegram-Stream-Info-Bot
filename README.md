@@ -38,7 +38,7 @@
 | **Wofür** | Live-Überwachung, Aufnahme und Multi-Ziel-Restream von TikTok-Streams, mit KI-Moderation in Kick, Twitch und YouTube |
 | **Für wen** | Betreiber, die das auf **eigener** Hardware wollen — ein Linux-Server, kein SaaS, keine Fremdplattform zwischen Stream und Zielen |
 | **Läuft auf** | Ubuntu/Debian mit systemd, Python 3.12–3.14, ffmpeg, streamlink, yt-dlp — Datenbank SQLite oder MariaDB |
-| **Bedienung** | Telegram, Discord (67 Slash-Commands) und ein Web-Deck mit vier Themen auf Deutsch, Englisch und Spanisch — Einstellungen direkt im Deck |
+| **Bedienung** | Telegram, Discord (67 Slash-Commands) und ein Web-Deck mit sechs Themen auf Deutsch, Englisch und Spanisch — Einstellungen direkt im Deck |
 | **Beobachtung** | 19 Wächter-Agenten, Lagebild in Echtzeit, Prometheus und Grafana mit Alarmregeln |
 | **Qualität** | über tausend Verträge, CI auf drei Python-Fassungen und gegen den eingefrorenen Produktionsstand, `pip-audit`, CodeQL |
 | **Lizenz** | GPL-3.0-or-later |
@@ -120,8 +120,8 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 Slash-Commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>Live-Erkennung + Chat"]:::ein --> BOT
-    BOT["bot.py<br/>Monolith · 28.787 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
-    BOT -->|configure| NC["nc/ — 227 Fachmodule<br/>41 Blueprints"]:::lib
+    BOT["bot.py<br/>Monolith · 28.794 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
+    BOT -->|configure| NC["nc/ — 230 Fachmodule<br/>41 Blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — eigene brain.db<br/>Regeln · Gedächtnis · Wissensgraph<br/>19 Wächter-Agenten"]:::brain
     BOT --> DB[("SQLite oder MariaDB<br/>+ Einstellungen")]:::db
@@ -472,7 +472,8 @@ ssh -L 3000:localhost:8050 ubuntu@<server-ip>      # dann http://localhost:3000
 | **Einstellungen** | alle Variablen, im Deck gesetzt und in der Datenbank gespeichert |
 
 **Themen:** Messing (dunkel, Vorgabe) · Blaupause (hell) · Kontrast (WCAG AAA,
-automatisch bei „mehr Kontrast“) · Phosphor (Nacht). **Sprachen:** Deutsch,
+automatisch bei „mehr Kontrast“) · Phosphor (Nacht) · Leitstand (Neonblau) ·
+Signal (Orange auf Schwarz). **Sprachen:** Deutsch,
 Englisch, Spanisch — nach Browser oder per Auswahl. Als **PWA** aufs Handy:
 Chrome → „Zum Startbildschirm hinzufügen“ (braucht HTTPS).
 
@@ -559,7 +560,7 @@ python3 -m pytest -k w145          # eine Welle einzeln
 python3 tools/ncpatch.py find "donations"      # wo steht etwas in bot.py?
 ```
 
-`bot.py` hat 28.787 Zeilen und wird nie ganz gelesen — die Navigationskarte
+`bot.py` hat 28.794 Zeilen und wird nie ganz gelesen — die Navigationskarte
 `.claude/INDEX.md` kennt 395 Routen und 690 Funktionen mit Zeilennummer. Vor
 jedem Pull Request läuft die vollständige Prüfkette aus
 **[`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md)**: Lint, Templates, Doku-Zahlen,
@@ -577,7 +578,17 @@ deploy/      Prometheus, Grafana, Alarmregeln      docs/      Anleitungen, Chang
 
 ---
 
-## 🆕 Neu in v5.14
+## 🆕 Neu in v5.15
+
+**„Signal“ (5.15.0)** — die Übersicht als Lageraum: ein Netz aus Quelle,
+Nutzern, Sendebrücke, Plattformen, AZRAEL und Wächtern, in dem nur die
+Kanten laufen, über die gerade Daten fließen; eine Lagematrix, die für jeden
+Tab die letzten 30 Minuten zeigt (je Minute die schlechteste Lage); und
+„Sendung · live“ mit Zuschauern aller drei Plattformen, Chat je Minute,
+Antwortquote von AZRAEL und der Latenz des Bots. Eine Prüfzeile sagt, wie
+viele Quellen gelesen wurden und welche nicht. Dazu das Thema **Signal** —
+Orange auf Schwarz mit gefüllten Titelleisten. Auf dem Handy ist die
+Übersicht ab dem Software-Stand nicht mehr leer.
 
 **„Gleichstand“ (5.14.0)** — Twitch und YouTube können, was Kick kann: der
 Living-Title und der Pausentitel stehen auf allen drei Plattformen (YouTube
@@ -921,10 +932,10 @@ Alle Wellen einzeln: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Aktuelle Version | **5.14.0** — „Gleichstand“ (2026.12) |
+| Aktuelle Version | **5.15.0** — „Signal“ (2026.12) |
 | Flask-Routen | 395 (34 in `bot.py` · 361 in `nc/routes/`) |
 | Discord-Slash-Commands | 67 |
-| Fachmodule | 227 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
+| Fachmodule | 230 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
 | Sentinel-Agenten | 19 |
 | Konfigurationsvariablen | ~637 |
 | Sprachen | Deutsch (Quelle), Englisch, Spanisch |

@@ -93,6 +93,16 @@ def browser_cmd(binpath, nice=None):
            # Er wirkt NUR auf Loopback — eine fremde Overlay-Seite bleibt
            # voll geprueft.
            "--allow-insecure-localhost",
+           # v5.15: kein Schluesselbund. Ein neues Profil verschluesselt seine
+           # Cookies; ohne den Schalter fragt Chromium dafuer den Schluesselbund
+           # ueber D-Bus, und ein Dienst, der nicht antwortet, haelt den
+           # Browser-Thread bis zum D-Bus-Zeitlimit (25 s) an — in der Zeit
+           # beantwortet er kein einziges Protokollkommando. Puppeteer und
+           # Playwright setzen ihn aus diesem Grund. NICHT nachgemessen: der
+           # W170-Vertrag fiel in der CI zweimal an „Target.createTarget:
+           # keine Antwort", ohne dass sich der Grund zeigen liess; seither
+           # nennt die Meldung den Prozesszustand (gruppe_befund).
+           "--password-store=basic",
            "--remote-debugging-pipe", "about:blank"]
     # Das Overlay ist Teil des Sendebilds, aber ein verspaetetes Overlay-Bild
     # wiederholt nur das letzte — ein verspaeteter Transcode verliert die
@@ -114,22 +124,49 @@ def teilen() -> bool:
         "0", "false", "nein", "no", "aus", "off")
 
 
-def _gruppe_lebend(pgid):
-    """PIDs der Prozessgruppe, die noch leben (Zombies zaehlen nicht — eine
-    verwaiste Leiche raeumt init ab, sie belegt weder CPU noch Speicher).
-    Ohne /proc (kein Linux): [] — dann gibt es nichts nachzusehen."""
-    if not os.path.isdir("/proc"):
-        return []
-    lebend = []
+def _gruppe(pgid):
+    """(pid, Felder aus /proc/<pid>/stat ab dem Zustand) je Prozess der Gruppe."""
     for d in (e for e in os.listdir("/proc") if e.isdigit()):
         try:
             with open("/proc/%s/stat" % d, "rb") as f:
                 felder = f.read().rsplit(b")", 1)[1].split()
         except (OSError, IndexError):
             continue   # Prozess zwischen listdir und open beendet: genau das Ziel
-        if int(felder[3]) == pgid and felder[0] != b"Z":
-            lebend.append(d)
-    return lebend
+        if int(felder[3]) == pgid:
+            yield d, felder
+
+
+def _gruppe_lebend(pgid):
+    """PIDs der Prozessgruppe, die noch leben (Zombies zaehlen nicht — eine
+    verwaiste Leiche raeumt init ab, sie belegt weder CPU noch Speicher).
+    Ohne /proc (kein Linux): [] — dann gibt es nichts nachzusehen."""
+    if not os.path.isdir("/proc"):
+        return []
+    return [d for d, felder in _gruppe(pgid) if felder[0] != b"Z"]
+
+
+def gruppe_befund(pgid) -> str:
+    """v5.15: was ein Chromium tat, der nicht antwortete — als Text fuer die Meldung.
+
+    Bis hierher hiess es nur „Target.createTarget: keine Antwort", und zwei
+    Faelle sahen gleich aus: ein Browser, der SCHLAEFT (Zustand S, kaum CPU),
+    wartet auf etwas ausserhalb — Platte, D-Bus, Netz; einer, der RECHNET
+    (R, CPU-Sekunden nahe an der Wartezeit), ist ueberlastet. Die Abhilfe ist
+    verschieden. Gefunden am W170-Vertrag, der in der CI zweimal an genau
+    dieser Zeile fiel, ohne dass sich entscheiden liess, welcher Fall vorlag."""
+    if not os.path.isdir("/proc"):
+        return "ohne /proc kein Befund"
+    tick = float(os.sysconf("SC_CLK_TCK"))
+    haupt, zustaende, cpu = "?", {}, 0.0
+    for d, felder in _gruppe(pgid):
+        z = felder[0].decode("ascii", "replace")
+        zustaende[z] = zustaende.get(z, 0) + 1
+        cpu += (int(felder[11]) + int(felder[12])) / tick     # utime + stime
+        if int(d) == pgid:
+            haupt = z
+    verteilung = " ".join("%sx%d" % kv for kv in sorted(zustaende.items()))
+    return "Zustand %s, %d Prozesse (%s), %.1f CPU-s" % (
+        haupt, sum(zustaende.values()), verteilung or "-", cpu)
 
 
 class _Verbindung:
@@ -222,6 +259,16 @@ class _Verbindung:
                         "SIGKILL noch (%s) — haengen vermutlich im Kernel (Platte/NFS).",
                         len(rest), p.pid, ",".join(rest[:5]))
 
+    def _befund(self):
+        """Zustand des Browsers fuer eine Meldung „keine Antwort" (v5.15)."""
+        p = self._proc
+        if p is None:
+            return "kein Chromium-Prozess"
+        if p.poll() is not None:
+            return "Chromium beendet, rc %s" % p.returncode
+        return "Chromium pid %d, %.0f s seit Start: %s" % (
+            p.pid, time.monotonic() - self.letzter_start, gruppe_befund(p.pid))
+
     def aufruf(self, methode, params, frist, sitzung=None):
         if self._w is None:
             raise OverlayBrowserFehler("Browser nicht gestartet")
@@ -238,7 +285,8 @@ class _Verbindung:
             while b"\0" not in self._puffer:
                 rest = frist - time.monotonic()
                 if rest <= 0:
-                    raise OverlayBrowserFehler("%s: keine Antwort" % methode)
+                    raise OverlayBrowserFehler("%s: keine Antwort (%s)" % (
+                        methode, self._befund()))
                 bereit, _, _ = select.select([self._r], [], [], rest)
                 if not bereit:
                     continue

@@ -30989,6 +30989,67 @@ def _test_v42_w170_overlay_ein_browser():
     if _sh.which("nice"):
         assert cmd[:3] == ["nice", "-n", "12"], cmd
     assert _ob.browser_cmd("/x/chrome", nice=0)[0] == "/x/chrome"
+    # v5.15: kein Schluesselbund — ein D-Bus-Aufruf ohne Antwort haelt den
+    # Browser-Thread bis zu 25 s an, und kein Kommando wird beantwortet.
+    assert "--password-store=basic" in cmd, cmd
+
+    # (2b) v5.15: „keine Antwort" nennt, was der Prozess tut — an einem echten
+    # schlafenden Prozess in eigener Sitzung, ohne Chromium.
+    import subprocess as _sp
+    import time as _t0
+    schlaefer = _sp.Popen(["sleep", "30"], start_new_session=True)
+    try:
+        _ende = _t0.monotonic() + 5
+        befund = _ob.gruppe_befund(schlaefer.pid)
+        while "Zustand S" not in befund and _t0.monotonic() < _ende:
+            _t0.sleep(0.05)             # bis exec und erster Schlaf durch sind
+            befund = _ob.gruppe_befund(schlaefer.pid)
+        assert befund.startswith("Zustand S, 1 Prozesse (Sx1)"), befund
+        assert befund.endswith("CPU-s"), befund
+        v = _ob._Verbindung("/x/chrome")
+        assert v._befund() == "kein Chromium-Prozess"
+        v._proc, v.letzter_start = schlaefer, _t0.monotonic()
+        assert v._befund().startswith("Chromium pid %d, 0 s seit Start: Zustand S"
+                                      % schlaefer.pid), v._befund()
+        schlaefer.kill()
+        schlaefer.wait()
+        assert v._befund() == "Chromium beendet, rc -9", v._befund()
+        v._proc = None
+    finally:
+        if schlaefer.poll() is None:
+            schlaefer.kill()
+            schlaefer.wait()
+    # Ein angehaltener Prozess, der vorher Nutzer- UND Systemzeit verbraucht
+    # hat: seine Zaehler stehen still, der Befund muss sie exakt nennen.
+    import sys as _sys_w170
+    rechner = _sp.Popen([_sys_w170.executable, "-c",
+                         "import os\nwhile True: os.stat('/')"], start_new_session=True)
+    try:
+        _t0.sleep(0.8)
+        _os.kill(rechner.pid, _sig.SIGSTOP)
+        _t0.sleep(0.1)
+        with open("/proc/%d/stat" % rechner.pid) as f:
+            _fl = f.read().rsplit(")", 1)[1].split()
+        _tick = float(_os.sysconf("SC_CLK_TCK"))
+        assert int(_fl[12]) / _tick >= 0.1, "zu wenig Systemzeit fuer die Probe: %s" % _fl[12]
+        erwartet = "%.1f CPU-s" % ((int(_fl[11]) + int(_fl[12])) / _tick)
+        befund = _ob.gruppe_befund(rechner.pid)
+        assert befund.startswith("Zustand T, 1 Prozesse (Tx1)") and \
+            befund.endswith(erwartet), (befund, erwartet)
+    finally:
+        rechner.kill()
+        rechner.wait()
+    # Ein Zombie zaehlt im Befund, aber nicht als lebend (beenden() wartet
+    # sonst 2 s auf eine Leiche, die init abraeumt).
+    leiche = _sp.Popen(["true"], start_new_session=True)
+    try:
+        _ende = _t0.monotonic() + 5
+        while "Zx1" not in _ob.gruppe_befund(leiche.pid) and _t0.monotonic() < _ende:
+            _t0.sleep(0.02)
+        assert "Zustand Z, 1 Prozesse (Zx1)" in _ob.gruppe_befund(leiche.pid)
+        assert _ob._gruppe_lebend(leiche.pid) == [], "ein Zombie gilt als lebend"
+    finally:
+        leiche.wait()
 
     binpath = next((p for p in (_sh.which("google-chrome"), _sh.which("chromium"),
                                 _sh.which("chromium-browser")) if p), None)
@@ -31082,8 +31143,9 @@ def _test_v42_w170_overlay_ein_browser():
         try:
             b.schuss(timeout=1)
             raise AssertionError("ein haengender Browser lieferte ein Bild")
-        except _ob.OverlayBrowserFehler:
-            pass
+        except _ob.OverlayBrowserFehler as e:
+            # v5.15: die Meldung sagt, dass er steht — nicht nur, dass er schweigt.
+            assert "keine Antwort (Chromium pid" in str(e) and "Zustand T" in str(e), e
         assert not b.lebt(), "haengender Browser nach Zeitueberschreitung nicht beendet"
         assert b.schuss()[:4] == b"\x89PNG" and b.starts == 3
     finally:
@@ -49298,6 +49360,283 @@ def _test_v514_gleichstand():
     ok("v5.14: Zuschauer von allen Plattformen, Drossel-Meldung nennt die Last")
 
 
+def _test_v515_signal():
+    """v5.15 „Signal": die Übersicht im Stil des Videos vom 03.12. — Netz,
+    Lagematrix, Sendung · live, Prüfzeile und das Thema Signal. Die Lage jedes
+    Knotens, jeder Zelle und des Panels entscheidet nc/, das Deck zeichnet."""
+    import json as _json
+    import re as _re
+    from nc import netzbild as N, lageverlauf as V, sendelage as S, leitstand as L
+
+    # ── (1) Netz: Kanten nur, wo wirklich etwas fliesst ─────────────────
+    lb = {"quellen": {"trackings": True, "restream": True, "brain": True},
+          "ziele": [{"name": "anna", "live": True, "aufnahme": True, "restream": "gesund",
+                     "sendeziele": {"kick": "sendet", "twitch": "tot"}},
+                    {"name": "bert", "live": True, "aufnahme": False, "restream": "gestoert"},
+                    {"name": "cleo", "live": True, "aufnahme": False, "restream": None}],
+          "agenten": [{"name": "disk", "lage": "taetig", "ort": "platte"},
+                      {"name": "recording", "lage": "ruht", "ort": "ziel", "ziel": "anna"},
+                      {"name": "scout", "lage": "aus", "ort": "kern"},
+                      {"name": "health", "lage": "ruht", "ort": "kern", "ueberfaellig": True}],
+          "dienste": [{"name": "kick_chat", "lage": "ok"}],
+          "weitere": 2}
+    # Twitch mit Fehler (eingerichtet, getrennt), YouTube weder verbunden noch
+    # mit Fehler: nicht eingerichtet — das ist „aus", kein Befund (v5.14).
+    chats = {"twitch": {"verbunden": False, "fehler": True},
+             "youtube": {"verbunden": False, "fehler": False}}
+    roh = {"lagebild": lb, "chats": chats,
+           "community": {"discord_konfiguriert": True, "discord_verbunden": True}}
+    g = {"lagebild": True, "chats": True, "community": True}
+    n = N.bauen(roh, g)
+    k = {x["id"]: x for x in n["knoten"]}
+    kanten = {(e["von"], e["nach"], e["art"]): e for e in n["kanten"]}
+    assert k["u:anna"]["lage"] == "aktiv" and k["u:bert"]["lage"] == "fehler", k
+    assert k["u:cleo"]["lage"] == "ok"
+    assert ("tiktok", "u:cleo", "live") in kanten
+    assert ("u:anna", "kern", "aufnahme") in kanten and ("u:cleo", "kern", "aufnahme") not in kanten
+    # Ein gestoerter Restream ist eine Kante — aber eine, ueber die nichts fliesst.
+    assert kanten[("u:bert", "sender", "restream")]["lage"] == "fehler"
+    assert not kanten[("u:bert", "sender", "restream")]["fluss"]
+    assert kanten[("u:anna", "sender", "restream")]["fluss"]
+    # Gesendet wird nur dorthin, wohin ein Restream wirklich ausgibt (Review
+    # zu #238: vorher flossen alle drei, sobald einer gesund war). Ein totes
+    # Ziel ist eine Kante ohne Fluss, ein nie angefahrenes gar keine.
+    sendung = {p: e for (v, p, a), e in kanten.items() if a == "sendung"}
+    assert set(sendung) == {"p:kick", "p:twitch"}, sendung
+    assert sendung["p:kick"]["fluss"] and sendung["p:kick"]["lage"] == "aktiv"
+    assert not sendung["p:twitch"]["fluss"] and sendung["p:twitch"]["lage"] == "fehler"
+    # Sendet ein zweiter Nutzer an Twitch, kommt dort etwas an.
+    # In beiden Reihenfolgen: ein totes Ziel des einen ueberschreibt nicht,
+    # was der andere dorthin sendet.
+    dora = {"name": "dora", "live": True, "restream": "gesund",
+            "sendeziele": {"twitch": "sendet", "tiktok": "sendet"}}
+    for reihe in (lb["ziele"] + [dora], [dora] + lb["ziele"]):
+        zk = {e["nach"]: e for e in N.bauen(dict(roh, lagebild=dict(lb, ziele=reihe)), g)["kanten"]
+              if e["art"] == "sendung"}
+        assert zk["p:twitch"]["fluss"] and zk["p:twitch"]["lage"] == "aktiv" and "p:tiktok" not in zk, zk
+    # Auch ein Nutzer jenseits des Deckels sendet: die Ziele zaehlen ueber alle.
+    hinten = [{"name": "z%02d" % i, "live": True} for i in range(N.MAX_NUTZER)] + \
+        [{"name": "zz", "live": True, "restream": "gesund", "sendeziele": {"youtube": "sendet"}}]
+    hk = N.bauen({"lagebild": {"ziele": hinten, "quellen": {}}, "chats": {}}, g)["kanten"]
+    assert [e for e in hk if e["art"] == "sendung" and e["nach"] == "p:youtube" and e["fluss"]], hk
+    # AZRAEL hoert genau die verbundenen Chats.
+    assert {v for (v, nach, a) in kanten if a == "chat"} == {"p:kick", "p:discord"}
+    assert (k["p:kick"]["lage"], k["p:twitch"]["lage"], k["p:youtube"]["lage"]) == ("ok", "warn", "aus")
+    # Kick folgt dem Dienst aus dem Lagebild, nicht einer zweiten Zaehlung.
+    kd = N.bauen(dict(roh, lagebild=dict(lb, dienste=[{"name": "kick_chat", "lage": "warn"}])), g)
+    assert {x["id"]: x for x in kd["knoten"]}["p:kick"]["lage"] == "warn"
+    assert not [e for e in kd["kanten"] if e["von"] == "p:kick" and e["art"] == "chat"]
+    tw = N.bauen(dict(roh, chats={"twitch": {"verbunden": True}}), g)
+    assert [e for e in tw["kanten"] if e["von"] == "p:twitch" and e["art"] == "chat"]
+    # Waechter: der abgeschaltete steht ohne Kante, der ueberfaellige warnt,
+    # der am Ziel arbeitende haengt am Nutzer, nicht am Kern.
+    assert k["w:scout"]["lage"] == "aus" and not any(v == "w:scout" for (v, _n, _a) in kanten)
+    assert k["w:health"]["lage"] == "warn"
+    assert ("w:recording", "u:anna", "wache") in kanten
+    assert ("w:disk", "s:platte", "wache") in kanten and kanten[("w:disk", "s:platte", "wache")]["fluss"]
+    assert n["weitere"] == 2
+    # Ohne gesunden Restream fliesst nichts hinaus; ein Restream ohne bekannte
+    # Ziele zeichnet keine Kante — unbekannt ist nicht „alle drei".
+    ohne = N.bauen({"lagebild": dict(lb, ziele=[lb["ziele"][1]]), "chats": chats}, g)
+    assert not [e for e in ohne["kanten"] if e["art"] == "sendung"]
+    tot = N.bauen({"lagebild": dict(lb, ziele=[dict(lb["ziele"][1], sendeziele={"youtube": "tot"})]),
+                   "chats": chats}, g)
+    tk = [e for e in tot["kanten"] if e["art"] == "sendung"]
+    assert len(tk) == 1 and tk[0]["lage"] == "fehler" and not tk[0]["fluss"], tk
+
+    # ── (1b) Sendeziele je Restream (nc.lagebild): woher das Netz es weiss ─
+    from nc import lagebild as LB
+    st = {"live": True, "ziele": ["kick", "twitch", "youtube"], "targets_dead": ["twitch"],
+          "tee_fehler": {"youtube": {"ts": 1}}, "relays": {}}
+    assert LB.sendeziele(st) == {"kick": "sendet", "twitch": "tot", "youtube": "tot"}, LB.sendeziele(st)
+    # Ein unabhaengiges Relay ohne Prozess ist eine ausgefallene Plattform.
+    assert LB.sendeziele(dict(st, targets_dead=[], tee_fehler={},
+                              relays={"twitch": {"pid": None}, "youtube": {"pid": 7}})) == \
+        {"kick": "sendet", "twitch": "tot", "youtube": "sendet"}
+    # Ein gestoerter Restream sendet nirgends hin.
+    assert set(LB.sendeziele(dict(st, live=False)).values()) == {"tot"}
+    # Ohne eigene Zielliste: was die Verify-Schleife kennt; ohne beides: nichts.
+    assert LB.sendeziele({"live": True, "targets": {"kick": {}}}) == {"kick": "sendet"}
+    assert LB.sendeziele({"live": True}) == {} and LB.sendeziele(None) == {}
+    # Zwei Restreams desselben Nutzers: je Plattform der beste, egal in
+    # welcher Reihenfolge sie kommen.
+    a = {"user": "@Eva", "live": True, "ziele": ["twitch"], "targets_dead": ["twitch"]}
+    b = {"user": "eva", "live": True, "ziele": ["twitch", "kick"]}
+    for folge in ((a, b), (b, a)):
+        for tr in ([], [{"username": "Eva", "last_live": True}]):   # mit und ohne Tracking
+            z = {x["name"]: x for x in LB._ziele(tr, list(folge))}
+            assert z["eva"]["sendeziele"] == {"twitch": "sendet", "kick": "sendet"}, (tr, z)
+    z = {x["name"]: x for x in LB._ziele([{"username": "fe", "last_live": True}], [])}
+    assert z["fe"]["sendeziele"] == {}
+    # Der Bot reicht die Namen der Ziele durch — nie die URL, darin steckt der Key.
+    _src = open("bot.py", encoding="utf-8").read()
+    _zz = [ln for ln in _src.splitlines() if ln.strip().startswith('"ziele": [_zn for _zn, _zu in')]
+    assert len(_zz) == 1 and 'info.get("tee_targets")' in _zz[0] and "_zu]" not in _zz[0] \
+        and "_zu," not in _zz[0].split(" for ")[0], _zz
+    # Nicht gelesen ist unbekannt — nie ok (W99).
+    leer = N.bauen({}, {"lagebild": False, "chats": False})
+    lk = {x["id"]: x for x in leer["knoten"]}
+    assert lk["kern"]["lage"] == "unbekannt" and lk["p:kick"]["lage"] == "unbekannt"
+    assert not any(e["fluss"] for e in leer["kanten"])
+    # Der Deckel: nie mehr als MAX_NUTZER Nutzerknoten, der Rest als Zahl.
+    viele = [{"name": "n%02d" % i, "live": True} for i in range(N.MAX_NUTZER + 5)]
+    v = N.bauen({"lagebild": {"ziele": viele, "quellen": {}}, "chats": {}}, g)
+    assert sum(1 for x in v["knoten"] if x["art"] == "nutzer") == N.MAX_NUTZER and v["weitere"] == 5
+    ok("v5.15: Netz — Kanten nur, wo Daten fliessen; gesendet nur an echte Ziele, gestoert ohne Fluss, "
+       "Waechter im Hangar ohne Kante, nicht gelesen ist unbekannt, Deckel mit Rest")
+
+    # ── (2) Lagematrix: die schlechteste Lage der Minute, leere Minuten leer
+    V.leeren()
+    t0 = 1_000_000 * 60.0
+    V.merken([{"tab": "system", "lage": "ok"}], t0 + 1)
+    V.merken([{"tab": "system", "lage": "fehler"}], t0 + 20)
+    V.merken([{"tab": "system", "lage": "ok"}], t0 + 50)
+    V.merken([{"tab": "system", "lage": "warn"}], t0 + 60 * 5 + 3)
+    m = V.matrix(("system", "wall"), t0 + 60 * 5 + 10)
+    z = {x["tab"]: x for x in m["zeilen"]}
+    assert len(m["minuten"]) == V.TIEFE and len(z["system"]["verlauf"]) == V.TIEFE
+    assert z["system"]["verlauf"][-6] == "fehler", "der Fehler der Minute ging im gruenen Ende verloren"
+    assert z["system"]["verlauf"][-1] == "warn" and z["system"]["verlauf"][-2] is None
+    assert z["system"]["beobachtet"] == 2 and z["system"]["stoer_anteil"] == 1.0
+    assert z["wall"]["stoer_anteil"] is None and z["wall"]["beobachtet"] == 0, \
+        "nie beobachtet ist nicht 0 % gestoert"
+    V.merken([{"tab": "wall", "lage": "ok"}], t0 + 60 * 5 + 30)
+    assert V.matrix(("wall",), t0 + 60 * 5 + 31)["zeilen"][0]["stoer_anteil"] == 0.0
+    # Alte Minuten fallen heraus, der Ring waechst nicht. Dafuer muss er ueber
+    # TIEFE Minuten gefuellt werden — die erste Fassung merkte drei Minuten,
+    # und die Probe, die das Ausduennen entfernte, entwischte.
+    for i in range(V.TIEFE + 20):
+        V.merken([{"tab": "system", "lage": "ok"}], t0 + 60 * (10 + i))
+    m2 = V.matrix(("system",), t0 + 60 * (V.TIEFE + 29))
+    assert "fehler" not in m2["zeilen"][0]["verlauf"]
+    assert len(V._RING) <= V.TIEFE, "der Ring waechst mit jeder Minute: %d" % len(V._RING)
+    V.leeren()
+    ok("v5.15: Lagematrix — schlechteste Lage je Minute, ungesehene Minuten leer, Anteil nur ueber Gesehenes")
+
+    # ── (3) Sendung: keine Zahl ist nicht null, ein Loop ohne Takt nicht 0 ms
+    jetzt = 5000.0
+    roh = {"sendung": {"je": {"kick": 40, "youtube": 2},
+                       "verlauf": {"kick": [(jetzt - 4000, 9), (jetzt - 60, 30), (jetzt - 1, 40)]},
+                       "antwort": {"gefragt": 4, "beantwortet": 3, "je_plattform": {}},
+                       "loop": {"aktiv": True, "p99_ms": 40.0, "max_ms": 300.0}},
+           "restream": [{"rid": 1}], "community": {"chat_rate": 12},
+           "ki": {"llm": {"plaetze": 2, "belegt": 1}}}
+    gg = {"sendung": True, "restream": True, "community": True, "ki": True}
+    s = S.bauen(roh, gg, jetzt)
+    assert (s["lage"], s["grund"], s["zuschauer"], s["quote"], s["sendend"]) == ("aktiv", "sendet", 42, 75.0, 1), s
+    assert {x["plattform"]: x["zahl"] for x in s["je"]} == {"kick": 40, "twitch": None, "youtube": 2}
+    kick = [x for x in s["verlauf"] if x["plattform"] == "kick"][0]["punkte"]
+    assert kick == [[60.0, 30], [1.0, 40]], "die Zeitleiste traegt Punkte von vor ueber einer Stunde"
+    assert (s["latenz_p99_ms"], s["latenz_lage"], s["belegt"], s["plaetze"]) == (40.0, "ok", 1, 2)
+    roh0 = {"sendung": {"je": {}, "antwort": {}, "loop": {"aktiv": False, "p99_ms": 0.0}}}
+    s0 = S.bauen(roh0, {"sendung": True}, jetzt)
+    assert s0["zuschauer"] is None and s0["quote"] is None, "keine Zahl ist nicht null"
+    assert s0["latenz_p99_ms"] is None and s0["latenz_lage"] == "unbekannt", \
+        "ein Loop ohne Takt liest sich sonst wie ein gesunder (W117)"
+    assert s0["sendend"] is None, "ungelesene Restreams sind nicht null Sendungen"
+    zaeh = dict(roh, sendung=dict(roh["sendung"], loop={"aktiv": True, "p99_ms": S.LATENZ_WARN_MS, "max_ms": 900}))
+    assert S.bauen(zaeh, gg, jetzt)["grund"] == "latenz_zaeh"
+    steht = dict(roh, sendung=dict(roh["sendung"], loop={"aktiv": True, "p99_ms": S.LATENZ_FEHLER_MS}))
+    assert S.bauen(steht, gg, jetzt)["lage"] == "fehler"
+    stumm = dict(roh, sendung=dict(roh["sendung"], antwort={
+        "gefragt": 3, "beantwortet": 0, "je_plattform": {"twitch": {"gefragt": 3, "beantwortet": 0}}}))
+    st = S.bauen(stumm, gg, jetzt)
+    assert (st["lage"], st["grund"], st["stumm"]) == ("warn", "azrael_stumm", ["twitch"]), st
+    # Viele Punkte: ausgeduennt, der juengste bleibt.
+    dicht = dict(roh, sendung=dict(roh["sendung"], verlauf={"kick": [(jetzt - i, i) for i in range(600, 0, -1)]}))
+    p = [x for x in S.bauen(dicht, gg, jetzt)["verlauf"] if x["plattform"] == "kick"][0]["punkte"]
+    assert len(p) == S.MAX_PUNKTE and p[-1] == [1.0, 1]
+    assert S.bauen(roh, {"sendung": False}, jetzt)["lage"] == "unbekannt"
+    ok("v5.15: Sendung · live — Summe nur frisch, Quote ohne Ansprache leer, Latenz ohne Takt unbekannt, "
+       "Zeitleiste eine Stunde")
+
+    # ── (4) Die Pruefzeile: wie viele Quellen gelesen, welche nicht
+    p = L.pruefung({"a": True, "b": True})
+    assert p == {"gelesen": 2, "gesamt": 2, "fehlend": [], "lage": "ok"}, p
+    p = L.pruefung({"a": True, "b": False})
+    assert (p["lage"], p["fehlend"]) == ("warn", ["b"]), p
+    assert L.pruefung({"a": False})["lage"] == "fehler"
+    assert L.pruefung({})["lage"] == "unbekannt"
+
+    # ── (5) Die Route traegt alles, und jede Quelle ist einzeln abgesichert
+    from nc.routes import leitstand as R
+    namen = {q[0] for q in R.QUELLEN}
+    assert {"sendung", "chats"} <= namen, namen
+    import inspect as _inspect
+    api = _inspect.getsource(R.api_leitstand)
+    assert "_nc_lageverlauf.merken(" in api and "_nc_netzbild.bauen(" in api and "_nc_sendelage.bauen(" in api
+
+    # ── (6) Das Deck: zeichnet nur, Bewegung abschaltbar, Thema Signal >= AA
+    h = open("templates/dashboard.html", encoding="utf-8").read()
+    js = h[h.index("var ncLeitstand=(function(){"):h.index("async function loadOverview(")]
+    neu = js[js.index("/* ── v5.15: Netz"):js.index("/* ── Zeichnen")]
+    assert not _re.search(r"(?:>=|<=)\s*[\w.]+", neu), "Grenzwert im JS — die Lage entscheidet nc/"
+    # Eine Zuweisung, kein Vergleich: die Screenreader-Zeile LIEST die Lage
+    # (k.lage==='fehler'), und die erste Fassung dieser Pruefung hielt das fuer
+    # einen Befund — ein Vertrag, der seinen eigenen Gegenstand nicht trennt.
+    for name in ("'fehler'", "'warn'"):
+        assert not _re.search(r"(?<![=!<>])=\s*" + name, neu), "das Deck setzt selbst eine Lage: " + name
+    for fn in ("netz(d.netz)", "matrix(d.matrix", "sendung(d.sendung)", "pruefung(d.pruefung)"):
+        assert fn in js, fn + " wird nicht gezeichnet"
+    for i in ('id="ls_netz"', 'id="ls_matrix"', 'id="ls_sendung"', 'id="ls_pruef"'):
+        assert i in h, i
+    css = h[h.index("/* ═══ v5.15: NETZ"):]
+    css = css[:css.index("</style>")]
+    assert "@keyframes ls-fluss" in css and 'html[data-theme="kontrast"] .ls-netz-svg line.fluss{animation:none' in css
+    blk = _re.search(r'html\[data-theme="signal"\]\{(.*?)\n\}', h, _re.S)
+    assert blk, "Signal-Thema fehlt"
+    tok = dict(_re.findall(r"--([a-z0-9-]+):\s*(#[0-9A-Fa-f]{6})\s*;", blk.group(1)))
+
+    def _lum(x):
+        c = [int(x.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+        c = [v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in c]
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+    def _r(a, b):
+        la, lb_ = _lum(a), _lum(b)
+        return (max(la, lb_) + .05) / (min(la, lb_) + .05)
+    for name in ("text", "text-dim", "text-faint", "neon", "neon-dim", "cyan", "magenta",
+                 "amber", "red", "ok"):
+        assert _r(tok[name], tok["panel-solid"]) >= 4.5, name
+    assert _r(tok["sig-tinte"], tok["neon"]) >= 4.5, "die Titelleiste ist nicht lesbar"
+    rot = [int(tok["red"].lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)]
+    orange = [int(tok["neon"].lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)]
+    assert rot[0] > rot[1] * 1.5, "--red ist nicht rot"
+    # Rot und Akzent muessen sich trennen: ein Fehler sieht sonst aus wie eine
+    # Titelleiste. Gemessen am Blauanteil (Rot mit Blaustich, Orange ohne).
+    assert rot[2] - orange[2] >= 40, "--red ist vom Signalorange nicht zu unterscheiden"
+    themen = _json.loads(_re.search(r"var NC_THEMEN=(\[[^\]]*\]);", h).group(1))
+    assert "signal" in themen
+    assert 'html[data-theme="signal"] .panel .head{background:var(--neon)' in h, \
+        "die gefuellte Titelleiste ist die Signatur des Themas"
+    # Die Tags in der Titelleiste bleiben dunkle Chips mit eigener Farbe. Die
+    # erste Fassung setzte die Tinte als Schrift: auf dem dunklen Tag-Grund
+    # eine schwarze Pille ohne Text, und ein Tag mit Lagefarbe wurde Orange
+    # auf Orange — gesehen im Render, nicht im Nachdenken.
+    sig = "\n".join(z for z in h.splitlines() if z.startswith('html[data-theme="signal"]'))
+    assert 'html[data-theme="signal"] .panel .head .tag{background:var(--panel-solid)' in sig
+    assert not _re.search(r"\.head \.tag\{[^}]*color:var\(--sig-tinte\)", sig), \
+        "Tinte auf dem Tag: auf seinem dunklen Grund unlesbar"
+    ok("v5.15: Deck zeichnet Netz, Matrix, Sendung und Pruefzeile ohne Grenzwert; Fluss steht im Kontrast "
+       "still; Signal-Thema >= AA, Tinte auf Orange lesbar, Rot vom Orange getrennt")
+
+    # ── (7) Handy: jedes Panel, das oben per id eine Spaltenzahl traegt, muss
+    # unten in die einspaltige Regel. Sonst schlaegt die id die Klasse, es
+    # entstehen implizite Spalten, und jedes Panel danach ist 2 px breit —
+    # so war die Uebersicht seit W208 ab dem Software-Stand leer (gemessen
+    # bei 390 px).
+    lsr = h[h.index(".ls-raster{display:grid"):h.index("/* ═══ v5.10-W208: ALLE ANSICHTEN")]
+    mit_id = set(_re.findall(r"(#pnl_[a-z_]+)[^{}]*\{[^}]*grid-column:span", lsr))
+    assert mit_id, "keine id-Spaltenregel gefunden — Anker gewandert?"
+    schmal = lsr[lsr.index("@media (max-width:700px){"):]
+    schmal = schmal[:schmal.index("\n}")]
+    regel = _re.search(r"([^{}\n]*\.ls-raster>\.ls-feld[^{}]*)\{grid-column:1/-1", schmal)
+    assert regel, "die einspaltige Regel fehlt"
+    fehlt = sorted(i for i in mit_id if i not in regel.group(1))
+    assert not fehlt, "auf dem Handy schlaegt die id die Spaltenregel: %s" % fehlt
+    ok("v5.15: auf dem Handy ist jedes Panel einspaltig — auch die mit Spaltenzahl per id")
+
+
 def main():
     tmp, rid = richte_testdatenbank_ein()
     ok("db_conn aus nc.dbwrap: echtes Schema angelegt, Commit durchgelaufen")
@@ -49809,6 +50148,7 @@ def main():
     _test_v513_pausenbild_deck()
     _test_v5131_logfehler_welle1()
     _test_v514_gleichstand()
+    _test_v515_signal()
     _test_v5114_tg1_telegram_start_wiederholt()
     _test_v5114_tg2_untrack_wie_stoppknopf()
     _test_v5114_dc5_schleifen_ueberleben_neustartfenster()

@@ -38,7 +38,7 @@
 | **What for** | Live monitoring, recording and multi-target restreaming of TikTok streams, with AI moderation on Kick, Twitch and YouTube |
 | **For whom** | Operators who want this on **their own** hardware — one Linux server, no SaaS, no third-party platform between stream and targets |
 | **Runs on** | Ubuntu/Debian with systemd, Python 3.12–3.14, ffmpeg, streamlink, yt-dlp — database SQLite or MariaDB |
-| **Operated through** | Telegram, Discord (67 slash commands) and a web deck with four themes in German, English and Spanish — settings right in the deck |
+| **Operated through** | Telegram, Discord (67 slash commands) and a web deck with six themes in German, English and Spanish — settings right in the deck |
 | **Monitoring** | 19 watchdog agents, real-time situation map, Prometheus and Grafana with alert rules |
 | **Quality** | over a thousand contracts, CI on three Python versions and against the frozen production state, `pip-audit`, CodeQL |
 | **License** | GPL-3.0-or-later |
@@ -121,7 +121,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 slash commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>live detection + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolith · 28,787 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
+    BOT["bot.py<br/>monolith · 28,794 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
     BOT -->|configure| NC["nc/ — 185 domain modules<br/>39 blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — own brain.db<br/>rules · memory · knowledge graph<br/>19 watchdog agents"]:::brain
@@ -466,7 +466,8 @@ ssh -L 3000:localhost:8050 ubuntu@<server-ip>      # then http://localhost:3000
 | **Settings** | every variable, set in the deck and stored in the database |
 
 **Themes:** Brass (dark, default) · Blueprint (light) · Contrast (WCAG AAA,
-automatic with “more contrast”) · Phosphor (night). **Languages:** German,
+automatic with “more contrast”) · Phosphor (night) · Leitstand (neon blue) ·
+Signal (orange on black). **Languages:** German,
 English, Spanish — from the browser or chosen. As a **PWA** on the phone:
 Chrome → “Add to home screen” (needs HTTPS).
 
@@ -556,7 +557,7 @@ python3 -m pytest -k w145          # one wave on its own
 python3 tools/ncpatch.py find "donations"      # where is something in bot.py?
 ```
 
-`bot.py` has 28,787 lines and is never read in full — the navigation map
+`bot.py` has 28,794 lines and is never read in full — the navigation map
 `.claude/INDEX.md` knows 395 routes and 690 functions with line numbers. Before
 every pull request the full verification chain from
 **[`docs/en/CONTRIBUTING.md`](docs/en/CONTRIBUTING.md)** runs: lint, templates,
@@ -575,7 +576,17 @@ deploy/      Prometheus, Grafana, alert rules      docs/      guides, changelog
 
 ---
 
-## 🆕 New in v5.14
+## 🆕 New in v5.15
+
+**“Signal” (5.15.0)** — the overview as a situation room: a network of
+source, users, broadcast bridge, platforms, AZRAEL and watchdogs in which only
+the edges that are carrying data right now move; a status matrix showing the
+last 30 minutes for every tab (the worst state of each minute); and
+“Broadcast · live” with viewers from all three platforms, chat per minute,
+AZRAEL’s reply rate and the bot’s latency. A check line says how many sources
+were read and which were not. Plus the **Signal** theme — orange on black with
+filled title bars. On phones the overview is no longer empty below the
+software panel.
 
 **“Level Playing Field” (5.14.0)** — Twitch and YouTube can do what Kick can:
 the living title and the break title are set on all three platforms (YouTube
@@ -874,10 +885,10 @@ Every wave on its own: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Current version | **5.14.0** — “Level Playing Field” (2026.12) |
+| Current version | **5.15.0** — “Signal” (2026.12) |
 | Flask routes | 395 (34 in `bot.py` · 361 in `nc/routes/`) |
 | Discord slash commands | 67 |
-| Domain modules | 227 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
+| Domain modules | 230 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
 | Sentinel agents | 19 |
 | Configuration variables | ~637 |
 | Languages | German (source), English, Spanish |

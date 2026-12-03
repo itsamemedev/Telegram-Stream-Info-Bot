@@ -458,6 +458,27 @@ def ereignisse(zeilen) -> list:
     return aus
 
 
+def pruefung(gelesen) -> dict:
+    """v5.15: die Prüfzeile im Kopf der Übersicht — wie viele Quellen dieser
+    Abruf lesen konnte und welche nicht.
+
+    Im Video des Betreibers stand dort „READ 60 PAGES" mit einem Fortschritt.
+    Hier sagt die Zeile, wie viel vom Bild überhaupt gemessen ist: eine Tafel
+    „unbekannt" sieht man, dass DREI fehlen, sieht man erst in der Summe."""
+    gelesen = gelesen or {}
+    fehlend = sorted(n for n, ok in gelesen.items() if ok is not True)
+    gesamt, ok = len(gelesen), len(gelesen) - len(fehlend)
+    if not gesamt:
+        lage = "unbekannt"
+    elif not ok:
+        lage = "fehler"
+    elif fehlend:
+        lage = "warn"
+    else:
+        lage = "ok"
+    return {"gelesen": ok, "gesamt": gesamt, "fehlend": fehlend, "lage": lage}
+
+
 def bauen(roh, gelesen, jetzt, ort_von_name=None) -> dict:
     """Der ganze Leitstand aus den Rohdaten (siehe nc/routes/leitstand.py)."""
     roh, gelesen = roh or {}, dict(gelesen or {})
@@ -466,4 +487,5 @@ def bauen(roh, gelesen, jetzt, ort_von_name=None) -> dict:
     return {"ok": True, "tafeln": fertig, "kette": kette(roh, gelesen, fertig),
             "drohnen": drohnen(roh, ort_von_name or {}),
             "ereignisse": ereignisse(roh.get("ereignisse")),
-            "zahl": zahl, "quellen": gelesen, "jetzt": round(float(jetzt), 1)}
+            "zahl": zahl, "quellen": gelesen, "pruefung": pruefung(gelesen),
+            "jetzt": round(float(jetzt), 1)}

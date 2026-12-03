@@ -16,7 +16,7 @@ route.
 
 ## The one rule
 
-`bot.py` has **28,787 lines / 1.4 MB ≈ 290,000 tokens**. That file is **never**
+`bot.py` has **28,794 lines / 1.4 MB ≈ 290,000 tokens**. That file is **never**
 read in full and **never** searched blindly. First ask where something is, then
 fetch the excerpt:
 
@@ -303,7 +303,7 @@ individually verifiable and roll-back-able.
 |---|---|
 | `nc-navigation` | **First.** Find something without searching the monolith |
 | `nightcrawler` | Changes to `bot.py`, `nc/`, `brain/` — anchor patching, validation |
-| `html-templates` | `templates/*.html`, `website/*.html` — five deck themes (Messing, Blaupause, Kontrast, Phosphor, Leitstand), overview as control room, verification chain |
+| `html-templates` | `templates/*.html`, `website/*.html` — six deck themes (Messing, Blaupause, Kontrast, Phosphor, Leitstand, Signal), overview as control room, verification chain |
 | `nc-betrieb` | Deployment, systemd, reading logs, rollback, CrowdSec, Kick outages |
 | `nc-datenbank` | SQL and schema under SQLite **and** MariaDB |
 | `nc-ki-backends` | `nc/freeai`, `brain/llm`, AZRAEL, the tier model, budget |
