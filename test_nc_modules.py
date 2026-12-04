@@ -46615,7 +46615,17 @@ class _DcBibliothek:
         dc.AllowedMentions = AllowedMentions
         dc.Colour = lambda wert=0: ("farbe", wert)
         dc.utils = _ty.SimpleNamespace(get=_get)
-        ac = _ty.SimpleNamespace(describe=lambda **_kw: (lambda fn: fn))
+        class Range:
+            """v5.22-W10: `app_commands.Range[int, 1, 100]` in den Signaturen.
+            Python bis 3.13 wertet Annotationen beim Definieren aus — ohne
+            diesen Namen starb discordbot.py hier an der Attrappe, nicht am
+            Code (unter 3.14 blieb es gruen, PEP 649). Die Grenze selbst
+            prueft der Discord-Client; die Attrappe liefert nur den Typ."""
+
+            def __class_getitem__(cls, args):
+                return args[0] if isinstance(args, tuple) else args
+
+        ac = _ty.SimpleNamespace(describe=lambda **_kw: (lambda fn: fn), Range=Range)
         self.DB.discord, self.DB.app_commands = dc, ac
         return dc
 
