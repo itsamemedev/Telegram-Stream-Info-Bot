@@ -1301,17 +1301,41 @@ RESTREAM_TTS       = os.getenv("RESTREAM_TTS", "0").strip().lower() in ("1","tru
 # gesetzter Pfad gewinnt weiter — wer seine Schleifen selbst baut, behaelt sie.
 # Hier steht os.getenv mit dem Namen als Literal, nicht ein Helfer: sonst
 # faende tools/gen_env_example.py die Variablen nicht mehr (v5.16).
-# RESTREAM_AVATAR behaelt dabei seine Sonderregel „leer = aus".
-RESTREAM_AVATAR    = os.getenv("RESTREAM_AVATAR", _nc_avfigur.pfad("standbild")).strip()
+#
+# v5.19: die Regel steht EINMAL, in _avatar_pfade(). Beim Start setzt sie die
+# Konstanten darunter; der Knopf in der Uebersicht (AVATAR_FIGUR aus dem Deck)
+# fragt sie zur Laufzeit erneut (_avatar_figur_anwenden). Zwei Abschriften
+# derselben Regel — eine fuer den Start, eine fuer den Wechsel — liefen
+# auseinander, sobald jemand eine davon anfasst.
+def _avatar_pfade():
+    """Die Avatar-Dateien nach der geltenden Figur, zur Aufrufzeit gelesen.
+    -> {Variablenname: Pfad}. Die Namen sind dieselben wie in
+    nc.avatarfigur.UEBERSTIMMER (ein Vertrag haelt das fest)."""
+    return {
+        # RESTREAM_AVATAR behaelt seine Sonderregel „leer = aus".
+        "RESTREAM_AVATAR": os.getenv("RESTREAM_AVATAR", _nc_avfigur.pfad("standbild")).strip(),
+        "RESTREAM_AVATAR_LOOP": ((os.getenv("RESTREAM_AVATAR_LOOP") or "").strip()
+                                 or _nc_avfigur.pfad("ruhe.webm")),
+        "RESTREAM_AVATAR_ALPHA": ((os.getenv("RESTREAM_AVATAR_ALPHA") or "").strip()
+                                  or _nc_avfigur.pfad("alpha.png")),
+        "RESTREAM_AVATAR_TALK": ((os.getenv("RESTREAM_AVATAR_TALK") or "").strip()
+                                 or _nc_avfigur.pfad("sprich.webm")),
+        "RESTREAM_AVATAR_AFK": ((os.getenv("RESTREAM_AVATAR_AFK") or "").strip()
+                                or _nc_avfigur.pfad("afk.webm")),
+        "RESTREAM_AVATAR_MUND": ((os.getenv("RESTREAM_AVATAR_MUND") or "").strip()
+                                 or _nc_avfigur.pfad("mund.json")),
+    }
+
+
+_AVATAR_START = _avatar_pfade()
+RESTREAM_AVATAR    = _AVATAR_START["RESTREAM_AVATAR"]
 # v4.2-W32: AZRAEL bewegt sich. Die Schleife traegt NUR die Farbe (VP9 kann
 # keine Transparenz), die Deckung liegt daneben in einer Graustufenmaske;
 # alphamerge fuegt beides im Filtergraph zusammen. Fehlt eines von beiden,
 # faellt der Bauer stillschweigend auf das Standbild RESTREAM_AVATAR zurueck.
 # Gebaut wird beides mit tools/azrael_frames.py.
-RESTREAM_AVATAR_LOOP  = ((os.getenv("RESTREAM_AVATAR_LOOP") or "").strip()
-                         or _nc_avfigur.pfad("ruhe.webm"))
-RESTREAM_AVATAR_ALPHA = ((os.getenv("RESTREAM_AVATAR_ALPHA") or "").strip()
-                         or _nc_avfigur.pfad("alpha.png"))
+RESTREAM_AVATAR_LOOP  = _AVATAR_START["RESTREAM_AVATAR_LOOP"]
+RESTREAM_AVATAR_ALPHA = _AVATAR_START["RESTREAM_AVATAR_ALPHA"]
 # Er ist der optische Moderator — wie gross er im Sendebild steht, ist
 # Geschmack und gehoert deshalb in die .env, nicht in den Quelltext.
 # v4.2-W33: 360 -> 420. Die Kopf-Ausblendung (siehe tools/azrael_frames.py)
@@ -1322,21 +1346,18 @@ RESTREAM_AVATAR_H     = _env_int("RESTREAM_AVATAR_H", 420)
 # nicht, es liest einen Input genau einmal. Der Takt MUSS zu dem passen, mit
 # dem tools/azrael_frames.py die Schleifen gebaut hat (dort FPS), sonst laeuft
 # die Figur zu schnell oder zu langsam.
-RESTREAM_AVATAR_TALK  = ((os.getenv("RESTREAM_AVATAR_TALK") or "").strip()
-                         or _nc_avfigur.pfad("sprich.webm"))
+RESTREAM_AVATAR_TALK  = _AVATAR_START["RESTREAM_AVATAR_TALK"]
 # v4.2-W62: die dritte Schleife. Ohne sie kannte AZRAEL genau zwei Bilder von
 # sich — er redet, oder er spielt dieselben drei Sekunden. Ueber Stunden liest
 # sich das als Standbild, und ein Standbild sieht im Sendebild genauso aus wie
 # ein abgestuerzter Restream. FEHLT die Datei, faellt der Feeder auf die
 # Ruheschleife zurueck und sagt es im Log — jeder Bestand von vor W62 hat sie
 # noch nicht, sie entsteht erst beim naechsten Lauf von tools/azrael_frames.py.
-RESTREAM_AVATAR_AFK   = ((os.getenv("RESTREAM_AVATAR_AFK") or "").strip()
-                         or _nc_avfigur.pfad("afk.webm"))
+RESTREAM_AVATAR_AFK   = _AVATAR_START["RESTREAM_AVATAR_AFK"]
 # v5.17: die Mundstufen (tools/azrael_frames.py --mund). Fehlt die Datei,
 # bewegt sich der Mund weiter ueber die Sprechschleife — nur eben nicht nach
 # dem Pegel. Gesagt wird das beim Feeder-Start.
-RESTREAM_AVATAR_MUND  = ((os.getenv("RESTREAM_AVATAR_MUND") or "").strip()
-                         or _nc_avfigur.pfad("mund.json"))
+RESTREAM_AVATAR_MUND  = _AVATAR_START["RESTREAM_AVATAR_MUND"]
 # Nach so vielen Sekunden ohne Chat und ohne AZRAEL geht die Figur in die
 # AFK-Haltung; Vorgabe 90 s (nc.avatarloop.AFK_NACH_S — dort steht auch,
 # warum so lang). 0 schaltet den dritten Zustand ab: der Rueckweg auf das
@@ -14647,6 +14668,86 @@ def _avatar_mundlage(rid, breite_s):
                                 _azrael_spricht() if modus == "schleife" else False)
 
 
+def _avatar_satz_fehlt(wer):
+    """v5.19: die Ruheschleife der Figur ist nicht lesbar — laut, gedrosselt.
+
+    Bis v5.18 endete der Feeder-Start an dieser Stelle wortlos (eine fehlende
+    Datei meldet _avatar_frames_laden nicht), und der Kommandobauer nahm die
+    feste Schleife oder das Standbild: AZRAEL reagierte nicht mehr auf den
+    Chat, und nichts sagte warum. Seit dem Knopf in der Uebersicht ist die
+    Figur zur Laufzeit waehlbar — also gehoert der Grund ins Log."""
+    laut, weg = _nc_meldetakt.melden("avatar-satz", RESTREAM_AVATAR_LOOP,
+                                     _time_mod.monotonic(), abstand_s=6 * 3600)
+    if laut:
+        log.warning("Avatar #%s: Ruheschleife %s (Maske %s) fehlt oder ist nicht lesbar "
+                    "— AZRAEL bleibt bei fester Schleife oder Standbild, ohne Chat-"
+                    "Reaktion. Erzeugen mit %s%s", wer, RESTREAM_AVATAR_LOOP,
+                    RESTREAM_AVATAR_ALPHA, _nc_avfigur.befehl(), _nc_meldetakt.zusatz(weg))
+
+
+def _avatar_satz_laden(wer):
+    """v5.19: die Bilder EINER Figur laden — Ruhe, Nebenschleifen, Mundstufen.
+    -> {"ruhe", "vorrat", "mund", "w", "h"} oder None (keine Ruheschleife).
+
+    Herausgeloest aus _restream_avatar_feeder_start, weil der Figurwechsel aus
+    der Uebersicht denselben Satz braucht, OHNE einen Feeder zu starten: ein
+    neuer Feeder legt die FIFO neu an, der laufende ffmpeg verliert seinen
+    Eingang, und der Wechsel haette die Sendung beendet. Gelesen werden die
+    Modul-Werte RESTREAM_AVATAR_*; _avatar_figur_anwenden setzt sie vorher.
+    `wer` steht nur in den Logzeilen. Laedt Frames (ffmpeg): nur im Thread."""
+    ruhe = _avatar_frames_laden(RESTREAM_AVATAR_LOOP, RESTREAM_AVATAR_ALPHA)
+    if not ruhe:
+        return None
+    ruhe_bilder, w, h = ruhe
+
+    def _nebenschleife(pfad, name):
+        """Eine Schleife neben der Ruheschleife laden. -> frames oder None.
+
+        v4.2-W62. Vorher stand hier eine Zeile mit zwei stillen Rueckfaellen
+        in einem Ausdruck (Datei fehlt / Groesse passt nicht). Beide sahen im
+        Sendebild identisch aus — die Figur bewegte sich einfach nicht anders
+        — und keiner von beiden stand im Log. Jetzt sagt jeder Fall, WAS
+        fehlt und WIE es zu beheben ist.
+        """
+        if not pfad:
+            return None
+        neben = _avatar_frames_laden(pfad, RESTREAM_AVATAR_ALPHA)
+        if not neben:
+            log.info("Avatar-Feeder #%s: %s-Schleife %s fehlt oder ist nicht "
+                     "lesbar — es bleibt bei der Ruheschleife. Erzeugen mit "
+                     "%s", wer, name, pfad, _nc_avfigur.befehl())
+            return None
+        if (neben[1], neben[2]) != (w, h):
+            # Ein Groessenwechsel mitten im rohen RGBA-Strom zerlegt ffmpeg:
+            # es liest feste Bildgroessen, ein abweichendes Bild verschiebt
+            # alles danach um seine Differenz.
+            log.warning("Avatar-Feeder #%s: %s-Schleife ist %dx%d, die "
+                        "Ruheschleife %dx%d — beide muessen aus DEMSELBEN "
+                        "Generatorlauf stammen. Es bleibt bei Ruhe.",
+                        wer, name, neben[1], neben[2], w, h)
+            return None
+        return neben[0]
+
+    # Der Vorrat wird ueber ZUSTAENDE aufgebaut, nicht von Hand aufgezaehlt:
+    # kommt ein vierter Zustand dazu, faellt er hier auf, statt still zu
+    # fehlen.
+    _pfad = {_nc_avloop.SPRICH: RESTREAM_AVATAR_TALK,
+             _nc_avloop.AFK: RESTREAM_AVATAR_AFK}
+    vorrat = {_nc_avloop.RUHE: ruhe_bilder}
+    for _z in _nc_avloop.ZUSTAENDE:
+        if _z == _nc_avloop.RUHE:
+            continue
+        _b = _nebenschleife(_pfad.get(_z), _z)
+        if _b:
+            vorrat[_z] = _b
+    # v5.17: Mundstufen auf dem Ruhe-Koerper — nur, wenn der Mund nicht
+    # ausdruecklich auf die alte Schleife gestellt ist (dann blieben sie
+    # ungenutzt im Speicher).
+    mund = (None if _nc_mund.modus() == "schleife"
+            else _avatar_mund_laden(RESTREAM_AVATAR_MUND, ruhe_bilder, w, h, wer))
+    return {"ruhe": ruhe_bilder, "vorrat": vorrat, "mund": mund, "w": w, "h": h}
+
+
 def _restream_avatar_feeder_start(rid, rolle="sender"):
     """v4.2-W34: schiebt AZRAELs Frames in eine FIFO — Ruhe oder Sprechen, je
        nachdem ob gerade eine Reaktion frisch ist. -> (fifo, w, h, fps) oder None.
@@ -14673,62 +14774,19 @@ def _restream_avatar_feeder_start(rid, rolle="sender"):
     _restream_avatar_feeder_stop(rid if rolle == "sender" else f"{rolle}:{rid}")
     schluessel = rid if rolle == "sender" else f"{rolle}:{rid}"
     wieder_oeffnen = _nc_fifoschreiber.wieder_oeffnen(rolle)
-    ruhe = _avatar_frames_laden(RESTREAM_AVATAR_LOOP, RESTREAM_AVATAR_ALPHA)
-    if not ruhe:
+    # v5.19: die Bilder laedt _avatar_satz_laden — der Figurwechsel aus der
+    # Uebersicht braucht denselben Satz, ohne einen Feeder zu starten.
+    satz = _avatar_satz_laden(schluessel)
+    if satz is None:
+        _avatar_satz_fehlt(schluessel)
         return None
-    ruhe_bilder, w, h = ruhe
+    w, h = satz["w"], satz["h"]
     # v5.18: NACH der Ruheschleife. Ein unbekannter Wert faellt auf die
     # 2D-Figur, deren Schleifen liegen — die Zeile erscheint also auch dann.
     # Davor gesetzt zaehlte tools/blindstellen.py den Aufruf als Meldung fuer
     # das stille `return None` oben, und die Sperre meldete einen Fortschritt,
     # den es nicht gibt.
     _avatar_figur_melden()
-
-    def _nebenschleife(pfad, name):
-        """Eine Schleife neben der Ruheschleife laden. -> frames oder None.
-
-        v4.2-W62. Vorher stand hier eine Zeile mit zwei stillen Rueckfaellen
-        in einem Ausdruck (Datei fehlt / Groesse passt nicht). Beide sahen im
-        Sendebild identisch aus — die Figur bewegte sich einfach nicht anders
-        — und keiner von beiden stand im Log. Jetzt sagt jeder Fall, WAS
-        fehlt und WIE es zu beheben ist.
-        """
-        if not pfad:
-            return None
-        neben = _avatar_frames_laden(pfad, RESTREAM_AVATAR_ALPHA)
-        if not neben:
-            log.info("Avatar-Feeder #%s: %s-Schleife %s fehlt oder ist nicht "
-                     "lesbar — es bleibt bei der Ruheschleife. Erzeugen mit "
-                     "%s", rid, name, pfad, _nc_avfigur.befehl())
-            return None
-        if (neben[1], neben[2]) != (w, h):
-            # Ein Groessenwechsel mitten im rohen RGBA-Strom zerlegt ffmpeg:
-            # es liest feste Bildgroessen, ein abweichendes Bild verschiebt
-            # alles danach um seine Differenz.
-            log.warning("Avatar-Feeder #%s: %s-Schleife ist %dx%d, die "
-                        "Ruheschleife %dx%d — beide muessen aus DEMSELBEN "
-                        "Generatorlauf stammen. Es bleibt bei Ruhe.",
-                        rid, name, neben[1], neben[2], w, h)
-            return None
-        return neben[0]
-
-    # Der Vorrat wird ueber ZUSTAENDE aufgebaut, nicht von Hand aufgezaehlt:
-    # kommt ein vierter Zustand dazu, faellt er hier auf, statt still zu
-    # fehlen.
-    _pfad = {_nc_avloop.SPRICH: RESTREAM_AVATAR_TALK,
-             _nc_avloop.AFK: RESTREAM_AVATAR_AFK}
-    vorrat = {_nc_avloop.RUHE: ruhe_bilder}
-    for _z in _nc_avloop.ZUSTAENDE:
-        if _z == _nc_avloop.RUHE:
-            continue
-        _b = _nebenschleife(_pfad.get(_z), _z)
-        if _b:
-            vorrat[_z] = _b
-    # v5.17: Mundstufen auf dem Ruhe-Koerper — nur, wenn der Mund nicht
-    # ausdruecklich auf die alte Schleife gestellt ist (dann blieben sie
-    # ungenutzt im Speicher).
-    mund = (None if _nc_mund.modus() == "schleife"
-            else _avatar_mund_laden(RESTREAM_AVATAR_MUND, ruhe_bilder, w, h, schluessel))
     d = os.path.join(RECORDINGS_DIR, "overlay_live")
     os.makedirs(d, exist_ok=True)
     fifo = os.path.join(d, f"avatar_{rid}.fifo" if rolle == "sender"
@@ -14749,7 +14807,10 @@ def _restream_avatar_feeder_start(rid, rolle="sender"):
     # Sendung. Wanduhr, weil die Chat-Stempel dieselbe benutzen.
     begonnen = _time_mod.time()
 
-    zug = {"i": 0, "zust": None, "koerper": None, "stufe": 0, "quelle": None}
+    # v5.19: "satz" sind die Bilder der Figur. Ein Figurwechsel legt den
+    # neuen Satz unter "neu" ab; _bild() holt ihn zwischen zwei Bildern ab.
+    zug = {"i": 0, "zust": None, "koerper": None, "stufe": 0, "quelle": None,
+           "satz": satz}
     breite_s = 1.0 / fps
 
     def _bild():
@@ -14767,6 +14828,15 @@ def _restream_avatar_feeder_start(rid, rolle="sender"):
         # und Sprechen jeden anderen Zustand schlaegt.
         # BH-10: ueber eine Kopie — zwischen `if ring` und `ring[-1]` kann der
         # Restream-Start den Ring ausduennen.
+        neu = zug.pop("neu", None)
+        if neu is not None:
+            # v5.19: Figurwechsel aus der Uebersicht. Getauscht wird HIER,
+            # zwischen zwei Bildern desselben Writers — die FIFO bleibt offen,
+            # ffmpeg merkt nichts. Ohne Koerper beginnt das naechste Bild am
+            # Schleifenanfang (Zweig unten) — mitten in der Bewegung der alten
+            # Figur einzusetzen liesse sie im ersten Bild springen.
+            zug["satz"], zug["koerper"] = neu, None
+        ruhe_bilder, vorrat, mund = zug["satz"]["ruhe"], zug["satz"]["vorrat"], zug["satz"]["mund"]
         letzte = _nc_channels.letzte_zeit()
         quelle, spricht, stufe = _avatar_mundlage(rid, breite_s)
         if quelle != zug["quelle"]:
@@ -14826,12 +14896,12 @@ def _restream_avatar_feeder_start(rid, rolle="sender"):
     th = threading.Thread(target=_writer, daemon=True)
     th.start()
     _AVATARFEED[schluessel] = {"fifo": fifo, "stop": stop, "thread": th,
-                               "masse": (fifo, w, h, fps)}
+                               "masse": (fifo, w, h, fps), "zug": zug}
     log.info("Avatar-Feeder #%s: %dx%d @%sfps, %s%s%s",
              schluessel, w, h, fps,
-             ", ".join("%d %s" % (len(v), k) for k, v in vorrat.items()),
-             ", %d Mundstufen" % len(mund["zeilen"]) if mund else "",
-             "" if _nc_avloop.AFK in vorrat else
+             ", ".join("%d %s" % (len(v), k) for k, v in satz["vorrat"].items()),
+             ", %d Mundstufen" % len(satz["mund"]["zeilen"]) if satz["mund"] else "",
+             "" if _nc_avloop.AFK in satz["vorrat"] else
              " — AFK-Schleife fehlt, die Figur bleibt in Ruhe")
     return fifo, w, h, fps
 
@@ -14847,6 +14917,80 @@ def _restream_avatar_feeder_stop(rid):
             os.unlink(st["fifo"])
     except Exception:
         pass
+
+
+def _avatar_figur_tauschen():
+    """v5.19: die geltende Figur in jeden laufenden Feeder setzen, ohne ihn neu
+    zu starten. -> {"getauscht": [schluessel], "nicht": [schluessel]}
+
+    Ein Neustart des Feeders legt die FIFO neu an (unlink + mkfifo), der
+    laufende ffmpeg haelt aber die alte: beim Sender endete damit der
+    Overlay-Eingang und mit ihm die Sendung. Getauscht wird deshalb der
+    Bildsatz IM Writer (zug["neu"], abgeholt zwischen zwei Bildern). Geladen
+    wird EINMAL fuer alle Feeder — die Schleifen je Feeder neu zu dekodieren
+    kostete Kernzeit, waehrend nebenan gesendet wird. Nur im Thread aufrufen."""
+    laufend = [(k, st) for k, st in list(_AVATARFEED.items())
+               if st.get("zug") is not None and st["thread"].is_alive()
+               and not st["stop"].is_set()]
+    erg = {"getauscht": [], "nicht": []}
+    if not laufend:
+        return erg
+    satz = _avatar_satz_laden("Figurwechsel")
+    if satz is None:
+        _avatar_satz_fehlt("Figurwechsel")
+        erg["nicht"] = [k for k, _st in laufend]
+        return erg
+    for k, st in laufend:
+        _fifo, w, h, _fps = st["masse"]
+        if (satz["w"], satz["h"]) != (w, h):
+            # Ein anderes Mass mitten im rohen RGBA-Strom verschiebt jedes
+            # folgende Bild um die Differenz — ffmpeg liest feste Groessen.
+            log.error("Avatar #%s: die gewaehlte Figur ist %dx%d, der laufende Strom "
+                      "%dx%d — nicht getauscht, sie erscheint ab dem naechsten "
+                      "Sendestart. Beide Generatoren schreiben dieselben Masse; "
+                      "neu erzeugen mit %s", k, satz["w"], satz["h"], w, h,
+                      _nc_avfigur.befehl())
+            erg["nicht"].append(k)
+            continue
+        st["zug"]["neu"] = satz
+        erg["getauscht"].append(k)
+    return erg
+
+
+def _avatar_figur_anwenden():
+    """v5.19: die eben im Deck gewaehlte Figur (AVATAR_FIGUR) ueberall einsetzen,
+    wo der Bot sich Pfade gemerkt hat. -> Zusammenfassung fuer das Deck.
+
+    Vier Stellen halten sie: die Modul-Werte hier (jeder neue Feeder-Start
+    liest sie), der Kommandobauer (Rueckfall ohne Feeder), das Pausenbild
+    (Vorgabe ohne eigenes Bild) und die laufenden Feeder. Eine davon zu
+    vergessen hiesse: der Knopf meldet „3D", und die naechste Pause zeigt das
+    2D-Standbild. Laedt Frames (ffmpeg): nur im Thread aufrufen."""
+    global RESTREAM_AVATAR, RESTREAM_AVATAR_LOOP, RESTREAM_AVATAR_ALPHA
+    global RESTREAM_AVATAR_TALK, RESTREAM_AVATAR_AFK, RESTREAM_AVATAR_MUND
+    p = _avatar_pfade()
+    RESTREAM_AVATAR = p["RESTREAM_AVATAR"]
+    RESTREAM_AVATAR_LOOP = p["RESTREAM_AVATAR_LOOP"]
+    RESTREAM_AVATAR_ALPHA = p["RESTREAM_AVATAR_ALPHA"]
+    RESTREAM_AVATAR_TALK = p["RESTREAM_AVATAR_TALK"]
+    RESTREAM_AVATAR_AFK = p["RESTREAM_AVATAR_AFK"]
+    RESTREAM_AVATAR_MUND = p["RESTREAM_AVATAR_MUND"]
+    _nc_rscmd.avatar_setzen(RESTREAM_AVATAR, RESTREAM_AVATAR_LOOP, RESTREAM_AVATAR_ALPHA)
+    _nc_pausenbild.configure(_nc_pausenbild.ordner(), vorgabe=RESTREAM_AVATAR)
+    erg = _avatar_figur_tauschen()
+    # Den Fueller nur dort neu, wo kein getauschter Pausen-Feeder die Figur
+    # schon traegt: ein Fueller-Neustart ist in der Pause ein sichtbarer Ruck.
+    # Ohne Pausen-Feeder zeigt der Fueller das Standbild, und das hat sich
+    # eben geaendert; ein neuer Fueller startet dabei auch den Feeder, falls
+    # die alte Figur keine Schleifen hatte.
+    fueller = _nc_rsstate.fueller_neu(
+        nur=lambda rid: f"pause:{rid}" not in erg["getauscht"])
+    log.info("AZRAEL-Figur %s eingesetzt: %d Feeder getauscht%s, %d Fueller neu.",
+             _nc_avfigur.figur(), len(erg["getauscht"]),
+             ", %d nicht (siehe oben)" % len(erg["nicht"]) if erg["nicht"] else "",
+             fueller)
+    return {"figur": _nc_avfigur.figur(), "feeder": len(erg["getauscht"]),
+            "nicht_getauscht": len(erg["nicht"]), "fueller": fueller}
 
 
 def _restream_tts_start(rid):
@@ -15053,6 +15197,7 @@ def _pause_avatar_feeder(rid):
 
 
 _nc_rsstate.FUELLER_CMD["fn"] = _restream_fueller_cmd   # v5.13: Bildtausch aus dem Deck
+_nc_rsstate.FIGUR_ANWENDEN["fn"] = _avatar_figur_anwenden  # v5.19: Figurwechsel aus der Uebersicht
 
 
 def _build_restream_cmd(*a, **kw):

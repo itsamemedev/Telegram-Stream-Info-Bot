@@ -119,6 +119,18 @@ def configure(**kw):
         g[k if k in g else "_" + k] = v
 
 
+def avatar_setzen(standbild, schleife, maske):
+    """v5.19: die Avatar-Pfade nach einem Figurwechsel aus der Uebersicht.
+
+    configure() verlangt bewusst ALLE Schluessel — ein Teilaufruf dort waere
+    der stille Default, gegen den es gebaut ist. Der Figurwechsel aendert aber
+    nur diese drei: den Rueckfall ohne Feeder (feste Schleife, Maske) und das
+    Standbild. Ohne diesen Weg bauten die naechsten Sendestarts den Rueckfall
+    weiter mit der alten Figur, waehrend der Feeder schon die neue zeigt."""
+    global RESTREAM_AVATAR, RESTREAM_AVATAR_LOOP, RESTREAM_AVATAR_ALPHA
+    RESTREAM_AVATAR, RESTREAM_AVATAR_LOOP, RESTREAM_AVATAR_ALPHA = standbild, schleife, maske
+
+
 # v4.2-W48: Wo eine Schrift liegen kann, wenn die konfigurierte fehlt.
 # Reihenfolge = Vorliebe: erst fette DejaVu (das ist, was RESTREAM_FONT
 # ueblicherweise meint), dann die ueblichen Ersatzfamilien der Distributionen.

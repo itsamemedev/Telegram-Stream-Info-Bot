@@ -26,7 +26,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **29.090 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **29.235 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -41,8 +41,8 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py check                          # Templates: doppelte IDs, CSS-Bilanz
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
-`find` antwortet aus `.claude/INDEX.md` — 395 Routen (34 in `bot.py`, 361 in
-`nc/routes/`), 67 Slash-Commands, 698 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`find` antwortet aus `.claude/INDEX.md` — 397 Routen (34 in `bot.py`, 363 in
+`nc/routes/`), 67 Slash-Commands, 703 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -73,7 +73,7 @@ Auf diesem Windows-Rechner heißt der Interpreter **`python`** (3.13.12);
                          semantic, knowledge, scheduler, llm, report
     nc/                  238 Fachmodule: db, scraping, restream, oauth, ledger,
                          i18n, …
-    nc/routes/           41 Flask-Blueprints mit 361 weiteren API-Routen
+    nc/routes/           41 Flask-Blueprints mit 363 weiteren API-Routen
     locales/             de.json, en.json, es.json — der Übersetzungskatalog
     templates/           dashboard.html, brain.html, overlay.html, PWA
     website/             lafap_index.html (öffentliche Seite)
@@ -1504,6 +1504,23 @@ Dieselbe Welle: drei Meldungen des Feeders nannten als Abhilfe fest den
 gefunden hat sie der Vertrag, der den Funktionsrumpf nach dem festen Namen
 absucht. **Eine Abhilfe ist eine Aussage über die Lage; ändert sich die Lage
 per Schalter, muss die Abhilfe dem Schalter folgen.**
+
+**Ein Pflichtkatalog aus der Ausgabe des Generators sperrt den Rückweg.** Der
+Figur-Knopf (v5.19) prüfte in der ersten Fassung vor dem Wechsel alle fünf
+Dateien, die ein Generator schreibt. Die ausgelieferte 2D-Figur hat aber keine
+AFK-Schleife (W62: sie entsteht erst beim nächsten Generatorlauf) — von 3D
+zurück nach 2D wäre also jeder Klick mit 409 abgelehnt worden. Gefunden hat
+das der Vertrag gegen den **echten** Bestand, nicht gegen eine vollständige
+Attrappe. Pflicht ist seither nur, was keinen Rückfall hat
+(`nc.avatarfigur.PFLICHT`); der Rest wird genannt, nicht verlangt. **Wer eine
+Vorbedingung prüft, prüft sie gegen das, was wirklich ausgeliefert wird.**
+
+Dieselbe Welle: der Wechsel tauscht den **Inhalt**, nicht den Kanal. Der
+Feeder schreibt rohes RGBA in eine FIFO, die der laufende ffmpeg liest — ein
+Feeder-Neustart legt sie neu an und beendet die Sendung. Der neue Bildsatz
+wird deshalb im laufenden Writer zwischen zwei Bildern eingesetzt
+(`zug["neu"]`), und der Füller startet nur dort neu, wo kein getauschter
+Pausen-Feeder die Figur schon trägt.
 
 **Einmal-`await` ohne Supervisor.** Jeder Long-Running-Client braucht Reconnect
 mit Backoff **und** ein Abbruchkriterium für deterministische Fehler.

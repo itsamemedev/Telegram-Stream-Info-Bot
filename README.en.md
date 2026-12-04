@@ -62,7 +62,7 @@
 | | | |
 |---|---|---|
 | **🔍 Detect** — adaptive polling with anti-flap hysteresis; every row in the deck says when it was last checked | **⏺️ Record** — three-stage recorder (ffmpeg → streamlink → yt-dlp) with preflight, audio-track check and stall detection | **📡 Restream** — Kick, Twitch and YouTube at once, target verification against the platform APIs |
-| **🛡️ Moderate** — SENTINEL-SHIELD against doxxing and hate, deterministic and **before** any AI | **🤖 Talk along** — AZRAEL answers in three chats, reacts to the broadcast and appears in the picture | **📊 Evaluate** — deck with 395 API routes, knowledge graph, revenue journal with a hash chain, PWA |
+| **🛡️ Moderate** — SENTINEL-SHIELD against doxxing and hate, deterministic and **before** any AI | **🤖 Talk along** — AZRAEL answers in three chats, reacts to the broadcast and appears in the picture | **📊 Evaluate** — deck with 397 API routes, knowledge graph, revenue journal with a hash chain, PWA |
 
 <details>
 <summary><b>🔎 Full feature list</b></summary>
@@ -80,7 +80,7 @@
 | **Sentinel fleet** | 19 watchdog agents (health, recovery, scout, analytics, learning, sentinel, disk, swap, restream, toxicity, uptime, recording, proxy, datenbank, prometheus, grafana, last, antwort, plattform) with Telegram alarms, individually switchable |
 | **Community** | Recognition of regular viewers · loyalty points & ranks · Discord XP, levels, daily streak · live ping · highlight share · community events |
 | **Money** | Donation telemetry (estimates) · separate revenue journal (`nc/ledger.py`) with a hash chain and CSV export for the tax office |
-| **Dashboard** | 395 Flask routes · live panels · brain visualisation with a learning curve · overlay for OBS · installable PWA (Android) · QR login |
+| **Dashboard** | 397 Flask routes · live panels · brain visualisation with a learning curve · overlay for OBS · installable PWA (Android) · QR login |
 | **Operations** | systemd service · deploy script with pre-check and auto-rollback · self-test route · dead-man's report on process death · CrowdSec integration · log redaction for cookies and stream keys |
 | **Multilingual** | German, English and Spanish, switchable in the dashboard · `UI_LANG` for the bot · browser language detection · translation catalogue in `locales/` |
 | **Database** | SQLite **or** MariaDB · move with `update.sh --mariadb`, counted again · central schema module · export tool · database watchdog |
@@ -558,7 +558,7 @@ python3 tools/ncpatch.py find "donations"      # where is something in bot.py?
 ```
 
 `bot.py` has 29,055 lines and is never read in full — the navigation map
-`.claude/INDEX.md` knows 395 routes and 697 functions with line numbers. Before
+`.claude/INDEX.md` knows 397 routes and 703 functions with line numbers. Before
 every pull request the full verification chain from
 **[`docs/en/CONTRIBUTING.md`](docs/en/CONTRIBUTING.md)** runs: lint, templates,
 documentation figures, locks against silent failure paths and giant functions,
@@ -576,7 +576,17 @@ deploy/      Prometheus, Grafana, alert rules      docs/      guides, changelog
 
 ---
 
-## 🆕 New in v5.18
+## 🆕 New in v5.19
+
+**“Switch” (5.19.0)** — AZRAEL's figure at the press of a button. The
+dashboard overview (control room) now has an “Enable 3D avatar” / “Disable 3D
+avatar” button in the head of *SENDUNG · LIVE*. The switch takes effect at once
+and interrupts nothing: the new frame set is swapped inside the running writer
+between two frames, and the FIFO to the sender stays open. The choice is
+stored through the deck settings (`AVATAR_FIGUR`), so it survives every
+restart. If the figure lacks its idle loop, the server refuses and names the
+command that generates it; a `RESTREAM_AVATAR_*` line in `.env` that overrides
+the figure is named by the deck.
 
 **“Form” (5.18.0)** — AZRAEL as a 3D character, built in-house. No template
 and no third-party model: he is generated from code and shipped in an open
@@ -916,8 +926,8 @@ Every wave on its own: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Current version | **5.18.0** — “Form” (2026.12) |
-| Flask routes | 395 (34 in `bot.py` · 361 in `nc/routes/`) |
+| Current version | **5.19.0** — “Switch” (2026.12) |
+| Flask routes | 397 (34 in `bot.py` · 363 in `nc/routes/`) |
 | Discord slash commands | 67 |
 | Domain modules | 237 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
 | Sentinel agents | 19 |

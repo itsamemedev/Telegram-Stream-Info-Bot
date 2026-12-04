@@ -2828,6 +2828,14 @@ html[data-theme="kontrast"] .ls-netz-svg line.fluss{animation:none;stroke-dashar
 
 #pnl_ls_sendung{--ls-c:var(--text-faint)}
 #pnl_ls_sendung .head .tag{color:var(--ls-c)}
+/* v5.19: der Figur-Knopf im Kopf. Umbrechen statt quetschen — bei 390 px
+   stuenden Titel, Lage und Knopf sonst in einer Zeile uebereinander. Und
+   [hidden] ausdruecklich: .btn setzt display:inline-flex und schlaegt damit
+   das hidden-Attribut, der Knopf stuende vor der ersten Antwort leer da. */
+#pnl_ls_sendung .head{flex-wrap:wrap}
+#pnl_ls_sendung .head h3{flex:1 0 auto}
+#ls_figur[hidden]{display:none}
+#ls_figur[aria-busy="true"]{opacity:.6;cursor:progress}
 .ls-sg-reihe{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:10px}
 .ls-sg-gross{display:flex;flex-direction:column;gap:3px;padding:6px 8px;border-left:2px solid var(--neon)}
 .ls-sg-gross .v{font-size:26px;line-height:1;color:var(--text);font-variant-numeric:tabular-nums}
@@ -3323,7 +3331,9 @@ document.addEventListener("DOMContentLoaded",function(){
         </div>
       </div>
       <div class="panel ls-feld ls-sendung" id="pnl_ls_sendung" data-lage="unbekannt">
-        <div class="head"><h3>◆ SENDUNG · LIVE</h3><span class="tag" id="ls_sendung_tag">…</span></div>
+        <div class="head"><h3>◆ SENDUNG · LIVE</h3><span class="tag" id="ls_sendung_tag">…</span>
+          <!-- v5.19: AZRAELs Figur (2D/3D) — Beschriftung setzt ncFigurZeigen(), sie benennt das Ergebnis. -->
+          <button class="btn sm" id="ls_figur" type="button" hidden onclick="ncFigurUmschalten()"></button></div>
         <div class="body" id="ls_sendung" aria-live="polite"><div class="ls-leer">wird geladen …</div></div>
       </div>
       <div class="panel ls-feld ls-matrix" id="pnl_ls_matrix">
@@ -15138,8 +15148,56 @@ var ncSeite=(function(){
   return {spanne:spanne};
 })();
 
+/* v5.19: AZRAELs Figur aus der Uebersicht. Der Knopf benennt sein Ergebnis
+   („3D-Avatar aktivieren", solange die 2D-Figur gilt), nicht seinen Zustand.
+   Gewechselt wird ohne Neustart und ohne die Sendung zu unterbrechen; was
+   der Server dazu sagt — fehlende Dateien, eine .env-Zeile, die die Figur
+   ueberstimmt —, steht im Toast. Ohne Antwort bleibt der Knopf verborgen:
+   ein Knopf, der „aktivieren" sagt, ohne zu wissen, was gilt, raet. */
+var _ncFigur={lage:null,laeuft:false};
+function ncFigurZeigen(){
+  var b=document.getElementById('ls_figur'), l=_ncFigur.lage; if(!b) return;
+  if(!l||!l.figuren){ b.hidden=true; return; }
+  var ist3d=(l.figur==='3d'), ziel=l.figuren[ist3d?'2d':'3d']||{};
+  b.hidden=false;
+  b.disabled=_ncFigur.laeuft;
+  b.setAttribute('aria-busy',_ncFigur.laeuft?'true':'false');
+  b.classList.toggle('on',ist3d);
+  b.textContent=_ncFigur.laeuft?T('Stelle um …'):(ist3d?T('3D-Avatar deaktivieren'):T('3D-Avatar aktivieren'));
+  var titel=ist3d?T('Auf Sendung: die 3D-Figur. Ein Klick stellt auf die 2D-Figur.')
+                 :T('Auf Sendung: die 2D-Figur. Ein Klick stellt auf die 3D-Figur.');
+  if(ziel.fehlend&&ziel.fehlend.length) titel+=' '+T('Die andere Figur ist unvollständig — erzeugen auf dem Server mit:')+' '+ziel.erzeuger;
+  else if(ziel.luecken&&ziel.luecken.length) titel+=' '+T('Ohne diese Dateien fällt sie zurück (Ruheschleife):')+' '+ziel.luecken.join(', ');
+  if(l.ueberstimmt&&l.ueberstimmt.length) titel+=' '+T('Die .env legt Pfade fest und überstimmt die Figur:')+' '+l.ueberstimmt.join(', ');
+  b.title=titel;
+}
+async function ncFigurLaden(){
+  var r=await apiGet('/api/restream/figur');
+  _ncFigur.lage=(r&&r.ok)?r:null;
+  ncFigurZeigen();
+}
+async function ncFigurUmschalten(){
+  var l=_ncFigur.lage; if(!l||_ncFigur.laeuft) return;
+  var ziel=(l.figur==='3d')?'2d':'3d', r=null;
+  _ncFigur.laeuft=true; ncFigurZeigen();
+  try{ r=await apiPost('/api/restream/figur',{figur:ziel}); }
+  finally{ _ncFigur.laeuft=false; }
+  if(!r||!r.ok){
+    toast((r&&r.error)||T('Figurwechsel gescheitert — Grund im Log.'),'err');
+    ncFigurZeigen(); return;
+  }
+  _ncFigur.lage=r; ncFigurZeigen();
+  var e=r.eingesetzt||{}, name=(r.figur==='3d')?T('3D-Figur'):T('2D-Figur');
+  if(!r.sofort) toast(name+' '+T('gespeichert — sie gilt ab dem nächsten Neustart des Bots.'),'warn');
+  else if(e.feeder) toast(name+' '+T('ist auf Sendung — im laufenden Bild getauscht.'));
+  else toast(name+' '+T('gewählt — sie gilt ab dem nächsten Sendestart.'));
+  if(e.nicht_getauscht) toast(e.nicht_getauscht+' '+T('laufende Bilder wurden nicht getauscht — Grund im Log.'),'err');
+  if(r.ueberstimmt&&r.ueberstimmt.length)
+    toast(T('Die .env legt Pfade fest und überstimmt die Figur:')+' '+r.ueberstimmt.join(', '),'warn');
+}
 async function loadOverview(){
   try{ updCheck(false); }catch(e){}
+  ncFigurLaden().catch(function(e){ console.error('Figur:', e); });
   try{ ncLagebild.start('ov_cc','overview'); }catch(e){}
   try{ ncRecBars3D.start('rb_canvas','overview'); }catch(e){}
   try{ ncCatchGauge.start('cg_canvas','overview'); }catch(e){}

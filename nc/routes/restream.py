@@ -32,7 +32,9 @@ from datetime import datetime, timezone
 
 from flask import Blueprint, jsonify, request, send_file
 
+from nc import avatarfigur as _nc_avfigur
 from nc import channels as _nc_channels
+from nc import einstellungen as _nc_einst
 from nc import fehlertext as _nc_fehlertext
 from nc import i18n as _nc_i18n
 from nc import kickapi as _nc_kickapi
@@ -744,3 +746,73 @@ def api_restream_pausenbild_zuruecksetzen():
     if weg:
         _c().log_event("restream.pausenbild", "info", "Pausenbild zurückgesetzt", {})
     return _pausenbild_antwort(getauscht=_pausenbild_tauschen() if weg else 0)
+
+
+# ---- v5.19: AZRAELs Figur aus der Übersicht --------------------------------
+# Der Knopf im Leitstand setzt AVATAR_FIGUR über die Deck-Einstellungen
+# (nc/einstellungen.py: dauerhaft, Deck > .env > Vorgabe) und setzt die Figur
+# sofort ein — ohne Neustart und ohne die Sendung zu unterbrechen
+# (bot._avatar_figur_anwenden). Kein Pfad stammt aus der Anfrage: die Wahl
+# ist einer von zwei festen Namen, die Dateien stehen in nc/avatarfigur.py.
+
+def _figur_antwort(**zusatz):
+    return jsonify(ok=True, **_nc_avfigur.lage(), **zusatz)
+
+
+@bp.route("/api/restream/figur")
+def api_restream_figur():
+    """Welche Figur gilt, welche vollständig vorliegt und was sie überstimmt."""
+    return _figur_antwort()
+
+
+@bp.route("/api/restream/figur", methods=["POST"])
+def api_restream_figur_setzen():
+    """Die Figur wechseln — Body {"figur": "2d"} oder {"figur": "3d"}."""
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify(ok=False, error=_t("Erwartet wird ein JSON-Körper mit dem Feld "
+                                          "„figur“ (2d oder 3d).")), 415
+    wahl = str(body.get("figur") or "").strip().lower()
+    if wahl not in _nc_avfigur.FIGUREN:
+        return jsonify(ok=False, error=_nc_i18n.t(
+            "Unbekannte Figur — erlaubt sind {erlaubt}.",
+            erlaubt=", ".join(sorted(_nc_avfigur.FIGUREN)))), 400
+    fehlt = _nc_avfigur.fehlend(wahl)
+    if fehlt:
+        # VOR dem Speichern: eine Figur ohne Schleifen fiele im Sendebild aufs
+        # Standbild zurück oder verschwände — und das Deck hätte „umgestellt"
+        # gemeldet. Nach außen nur Dateinamen, ins Log die Pfade.
+        _c().log.warning("Figurwechsel auf %s abgelehnt — es fehlen %d Dateien (%s). "
+                         "Erzeugen mit %s", wahl, len(fehlt), ", ".join(fehlt),
+                         _nc_avfigur.ERZEUGER[wahl])
+        return jsonify(ok=False, error=_nc_i18n.t(
+            "Die {figur}-Figur ist nicht vollständig — es fehlen {n} Dateien, z. B. "
+            "{datei}. Erzeugen auf dem Server mit: {befehl}",
+            figur=wahl.upper(), n=len(fehlt), datei=os.path.basename(fehlt[0]),
+            befehl=_nc_avfigur.ERZEUGER[wahl])), 409
+    try:
+        _nc_einst.setzen("AVATAR_FIGUR", wahl, von="deck")
+    except _nc_einst.Abgelehnt as e:
+        _c().log.warning("Figurwechsel auf %s abgelehnt — %s", wahl, e.grund)
+        return jsonify(ok=False, error=e.grund), 400
+    except Exception as e:
+        # Eine gesperrte Datenbank ist bei laufendem Recorder Alltag. Ohne
+        # Speichern auch kein Einsetzen: sonst zeigte die Sendung die neue
+        # Figur, und der nächste Neustart holte stumm die alte zurück.
+        _c().log.error("Figurwechsel auf %s nicht gespeichert (%s) — es gilt weiter %s.",
+                       wahl, e, _nc_avfigur.figur(), exc_info=True)
+        return jsonify(ok=False, error=_fehler_text(e, "api_restream_figur_setzen")), 503
+    anwenden = _nc_rsstate.haken("figur_anwenden")
+    eingesetzt = None
+    if anwenden is None:
+        _c().log.error("Figurwechsel auf %s gespeichert, aber kein Haken registriert "
+                       "(FIGUR_ANWENDEN) — die Figur gilt ab dem nächsten Neustart.", wahl)
+    else:
+        try:
+            eingesetzt = anwenden()
+        except Exception as e:
+            _c().log.error("Figurwechsel auf %s gespeichert, aber nicht eingesetzt (%s) — "
+                           "die Figur gilt ab dem nächsten Neustart.", wahl, e, exc_info=True)
+    _c().log_event("restream.figur", "info", f"AZRAEL-Figur: {wahl.upper()}",
+                   {"figur": wahl, "sofort": eingesetzt is not None})
+    return _figur_antwort(sofort=eingesetzt is not None, eingesetzt=eingesetzt or {})

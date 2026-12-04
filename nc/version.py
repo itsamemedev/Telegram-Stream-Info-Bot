@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.18.0"
-CODENAME = "Gestalt"
+VERSION = "5.19.0"
+CODENAME = "Wechsel"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,20 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.19.0",
+        "date": "2026-12",
+        "title": "Wechsel",
+        # Der Knopf im Leitstand: AZRAELs Figur (2D/3D) sofort, dauerhaft und
+        # ohne die Sendung zu unterbrechen.
+        "highlights": [
+            "Knopf „3D-Avatar aktivieren / deaktivieren“ im Leitstand der Uebersicht (Kopf von SENDUNG · LIVE): er benennt sein Ergebnis, nicht seinen Zustand, und der Tooltip sagt, welche Figur gerade auf Sendung ist",
+            "Der Wechsel greift sofort und unterbricht nichts: der neue Bildsatz wird EINMAL geladen und im laufenden Writer zwischen zwei Bildern getauscht — dieselbe FIFO, ffmpeg merkt nichts; ein Neustart des Feeders haette die FIFO neu angelegt und die Sendung beendet",
+            "Dauerhaft ueber die Deck-Einstellungen (AVATAR_FIGUR, Deck > .env > Vorgabe) und an allen vier Stellen, die Pfade halten: Modul-Werte fuer den naechsten Start, Kommandobauer, Pausenbild-Vorgabe, laufende Feeder; der Fueller startet nur dort neu, wo kein getauschter Pausen-Feeder die Figur schon traegt (ein Neustart ist ein Ruck)",
+            "Geprueft VOR dem Speichern: fehlt der Figur die Ruheschleife, die Maske oder das Standbild, lehnt der Server ab und nennt Datei und Erzeuger-Befehl; fehlen nur Sprechen, AFK oder Mundblatt, faellt der Feeder zurueck — die ausgelieferte 2D-Figur hat keine AFK-Schleife, und der Rueckweg bleibt offen",
+            "Eine .env-Zeile mit RESTREAM_AVATAR_* ueberstimmt die Figur — das Deck sagt es jetzt; und eine fehlende Ruheschleife beim Feeder-Start steht gedrosselt im Log statt still auf das Standbild zu fallen",
+        ],
+    },
     {
         "version": "5.18.0",
         "date": "2026-12",
