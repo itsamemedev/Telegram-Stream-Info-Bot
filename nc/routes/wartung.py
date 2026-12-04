@@ -76,8 +76,8 @@ def _archiv_dir() -> str:
 # Modul-Konstanten las (Aufnahme- bzw. Archivverzeichnis, Ereignisprotokoll).
 # Die Routen bleiben dadurch woertlich wie vorher.
 
-def _nc_retention_scan(days, delete=False):
-    return _nc_retention.scan(days, _rec_dir(), delete=delete)
+def _nc_retention_scan(days, delete=False, bestaetigt=None):
+    return _nc_retention.scan(days, _rec_dir(), delete=delete, bestaetigt=bestaetigt)
 
 
 def _nc_storage_stats():
@@ -85,8 +85,9 @@ def _nc_storage_stats():
                              _nc_backup.recordings_retain_days())
 
 
-def _nc_storage_cleanup(days=0, dry_run=False):
-    return _nc_storage.cleanup(_rec_dir(), days=days, dry_run=dry_run)
+def _nc_storage_cleanup(days=0, dry_run=False, bestaetigt=None):
+    return _nc_storage.cleanup(_rec_dir(), days=days, dry_run=dry_run,
+                               bestaetigt=bestaetigt)
 
 
 def _nc_run_archive_rules(rule_id=None):
@@ -136,8 +137,28 @@ def api_storage_cleanup():
     dry_run = payload.get("dry_run", True)
     if days <= 0 and not payload.get("force"):
         return jsonify(ok=False, error=_t("days <= 0 hat keinen Effekt")), 400
-    result = _nc_storage_cleanup(days=days, dry_run=bool(dry_run))
+    # v5.21: geloescht wird nur, was der Probelauf genannt hat (`namen`).
+    # Ohne die Liste rechnete der Knopf neu — siehe nc.storage.cleanup.
+    bestaetigt = None
+    if not dry_run:
+        if payload.get("bestaetigt") is None:
+            return jsonify(ok=False, error=_vorschau_fehlt()), 400
+        bestaetigt = set(_nc_koerper.textliste(payload, "bestaetigt"))
+    result = _nc_storage_cleanup(days=days, dry_run=bool(dry_run), bestaetigt=bestaetigt)
     return jsonify(ok=True, **result)
+
+
+# v5.21: beide Loesch-Knoepfe dieser Seite verlangen die Liste aus der Vorschau.
+# Als Funktion, nicht als Konstante: _t uebersetzt beim Aufruf, und beim Import
+# gibt es noch keine Sprache.
+def _vorschau_fehlt():
+    return _t("Erst die Vorschau: gelöscht wird nur, was sie gezeigt hat — "
+              "die Bestätigung (bestaetigt) fehlt.")
+
+
+def _db_unlesbar():
+    return _t("Die Datenbank war nicht zu lesen — welche Aufnahmen betroffen "
+              "sind, lässt sich gerade nicht sagen. Es wurde nichts gelöscht.")
 
 
 # v5.20: 100 Jahre. Darueber starb die Route mit OverflowError (500) —
@@ -172,7 +193,13 @@ def api_retention_preview():
         return jsonify(ok=False, error=_t("days muss mindestens 1 sein")), 400
     if days > TAGE_MAX:
         return jsonify(ok=False, error=_t("days darf höchstens {max} sein", max=TAGE_MAX)), 400
-    res = _nc_retention_scan(days, delete=False)
+    # v5.21: nicht mehr „Nichts älter als N Tage", wenn die Datenbank
+    # gesperrt war — nc.retention.treffer wirft, statt eine Null zu liefern.
+    try:
+        res = _nc_retention_scan(days, delete=False)
+    except Exception as e:
+        _c().log.error("Retention-Vorschau: Datenbank nicht lesbar: %s", e)
+        return jsonify(ok=False, unentscheidbar=True, error=_db_unlesbar()), 503
     return jsonify(ok=True, days=days, auto=auto, **res)
 
 
@@ -191,9 +218,20 @@ def api_retention_run():
         return jsonify(ok=False, error=_t("days muss mindestens 1 sein")), 400
     if days > TAGE_MAX:
         return jsonify(ok=False, error=_t("days darf höchstens {max} sein", max=TAGE_MAX)), 400
-    res = _nc_retention_scan(days, delete=True)
-    _c().log.info("Retention manuell: %d Aufnahmen > %d Tage gelöscht (%.1f GB).",
-                  res["count"], days, res["freed_bytes"] / 1024**3)
+    # v5.21: nur die ids aus der Vorschau. Bis dahin nahm der Knopf alles,
+    # was beim KLICK aelter als `days` war — die Vorschau hatte drei gezeigt.
+    bestaetigt = _nc_koerper.ganzzahlliste(d, "bestaetigt")
+    if bestaetigt is None:
+        return jsonify(ok=False, error=_vorschau_fehlt()), 400
+    try:
+        res = _nc_retention_scan(days, delete=True, bestaetigt=bestaetigt)
+    except Exception as e:
+        _c().log.error("Retention manuell abgebrochen: Datenbank nicht lesbar: %s", e)
+        return jsonify(ok=False, unentscheidbar=True, count=0, error=_db_unlesbar()), 503
+    _c().log.info("Retention manuell: %d Aufnahmen > %d Tage gelöscht (%.1f GB), "
+                  "%d gescheitert, %d nicht bestätigt und behalten.",
+                  res["count"], days, res["freed_bytes"] / 1024**3,
+                  res["failed"], res["nicht_bestaetigt"])
     return jsonify(ok=True, days=days, **res)
 
 

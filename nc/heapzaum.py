@@ -28,6 +28,7 @@ import logging
 import os
 import sys
 import time
+from nc.envnum import ziffern as _ziffern   # v5.21: statt str.isdigit() ("²")
 
 log = logging.getLogger("TikTokBot")
 M_ARENA_MAX = -8                 # glibc malloc.h
@@ -68,7 +69,7 @@ def _libc():
 def arenen_wunsch() -> int:
     """SPEICHER_ARENEN: 0 = glibc-Vorgabe lassen; Vorgabe 2. Als Funktion gelesen."""
     roh = os.getenv("SPEICHER_ARENEN", "2").strip()
-    return max(0, min(64, int(roh))) if roh.isdigit() else 2
+    return max(0, min(64, int(roh))) if _ziffern(roh) else 2
 
 
 def deckeln(n=None) -> bool:

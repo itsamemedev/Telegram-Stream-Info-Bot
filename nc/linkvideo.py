@@ -33,6 +33,7 @@ from urllib.parse import urlsplit
 
 from nc import kindprozess as _kind
 from nc import sicherpfad as _nc_sicherpfad
+from nc.envnum import ziffern as _ziffern   # v5.21: statt str.isdigit() ("²")
 
 _log = logging.getLogger("TikTokBot")
 
@@ -69,7 +70,7 @@ def an() -> bool:
 
 def _zahl(name, vorgabe):
     roh = (os.getenv(name, "") or "").strip()
-    return float(roh) if roh.replace(".", "", 1).isdigit() else float(vorgabe)
+    return float(roh) if _ziffern(roh.replace(".", "", 1)) else float(vorgabe)
 
 
 def max_dauer_s() -> int:

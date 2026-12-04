@@ -29,6 +29,7 @@ import re
 import threading
 import time
 from typing import Optional
+from nc.envnum import ziffern as _ziffern   # v5.21: statt str.isdigit() ("²")
 
 # Ein Tupel (stand_monotonic, daten), als Ganzes ersetzt: das Lesen aus
 # einem Flask-Thread sieht immer ein zusammengehoeriges Paar.
@@ -60,7 +61,7 @@ def prozess() -> dict:
     if os.path.isfile("/proc/self/statm"):
         with open("/proc/self/statm") as f:
             teile = f.read().split()
-        if len(teile) >= 2 and teile[1].isdigit():
+        if len(teile) >= 2 and _ziffern(teile[1]):
             rss_mb = round(int(teile[1]) * _SEITE / 1048576.0, 1)
     return {"rss_mb": rss_mb, "threads": threading.active_count()}
 

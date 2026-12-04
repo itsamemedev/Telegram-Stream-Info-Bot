@@ -33,6 +33,7 @@ import logging
 import os
 import sys
 import time
+from nc.envnum import ziffern as _ziffern   # v5.21: statt str.isdigit() ("²")
 
 log = logging.getLogger("TikTokBot")
 _SKRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ytdlparbeiter.py")
@@ -59,12 +60,12 @@ _STARTSPERRE = {"bis": 0.0, "schluessel": None}
 def anzahl() -> int:
     """YTDLP_ARBEITER: so viele Arbeiter hoechstens (0 = aus). Als Funktion gelesen."""
     roh = os.getenv("YTDLP_ARBEITER", "2").strip()
-    return max(0, min(8, int(roh))) if roh.isdigit() else 2
+    return max(0, min(8, int(roh))) if _ziffern(roh) else 2
 
 
 def laeufe_max() -> int:
     roh = os.getenv("YTDLP_ARBEITER_LAEUFE", "200").strip()
-    return max(1, int(roh)) if roh.isdigit() else 200
+    return max(1, int(roh)) if _ziffern(roh) else 200
 
 
 _GEMELDET = set()

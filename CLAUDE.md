@@ -26,7 +26,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **29.268 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **29.276 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -1580,6 +1580,62 @@ Mutationsprobe, die den Riegel abschaltete, kein Vertrag. Seither weicht das
 cwd ins Temp-Verzeichnis aus (`_AUSWEICH`), und der Rauchtest führt die
 Datenbank absolut. **Ein Prüflauf auf dem Server darf nie neben die echte
 Datenbank fallen können.**
+
+**Gelöscht wird nur, was die Vorschau gezeigt hat — an jeder Stelle.** W8
+hat das an der Regel-Retention festgemacht (`erwartet`). Daneben standen drei
+Löschknöpfe derselben Bauart — Wartungs-Retention, Speicher-Aufräumen,
+verwaiste Dateien —, und alle drei rechneten beim Klick neu und nahmen, was
+sie *jetzt* trafen. Seit v5.21 schickt das Deck die Liste zurück, die die
+Vorschau gezeigt hat (`bestaetigt` als ids bzw. Dateinamen, `namen` bei den
+Waisen); der Server löscht die Schnittmenge mit seinen eigenen Kandidaten und
+meldet den Rest als `nicht_bestaetigt`. Ohne Liste 400, eine leere Liste
+löscht nichts. Namen aus der Anfrage sind nur ein Filter per
+Zeichenkettenvergleich, einen Pfad baut daraus niemand (W98). Die
+Dauerschleifen rufen ohne Liste: sie folgen ihrer Einstellung, nicht einer
+Vorschau. **Ist eine Klasse an einer Stelle behoben, steht sie meistens
+daneben** (W199) — hier dreimal.
+
+**Zwei Löschschleifen für dieselbe Tabelle laufen auseinander.** Die
+Wartungs-Retention (`nc/retention.py`) und die Regel-Retention
+(`_retention_loeschen`) löschten beide Aufnahmen, jede mit eigener Schleife.
+Die Regel-Retention hatte alles, was AUF-6, W91 und W149 gelehrt haben:
+Pfad-Riegel über `sicherpfad.unter()`, Datei vor Zeile, Commit je Datei,
+Abbruch beim ersten Datenbankfehler. Die Wartungs-Retention hatte nichts
+davon — `startswith(rec_root)` (ein Symlink nach draußen kam durch), ein
+Commit am Ende (ein Fehler in der Mitte verwarf jede Zeile, während die
+Dateien schon weg waren) und ein stiller `except`, der eine unlesbare
+Datenbank als „0 Treffer“ meldete. Seither gibt es **eine** Schleife,
+`nc.retention.loeschen()`, beide rufen sie, und eine unlesbare Datenbank ist
+503. Es ist „zwei Listen für denselben Zweck“ (W100), eine Ebene tiefer.
+
+**`<int:…>` hat keine Obergrenze, SQLite schon.** Werkzeugs Konverter nimmt
+jede Ziffernfolge; `/download/100000000000000000000` passte auf die Regel und
+starb an `WHERE id=?` mit `OverflowError: Python int too large to convert to
+SQLite INTEGER` — gemessen bei 33 der 51 Regeln mit `<int:…>`, je 500 mit
+ERROR-Zeile. Seit v5.21
+setzt `bot.py` einen eigenen `int` (`nc.koerper.int_konverter()`, höchstens
+2⁶³−1), und zwar **vor** der ersten Route: Werkzeug bindet den Konverter beim
+Anlegen der Regel, danach gesetzt wäre er wirkungslos — der Rauchtest prüft
+das über alle 51 Regeln mit `<int:…>`. Dieselbe Grenze gilt für Körperfelder
+(`nc.koerper.ganzzahl`, `ganzzahlliste`) und für `clamp_int` ohne eigene
+Grenzen. Am teuersten war der Co-Host: `per_15min: 2**64` stand danach in
+`app_config`, und jede Antwort der Route starb an orjson („Integer exceeds
+64-bit range“), bis jemand die Zeile von Hand löschte. **Wer eine Zahl
+speichert, prüft sie vor dem Schreiben, nicht beim nächsten Lesen.** Zum
+Testen: der Testklient schreibt `json=` per orjson und kann 2⁶⁴ gar nicht
+verschicken — roh senden (`data=json.dumps(...)`). Dieselbe Welle senkte
+`stillecheck` 1023 → 1020: die drei stillen Fänge im Co-Host, die „abc“
+übergingen.
+
+**`str.isdigit()` ist gesperrt.** W8 hat festgehalten, dass `"²".isdigit()`
+wahr ist und `int("²")` wirft; v5.21 fand 38 Aufrufe in 29 Dateien, einen
+davon vor jeder Anmeldung: das PIN-Cookie `nc_auth=².x` machte aus jeder
+Anfrage eines nicht angemeldeten Clients ein 500. `nc.envnum.ziffern(s,
+hoechstens=19)` prüft ASCII-Ziffern, Länge und Wert — 19 Stellen, weil
+Discord-Snowflakes und TikTok-Raumkennungen so lang sind und trotzdem unter
+2⁶³ liegen. Eine Sperre im Syntaxbaum (`_test_v521_grenze`) hält fest, dass im
+Produktionscode kein `isdigit`/`isnumeric`/`isdecimal` mehr steht: **beim
+dritten Mal gehört die Klasse gesperrt** (W99).
 
 **Einmal-`await` ohne Supervisor.** Jeder Long-Running-Client braucht Reconnect
 mit Backoff **und** ein Abbruchkriterium für deterministische Fehler.

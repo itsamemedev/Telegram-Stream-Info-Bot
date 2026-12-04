@@ -17,6 +17,7 @@ import threading
 import time as _time
 
 from nc.sqlutil import _translate_sql
+from nc.envnum import ziffern as _ziffern   # v5.21: statt str.isdigit() ("²")
 
 log = logging.getLogger("TikTokBot")
 
@@ -398,7 +399,7 @@ def vorrat_groesse() -> int:
     """DB_VORRAT: so viele freie Verbindungen werden aufgehoben (0 = aus).
     Als Funktion gelesen, nicht als Konstante (CLAUDE.md, .env-Reihenfolge)."""
     roh = os.getenv("DB_VORRAT", "4").strip()
-    return max(0, min(16, int(roh))) if roh.isdigit() else 4
+    return max(0, min(16, int(roh))) if _ziffern(roh) else 4
 
 
 def _kennung(pfad):
@@ -743,7 +744,7 @@ def _ping_nach_s() -> float:
     """MARIADB_PRUEFEN_NACH_S: ab so viel Leerlauf wird vor dem Ausleihen gepingt
     (Vorgabe 30; 0 = jedes Mal, wie vor W192). Als Funktion gelesen."""
     roh = os.getenv("MARIADB_PRUEFEN_NACH_S", "30").strip()
-    return float(roh) if roh.replace(".", "", 1).isdigit() else 30.0
+    return float(roh) if _ziffern(roh.replace(".", "", 1)) else 30.0
 
 
 def _verbindung_verloren(e) -> bool:

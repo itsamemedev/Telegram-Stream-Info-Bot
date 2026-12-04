@@ -12,9 +12,47 @@ Stellen lösten — jetzt zentral, rein und bitgenau geprüft:
 
 env_int/env_int_range lesen os.getenv direkt (verbatim übernommen); clamp_int ist
 reine Eingabe→Ausgabe-Logik ohne jede Kopplung.
+
+v5.21 „Grenze“ dazu:
+
+* ziffern(s)                             — ist dieser Text eine ganze Zahl, die int()
+                                           liest und SQLite speichert? Ersatz für
+                                           str.isdigit(), das "²" für eine Ziffer hält.
+* SQL_GANZ_MIN / SQL_GANZ_MAX            — was eine Ganzzahl in SQLite (und BIGINT in
+                                           MariaDB) sein darf: 64 Bit mit Vorzeichen.
 """
 
 import os
+
+# SQLite speichert INTEGER mit Vorzeichen in 64 Bit, MariaDB BIGINT ebenso. Eine
+# groessere Python-Zahl als Parameter ist kein Treffer-oder-nicht, sondern
+# `OverflowError: Python int too large to convert to SQLite INTEGER` — gemessen
+# in v5.21 an 33 Routen, je ein 500 mit ERROR-Zeile. orjson schreibt sie in einer
+# Antwort ebenso wenig („Integer exceeds 64-bit range“).
+SQL_GANZ_MIN = -(2 ** 63)
+SQL_GANZ_MAX = 2 ** 63 - 1
+
+
+def ziffern(s, hoechstens: int = 19) -> bool:
+    """True, wenn `s` ein Text aus ASCII-Ziffern ist, den int() liest und
+    SQLite speichert: 1 bis `hoechstens` Stellen, Wert hoechstens 2**63 - 1.
+
+    Nicht str.isdigit(): "²".isdigit() und "٣".isdigit() sind wahr, int("²")
+    wirft ValueError — vor einem int() ist isdigit() deshalb keine Pruefung,
+    sondern ein Absturz mit Ansage. In v5.21 genau so gefunden: das
+    Anmelde-Cookie des Decks (`nc_auth=².x`) machte aus JEDER Anfrage eines
+    nicht angemeldeten Clients ein 500 mit ERROR-Zeile.
+
+    19 Stellen ist die Vorgabe, weil Discord-Snowflakes und TikTok-Raumkennungen
+    so lang sind und trotzdem unter 2**63 liegen; der Wertvergleich kostet nur
+    bei genau 19 Stellen ein int(). Ohne Laengengrenze waere "9" * 5000 eine
+    Ziffernfolge, und int() wirft seit Python 3.11 auch dort ValueError (Grenze
+    4300 Stellen). Kein Minus: wer negative Zahlen will, prueft das Zeichen
+    selbst und reicht den Rest herein."""
+    if not (isinstance(s, str) and 0 < len(s) <= min(hoechstens, 19)
+            and all("0" <= z <= "9" for z in s)):
+        return False
+    return len(s) < 19 or int(s) <= SQL_GANZ_MAX
 
 
 def env_int(name: str, default: int) -> int:
@@ -60,12 +98,17 @@ def clamp_int(raw, default: int, lo=None, hi=None) -> int:
     else:
         try:
             v = int(raw)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):     # int(inf) -> OverflowError
             v = default
     if lo is not None:
         v = max(lo, v)
     if hi is not None:
         v = min(hi, v)
+    # v5.21: was SQLite nicht halten kann, ist keine gueltige Zahl — wie 'abc'.
+    # Mit Grenzen [lo, hi] kommt das nie vor; ohne lief 2**64 als id bis in
+    # `DELETE … WHERE id=?` und starb dort mit 500 (/api/scheduler/delete).
+    if isinstance(v, int) and not SQL_GANZ_MIN <= v <= SQL_GANZ_MAX:
+        return default
     return v
 
 

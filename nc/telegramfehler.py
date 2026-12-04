@@ -67,6 +67,7 @@ import time
 from typing import Tuple
 
 from nc import meldetakt as _meldetakt
+from nc.envnum import ziffern as _ziffern   # v5.21: statt str.isdigit() ("²")
 
 # So lange gilt ein Konflikt als Neustart-Ueberlappung. Gemessen am Fall vom
 # 18.09.: 07:23:42 erster Konflikt, 07:24:39 wieder HTTP 200 — 57 s. 90 s
@@ -359,7 +360,7 @@ def ist_telegram_chat(chat_id) -> bool:
         if s.startswith("@"):
             return len(s) > 1
         ziffern = s[1:] if s.startswith("-") else s
-        if not (ziffern.isascii() and ziffern.isdigit()):
+        if not _ziffern(ziffern):
             return False
         chat_id = int(s)
     if not isinstance(chat_id, int):

@@ -34,6 +34,8 @@ sind es nicht — der Kommentar in nc/ledger.py, sie seien deckungsgleich, ist
 falsch. Anzeigewert ≠ Auszahlung, siehe CLAUDE.md.
 """
 
+from nc.envnum import ziffern as _ziffern   # v5.21: statt str.isdigit() ("²")
+
 # Plattformen, deren Geld auf UNSERE Kanaele einzahlt.
 # v4.2-W164: "manual" statt "manuell". Gespeichert werden manuell erfasste
 # Spenden seit W102 als platform='manual' (nc/routes/money.py) — "manuell"
@@ -97,5 +99,5 @@ def tiktok_geschenk(ev) -> tuple:
     # Ziffern statt int()-Versuch: protobuf liefert int, eine kaputte Angabe
     # ist 0 Diamanten — ohne except, das hier nur einen Grund verschluckte.
     wert = (int(dia) * int(cnt)
-            if str(dia).isdigit() and str(cnt).isdigit() else 0)
+            if _ziffern(str(dia)) and _ziffern(str(cnt)) else 0)
     return (not laeuft, wert)

@@ -29,6 +29,7 @@ import time
 
 from nc import meldetakt as _takt
 from nc.discordrang import slug as _slug
+from nc.envnum import ziffern as _ziffern   # v5.21: statt str.isdigit() ("²")
 
 log = logging.getLogger("TikTokBot")
 
@@ -128,7 +129,7 @@ def umzugsmarke(quell_id) -> str:
 def umzugsmarke_lesen(text):
     """Quell-ID aus einer Kopie — oder 0, wenn der Text keine Marke traegt."""
     _, gefunden, rest = (text or "").rpartition(_MARKE)
-    return int(rest) if gefunden and rest.isdigit() else 0
+    return int(rest) if gefunden and _ziffern(rest) else 0
 
 
 def clip_kanal_des_bereichs(kategoriename) -> str:

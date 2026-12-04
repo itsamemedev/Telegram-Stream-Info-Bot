@@ -47,7 +47,7 @@ from nc import ffbuild as _nc_ffbuild
 from nc import meldetakt as _takt            # v4.2-W91: laut werden, ohne zu fluten
 from nc import aufnahmesitzung as _sitzung   # v4.2-W44: die Sitzungs-Rechnung, bot-frei
 from nc.dbwrap import db_conn
-from nc import sicherpfad as _nc_sicherpfad   # v4.2-W149: Loeschen nur im Aufnahmeordner
+from nc import retention as _nc_retention   # v5.21: EINE Loeschschleife fuer beide Retentionen
 from nc import stats as _nc_stats             # v5.10-W207: Tageszaehlung, geteilt mit dem Leitstand
 from nc import trackingdb as _nc_trackingdb   # v4.0-W117: Tags direkt statt ueber nc.ctx
 from nc import videoteil as _nc_videoteil     # AUF-2: Teil-Reste exakt + laufender Versand
@@ -1070,69 +1070,31 @@ def _retention_loeschen(matched):
     committet. -> (geloescht, freie_bytes, gescheitert, wortlaut).
 
     v5.20 aus `api_rec_retention_apply` herausgeloest: die Bestaetigung der
-    Anzahl hob die Route ueber die 100er-Stufe der Monolith-Sperre. Inhalt
-    unveraendert; die Gruende stehen an den Zeilen."""
-    deleted, freed = 0, 0
-    gescheitert, wortlaut = [], []
+    Anzahl hob die Route ueber die 100er-Stufe der Monolith-Sperre.
+
+    v5.21: die Schleife selbst steht in `nc.retention.loeschen` — dieselbe,
+    mit der die Dauer-Retention loescht. AUF-6 hatte nur diese Kopie
+    repariert; die andere loeschte weiter alle Dateien und dann EINE
+    Sammelzeile `DELETE … IN (…)`. Hier bleibt, was nur die Route braucht:
+    die Gruende als Text fuer das Deck (gesaeubert, str(OSError) traegt den
+    vollen Pfad) und der Wortlaut fuers Log."""
     with db_conn() as conn:
-        rec_root = os.path.realpath(_c().recordings_dir)
-        for m in matched:
-            fp = m.get("filepath")
-            if fp and os.path.exists(fp) and not (
-                    _nc_sicherpfad.unter(rec_root, fp)
-                    and os.path.realpath(fp) != rec_root):
-                # v4.2-W149: dieselbe Haertung wie nc/retention.py. Der Pfad
-                # kommt aus der Datenbank; ein `filepath`, der dort mit
-                # `../` oder als Systempfad steht, wurde hier bis jetzt
-                # geloescht — die Regel-Retention war damit das einzige
-                # Loeschwerkzeug ohne Riegel. Datei UND Zeile bleiben.
-                gescheitert.append({"id": m["id"], "name": os.path.basename(fp),
-                                    "grund": _t("liegt ausserhalb des Aufnahmeordners")})
-                wortlaut.append("%s (ausserhalb von %s)" % (fp, rec_root))
-                continue
-            if fp and os.path.exists(fp):
-                try:
-                    groesse = os.path.getsize(fp)
-                    os.remove(fp)
-                except OSError as e:
-                    # Bis W91 fiel die DB-Zeile auch dann, wenn die Datei
-                    # liegen blieb: das Ergebnis war eine Aufnahme ohne
-                    # Eintrag, die kein Werkzeug mehr kennt, waehrend das
-                    # Deck den Platz als frei meldete. Wer die Datei nicht
-                    # loeschen kann, darf auch ihre Spur nicht loeschen —
-                    # sonst ist sie unauffindbar statt nur uebrig.
-                    # Gesaeubert nach aussen (str(OSError) traegt den
-                    # vollen Pfad), im Klartext ins Log.
-                    gescheitert.append({"id": m["id"],
-                                        "name": os.path.basename(fp),
-                                        "grund": _fehler_text(
-                                            e, "retention_apply")})
-                    wortlaut.append("%s (%s)" % (os.path.basename(fp), e))
-                    continue
-                freed += groesse
-            # AUF-6: je Datei committen. Bis hier stand EIN commit nach der
-            # Schleife — warf ein spaeteres DELETE oder der commit
-            # („database is locked", Alltag bei laufendem Recorder), rollte
-            # die Transaktion alle Zeilen zurueck, waehrend die Dateien
-            # laengst geloescht waren: Eintraege ohne Datei, das Deck
-            # zaehlte den Platz als belegt. Die W91-Regel gilt in beide
-            # Richtungen. Reihenfolge Datei, dann Zeile: faellt die Zeile,
-            # bleibt genau EIN Eintrag ohne Datei, und ein zweiter Lauf
-            # raeumt ihn weg (fehlende Datei -> nur DELETE). Andersherum
-            # bliebe eine Datei ohne Eintrag, die kein Lauf mehr findet.
-            try:
-                conn.execute("DELETE FROM recordings WHERE id=?", (m["id"],))
-                conn.commit()
-            except Exception as e:
-                gescheitert.append({"id": m["id"], "name": os.path.basename(fp or ""),
-                                    "grund": _fehler_text(e, "retention_apply")})
-                log.error("retention_apply: Datenbank nach %d Aufnahmen nicht mehr "
-                          "schreibbar (%s) — abgebrochen. %s ist von der Platte, "
-                          "die Zeile steht noch; erneut anwenden raeumt sie weg.",
-                          deleted, e, os.path.basename(fp or "") or "#%s" % m["id"])
-                break
-            deleted += 1
-    return deleted, freed, gescheitert, wortlaut
+        erg = _nc_retention.loeschen(conn, matched, _c().recordings_dir)
+    gescheitert, wortlaut = [], []
+    for f in erg["fehler"]:
+        if f["art"] == _nc_retention.AUSSERHALB:
+            grund = _t("liegt ausserhalb des Aufnahmeordners")
+            wortlaut.append("%s (ausserhalb des Aufnahmeordners)" % f["name"])
+        else:
+            grund = _fehler_text(f["e"], "retention_apply")
+            wortlaut.append("%s (%s)" % (f["name"], f["e"]))
+        gescheitert.append({"id": f["id"], "name": f["name"], "grund": grund})
+        if f["art"] == _nc_retention.DATENBANK:
+            log.error("retention_apply: Datenbank nach %d Aufnahmen nicht mehr "
+                      "schreibbar (%s) — abgebrochen. %s ist von der Platte, "
+                      "die Zeile steht noch; erneut anwenden raeumt sie weg.",
+                      erg["geloescht"], f["e"], f["name"] or "#%s" % f["id"])
+    return erg["geloescht"], erg["frei"], gescheitert, wortlaut
 
 
 @bp.route("/api/rec/retention/apply", methods=["POST"])
@@ -1239,10 +1201,23 @@ def api_rec_orphans():
 
 @bp.route("/api/rec/orphans/clean", methods=["POST"])
 def api_rec_orphans_clean():
-    """Löscht verwaiste Dateien. confirm=true erforderlich."""
+    """Löscht verwaiste Dateien. confirm=true und `namen` (die Liste, die
+    /api/rec/orphans gezeigt hat) erforderlich.
+
+    v5.21: geloescht wird nur, was in `namen` steht. Bis dahin suchte der
+    Knopf neu und nahm alles, was er JETZT fand — der Betreiber hatte drei
+    Reste gesehen und bestaetigt. Die Namen wirken als Filter per
+    Zeichenketten-Vergleich gegen die Liste, die der Server selbst gebaut hat;
+    aus der Anfrage entsteht kein Pfad (dieselbe Regel wie `uebernehmen` im
+    Archiv, W98 — CodeQL)."""
     data = request.get_json(silent=True) or {}
     if not data.get("confirm"):
         return jsonify(ok=False, error=_t("confirm=true erforderlich")), 400
+    if data.get("namen") is None:
+        return jsonify(ok=False, error=_t(
+            "Erst die Liste: gelöscht wird nur, was sie gezeigt hat — "
+            "die Bestätigung (namen) fehlt.")), 400
+    namen = set(_nc_koerper.textliste(data, "namen"))
     try:
         o = _find_orphans()
     except BestandUnbekannt as e:
@@ -1252,6 +1227,8 @@ def api_rec_orphans_clean():
                        error=_t("Die Datenbank war nicht zu lesen — es wurde "
                                 "nichts geloescht. Bitte spaeter erneut "
                                 "versuchen.")), 503
+    offen = sum(1 for x in o if x["name"] not in namen)
+    o = [x for x in o if x["name"] in namen]
     try:
         freed, deleted = 0, 0
         gescheitert, wortlaut = [], []
@@ -1281,7 +1258,8 @@ def api_rec_orphans_clean():
                         ", ".join(wortlaut[:5]))
         return jsonify(ok=True, deleted=deleted,
                        freed_mb=round(freed / 1048576.0, 1),
-                       failed=len(gescheitert), failed_details=gescheitert[:20])
+                       failed=len(gescheitert), failed_details=gescheitert[:20],
+                       nicht_bestaetigt=offen)
     except Exception as e:
         return jsonify(ok=False, error=_fehler_text(e, "api_rec_orphans_clean")), 500
 

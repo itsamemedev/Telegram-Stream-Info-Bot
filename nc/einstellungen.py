@@ -130,8 +130,10 @@ SCHUTZ_TEXT = {
 
 
 def gueltiger_name(name):
-    return bool(name) and len(name) <= 128 and name[0].isalpha() and \
-        all(c.isupper() or c.isdigit() or c == "_" for c in name)
+    # v5.21: nur ASCII. isupper()/isdigit() nahmen „Ä" und „²" als Teil eines
+    # Variablennamens — ein Name, den keine Shell und kein `.env`-Leser kennt.
+    return bool(name) and len(name) <= 128 and "A" <= name[0] <= "Z" and \
+        all("A" <= c <= "Z" or "0" <= c <= "9" or c == "_" for c in name)
 
 
 def schutzgrund(name):

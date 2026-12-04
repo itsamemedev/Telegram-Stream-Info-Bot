@@ -868,6 +868,68 @@ def main():
     ok("W8: Eingang \u2014 %d schreibende Routen weisen Liste/Text/Zahl/true/NaN als "
        "Koerper mit 400 ab, ein falsches Feld ist 400 mit Feldname" % _routen)
 
+    # v5.21-W9: Zahlen, die SQLite nicht halten kann, und Ziffern, die keine
+    # sind. Werkzeugs `<int:…>` nahm jede Ziffernfolge — 2**63 passte auf die
+    # Regel, und die Route starb an `WHERE id=?` mit OverflowError (33 Routen,
+    # je 500 mit ERROR-Zeile). Der Konverter haengt in bot.py VOR der ersten
+    # Route; wer ihn dahinter schiebt, sieht das hier, nicht im Betrieb.
+    # Wieder mit Attrappen statt der echten Routen (s. W8).
+    _gross, _passt = str(2 ** 63), str(2 ** 63 - 1)
+    _erreicht.clear()
+    _durch, _int_regeln = [], 0
+    try:
+        for _name in list(m.dashboard_app.view_functions):
+            m.dashboard_app.view_functions[_name] = _attrappe(_name)
+        for _r in rules:
+            _ints = [_a for _a in _r.arguments
+                     if isinstance(_r._converters.get(_a), IntegerConverter)]
+            if not _ints:
+                continue
+            _int_regeln += 1
+            _meth = sorted(set(_r.methods) - {"HEAD", "OPTIONS"})[0]
+            # 405 ist ebenso richtig: dann passt eine Nachbarregel ohne <int>
+            # (z. B. GET /api/ai/conversations/<x>) — die Route selbst nicht.
+            for _wert, _soll in ((_gross, (404, 405)), (_passt, (200,))):
+                _werte = {}
+                for _a in _r.arguments:
+                    _k = _r._converters.get(_a)
+                    _werte[_a] = int(_wert) if _a in _ints else (
+                        1.0 if isinstance(_k, FloatConverter) else "x")
+                _pfad = _bau.build(_r.endpoint, _werte, method=_meth)
+                _a = client.open(_pfad, method=_meth)
+                if _a.status_code not in _soll:
+                    _durch.append("%s %s -> %s (soll %s)" % (_meth, _pfad, _a.status_code, _soll))
+    finally:
+        m.dashboard_app.view_functions.clear()
+        m.dashboard_app.view_functions.update(_echte_views)
+    assert _int_regeln > 25, "nur %d Regeln mit <int:…> gesehen" % _int_regeln
+    assert not _durch, ("<int:…> ohne Obergrenze — 2**63 erreicht die Route (oder 2**63-1 "
+                        "nicht mehr):\n  " + "\n  ".join(_durch[:15]))
+    assert len(_erreicht) == _int_regeln, "Gegenprobe: %d von %d Routen erreicht" % (
+        len(_erreicht), _int_regeln)
+
+    # Das Anmelde-Cookie kommt von aussen, vor jeder Anmeldung: `².x` und
+    # 5000 Ziffern starben an int() — JEDE Anfrage eines solchen Clients war
+    # ein 500 mit ERROR-Zeile. Jetzt schlicht "nicht angemeldet".
+    _echt_pin = m.DASHBOARD_PIN
+    try:
+        m.DASHBOARD_PIN = "4711"
+        for _keks in ("\u00b2.x", "\u0663.x", "9" * 5000 + ".x", "9" * 19 + ".x", "-5.x", ".x"):
+            _kl = m.dashboard_app.test_client()
+            import warnings as _w
+            with _w.catch_warnings():
+                # 5000 Ziffern sind fuer einen Browser zu lang — fuer ein
+                # Skript nicht, und um das geht es hier.
+                _w.simplefilter("ignore")
+                _kl.set_cookie("nc_auth", _keks)
+            for _pfad in ("/api/version", "/api/trackings"):
+                _a = _kl.get(_pfad, environ_base={"REMOTE_ADDR": "10.0.0.5"})
+                assert _a.status_code == 401, (_keks[:12], _pfad, _a.status_code)
+    finally:
+        m.DASHBOARD_PIN = _echt_pin
+    ok("W9: Grenze \u2014 %d Regeln mit <int:\u2026> weisen 2**63 mit 404 ab und lassen "
+       "2**63-1 durch; ein kaputtes PIN-Cookie ist 401, nicht 500" % _int_regeln)
+
     print("test_smoke OK \u2014 %d Vertraege gruen" % PASS)
 
 

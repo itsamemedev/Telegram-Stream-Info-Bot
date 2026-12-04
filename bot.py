@@ -797,8 +797,8 @@ DASHBOARD_TOKEN    = os.getenv("DASHBOARD_TOKEN", "").strip()    # C9
 DASHBOARD_PIN      = os.getenv("DASHBOARD_PIN", "").strip()
 DASHBOARD_RATE_LIMIT_PER_MIN = _env_int("DASHBOARD_RATE_LIMIT_PER_MIN", 600)          # v37: großzügig (Dashboard pollt viel)
 DASHBOARD_RATE_LIMIT_WRITE_PER_MIN = _env_int("DASHBOARD_RATE_LIMIT_WRITE_PER_MIN", 30)  # v37: strenger für teure POST-Routen
-ALLOWED_USER_IDS   = {int(x) for x in os.getenv("ALLOWED_USER_IDS", "").split(",") if x.strip().isdigit()}
-ALLOWED_CHAT_IDS   = {int(x) for x in os.getenv("ALLOWED_CHAT_IDS", "").split(",") if x.strip().lstrip("-").isdigit()}
+ALLOWED_USER_IDS   = {int(x) for x in os.getenv("ALLOWED_USER_IDS", "").split(",") if _nc_envnum.ziffern(x.strip())}
+ALLOWED_CHAT_IDS   = {int(x) for x in os.getenv("ALLOWED_CHAT_IDS", "").split(",") if _nc_envnum.ziffern(x.strip().lstrip("-"))}
 CHUNK_SIZE_MB      = _env_int("CHUNK_SIZE_MB", 50)
 MAX_RECORD_SECS    = _env_int("MAX_RECORD_SECS", 10800)   # 3h cap by default
 
@@ -7570,7 +7570,7 @@ async def topusers(update: Update, context: ContextTypes.DEFAULT_TYPE):
     sort_key = "rec_count"
     for a in (context.args or []):
         a = a.strip().lower()
-        if a.isdigit():
+        if _nc_envnum.ziffern(a):        # v5.21: "²".isdigit() ist wahr
             n = max(1, min(50, int(a)))
         elif a in sort_alias:
             sort_key = sort_alias[a]
@@ -10865,6 +10865,10 @@ async def handle_recording_finished(proc, tid, chat_id, username, output_file,
 # Flask Dashboard
 # -----------------------------
 dashboard_app = Flask(__name__)
+# v5.21: <int:…> mit der Obergrenze von SQLite — 2**63 und mehr ist 404 statt
+# OverflowError (33 Routen, je 500 + ERROR-Zeile). MUSS vor der ersten Route
+# stehen, auch vor den Blueprints: der Konverter wird beim Anlegen gebunden.
+dashboard_app.url_map.converters["int"] = _nc_koerper.int_konverter()
 
 
 # ---- V37-PERF: orjson als JSON-Serializer (optional) ------------------------
@@ -11170,7 +11174,10 @@ def _pin_ok():
     if "." not in given:
         return False
     t_roh = given.split(".", 1)[0]
-    if not t_roh.isdigit():
+    # v5.21: nicht isdigit() — `nc_auth=².x` machte aus JEDER Anfrage eines
+    # nicht angemeldeten Clients ein 500 mit ERROR-Zeile (int("²") wirft), und
+    # 5000 Ziffern ebenso. Das Cookie kommt von aussen, vor jeder Anmeldung.
+    if not _nc_envnum.ziffern(t_roh):
         return False
     alter = _time_mod.time() - int(t_roh)
     if alter < -300 or (DASHBOARD_PIN_MAX_AGE_S > 0 and alter > DASHBOARD_PIN_MAX_AGE_S):
@@ -26194,7 +26201,8 @@ async def einnahmen_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"{_nc_donations.fmt_eur(res['net_eur'])}",
                 parse_mode=ParseMode.HTML); return
 
-        year = int(args[0]) if args and args[0].isdigit() else datetime.now(timezone.utc).year
+        year = (int(args[0]) if args and _nc_envnum.ziffern(args[0], 4)   # v5.21: nicht isdigit()
+                else datetime.now(timezone.utc).year)
         with db_conn() as conn:
             s = _nc_ledger.summary(conn, year)
             cc = _nc_ledger.crosscheck(conn, year, _nc_revenue.sql_in())

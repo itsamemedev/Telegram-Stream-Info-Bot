@@ -1963,20 +1963,48 @@ def _test_w24_wartung_blueprint():
     # loescht Dateien. Geloescht wird ausschliesslich, was nachweislich im
     # Aufnahme-Verzeichnis liegt. Faellt diese Pruefung, wird aus einer
     # Aufraeumfunktion ein Loeschwerkzeug fuer das ganze Dateisystem.
-    quelle = open("nc/retention.py", encoding="utf-8").read()
-    assert "os.path.abspath(fp).startswith(rec_root + os.sep)" in quelle, \
-        "Pfad-Haertung in nc/retention.py fehlt"
+    # ANKER GEWANDERT (v5.21, nicht der Vertrag): die Pruefung stand als
+    # `abspath(fp).startswith(rec_root + os.sep)` im Text; seit v5.21 laufen
+    # beide Retentionen durch nc.retention.drinnen() mit sicherpfad.unter()
+    # (Symlinks aufgeloest). Geprueft wird jetzt das Verhalten, nicht der Text.
+    baum = _ast.parse(open("nc/retention.py", encoding="utf-8").read())
+    fn = {n.name: n for n in baum.body if isinstance(n, _ast.FunctionDef)}
+    def _ruft(f, name):
+        return any(isinstance(k, _ast.Call) and (
+            getattr(k.func, "attr", None) == name or getattr(k.func, "id", None) == name)
+            for k in _ast.walk(fn[f]))
+    assert _ruft("drinnen", "unter"), "Pfad-Haertung in nc/retention.py fehlt"
+    assert _ruft("treffer", "drinnen") and _ruft("loeschen", "drinnen"), \
+        "treffer/loeschen pruefen den Pfad nicht mehr"
     # Und sie greift auch wirklich: eine Datei AUSSERHALB bleibt liegen.
     with _tf.TemporaryDirectory() as tmp:
         drinnen = _os.path.join(tmp, "rec")
         _os.makedirs(drinnen)
         aussen = _os.path.join(tmp, "fremd.txt")
         open(aussen, "w").write("x")
-        assert _os.path.abspath(aussen).startswith(_os.path.abspath(drinnen) + _os.sep) is False
-        # scan() ohne Datenbank liefert eine wohlgeformte Null-Antwort statt
-        # einer Ausnahme — die Routen rechnen damit.
-        r = RET.scan(1, drinnen, delete=False)
-        assert r == {"count": 0, "freed_bytes": 0}, r
+        assert RET.drinnen(drinnen, aussen) is False
+        assert RET.drinnen(drinnen, _os.path.join(drinnen, "..", "fremd.txt")) is False
+        assert RET.drinnen(drinnen, drinnen) is False, "der Ordner selbst ist kein Treffer"
+        # Eine Zeile, deren filepath nach draussen zeigt: Datei UND Zeile bleiben.
+        class _Conn:
+            def execute(self, *a):
+                raise AssertionError("ausserhalb darf keine Zeile fallen")
+            def commit(self):
+                pass
+        erg = RET.loeschen(_Conn(), [{"id": 7, "filepath": aussen}], drinnen)
+        assert erg["geloescht"] == 0 and erg["fehler"][0]["art"] == RET.AUSSERHALB, erg
+        # scan() gegen eine leere Testdatenbank liefert eine wohlgeformte
+        # Null-Antwort. (Eine UNLESBARE Datenbank fliegt seit v5.21 — die
+        # Routen antworten dann 503; siehe _test_v521_vorschau_bindet.)
+        # Eigene Datenbank: die geteilte kann im Gesamtlauf schon umgestellt
+        # sein (s. _w521_eigene_db).
+        echt_db = RET.db_conn
+        RET.db_conn = _w521_eigene_db()
+        try:
+            r = RET.scan(1, drinnen, delete=False)
+        finally:
+            RET.db_conn = echt_db
+        assert r == {"count": 0, "freed_bytes": 0, "ids": []}, r
         assert _os.path.isfile(aussen), "Datei ausserhalb wurde angefasst"
 
     # (4) storage.cleanup loescht DATEIEN, nie Datenbankeintraege — der
@@ -16568,6 +16596,11 @@ def richte_testdatenbank_ein():
         # (ARC-9) zaehlen die Statistiken den Papierkorb nicht mehr mit und
         # fragen die Spalte; jede Produktionsdatenbank hat sie.
         cur.execute("ALTER TABLE recordings ADD COLUMN deleted_at TEXT")
+        # v5.21: ebenso `starred`. Die Retention fragt die Spalte seit W149;
+        # bis v5.21 fing sie den Fehler und meldete "0 Treffer" — in dieser
+        # Testdatenbank lief sie also nie wirklich. Seither fliegt ein
+        # Lesefehler (unbekannter Bestand ist keine leere Liste).
+        cur.execute("ALTER TABLE recordings ADD COLUMN starred INT DEFAULT 0")
         cur.execute("INSERT INTO recordings (username, filepath, created_at) "
                     "VALUES (?,?,?)",
                     ("helge_72", os.path.join(tmp, "x.mp4"),
@@ -16827,7 +16860,12 @@ def _test_v42_w91_aufraeumer_loescht_nicht_alles():
             "eine unentscheidbare Lage darf keine Trefferliste vortaeuschen"
 
         # ── (3) UND DER KNOPF LOESCHT NICHTS.
-        antwort = klient.post("/api/rec/orphans/clean", json={"confirm": True})
+        # ANKER GEWANDERT (v5.21, nicht der Vertrag): der Knopf verlangt die
+        # Namen, die der Scan gezeigt hat. Selbst wenn der Betreiber ALLES
+        # bestaetigt, bleibt es bei 503 — darum geht es hier.
+        antwort = klient.post("/api/rec/orphans/clean", json={
+            "confirm": True,
+            "namen": [_os.path.basename(p) for p in echte + [rest]]})
         assert antwort.status_code == 503, antwort.status_code
         daten = antwort.get_json()
         assert daten["deleted"] == 0 and daten["freed_mb"] == 0.0
@@ -16877,7 +16915,8 @@ def _test_v42_w91_aufraeumer_loescht_nicht_alles():
             OSError(13, "Permission denied"))
         try:
             antwort = klient.post("/api/rec/orphans/clean",
-                                  json={"confirm": True})
+                                  json={"confirm": True,   # v5.21: + namen
+                                        "namen": ["stream_a.mp4_part_000.mp4"]})
         finally:
             rt.os.remove = echt_remove
         daten = antwort.get_json()
@@ -28670,7 +28709,14 @@ def _test_v42_w149_tiefengrund():
     assert "_retention_loeschen(matched)" in r[r.index("def api_rec_retention_apply("):], \
         "Regel-Retention loescht nicht mehr ueber den geprueften Schritt"
     r = r[r.index("def _retention_loeschen("):]
-    assert "_nc_sicherpfad.unter(rec_root, fp)" in r[:3000], "Regel-Retention ohne Pfad-Riegel"
+    # ANKER GEWANDERT (v5.21, nicht der Vertrag): beide Retentionen loeschen
+    # ueber EINE Schleife, nc.retention.loeschen(), und deren Pfad-Riegel ist
+    # nc.retention.drinnen() mit sicherpfad.unter().
+    assert "_nc_retention.loeschen(" in r[:3000], "Regel-Retention loescht an der Schleife vorbei"
+    import inspect as _insp
+    from nc import retention as _RET
+    assert "_sicherpfad.unter(" in _insp.getsource(_RET.drinnen), "Regel-Retention ohne Pfad-Riegel"
+    assert "drinnen(" in _insp.getsource(_RET.loeschen), "die Loeschschleife prueft den Pfad nicht"
     ok("W149: Archiv- und Regel-Loeschung nur im eigenen Ordner, Spur bleibt bei Fehlschlag")
 
     # (12) OAuth-Rueckruf: ohne ausgegebenen state kein Tausch, jeder state
@@ -52407,6 +52453,405 @@ def _test_v520_eingang():
        "bestaetigte Anzahl, Tagesgrenzen oben, Sperre ueber %d Routen" % geprueft)
 
 
+def _w521_eigene_db():
+    """Eigene SQLite-Datei mit `recordings`, als Ersatz fuer `db_conn`.
+
+    v5.21: Die Retention liest seit dieser Welle streng — ein Lesefehler fliegt,
+    statt als „0 Treffer“ durchzugehen. Im Gesamtlauf hatte ein frueherer
+    Vertrag die geteilte Testdatenbank umgestellt, `recordings` fehlte dort, und
+    die beiden Retention-Vertraege fielen nur im Gesamtlauf, einzeln nie. Wer
+    Zeilen einfuegt und loescht, nimmt deshalb diese Datei, nicht die geteilte."""
+    import contextlib as _cl
+    import sqlite3 as _sq
+    pfad = os.path.join(_ph.verzeichnis(), "w521.db")
+    k = _sq.connect(pfad)
+    k.execute("CREATE TABLE recordings (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+              "username TEXT, filepath TEXT, created_at TEXT, "
+              "starred INT DEFAULT 0, deleted_at TEXT, backed_up INT DEFAULT 0)")
+    k.commit()
+    k.close()
+
+    @_cl.contextmanager
+    def db():
+        c = _sq.connect(pfad)
+        c.row_factory = _sq.Row
+        try:
+            yield c
+            c.commit()
+        finally:
+            c.close()
+    return db
+
+
+def _w521_app(*bps):
+    """Flask-App aus Blueprints, mit dem 400-Handler fuer FeldFalsch, den bot.py
+    verdrahtet. Ohne ihn saehe ein Blueprint im Vertrag aus jedem FeldFalsch
+    ein 500 (siehe test_smoke.py, W8)."""
+    from flask import Flask, jsonify
+    from nc import koerper as K
+    app = Flask(__name__)
+    for bp in bps:
+        app.register_blueprint(bp)
+
+    def _feldfalsch(e):
+        daten, status = K.antwort(e, lambda satz, **kw: satz.format(**kw))
+        return jsonify(daten), status
+    app.register_error_handler(K.FeldFalsch, _feldfalsch)
+    return app
+
+
+def _test_v521_grenze():
+    """v5.21-W9 „Grenze“: Zahlen, die SQLite nicht halten kann, und Ziffern,
+    die keine sind.
+
+    Fehlerbilder (gemessen mit einem Durchlauf ueber alle Deck-Routen):
+    `<int:…>` nahm jede Ziffernfolge, /download/100000000000000000000 starb an
+    `WHERE id=?` mit OverflowError (33 Routen, je 500); ein Koerperfeld 2**64
+    lief durch clamp_int ohne Grenze bis in die Abfrage; der Co-Host speicherte
+    2**64 und starb danach bei JEDER Antwort an orjson („Integer exceeds
+    64-bit range“), bis jemand die Zeile von Hand loeschte; `"²".isdigit()`
+    ist wahr und `int("²")` wirft — vor dem Anmelde-Cookie des Decks hiess das
+    500 fuer jede Anfrage eines nicht angemeldeten Clients."""
+    import ast as _ast
+    import glob as _glob
+    from nc import envnum as E
+    from nc import koerper as K
+    from nc.routes import overlay as RO
+    from nc.routes import scheduler as RSch
+
+    # ── nc.envnum.ziffern: die eine Pruefung fuer den ganzen Bestand ─────
+    for ja in ("0", "7", "0042", "1" * 19, str(E.SQL_GANZ_MAX)):
+        assert E.ziffern(ja) is True, ja
+    for nein in ("", "²", "٣", "1²", "-1", "+1", " 1", "1 ", "1.0", "1e3",
+                 str(E.SQL_GANZ_MAX + 1), "9" * 19, "1" * 20, "9" * 5000, None, 12, b"1"):
+        assert E.ziffern(nein) is False, repr(nein)[:30]
+    assert E.ziffern("12345", 4) is False and E.ziffern("1234", 4) is True
+    assert E.ziffern("1" * 19, 40) is True and E.ziffern("1" * 20, 40) is False, \
+        "hoechstens darf die SQL-Grenze nicht aufheben"
+    # clamp_int: unlesbar oder ausserhalb von SQLite ist die Vorgabe, wie 'abc'.
+    assert E.clamp_int("12", 5) == 12 and E.clamp_int(None, 5) == 5
+    for roh in (2 ** 63, -(2 ** 63) - 1, 10 ** 40, float("inf"), "x", "²"):
+        assert E.clamp_int(roh, None) is None, roh
+    assert E.clamp_int(2 ** 64, 1, lo=0, hi=10) == 10, "mit Grenzen wird gekappt, nicht verworfen"
+    assert E.clamp_int(E.SQL_GANZ_MAX, None) == E.SQL_GANZ_MAX
+
+    # ── nc.koerper: Feld und Liste ───────────────────────────────────────
+    def _falsch(f, *a, **k):
+        try:
+            f(*a, **k)
+        except K.FeldFalsch as e:
+            return e
+        raise AssertionError("keine FeldFalsch: %r %r" % (a, k))
+    assert K.ganzzahl({"n": E.SQL_GANZ_MAX}, "n") == E.SQL_GANZ_MAX
+    assert K.ganzzahl({"n": E.SQL_GANZ_MIN}, "n") == E.SQL_GANZ_MIN
+    assert K.ganzzahl({"n": "-" + str(E.SQL_GANZ_MAX)}, "n") == -E.SQL_GANZ_MAX
+    e = _falsch(K.ganzzahl, {"n": 2 ** 64}, "n")
+    assert e.art == "bereich" and e.mehr == {"min": E.SQL_GANZ_MIN, "max": E.SQL_GANZ_MAX}, e.mehr
+    e = _falsch(K.ganzzahl, {"n": 2 ** 64}, "n", unten=0)
+    assert e.mehr == {"min": 0, "max": E.SQL_GANZ_MAX}, "die eigene Grenze geht vor"
+    assert _falsch(K.ganzzahl, {"n": "9" * 25}, "n").art in ("ganzzahl", "bereich")
+    assert _falsch(K.ganzzahl, {"n": "²"}, "n").art == "ganzzahl"
+    assert K.ganzzahlliste({}, "b") is None and K.ganzzahlliste({"b": None}, "b") is None, \
+        "fehlt heisst None — erst das unterscheidet ‚nichts bestaetigt‘ von ‚nicht geschickt‘"
+    assert K.ganzzahlliste({"b": []}, "b") == []
+    assert K.ganzzahlliste({"b": [1, "2", -3]}, "b") == [1, 2, -3]
+    for schlecht in ("1,2", 5, {"a": 1}, [True], [None], [""], [" "], [1.5], ["x"],
+                     [[1]], [2 ** 64], ["²"]):
+        assert _falsch(K.ganzzahlliste, {"b": schlecht}, "b").art == "ganzzahlliste", schlecht
+    daten, status = K.antwort(K.FeldFalsch("b", "ganzzahlliste"), lambda t, **kw: t.format(**kw))
+    assert status == 400 and "„b“" in daten["error"] and "{" not in daten["error"], daten
+
+    # ── der Pfad: <int:…> mit der Obergrenze von SQLite ──────────────────
+    from flask import Flask
+    app = Flask(__name__)
+    app.url_map.converters["int"] = K.int_konverter()
+
+    # Der Wert geht in eine Liste, nicht in die Antwort: ein Pfadwert, der in
+    # die Antwort fliesst (Text ODER JSON), ist fuer CodeQL reflektiertes XSS —
+    # auch im Test. Gemessen in PR #244, beide Formen wurden gemeldet.
+    gesehen = []
+
+    @app.route("/x/<int:i>")
+    def _x(i):
+        gesehen.append(i)
+        return ""
+
+    @app.route("/y/<int(max=99):i>")
+    def _y(i):
+        gesehen.append(i)
+        return ""
+    kl = app.test_client()
+    assert kl.get("/x/%d" % E.SQL_GANZ_MAX).status_code == 200
+    assert gesehen == [E.SQL_GANZ_MAX], gesehen
+    for pfad in ("/x/%d" % (E.SQL_GANZ_MAX + 1), "/x/" + "9" * 40, "/y/100", "/x/-1"):
+        assert kl.get(pfad).status_code == 404, pfad
+    assert gesehen == [E.SQL_GANZ_MAX], "eine abgelehnte Zahl erreichte die View: %r" % gesehen
+    assert kl.get("/y/99").status_code == 200 and gesehen[-1] == 99, \
+        "eigenes max wird durchgereicht"
+    b = open("bot.py", encoding="utf-8").read()
+    i_konv = b.index('dashboard_app.url_map.converters["int"] = _nc_koerper.int_konverter()')
+    i_route = b.index("@dashboard_app.route(")
+    assert i_konv < i_route, "Konverter nach der ersten Route — dort ist er wirkungslos"
+
+    # ── Koerper-Routen: Scheduler und Co-Host ────────────────────────────
+    kl = _w521_app(RSch.bp).test_client()
+    for pfad in ("/api/scheduler/delete", "/api/scheduler/toggle"):
+        for tid in (2 ** 64, -(2 ** 63) - 1, "²", "9" * 5000):
+            r = kl.post(pfad, data='{"id": %s}' % (tid if isinstance(tid, int) else '"%s"' % tid),
+                        content_type="application/json")
+            assert r.status_code == 400, (pfad, str(tid)[:20], r.status_code)
+    import nc.routes.cohost as RC
+    lage, roh, zurueck = _w199_speicher()
+    try:
+        import nc.cfgstore as C
+        C.set_("azrael.cohost", {"per_15min": 2, "min_gap_s": 45.0})
+        kl = _w521_app(RC.bp).test_client()
+        for k, feld in (({"per_15min": 2 ** 64}, "per_15min"), ({"per_15min": "abc"}, "per_15min"),
+                        ({"min_gap_s": 1e300}, "min_gap_s"), ({"min_gap_s": "x"}, "min_gap_s"),
+                        ({"kinds": {"quiet": {"cooldown_s": True}}}, "cooldown_s"),
+                        ({"per_15min": 3, "min_gap_s": [1]}, "min_gap_s")):
+            # Roh senden: der Testklient schreibt per orjson und kann 2**64
+            # gar nicht erst verschicken.
+            import json as _js
+            r = kl.post("/api/cohost/config", data=_js.dumps(k), content_type="application/json")
+            assert r.status_code == 400 and r.get_json()["feld"] == feld, (k, r.get_json())
+            assert roh("azrael.cohost") == {"per_15min": 2, "min_gap_s": 45.0}, \
+                "trotz 400 geschrieben: %r" % roh("azrael.cohost")
+        r = kl.post("/api/cohost/config", json={"per_15min": 1000, "min_gap_s": 3,
+                                                "kinds": {"quiet": {"cooldown_s": 5}}})
+        assert r.status_code == 200, r.get_json()
+        assert roh("azrael.cohost") == {"per_15min": 1000, "min_gap_s": 10.0,
+                                        "kinds": {"quiet": {"cooldown_s": 30.0}}}, \
+            "Untergrenzen wie bisher: %r" % roh("azrael.cohost")
+        assert kl.get("/api/cohost").status_code == 200
+    finally:
+        zurueck()
+
+    # ── der Overlay-rid kommt als Text ───────────────────────────────────
+    for rid in ("²", "٣", "9" * 5000, "", "abc"):
+        assert RO._quelle_fuer(rid) is None, rid[:10]
+
+    # ── Sperre: kein isdigit/isnumeric/isdecimal im Produktionscode ──────
+    dateien = ["bot.py", "discordbot.py", "telegramversand.py", "brain_bridge.py"]
+    dateien += [p for p in sorted(_glob.glob("nc/**/*.py", recursive=True))
+                if "/_vendor/" not in p]
+    dateien += [p for p in sorted(_glob.glob("brain/**/*.py", recursive=True))
+                if not os.path.basename(p).startswith("test_")]
+    funde = []
+    for d in dateien:
+        for n in _ast.walk(_ast.parse(open(d, encoding="utf-8").read())):
+            if (isinstance(n, _ast.Call) and isinstance(n.func, _ast.Attribute)
+                    and n.func.attr in ("isdigit", "isnumeric", "isdecimal")):
+                funde.append("%s:%d %s" % (d, n.lineno, _ast.unparse(n)[:60]))
+    assert len(dateien) > 250 and "bot.py" in dateien, len(dateien)
+    assert not funde, ('str.isdigit() haelt "²" fuer eine Ziffer, und int("²") wirft. '
+                       "nc.envnum.ziffern() nehmen:\n  " + "\n  ".join(funde))
+    ok("v5.21 W9: Grenze — ziffern() statt isdigit() in %d Dateien, <int:…> und "
+       "Koerperfelder mit der Grenze von SQLite, Co-Host schreibt nichts Unlesbares" % len(dateien))
+
+
+def _test_v521_vorschau_bindet():
+    """v5.21-W9: Geloescht wird nur, was die Vorschau gezeigt hat — in allen
+    drei Loesch-Ablaeufen des Decks, und ueber EINE Loeschschleife.
+
+    Fehlerbilder: Wartungs-Retention, Speicher-Aufraeumen und Waisen-Loeschen
+    rechneten beim Klick neu und nahmen, was sie JETZT trafen — der Betreiber
+    hatte eine andere Liste gesehen (W8 hat das fuer die Regel-Retention
+    behoben, hier stand es dreimal daneben). Die Wartungs-Retention hatte eine
+    eigene Loeschschleife: ein Commit am Ende (ein Fehler in der Mitte
+    verwarf jede Zeile, waehrend die Dateien schon weg waren) und ein stiller
+    `except`, der eine unlesbare Datenbank als „0 Treffer“ meldete."""
+    import json as _js
+    from nc import ctx as _ncctx
+    from nc import retention as RET
+    from nc import storage as ST
+    from nc.routes import recordings as rt
+    from nc.routes import wartung as wt
+
+    heim = _ph.verzeichnis()
+    # Eigene Datenbank fuer alles, was hier liest und schreibt — die geteilte
+    # kann im Gesamtlauf schon umgestellt sein (s. _w521_eigene_db).
+    db_conn = _w521_eigene_db()
+    echt = (RET.db_conn, ST.db_conn, wt.db_conn)
+    rec = os.path.join(heim, "rec")
+    os.makedirs(rec)
+
+    def _datei(name, n=3):
+        p = os.path.join(rec, name)
+        with open(p, "wb") as f:
+            f.write(b"x" * n)
+        return p
+
+    class _Conn:
+        def __init__(self, faellt_bei=None):
+            self.zeilen, self.commits, self.faellt_bei = [], 0, faellt_bei
+
+        def execute(self, sql, args):
+            assert sql.startswith("DELETE FROM recordings"), sql
+            if args[0] == self.faellt_bei:
+                raise RuntimeError("database is locked")
+            self.zeilen.append(args[0])
+
+        def commit(self):
+            self.commits += 1
+
+    # ── (1) die eine Loeschschleife: Datei, dann Zeile, je Datei committet ─
+    a, c = _datei("a.mp4", 5), _datei("c.mp4", 7)
+    b = os.path.join(rec, "b.mp4")
+    os.makedirs(b)                    # os.remove auf ein Verzeichnis: echtes OSError
+    k = _Conn()
+    erg = RET.loeschen(k, [{"id": 1, "filepath": a}, {"id": 2, "filepath": b},
+                           {"id": 3, "filepath": c},
+                           {"id": 4, "filepath": os.path.join(rec, "weg.mp4")}], rec)
+    assert erg["geloescht"] == 3 and erg["frei"] == 12, erg
+    assert [(f["id"], f["art"]) for f in erg["fehler"]] == [(2, RET.DATEI)], erg["fehler"]
+    assert k.zeilen == [1, 3, 4] and k.commits == 3, \
+        "nicht loeschbare Datei verlor ihre Zeile, oder nicht je Datei committet: %r" % k.zeilen
+    assert os.path.isdir(b) and not os.path.exists(a) and not os.path.exists(c)
+    # Die Datenbank faellt nach der zweiten Datei: Abbruch, der Rest bleibt GANZ.
+    d1, d2, d3 = _datei("d1.mp4", 2), _datei("d2.mp4", 4), _datei("d3.mp4", 8)
+    k = _Conn(faellt_bei=12)
+    erg = RET.loeschen(k, [{"id": 11, "filepath": d1}, {"id": 12, "filepath": d2},
+                           {"id": 13, "filepath": d3}], rec)
+    assert erg["geloescht"] == 1 and erg["fehler"][-1]["art"] == RET.DATENBANK, erg
+    assert erg["frei"] == 6, "d2 ist von der Platte — sein Platz ist frei: %r" % erg
+    assert os.path.isfile(d3) and k.zeilen == [11], "nach dem Abbruch weiter geloescht"
+    # Beide Retentionen laufen hindurch, keine hat eine eigene Schleife mehr.
+    import inspect as _insp
+    assert "_nc_retention.loeschen(" in _insp.getsource(rt._retention_loeschen)
+    assert "loeschen(" in _insp.getsource(RET.scan)
+    assert "os.remove" not in _insp.getsource(rt._retention_loeschen)
+
+    # ── (2) scan: Vorschau liefert ids, Loeschen nimmt nur die ────────────
+    alt = "2020-01-01T00:00:00+00:00"
+    p1, p2, p3, pst = (_datei(n) for n in ("r1.mp4", "r2.mp4", "r3.mp4", "rs.mp4"))
+    ids = []
+    RET.db_conn = ST.db_conn = wt.db_conn = db_conn
+    try:
+        with db_conn() as conn:
+            for p, stern in ((p1, 0), (p2, 0), (pst, 1)):
+                cur = conn.execute("INSERT INTO recordings (username, filepath, created_at, "
+                                   "starred) VALUES (?,?,?,?)", ("w9", p, alt, stern))
+                ids.append(cur.lastrowid)
+        v = RET.scan(1, rec, delete=False)
+        assert sorted(v["ids"]) == sorted(ids[:2]) and v["count"] == 2, \
+            "Vorschau: %r (die markierte bleibt aussen vor)" % v
+        # Seit der Vorschau rutscht eine dritte ueber die Grenze.
+        with db_conn() as conn:
+            ids.append(conn.execute("INSERT INTO recordings (username, filepath, created_at) "
+                                    "VALUES (?,?,?)", ("w9", p3, alt)).lastrowid)
+        r = RET.scan(1, rec, delete=True, bestaetigt=v["ids"])
+        assert r == {"count": 2, "freed_bytes": 6, "failed": 0, "nicht_bestaetigt": 1}, r
+        assert os.path.isfile(p3) and os.path.isfile(pst), "Ungesehenes geloescht"
+        assert not os.path.exists(p1) and not os.path.exists(p2)
+        with db_conn() as conn:
+            rest = {z[0] for z in conn.execute(
+                "SELECT id FROM recordings WHERE username='w9'").fetchall()}
+        assert rest == {ids[2], ids[3]}, rest
+        # Die Dauerschleife ruft ohne Bestaetigung — sie folgt RETENTION_DAYS.
+        r = RET.scan(1, rec, delete=True)
+        assert r["count"] == 1 and r["nicht_bestaetigt"] == 0 and os.path.isfile(pst)
+
+        # ── (3) die Routen ──────────────────────────────────────────────
+        alt_ctx = _ncctx._CTX
+        _ncctx.configure(recordings_dir=rec, log=type("L", (), {
+            "warning": print, "info": print, "error": print, "debug": print})(),
+            log_event=lambda *x, **y: None, arg_int=lambda *x, **y: 0,
+            ffmpeg_threads_bg=1, ffmpeg_nice_bg=10)
+        try:
+            kl = _w521_app(wt.bp, rt.bp).test_client()
+            for koerper, soll in (({"days": 1}, None), ({"days": 1, "bestaetigt": "1"}, "ganzzahlliste"),
+                                  ({"days": 1, "bestaetigt": [True]}, "ganzzahlliste")):
+                r = kl.post("/api/retention/run", json=koerper)
+                assert r.status_code == 400 and r.get_json().get("art") == soll, (koerper, r.get_json())
+            assert os.path.isfile(pst)
+            r = kl.post("/api/retention/run", json={"days": 1, "bestaetigt": []})
+            assert r.status_code == 200 and r.get_json()["count"] == 0, \
+                "eine leere Bestaetigung loescht nichts: %r" % r.get_json()
+
+            def _gesperrt():
+                raise RuntimeError("database is locked")
+            RET.db_conn = _gesperrt
+            r = kl.get("/api/retention/preview?days=1")
+            assert r.status_code == 503 and r.get_json()["unentscheidbar"] is True, r.get_json()
+            r = kl.post("/api/retention/run", json={"days": 1, "bestaetigt": [ids[3]]})
+            assert r.status_code == 503 and r.get_json()["count"] == 0, r.get_json()
+            assert "nichts" in r.get_json()["error"], r.get_json()
+            RET.db_conn = db_conn
+
+            # Speicher-Aufraeumen: ohne Bestaetigung kein Loeschlauf.
+            r = kl.post("/api/storage/cleanup", json={"days": 1, "dry_run": False})
+            assert r.status_code == 400 and "Vorschau" in r.get_json()["error"], r.get_json()
+            r = kl.post("/api/storage/cleanup", json={"days": 1, "dry_run": False,
+                                                      "bestaetigt": "a.mp4"})
+            assert r.status_code == 400 and r.get_json()["art"] == "textliste", r.get_json()
+            assert os.path.isfile(pst)
+
+            # Waisen: ohne Namen 400, mit Namen nur die.
+            w1, w2 = _datei("w1.mp4_part_000.mp4"), _datei("w2.mp4_part_000.mp4")
+            echt_find = rt._find_orphans
+            rt._find_orphans = lambda: [{"name": os.path.basename(p), "path": p, "mb": 0.0}
+                                        for p in (w1, w2)]
+            try:
+                r = kl.post("/api/rec/orphans/clean", json={"confirm": True})
+                assert r.status_code == 400 and "namen" in r.get_json()["error"], r.get_json()
+                r = kl.post("/api/rec/orphans/clean", data=_js.dumps(
+                    {"confirm": True, "namen": ["w1.mp4_part_000.mp4", "../../etc/passwd"]}),
+                    content_type="application/json")
+                d = r.get_json()
+                assert d["deleted"] == 1 and d["nicht_bestaetigt"] == 1, d
+                assert not os.path.exists(w1) and os.path.isfile(w2)
+            finally:
+                rt._find_orphans = echt_find
+        finally:
+            _ncctx._CTX = alt_ctx
+
+        # ── (4) storage.cleanup: Probelauf nennt Namen, Loeschlauf nur die ─
+        # (liest die markierten Aufnahmen — also noch gegen die eigene Datenbank)
+        lager = os.path.join(heim, "lager")
+        os.makedirs(lager)
+        import time as _t
+        vorgestern = _t.time() - 3 * 86400
+        for n in ("s1.mp4", "s2.mp4"):
+            with open(os.path.join(lager, n), "wb") as f:
+                f.write(b"y")
+            os.utime(os.path.join(lager, n), (vorgestern, vorgestern))
+        v = ST.cleanup(lager, days=1, dry_run=True)
+        assert sorted(v["namen"]) == ["s1.mp4", "s2.mp4"] and v["would_delete"] == 2, v
+        with open(os.path.join(lager, "s3.mp4"), "wb") as f:
+            f.write(b"z")
+        os.utime(os.path.join(lager, "s3.mp4"), (vorgestern, vorgestern))
+        r = ST.cleanup(lager, days=1, bestaetigt={"s1.mp4", "s2.mp4"})
+        assert r["deleted"] == 2 and r["nicht_bestaetigt"] == 1, r
+        assert sorted(os.listdir(lager)) == ["s3.mp4"], os.listdir(lager)
+    finally:
+        RET.db_conn, ST.db_conn, wt.db_conn = echt
+
+    # ── (5) das Deck schickt zurueck, was die Vorschau gezeigt hat ────────
+    html = open("templates/dashboard.html", encoding="utf-8").read()
+
+    def _rumpf(name):
+        i = html.index("async function %s(" % name)
+        return html[i:html.index("\n}\n", i)].replace(" ", "")
+    r = _rumpf("retRun")
+    assert "bestaetigt:ids" in r and "ids=_retVorschau.ids" in r, "retRun schickt die ids nicht"
+    assert r.index("_retVorschau.days!==days") < r.index("api('/api/retention/run'"), \
+        "ohne Vorschau (oder mit anderen Tagen) darf nichts loeschen"
+    r = _rumpf("retPreview")
+    assert r.index("_retVorschau=null") < r.index("apiGet("), \
+        "eine gescheiterte Vorschau liesse die alte Liste stehen"
+    r = _rumpf("ops6Cleanup")
+    assert "bestaetigt:namen" in r and "_ops6Vorschau={days,namen:" in r, r[:200]
+    assert r.index("_ops6Vorschau=null") < r.index("apiPost("), "alte Liste bliebe stehen"
+    r = _rumpf("rtOrphansClean")
+    assert "{confirm:true,namen}" in r, "rtOrphansClean schickt die Namen nicht"
+    r = _rumpf("rtOrphans")
+    assert r.index("_rtWaisen=null") < r.index("apiGet("), "alte Liste bliebe stehen"
+    ok("v5.21 W9: Loeschen nur nach Vorschau — Wartungs-Retention, Speicher-Aufraeumen und "
+       "Waisen nehmen nur die bestaetigte Liste, eine Loeschschleife (je Datei committet, "
+       "Abbruch bei DB-Fehler), unlesbare Datenbank ist 503 statt ‚0 Treffer‘")
+
+
 def _test_v520_aufraeumen_ausweich():
     """v5.20-W8: nach dem Aufraeumen der Suiten darf kein spaeter Thread ins
     Repo schreiben — auf dem Server ist das Repo das Installationsverzeichnis.
@@ -52977,6 +53422,8 @@ def main():
     _test_v519_figurknopf()
     _test_v520_eingang()
     _test_v520_aufraeumen_ausweich()
+    _test_v521_grenze()
+    _test_v521_vorschau_bindet()
     _test_v5114_tg1_telegram_start_wiederholt()
     _test_v5114_tg2_untrack_wie_stoppknopf()
     _test_v5114_dc5_schleifen_ueberleben_neustartfenster()

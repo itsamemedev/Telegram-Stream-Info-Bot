@@ -14,6 +14,8 @@ Der alte Code rechnete `min(env_default=10, guild)` → auf einem geboosteten
 Server wurde alles auf 10 MB heruntergerechnet, der Boost verpuffte.
 """
 
+from nc.envnum import ziffern as _ziffern   # v5.21: statt str.isdigit() ("²")
+
 FREE_DEFAULT_MB = 10   # Discord-Free-Limit (Stand: seit Ende 2024)
 FLOOR_MB = 8           # nie unter diesen Wert komprimieren (Qualität)
 
@@ -136,4 +138,4 @@ def track_grenze_je_mitglied() -> int:
     roh = (os.getenv("DISCORD_TRACK_MAX_JE_MITGLIED", "5") or "").strip()
     # Unlesbar heisst Vorgabe, nicht „unbegrenzt": ein Tippfehler in der
     # .env darf den Riegel nicht still oeffnen.
-    return max(0, int(roh)) if roh.isdigit() else 5
+    return max(0, int(roh)) if _ziffern(roh) else 5

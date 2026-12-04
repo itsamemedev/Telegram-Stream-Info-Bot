@@ -16,6 +16,7 @@ der Aufrufer.
 """
 
 import os
+from nc.envnum import ziffern as _ziffern   # v5.21: statt str.isdigit() ("²")
 
 
 def _an(name, vorgabe):
@@ -24,7 +25,7 @@ def _an(name, vorgabe):
 
 def puffer() -> int:
     roh = os.getenv("DISCORD_NACHRICHTEN_PUFFER", "100").strip()
-    return max(0, min(5000, int(roh))) if roh.isdigit() else 100
+    return max(0, min(5000, int(roh))) if _ziffern(roh) else 100
 
 
 def client_optionen(erwaehnungen) -> dict:

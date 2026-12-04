@@ -66,7 +66,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 comandos"]:::ein --> BOT
     TT["🎥 TikTok<br/>detección en directo + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolito · 29.268 líneas"]:::core
+    BOT["bot.py<br/>monolito · 29.276 líneas"]:::core
     BOT -->|configure| NC["nc/ — 185 módulos<br/>39 blueprints"]:::lib
     BOT --> BRAIN["brain/ — 19 agentes vigilantes"]:::brain
     BOT --> DB[("SQLite o MariaDB<br/>+ ajustes")]:::db
@@ -323,7 +323,19 @@ Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
 
-## 🆕 Novedades en v5.20
+## 🆕 Novedades en v5.21
+
+**“Límite” (5.21.0)** — solo se borra lo que mostró la vista previa, y ningún
+número tumba ya una ruta. Tres botones de borrado del panel — retención de
+mantenimiento, limpieza de almacenamiento y archivos huérfanos — recalculaban
+al pulsar y se llevaban lo que coincidía *en ese momento*; ahora devuelven la
+lista de su vista previa, y lo que apareció después se queda y se informa como
+“no confirmado”. Ambas retenciones borran con un único bucle (archivo, luego
+fila, confirmado por archivo, se detiene al primer error de base de datos), y
+una base de datos ilegible significa 503 en lugar de “0 coincidencias”. Además,
+la clase vecina de 5.20: un número en la ruta por encima de 2⁶³ era un 500 en
+33 rutas, ahora 404; `"²"` contaba como dígito en 38 sitios — uno de ellos antes
+de cualquier inicio de sesión, en la cookie del PIN.
 
 **“Entrada” (5.20.0)** — los errores de entrada son 400, nunca 500. Una
 búsqueda de fallos en todas las rutas de escritura del panel encontró 74 que
@@ -552,7 +564,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.20.0** — “Entrada” (2026.12) |
+| Versión actual | **5.21.0** — “Límite” (2026.12) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |
