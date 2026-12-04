@@ -121,7 +121,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 slash commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>live detection + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolith · 28,794 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
+    BOT["bot.py<br/>monolith · 28,932 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
     BOT -->|configure| NC["nc/ — 185 domain modules<br/>39 blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — own brain.db<br/>rules · memory · knowledge graph<br/>19 watchdog agents"]:::brain
@@ -557,8 +557,8 @@ python3 -m pytest -k w145          # one wave on its own
 python3 tools/ncpatch.py find "donations"      # where is something in bot.py?
 ```
 
-`bot.py` has 28,794 lines and is never read in full — the navigation map
-`.claude/INDEX.md` knows 395 routes and 690 functions with line numbers. Before
+`bot.py` has 28,932 lines and is never read in full — the navigation map
+`.claude/INDEX.md` knows 395 routes and 695 functions with line numbers. Before
 every pull request the full verification chain from
 **[`docs/en/CONTRIBUTING.md`](docs/en/CONTRIBUTING.md)** runs: lint, templates,
 documentation figures, locks against silent failure paths and giant functions,
@@ -576,7 +576,18 @@ deploy/      Prometheus, Grafana, alert rules      docs/      guides, changelog
 
 ---
 
-## 🆕 New in v5.15
+## 🆕 New in v5.16
+
+**“Austausch” (5.16.0)** — four building blocks swapped, each with a way
+back. The YouTube chat arrives as a **stream** instead of a poll every few
+seconds. YouTube closes every connection after about ten seconds, so a pacer
+spreads the remaining quota until Pacific midnight, and the chat stays readable
+all day instead of going deaf after two hours. Transcripts run on **Parakeet** (Whisper takes
+over without the package or on a failure), AZRAEL can speak with **Kokoro**
+(Piper on every failure), and the installer knows the MoE language model
+**Qwen3.5-35B-A3B** — the default from about 29 GB of RAM, without displacing a
+model that is already there. `tools/modellmessung.py` measures the swaps on
+your own box before you switch.
 
 **“Signal” (5.15.0)** — the overview as a situation room: a network of
 source, users, broadcast bridge, platforms, AZRAEL and watchdogs in which only
@@ -885,12 +896,12 @@ Every wave on its own: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Current version | **5.15.0** — “Signal” (2026.12) |
+| Current version | **5.16.0** — “Austausch” (2026.12) |
 | Flask routes | 395 (34 in `bot.py` · 361 in `nc/routes/`) |
 | Discord slash commands | 67 |
-| Domain modules | 230 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
+| Domain modules | 236 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
 | Sentinel agents | 19 |
-| Configuration variables | ~637 |
+| Configuration variables | ~656 |
 | Languages | German (source), English, Spanish |
 
 Next big step: keep taking `bot.py` apart — **[`docs/en/ROADMAP.md`](docs/en/ROADMAP.md)**.

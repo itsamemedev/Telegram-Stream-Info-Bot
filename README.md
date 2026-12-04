@@ -83,7 +83,7 @@
 | **Dashboard** | 395 Flask-Routen · Live-Panels · Gehirn-Visualisierung mit Lernkurve · Overlay für OBS · installierbare PWA (Android) · QR-Login |
 | **Betrieb** | systemd-Dienst · Deploy-Skript mit Vorabprüfung und Auto-Rollback · Selbsttest-Route · Totmann-Meldung bei Prozesstod · CrowdSec-Anbindung · Log-Redaction für Cookies und Stream-Keys |
 | **Datenbank** | SQLite **oder** MariaDB · Umzug per `update.sh --mariadb` mit Nachzählen · zentrales Schema-Modul · Export-Werkzeug · Datenbank-Wächter |
-| **Einstellungen** | Reiter „Einstellungen“ im Deck: alle ~637 Variablen durchsuchbar, gespeichert in der Datenbank, geschützte Schlüssel nur aus der `.env` |
+| **Einstellungen** | Reiter „Einstellungen“ im Deck: alle ~656 Variablen durchsuchbar, gespeichert in der Datenbank, geschützte Schlüssel nur aus der `.env` |
 | **Beobachtung** | `/metrics` für Prometheus · Grafana-Dashboard mit jedem Messwert · 16 Alarmregeln mit Tests · Einrichtung per `tools/observability.sh` |
 
 </details>
@@ -120,8 +120,8 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 Slash-Commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>Live-Erkennung + Chat"]:::ein --> BOT
-    BOT["bot.py<br/>Monolith · 28.794 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
-    BOT -->|configure| NC["nc/ — 230 Fachmodule<br/>41 Blueprints"]:::lib
+    BOT["bot.py<br/>Monolith · 28.932 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
+    BOT -->|configure| NC["nc/ — 236 Fachmodule<br/>41 Blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — eigene brain.db<br/>Regeln · Gedächtnis · Wissensgraph<br/>19 Wächter-Agenten"]:::brain
     BOT --> DB[("SQLite oder MariaDB<br/>+ Einstellungen")]:::db
@@ -204,7 +204,7 @@ löst nichts aus; ein Zeitplan zieht nie still eine Datenbank um.
 
 ## ⚙️ Einstellungen
 
-**Im Deck, Reiter „Einstellungen“.** Alle rund 637 Variablen aus `.env.example`
+**Im Deck, Reiter „Einstellungen“.** Alle rund 656 Variablen aus `.env.example`
 mit Gruppe, Vorgabe und Beschreibung, durchsuchbar. Je Zeile steht, woher der
 Wert kommt — *vom Deck gesetzt*, *aus der .env* oder *Vorgabe*. Gespeichert wird
 in der Datenbank (SQLite oder MariaDB); die Werte gelten beim nächsten Start
@@ -560,8 +560,8 @@ python3 -m pytest -k w145          # eine Welle einzeln
 python3 tools/ncpatch.py find "donations"      # wo steht etwas in bot.py?
 ```
 
-`bot.py` hat 28.794 Zeilen und wird nie ganz gelesen — die Navigationskarte
-`.claude/INDEX.md` kennt 395 Routen und 690 Funktionen mit Zeilennummer. Vor
+`bot.py` hat 28.932 Zeilen und wird nie ganz gelesen — die Navigationskarte
+`.claude/INDEX.md` kennt 395 Routen und 695 Funktionen mit Zeilennummer. Vor
 jedem Pull Request läuft die vollständige Prüfkette aus
 **[`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md)**: Lint, Templates, Doku-Zahlen,
 Sperren gegen stille Fehlerpfade und Riesenfunktionen, Übersetzungskatalog,
@@ -578,7 +578,18 @@ deploy/      Prometheus, Grafana, Alarmregeln      docs/      Anleitungen, Chang
 
 ---
 
-## 🆕 Neu in v5.15
+## 🆕 Neu in v5.16
+
+**„Austausch“ (5.16.0)** — vier Bausteine getauscht, jeder mit Rückweg. Der
+YouTube-Chat kommt als **Strom** statt als Abfrage alle paar Sekunden. YouTube
+schließt jede Verbindung nach rund zehn Sekunden; ein Takt verteilt deshalb das
+Restkontingent bis Mitternacht pazifischer Zeit, und der Chat bleibt den ganzen
+Tag lesbar, statt nach gut zwei Stunden taub zu werden. Das Transkript läuft über **Parakeet**
+(Whisper übernimmt ohne Paket oder bei einem Ausfall), AZRAEL spricht auf
+Wunsch mit **Kokoro** (Piper bei jedem Fehlschlag), und der Installer kennt
+das MoE-Sprachmodell **Qwen3.5-35B-A3B** — ab rund 29 GB RAM als Vorgabe, ohne
+ein schon liegendes Modell zu verdrängen. `tools/modellmessung.py` misst die
+Tausche auf der eigenen Box, bevor umgestellt wird.
 
 **„Signal“ (5.15.0)** — die Übersicht als Lageraum: ein Netz aus Quelle,
 Nutzern, Sendebrücke, Plattformen, AZRAEL und Wächtern, in dem nur die
@@ -932,12 +943,12 @@ Alle Wellen einzeln: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Aktuelle Version | **5.15.0** — „Signal“ (2026.12) |
+| Aktuelle Version | **5.16.0** — „Austausch“ (2026.12) |
 | Flask-Routen | 395 (34 in `bot.py` · 361 in `nc/routes/`) |
 | Discord-Slash-Commands | 67 |
-| Fachmodule | 230 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
+| Fachmodule | 236 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
 | Sentinel-Agenten | 19 |
-| Konfigurationsvariablen | ~637 |
+| Konfigurationsvariablen | ~656 |
 | Sprachen | Deutsch (Quelle), Englisch, Spanisch |
 
 Nächster großer Schritt: `bot.py` weiter zerlegen — **[`docs/ROADMAP.md`](docs/ROADMAP.md)**.

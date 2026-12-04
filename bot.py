@@ -627,6 +627,9 @@ from nc import gegendruck as _nc_gegendruck  # v4.2-W118: abregeln mit Ansage
 from nc import kindprozess as _nc_kind  # v4.2-W120: Kindprozess endet auf jedem Weg
 from nc import ytdlpdienst as _nc_ytdlpdienst  # v5.2-W193: yt-dlp ohne Kaltstart je Nachschlag
 from nc import piperdienst as _nc_piperdienst  # v5.2-W193: Piper mit geladener Stimme
+from nc import parakeetdienst as _nc_parakeetdienst  # v5.16-W4: Transkript ohne Whisper-Modell
+from nc import kokorodienst as _nc_kokorodienst  # v5.16-W4: zweite Stimme neben Piper
+from nc import ytchatstrom as _nc_ytstrom  # v5.16-W4: YouTube-Chat als Strom statt Abfrage
 from nc import speicherpflege as _nc_pflege  # v4.2-W120: Maps, die nur wachsen
 from nc import betriebslage as _nc_lage  # v4.2-W121: Start-/Stoppzeit, degradiert vs. tot
 from nc import kennzahlen as _nc_kz  # v4.2-W122: Leistungs-Schnappschuss fuer /metrics und Log
@@ -19288,9 +19291,40 @@ def _whisper_stumm(wo, exc):
                     _nc_meldetakt.zusatz(unterdrueckt))
 
 
+def _parakeet_melden(erg, folge):
+    """v5.16-W4: warum Parakeet diesmal nicht geliefert hat. Gedrosselt auf den
+    Kanal (je Abschnitt im Sekundentakt waere es eine Log-Flut, W97), laut —
+    ausser waehrend des Starts: der dauert beim ersten Mal, solange das Modell
+    geladen wird, und ist kein Befund."""
+    laut, weg = _nc_meldetakt.melden("parakeet", erg.get("grund") or "?", _time_mod.monotonic())
+    if not laut:
+        return
+    text = "Transkript: Parakeet hat nicht geliefert — %s. %s%s" % (
+        erg.get("grund") or "?",
+        "Abschnitt verworfen (Whisper haette auf derselben Last dasselbe Problem)."
+        if folge == "verwerfen" else "Whisper uebernimmt.", _nc_meldetakt.zusatz(weg))
+    if _nc_parakeetdienst.DIENST.startet():
+        log.info(text)
+    else:
+        log.warning(text)
+
+
 async def _whisper_transcribe(path):
     """Transkribiert eine WAV-Datei (Executor, semaphore-begrenzt). Text oder ''."""
     global _whisper_sem
+    # v5.16-W4: Parakeet zuerst (nc/parakeetdienst.py) — ein eigener Prozess,
+    # das Modell bleibt geladen. Ohne Paket, beim Start oder bei einem Ausfall
+    # uebernimmt Whisper wie bisher; nur ein Zeitlimit verwirft den Abschnitt.
+    if _nc_parakeetdienst.an():
+        _pk = await _nc_parakeetdienst.transkribieren(path)
+        _folge = _nc_parakeetdienst.folge(_pk)
+        if _folge == "text":
+            _nc_parakeetdienst.messen(_WHISPER_STATE, _pk)
+            _nc_meldetakt.zuruecksetzen("parakeet")
+            return _pk.get("text") or ""
+        _parakeet_melden(_pk, _folge)
+        if _folge == "verwerfen":
+            return ""
     model = await _whisper_get_model()
     if model is None:
         return ""
@@ -19316,6 +19350,7 @@ async def _whisper_transcribe(path):
         _audio_s = float(getattr(_info, "duration", 0) or WHISPER_CHUNK_SECS)
         _rtf = (_ms / 1000.0) / _audio_s if _audio_s > 0 else 0
         _st = _WHISPER_STATE
+        _st["engine"] = "whisper"                  # v5.16-W4: neben Parakeet
         _st["last_ms"] = round(_ms)
         _st["last_rtf"] = round(_rtf, 2)
         _st["rtf_avg"] = round(_rtf if not _st.get("rtf_avg")
@@ -21432,6 +21467,9 @@ def _sparen_lage():
     """v5.2-W193: die Dauer-Arbeiter und geteilten Dienste in einem Feld —
     ob sie laufen und wie oft doch der alte Einzelweg noetig war."""
     return {"ytdlp": _nc_ytdlpdienst.lage(), "piper": _nc_piperdienst.lage(),
+            "parakeet": _nc_parakeetdienst.lage(),          # v5.16-W4
+            "kokoro": _nc_kokorodienst.lage(),              # v5.16-W4
+            "youtube_kontingent": _nc_ytstrom.KONTINGENT.stand(),   # v5.16-W4
             "ytdlp_programm": _nc_werkzeugpfad.lage(),     # v5.4-W195
             "azrael_ki": _nc_kiwahl.azrael_lage(),           # v5.5-W196: wer antwortet AZRAEL?
             "lokales_llm": _nc_kiwahl.llm_zeiten(),          # v5.5-W196: Zeiten, Cache, Budget
@@ -22155,6 +22193,50 @@ def _stimme_schon_gesagt(text):
     return False
 
 
+def _stimme_laenge(rate=None):
+    """length-scale aus dem Overlay-Regler und dem F100-Regiefaktor — eine
+    Stelle fuer Piper und Kokoro (v5.16-W4), sonst spraechen beide anders
+    schnell, und der Regler wirkte nur auf eine."""
+    try:
+        length = max(0.5, min(2.0, float(_OVERLAY.get("piper_length", 1.0))))
+    except (TypeError, ValueError):
+        length = 1.0
+    if rate:                                # F100: höhere Energie → kürzere length-scale → schnellere Sprache
+        length = max(0.5, min(2.0, length / max(0.6, min(1.4, float(rate)))))
+    return length
+
+
+def _kokoro_melden(erg):
+    """v5.16-W4: warum Kokoro diesmal nicht gesprochen hat — gedrosselt auf den
+    Kanal, laut ausser waehrend des Starts (kein Befund, s. _parakeet_melden)."""
+    laut, weg = _nc_meldetakt.melden("kokoro", erg.get("grund") or "?", _time_mod.monotonic())
+    if not laut:
+        return
+    text = "Kokoro-TTS hat nicht gesprochen — %s. Piper uebernimmt.%s" % (
+        erg.get("grund") or "?", _nc_meldetakt.zusatz(weg))
+    if _nc_kokorodienst.DIENST.startet():
+        log.info(text)
+    else:
+        log.warning(text)
+
+
+async def _kokoro_sagen(text, rate, source_user):
+    """v5.16-W4: AZRAEL ueber Kokoro (nc/kokorodienst.py). -> Overlay-URL oder
+    None — dann spricht Piper wie bisher, und der Grund steht gedrosselt im Log."""
+    import random as _rnd
+    await asyncio.to_thread(os.makedirs, _TTS_DIR, exist_ok=True)
+    fn = f"az_{int(_time_mod.time()*1000)}_{_rnd.randint(100,999)}.wav"
+    out = os.path.join(_TTS_DIR, fn)
+    erg = await _nc_kokorodienst.sprechen(text, out, _stimme_laenge(rate))
+    if erg.get("ok"):
+        _nc_meldetakt.zuruecksetzen("kokoro")
+        await asyncio.to_thread(_tts_cleanup)
+        await _restream_tts_enqueue_wav(out, source_user=source_user)
+        return f"/api/tts/{fn}"
+    _kokoro_melden(erg)
+    return None
+
+
 async def _piper_say(text, rate=None, source_user=None):
     """text → WAV via Piper; gibt Overlay-URL (/api/tts/..) zurück oder None.
        rate: F100-Regie-Faktor (>1 = schneller/hyped, <1 = ruhiger)."""
@@ -22164,6 +22246,11 @@ async def _piper_say(text, rate=None, source_user=None):
         return None
     if _stimme_schon_gesagt(text):
         return None
+    # v5.16-W4: Kokoro zuerst, wenn eingerichtet; bei jedem Fehlschlag Piper.
+    if _nc_kokorodienst.an():
+        _url = await _kokoro_sagen(text, rate, source_user)
+        if _url:
+            return _url
     if not _piper_available():
         if not _piper_warned["done"]:
             log.warning("Piper-TTS nicht gefunden (PIPER_BIN=%s). `pip install piper-tts` "
@@ -22175,12 +22262,7 @@ async def _piper_say(text, rate=None, source_user=None):
     mp = await asyncio.to_thread(_piper_pick_model)   # konfiguriertes ODER auto-erkanntes .onnx
     if not mp:
         return None
-    try:
-        length = max(0.5, min(2.0, float(_OVERLAY.get("piper_length", 1.0))))
-    except (TypeError, ValueError):
-        length = 1.0
-    if rate:                                # F100: höhere Energie → kürzere length-scale → schnellere Sprache
-        length = max(0.5, min(2.0, length / max(0.6, min(1.4, float(rate)))))
+    length = _stimme_laenge(rate)
     os.makedirs(_TTS_DIR, exist_ok=True)
     fn = f"az_{int(_time_mod.time()*1000)}_{_rnd.randint(100,999)}.wav"
     out = os.path.join(_TTS_DIR, fn)
@@ -25183,13 +25265,77 @@ async def _yt_api_nachricht(m, tok, lcid):
 _yt_oauth_configured = _nc_rscfg.yt_oauth_configured   # v4.1-W22
 
 
+async def _yt_chat_lesen(sess, tok, lcid, wahl, verarbeiten):
+    """v5.16-W4: liest den Chat, bis Token oder Chat-ID neu zu holen sind.
+
+    Bis v5.15 stand hier eine Abfrage im 3–5-s-Takt — 5 Einheiten je Abruf,
+    nach gut zwei Stunden war das Tageskontingent weg (nc/ytchatstrom.py).
+    Jetzt der Strom, die Abfrage nur als Rueckweg. Und jeder Abbruch wartet,
+    bevor er neu verbindet: bis v5.15 brach ein HTTP-Fehler die Schleife ab
+    und die aeussere fragte SOFORT wieder — bei einer gecachten Chat-ID ein
+    Abruf je Antwortzeit, also genau das Kontingent, das gerade fehlte."""
+    st = _WCHAT_STATUS["youtube"]
+    wahl.chat(lcid)
+    while True:
+        weg = wahl.weg(_time_mod.monotonic())
+        if _nc_ytstrom.KONTINGENT.buchen(weg):
+            k = _nc_ytstrom.KONTINGENT.stand()
+            log.warning("YouTube-Chat: %d von %d Kontingent-Einheiten heute allein fuer "
+                        "das Lesen (%d Strom, %d Abfrage) — Titel und Moderation kosten "
+                        "zusaetzlich. Abhilfe: Kontingent in der Google Cloud Console "
+                        "erhoehen oder YT_KONTINGENT_TAG anpassen.",
+                        k["einheiten"], k["grenze"], k["strom"], k["abfrage"])
+        st.update(weg=weg, kontingent=_nc_ytstrom.KONTINGENT.stand())
+        if weg == "strom":
+            erg = await _nc_ytstrom.lesen(sess, tok, lcid, wahl.page, verarbeiten)
+            folge = wahl.nach_verbindung(erg, _time_mod.monotonic())
+        else:
+            erg = await _nc_ytstrom.abfragen(sess, tok, lcid, wahl.page, verarbeiten)
+            folge = wahl.nach_abfrage(erg, _time_mod.monotonic())
+        wahl.page = erg["page"]
+        if erg["grund"] != "http":
+            _nc_meldetakt.zuruecksetzen("youtube-chat")
+        if folge == _nc_ytstrom.WEITER:
+            # YouTube schliesst den Strom nach ~10 s; ungedrosselt waere das
+            # Kontingent bei 24/7 nach gut fuenf Stunden leer (nc/ytchatstrom).
+            st["takt_s"] = round(_nc_ytstrom.warte_s(weg, erg, _nc_ytstrom.KONTINGENT), 1)
+            await asyncio.sleep(st["takt_s"])
+            continue
+        if folge == _nc_ytstrom.NEU_OHNE_PAGE:
+            wahl.page = ""
+            continue
+        if folge == _nc_ytstrom.ABFRAGE:
+            log.warning("YouTube-Chat: Strom nicht nutzbar — %s. %d min lang Abfrage "
+                        "wie bis v5.15 (5 Einheiten je Abruf), dann ein neuer Versuch.",
+                        wahl.grund, wahl.RUHE_S // 60)
+            continue
+        warte = {_nc_ytstrom.CHAT_NEU: 30.0, _nc_ytstrom.TOKEN: 5.0}.get(
+            folge, _nc_ytstrom.pause_s(erg))
+        grund = erg["fehler"] or ("Chat beendet" if erg["grund"] == "offline"
+                                  else erg["grund"])
+        st.update(connected=False, error=grund[:120])
+        if folge == _nc_ytstrom.TOKEN:
+            _YT_SEND["token_exp"] = 0
+        elif folge == _nc_ytstrom.CHAT_NEU:
+            _YT_SEND["lcid_exp"] = 0     # sonst kaeme 5 min lang die beendete Chat-ID zurueck
+            wahl.chat("")
+        laut, weg_n = _nc_meldetakt.melden("youtube-chat", erg["reason"] or erg["grund"],
+                                           _time_mod.monotonic())
+        if laut:
+            (log.warning if erg["grund"] == "http" else log.info)(
+                "YouTube-Chat: %s — naechster Versuch in %s%s", grund,
+                _nc_ytstrom.dauer_text(warte), _nc_meldetakt.zusatz(weg_n))
+        await asyncio.sleep(warte)
+        return
+
+
 async def _youtube_api_chat_loop():
     """v4.0: YouTube-Live-Chat über die OFFIZIELLE Data API v3 — zuverlässig lesen
        (kein Scraping/Consent-Wall) UND moderieren (Timeout via liveChat/bans).
        Nutzt die vorhandenen Helfer _yt_access_token/_yt_live_chat_id/_youtube_send."""
-    import aiohttp
     _YT_SEND["fn"] = _youtube_send                 # API kann senden
     backoff = 15
+    wahl = _nc_ytstrom.Wahl()      # v5.16-W4: Strom/Abfrage und die Seite ueberleben den Neuaufbau
     while True:
         try:
             tok = await _yt_access_token()
@@ -25206,26 +25352,12 @@ async def _youtube_api_chat_loop():
                                             since=_time_mod.time())
             log.info("YouTube-Live-Chat verbunden über Data-API (moderierbar)")
             backoff = 15
-            page = ""
             sess = await _get_ai_session()
-            while True:
-                async with sess.get(_nc_ytapi.MESSAGES_URL,
-                                    params=_nc_ytapi.list_params(lcid, page),
-                                    headers={"Authorization": f"Bearer {tok}"},
-                                    timeout=aiohttp.ClientTimeout(total=20)) as r:
-                    data = await r.json(content_type=None)
-                if r.status != 200:
-                    reason = _nc_ytapi.parse_error(data) or ("HTTP %s" % r.status)
-                    _WCHAT_STATUS["youtube"].update(connected=False, error=reason)
-                    if r.status in (401, 403):
-                        _YT_SEND["token_exp"] = 0
-                    log.info("YouTube-API-Chat: %s — neu verbinden", reason)
-                    break
-                msgs, page, poll = _nc_ytapi.parse_messages(data)
-                for m in msgs:
-                    # v5.14: je Nachricht ein Helfer (Super Chats, Hype, KI-Einstufung)
-                    await _yt_api_nachricht(m, tok, lcid)
-                await asyncio.sleep(max(2.0, poll / 1000.0))
+
+            async def _verarbeiten(m, _tok=tok, _lcid=lcid):
+                # v5.14: je Nachricht ein Helfer (Super Chats, Hype, KI-Einstufung)
+                await _yt_api_nachricht(m, _tok, _lcid)
+            await _yt_chat_lesen(sess, tok, lcid, wahl, _verarbeiten)
         except asyncio.CancelledError:
             _YT_SEND["fn"] = None
             return
@@ -26078,6 +26210,10 @@ async def run_bot():
     _spawn(_cookie_bezug_loop(), name="cookie-bezug")    # v4.2-W107: Cookies holen, ohne Telegram-Chat
     _spawn(_tunnel_wacht_loop(), name="tunnel-wacht")     # v4.2-W105: traegt der Egress (Polen-VPS)?
     _spawn(_werkzeug_wacht_loop(), name="werkzeug-wacht")  # v5.4-W195: yt-dlp alt / ohne curl_cffi?
+    # v5.16-W4: die Modelle laden, bevor der erste Abschnitt oder Satz kommt —
+    # sonst nimmt der erste Aufruf den alten Weg (Whisper laden, Piper).
+    _nc_parakeetdienst.DIENST.vorwaermen()
+    _nc_kokorodienst.DIENST.vorwaermen()
     _spawn(_aufnahme_chat_dienst(), name="chat-nachtrag")   # v4.2-W163/W167: Chat in die Aufnahme, nach dem Upload
     _spawn(_sign_health_loop(), name="sign-health")       # F103: EulerStream-Sign-Key-Health
     _spawn(_marketing_loop(), name="marketing")           # B162: Cross-Promo (self-gated, Default aus)
@@ -27520,6 +27656,8 @@ async def _aufraeumen():
     try:
         await _nc_ytdlpdienst.alle_beenden()          # v5.2-W193
         await _nc_piperdienst.beenden()               # v5.2-W193
+        await _nc_parakeetdienst.DIENST.beenden()      # v5.16-W4
+        await _nc_kokorodienst.DIENST.beenden()        # v5.16-W4
         from nc import httpsitzung as _nc_http_ende
         await _nc_http_ende.schliessen()              # v5.2-W193
         n_kind = await _nc_kind.alle_beenden(term_s=3.0)

@@ -9,6 +9,116 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.16.0] — 2026-12-04 · „Austausch" (YouTube-Chat als Strom, Parakeet, Kokoro, MoE-Sprachmodell)
+
+Vier Bausteine getauscht, jeder mit Rückweg — gewünscht am 03.12. („wenn wir
+die 4 Sachen in einer Welle integrieren/ersetzen können, haben wir schon mal
+einen Anfang"). Keiner der Tausche ist Pflicht: ohne das neue Paket, ohne
+Modelldatei oder bei einem Ausfall arbeitet der bisherige Weg, und das Log
+sagt, warum.
+
+### Neu
+
+- **YouTube-Chat als Strom** (`nc/ytchatstrom.py`). Bis v5.15 fragte der Bot
+  `liveChat/messages.list` alle 3 bis 5 Sekunden ab, 5 Einheiten je Abruf —
+  bei 4 s Takt rund 4.500 Einheiten je Stunde, das Tageskontingent (10.000)
+  war nach gut zwei Stunden weg, und danach scheiterte **jeder**
+  YouTube-Aufruf des Bots, Titel und Moderation eingeschlossen.
+  `liveChatMessages.streamList` hält eine Verbindung offen und kostet 5
+  Einheiten je Verbindung — aber YouTube schließt **jede** Verbindung nach
+  rund 10 s, auch mitten im Chat (Issue Tracker 476293143, von Google
+  bestätigt; die Referenz nennt es nicht). Ungedrosselt sind das rund 1.800
+  Einheiten je Stunde: ein Drittel der alten Abfrage, bei 24/7 trotzdem nach
+  gut fünf Stunden leer. Ein **Takt** (`warte_s`) verteilt deshalb das
+  Restkontingent bis Mitternacht Pazifik — morgens bei 24/7 rund 58 s
+  zwischen zwei Verbindungen, abends mit Rest fast keiner. Verloren geht
+  nichts, die nächste Verbindung setzt mit dem pageToken fort.
+  `YT_CHAT_TAKT_MAX_S` (Vorgabe 60, 0 = aus) deckelt die Wartezeit; ein
+  höheres Kontingent (`YT_KONTINGENT_TAG`) verkürzt den Takt von selbst.
+  Der Zerleger nimmt beide Formen, die die
+  REST-Transkodierung liefern kann (Server-Sent Events und das gestreamte
+  JSON-Array), auch an jeder Stelle zerschnitten, auch mitten in einem
+  UTF-8-Zeichen. Die Abfrage bleibt als Rückweg: nach drei leeren
+  Verbindungen unter 3 s in Folge (ein Endpunkt, der gar nicht streamt — das
+  normale 10-s-Ende zählt nicht) oder einer 404/405 auf den Strom-Endpunkt — laut,
+  mit Grund, und für eine Stunde, dann ein neuer Versuch. Eine Abfrage, die
+  für immer bleibt, verbraucht das Kontingent für immer. `YT_CHAT_STROM=0`
+  schaltet zurück auf den alten Weg.
+- **Kontingent je Tag** — gezählt nach Mitternacht US-Pazifik, wie Google
+  es zurücksetzt, getrennt nach Strom und Abfrage. Ab 80 % von
+  `YT_KONTINGENT_TAG` eine Warnung, einmal je Tag. `/healthz` nennt Weg und
+  Verbrauch (`sparen.youtube_kontingent`). Es ist eine Untergrenze: Titel,
+  Moderation und Senden kosten zusätzlich.
+- **Parakeet für das Live-Transkript** (`nc/parakeetdienst.py`,
+  `nc/parakeetarbeiter.py`). Ein eigener Prozess über `onnx-asr`, das Modell
+  (`nemo-parakeet-tdt-0.6b-v3`, int8) bleibt geladen. Ohne Paket, während
+  des Starts, in der Startsperre oder nach einem Absturz übernimmt Whisper
+  wie bisher. Nur ein **Zeitlimit** verwirft den Abschnitt: dann ist die Box
+  ausgelastet, und Whisper zusätzlich zu laden machte genau das schlimmer.
+  Der Echtzeitfaktor läuft in dasselbe Feld wie bei Whisper, das Deck zeigt
+  also, ob Parakeet mithält. Archiv-Transkripte mit Zeitstempeln bleiben bei
+  Whisper.
+- **Kokoro als zweite Stimme** (`nc/kokorodienst.py`,
+  `nc/kokoroarbeiter.py`, `TTS_ENGINE`). `_piper_say` fragt zuerst Kokoro,
+  bei jedem Fehlschlag spricht Piper. Regler und Regie-Faktor wirken auf
+  beide gleich (`_stimme_laenge`, Kokoros Tempo ist der Kehrwert von Pipers
+  Länge). **Ehrlich zur Sprache:** das offizielle Kokoro v1.0 hat keine
+  deutsche Stimme. `auto` wählt Kokoro deshalb nur, wenn die Modelldateien
+  unter `modelle/kokoro/` liegen — wer sie ablegt, hat sich entschieden, und
+  `KOKORO_STIMME` nennt die Stimme.
+- **Ein Gerüst für beide** (`nc/arbeiterdienst.py`): Start im Hintergrund
+  (der erste Aufruf wartet nicht auf 600 MB Modell), eine Anfrage zur Zeit,
+  Zeitlimit beendet den Arbeiter, Müll auf stdout startet ihn neu, ein
+  Fehlstart sperrt zehn Minuten und steht einmal laut im Log, und beim
+  Herunterfahren bleibt kein halb geladener Prozess als Waise.
+- **MoE-Sprachmodell im Installer** (`tools/ikllama.sh`,
+  `LLM_MODELL_PROFIL=auto|moe|dicht`). Qwen3.5-35B-A3B (Q4_K_M, 22 GB) aktiviert
+  je Token rund 3 Milliarden Parameter, das dichte Qwen3-14B alle 14. `auto`
+  nimmt das MoE-Modell ab 29 GB RAM — aber **nur, wenn noch keins daliegt**:
+  `update.sh` ruft das Skript bei jedem Update, und mit 64 GB RAM und dem 14B
+  auf der Platte hätte es sonst ungefragt 22 GB nachgeladen. Der KV-Cache
+  rechnet je Familie (MoE 11 KiB je Token bei q8_0 plus 64 MB Zustand je
+  Platz, dicht 85 KiB), und eine ik_llama.cpp-Quelle ohne `qwen35moe` wird
+  neu gebaut.
+- **`tools/modellmessung.py`** misst die Tausche auf der eigenen Box:
+  Einlesen und Erzeugen in Token/s, Parakeet gegen Whisper und Kokoro gegen
+  Piper als Echtzeitfaktor, die erkannten Texte nebeneinander. Es entscheidet
+  nichts und stellt nichts um.
+
+### Behoben
+
+- **Ein YouTube-Fehler fragte sofort wieder.** Bis v5.15 brach ein
+  HTTP-Fehler die Leseschleife ab, und die äußere fragte ohne Pause neu —
+  bei gecachter Chat-ID ein Abruf je Antwortzeit, also genau das
+  Kontingent, das gerade fehlte. Jetzt wartet jeder Abbruch: 30 s für einen
+  beendeten Chat, 5 s für ein abgelaufenes Token, bis Mitternacht Pazifik
+  bei erschöpftem Kontingent.
+- **Nach einem Neuaufbau kam der Verlauf noch einmal.** Die Seite des Chats
+  (`pageToken`) lebte in der inneren Schleife und ging bei jedem Neuaufbau
+  verloren; YouTube lieferte dann die letzten Nachrichten erneut, und jede
+  wurde ein zweites Mal beantwortet und moderiert. Die Seite überlebt jetzt
+  Abriss, Stille und Neuaufbau; nur ein neuer Chat beginnt leer.
+- **Ein beendeter Chat kam fünf Minuten lang aus dem Cache zurück.** Der
+  Chat-ID-Cache wird bei „Chat beendet" geleert.
+- **Sechs Variablen fehlten in `.env.example`.** Der Generator erkannte
+  `_zahl = arbeiterdienst.zahl_aus_env` nicht als Durchleiter — und meldete
+  auch keine Lücke, weil der Aufruf gar nicht als Aufruf erkannt wurde. Eine
+  Zuweisung auf Modul-Ebene gilt jetzt wie ein Import.
+- **Unsinn in einer Zahl der `.env` meldete sich je Abruf.**
+  `YT_KONTINGENT_TAG` und `YT_CHAT_STROM_STILLE_S` wurden je Abruf gelesen
+  und warnten je Abruf — die Log-Flut aus W97. Alle neuen Zahlen gehen durch
+  `zahl_aus_env`: Vorgabe, geklemmt, **eine** Warnung je Wert.
+
+### Einrichten
+
+    pip install "onnx-asr[cpu,hub]"     # Parakeet; das Modell laedt beim ersten Start
+    pip install kokoro-onnx              # Kokoro; Modell + voices-v1.0.bin nach modelle/kokoro/
+    LLM_MODELL_PROFIL=moe bash tools/ikllama.sh    # oder auto/dicht
+
+Danach `systemctl restart tiktok-bot` — die Update-Funktion startet nichts
+neu. Gemessen ist auf der Box des Betreibers noch **keiner** der Tausche;
+dafür ist `tools/modellmessung.py` da, und umgestellt wird nach der Messung.
+
 ## [5.15.0] — 2026-12-03 · „Signal" (die Übersicht im Stil des Videos: Netz, Lagematrix, Sendung · live)
 
 Die Übersicht im Stil des Videos, das der Betreiber am 03.12. gezeigt hat:

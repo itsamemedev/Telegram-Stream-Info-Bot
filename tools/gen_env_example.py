@@ -295,6 +295,16 @@ def _importe(baum):
             for a in n.names:
                 module[a.asname or a.name] = n.module + "." + a.name
                 namen[a.asname or a.name] = (n.module, a.name)
+    # v5.16-W4: `_zahl = arbeiterdienst.zahl_aus_env` auf Modul-Ebene ist ein
+    # Import unter anderem Namen. Ohne das sah der Generator keinen einzigen
+    # `_zahl("PARAKEET_THREADS", ...)` — und meldete auch keine Luecke, weil der
+    # Aufruf gar nicht als Aufruf eines Durchleiters erkannt wurde. Sechs
+    # Variablen fehlten so in der Vorlage, ohne dass etwas rot wurde.
+    for n in baum.body:
+        if isinstance(n, ast.Assign) and len(n.targets) == 1 \
+                and isinstance(n.targets[0], ast.Name) and isinstance(n.value, ast.Attribute) \
+                and isinstance(n.value.value, ast.Name) and n.value.value.id in module:
+            namen[n.targets[0].id] = (module[n.value.value.id], n.value.attr)
     return module, namen
 
 

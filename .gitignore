@@ -60,3 +60,8 @@ AUSLIEFERUNG.json
 htmlcov/
 coverage.json
 .db_wartung.json
+
+# v5.16-W4: Modelldateien (Kokoro unter modelle/kokoro/, Parakeet laedt in den
+# HF-Cache). Hunderte MB je Datei, und sie gehoeren der Installation — ins Repo
+# und damit in die Update-Funktion duerfen sie nie.
+modelle/

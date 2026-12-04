@@ -34434,9 +34434,12 @@ def _test_v51_w181_ikllama_umstieg():
                                  "size": groesse or len(inhalt)}},
                         {"type": "file", "path": "README.md", "size": 3}], f)
     api()
+    # ANKER GEWANDERT (v5.16-W4): mit 32000 MB RAM waehlt `auto` seither das
+    # MoE-Modell. Gegenstand hier ist der Umstieg auf das 14B, das der
+    # Betreiber verlangt hat — die Profilwahl prueft _test_v516_moe_profil.
     umg = dict(_os.environ, PATH=fake + ":" + _os.environ["PATH"], NC_IK_WURZEL=w,
                NC_IK_SUDO="", NC_INIT="systemd", NC_PKG="apt", NC_IK_RAM_MB="32000",
-               NC_IK_WARTEN="5", NC_LANG="de")
+               NC_IK_WARTEN="5", NC_LANG="de", LLM_MODELL_PROFIL="dicht")
     for k in ("LLM_MODELL_REPO", "LLM_MODELL_DATEI", "LLM_MODELL_SHA256", "BRAIN_LLAMACPP_URL",
               "LLM_THREADS", "LLM_KONTEXT", "IK_LLAMA_DIR", "LLM_MODELL_VERZ"):
         umg.pop(k, None)
@@ -49637,6 +49640,1167 @@ def _test_v515_signal():
     ok("v5.15: auf dem Handy ist jedes Panel einspaltig — auch die mit Spaltenzahl per id")
 
 
+_W4_ARBEITER = r'''
+import json, sys, time
+modus = sys.argv[1]
+aus = sys.__stdout__
+if modus == "kaputt":
+    aus.write(json.dumps({"bereit": False, "grund": "kein Modell"}) + "\n"); aus.flush()
+    sys.exit(3)
+if modus == "langsam":
+    time.sleep(60)
+aus.write(json.dumps({"bereit": True, "modus": modus}) + "\n"); aus.flush()
+for zeile in sys.stdin:
+    a = json.loads(zeile)
+    if a.get("haengen"):
+        time.sleep(60)
+    if a.get("muell"):
+        aus.write("das ist kein json\n"); aus.flush(); continue
+    if a.get("sterben"):
+        sys.exit(1)
+    if a.get("fehler"):
+        aus.write(json.dumps({"ok": False, "fehler": "absichtlich"}) + "\n"); aus.flush(); continue
+    time.sleep(a.get("warte", 0))
+    aus.write(json.dumps({"ok": True, "echo": a.get("n")}) + "\n"); aus.flush()
+'''
+
+
+def _w4_prozesse(merkmal):
+    """pids, deren Kommandozeile `merkmal` traegt (fuer die Waisen-Probe)."""
+    aus = []
+    for d in (e for e in os.listdir("/proc") if e.isdigit()):
+        try:
+            with open("/proc/%s/cmdline" % d, "rb") as f:
+                if merkmal.encode() in f.read():
+                    aus.append(int(d))
+        except OSError:
+            continue
+    return aus
+
+
+def _test_v516_arbeiterdienst():
+    """v5.16-W4: die eine Huelle fuer Parakeet und Kokoro (nc/arbeiterdienst.py).
+    Geprueft gegen einen echten Kindprozess, der das Zeilenprotokoll spricht —
+    jede Abweichung, die ein Modell-Arbeiter zeigen kann, einmal."""
+    import asyncio as _aio
+    import logging as _lg
+    import time as _t
+    from nc import arbeiterdienst as A
+
+    d = _ph.verzeichnis()
+    skript = os.path.join(d, "probe_arbeiter.py")
+    with open(skript, "w", encoding="utf-8") as f:
+        f.write(_W4_ARBEITER)
+    schalter = {"an": True, "modus": "ok"}
+    dienst = A.Dienst("Probe", skript, an=lambda: schalter["an"],
+                      argumente=lambda: [schalter["modus"]], start_frist_s=20,
+                      start_ruhe_s=600)
+    meldungen = []
+
+    class _Fang(_lg.Handler):
+        def emit(self, r):
+            meldungen.append((r.levelno, r.getMessage()))
+    fang = _Fang()
+    A.log.addHandler(fang)
+
+    async def ablauf():
+        try:
+            await _schritte()
+        finally:
+            await dienst.beenden()
+
+    async def _schritte():
+        # (1) Aus: kein Prozess, Grund „abgeschaltet"
+        schalter["an"] = False
+        r = await dienst.anfrage({"n": 1}, 5)
+        assert r == {"ok": False, "ersatz": True, "grund": "abgeschaltet"}, r
+        assert not dienst.startet() and not dienst.laeuft()
+        schalter["an"] = True
+        # (2) Der erste Aufruf wartet NICHT auf den Start: Ersatz, Start im Hintergrund
+        r = await dienst.anfrage({"n": 1}, 5)
+        assert r["ersatz"] and r["grund"] == "Arbeiter startet", r
+        assert dienst.startet()
+        await dienst._start_task
+        assert dienst.laeuft() and dienst.kopf.get("modus") == "ok", dienst.kopf
+        assert dienst.lage()["kopf"] == {"modus": "ok"} and dienst.zahlen["gestartet"] == 1
+        r = await dienst.anfrage({"n": 2}, 5)
+        assert r == {"ok": True, "echo": 2, "ersatz": False}, r
+        # (3) Gleichzeitige Anfragen warten aufeinander — keine faellt auf den
+        # alten Weg (beim Transkript hiesse das: Whisper laden)
+        rs = await _aio.gather(*(dienst.anfrage({"n": i, "warte": 0.1}, 5) for i in range(3)))
+        assert [x.get("echo") for x in rs] == [0, 1, 2], rs
+        assert not any(x["ersatz"] for x in rs)
+        # (4) Ein Fehler des Arbeiters ist eine Antwort mit Grund, kein Ersatz
+        r = await dienst.anfrage({"fehler": 1}, 5)
+        assert r["ok"] is False and r["ersatz"] is False and r["grund"] == "absichtlich", r
+        assert dienst.laeuft()
+        # (5) Muell auf stdout: Arbeiter beendet, Ersatz — und danach startet er neu
+        r = await dienst.anfrage({"muell": 1}, 5)
+        assert r["ersatz"] and r["grund"] == "Antwort unlesbar" and not dienst.laeuft(), r
+        assert any(s_ >= _lg.WARNING and "Antwort unlesbar" in m for s_, m in meldungen), \
+            "ein Arbeiter, der das Protokoll bricht, steht nirgends im Log"
+        assert await dienst.bereit_machen() and dienst.zahlen["gestartet"] == 2
+        # (6) Zeitlimit: beendet, KEIN Ersatz (der alte Weg haette dasselbe Problem)
+        t0 = _t.monotonic()
+        r = await dienst.anfrage({"haengen": 1}, 1.0)
+        assert _t.monotonic() - t0 < 10, "Zeitlimit wirkt nicht"
+        assert r == {"ok": False, "ersatz": False, "grund": "Zeitlimit 1 s"}, r
+        assert dienst.zahlen["zeitlimit"] == 1 and not dienst.laeuft()
+        # (6b) Abbruch mitten in einer Anfrage (Herunterfahren, wait_for des
+        # Aufrufers): der Arbeiter darf nicht mit einer halben Antwort im Rohr
+        # weiterlaufen — die naechste Anfrage laese sonst die alte Antwort.
+        assert await dienst.bereit_machen()
+        t = _aio.ensure_future(dienst.anfrage({"haengen": 1}, 30))
+        await _aio.sleep(0.3)
+        t.cancel()
+        try:
+            await t
+        except _aio.CancelledError:
+            pass
+        assert not dienst.laeuft(), "nach dem Abbruch laeuft der Arbeiter mit halber Anfrage weiter"
+        # (7) Stirbt mitten in einer Anfrage
+        assert await dienst.bereit_machen()
+        r = await dienst.anfrage({"sterben": 1}, 5)
+        assert r["ersatz"] and "mitten in einer Anfrage" in r["grund"], r
+        # (8) Gestorben zwischen zwei Anfragen: Ersatz, laut, Neustart angestossen
+        assert await dienst.bereit_machen()
+        dienst._proc.kill()
+        await dienst._proc.wait()
+        r = await dienst.anfrage({"n": 3}, 5)
+        assert r["ersatz"] and r["grund"] == "Arbeiter startet", r
+        assert any("hat sich beendet" in m for _, m in meldungen), meldungen
+        await dienst._start_task
+        # derselbe Grund ein zweites Mal: in lage(), aber keine zweite Zeile —
+        # die Wiederholung meldet der Bot gedrosselt (_parakeet_melden, W97)
+        dienst._proc.kill()
+        await dienst._proc.wait()
+        await dienst.anfrage({"n": 4}, 5)
+        await dienst._start_task
+        assert sum("hat sich beendet" in m for _, m in meldungen) == 1, meldungen
+        assert dienst.grund == "Arbeiter hat sich beendet" and dienst.zahlen["ersatz"] >= 2
+        # (9) Fehlstart: Sperre, der Grund steht in der Antwort, laut genau EINMAL
+        await dienst.beenden()
+        schalter["modus"] = "kaputt"
+        assert not await dienst.bereit_machen()
+        r1 = await dienst.anfrage({"n": 1}, 5)
+        r2 = await dienst.anfrage({"n": 1}, 5)
+        assert r1["ersatz"] and "kein Modell" in r1["grund"], r1
+        assert r2 == r1 and not dienst.startet(), "Startsperre wirkt nicht"
+        assert dienst.zahlen["fehlstarts"] == 1 and dienst.lage()["sperre_s"] > 500
+        laut = [m for s, m in meldungen if s >= _lg.WARNING and "kein Modell" in m]
+        assert len(laut) == 1, laut
+        # (10) Herunterfahren mitten im Start laesst keine Waise zurueck
+        schalter["modus"] = "langsam"
+        zweiter = A.Dienst("Probe2", skript, an=lambda: True,
+                           argumente=lambda: ["langsam"], start_frist_s=120)
+        zweiter.vorwaermen()
+        for _ in range(100):
+            if _w4_prozesse(skript):
+                break
+            await _aio.sleep(0.05)
+        assert _w4_prozesse(skript), "Start nicht angestossen"
+        t0 = _t.monotonic()
+        await zweiter.beenden()
+        assert _t.monotonic() - t0 < 10, "beenden() wartet den Start ab, statt ihn abzubrechen"
+        assert not _w4_prozesse(skript), "halb gestarteter Arbeiter bleibt als Waise"
+        # (10b) Start-Zeitlimit: Fehlstart mit Grund, und auch hier keine Waise
+        dritter = A.Dienst("Probe3", skript, an=lambda: True,
+                           argumente=lambda: ["langsam"], start_frist_s=0.5)
+        assert not await dritter.bereit_machen()
+        assert "keine lesbare Antwort" in dritter.grund and "TimeoutError" in dritter.grund, \
+            dritter.grund
+        assert dritter.zahlen["fehlstarts"] == 1
+        assert not _w4_prozesse(skript), "nach dem Start-Zeitlimit bleibt der Arbeiter als Waise"
+
+    try:
+        _aio.run(ablauf())
+    finally:
+        A.log.removeHandler(fang)
+    # (11) Befehl: isoliert, mit nice nur wenn > 0
+    roh = A.Dienst("x", "/p/a.py", an=lambda: True, argumente=lambda: ["--m", "y"])
+    import sys as _sys
+    assert roh.befehl() == [_sys.executable, "-I", "/p/a.py", "--m", "y"], roh.befehl()
+    nett = A.Dienst("x", "/p/a.py", an=lambda: True, nice=lambda: 7)
+    import shutil as _sh
+    if _sh.which("nice"):
+        assert nett.befehl()[:3] == ["nice", "-n", "7"], nett.befehl()
+    ok("v5.16 W4: Arbeiterdienst — Hintergrundstart, Warten statt Ersatz, Zeitlimit, "
+       "Muell, Tod, Startsperre einmal laut, keine Waise beim Herunterfahren")
+
+def _w4_attrappen(d, pakete):
+    """Attrappen-Pakete fuer einen Arbeiter-Kindprozess: {name: (fassung, quelltext)}.
+    Mit dist-info, damit importlib.metadata.version() die Fassung findet."""
+    for name, (fassung, quelle) in pakete.items():
+        os.makedirs(os.path.join(d, name), exist_ok=True)
+        with open(os.path.join(d, name, "__init__.py"), "w", encoding="utf-8") as f:
+            f.write(quelle)
+        dist = os.path.join(d, "%s-%s.dist-info" % (name, fassung))
+        os.makedirs(dist, exist_ok=True)
+        with open(os.path.join(dist, "METADATA"), "w", encoding="utf-8") as f:
+            f.write("Metadata-Version: 2.1\nName: %s\nVersion: %s\n"
+                    % (name.replace("_", "-"), fassung))
+
+
+def _w4_protokoll(skript, argumente, zeilen, attrappen):
+    """Arbeiter als Kindprozess fahren (ohne -I: die Attrappen kommen ueber
+    PYTHONPATH) -> (returncode, [Antwortzeilen als dict], stdout roh)."""
+    import json as _j
+    import subprocess as _sp
+    import sys as _sys
+    r = _sp.run([_sys.executable, skript, *argumente], input="".join(
+        _j.dumps(z) + "\n" for z in zeilen), capture_output=True, text=True, timeout=60,
+        env=dict(os.environ, PYTHONPATH=attrappen, PYTHONDONTWRITEBYTECODE="1"))
+    return r.returncode, [_j.loads(z) for z in r.stdout.splitlines()], r.stdout
+
+
+def _w4_wav(pfad, sekunden, rate=16000):
+    import wave as _wave
+    w = _wave.open(pfad, "wb")
+    w.setnchannels(1)
+    w.setsampwidth(2)
+    w.setframerate(rate)
+    w.writeframes(b"\0\0" * int(sekunden * rate))
+    w.close()
+    return pfad
+
+
+_W4_ONNXRT = '''
+class SessionOptions:
+    intra_op_num_threads = 0
+    inter_op_num_threads = 0
+class InferenceSession:
+    def __init__(self, pfad, sess_options=None, providers=None):
+        import os
+        if not os.path.isfile(pfad):
+            raise FileNotFoundError(pfad)
+        self._model_path = pfad
+        self.threads = sess_options.intra_op_num_threads
+'''
+
+_W4_ONNX_ASR = '''
+import wave
+def load_model(name, path=None, quantization=None, sess_options=None):
+    # Eine Bibliothek, die auf stdout schreibt (Fortschrittsbalken) — das
+    # Protokoll muss trotzdem sauber bleiben (Befund W197 bei Piper).
+    print("Lade Modell ... 100%")
+    if name == "kaputt":
+        raise FileNotFoundError("model.onnx fehlt")
+    return _M(name, quantization, sess_options.intra_op_num_threads)
+class _M:
+    def __init__(self, *a):
+        self.a = a
+    def recognize(self, teile):
+        aus = []
+        for p in teile:
+            with wave.open(p) as w:
+                aus.append(" w%.1f " % (w.getnframes() / w.getframerate()))
+        return aus + [""]
+'''
+
+
+def _test_v516_parakeet():
+    """v5.16-W4: Parakeet als Transkript-Engine (nc/parakeetarbeiter.py,
+    nc/parakeetdienst.py). Fenster ohne numpy, Protokoll mit einer
+    Bibliothek, die auf stdout druckt, Schalter als Funktionen."""
+    from nc import parakeetarbeiter as PA, parakeetdienst as PD
+    # ── (1) Fenster: 20 s je Stueck, ein Rest unter 0,3 s entfaellt
+    r = 16000
+    assert PA.fenster(12 * r, r) == [(0, 12 * r)]
+    assert PA.fenster(45 * r, r) == [(0, 20 * r), (20 * r, 40 * r), (40 * r, 45 * r)]
+    assert PA.fenster(int(40.2 * r), r) == [(0, 20 * r), (20 * r, 40 * r)], "Rest-Fuellwort"
+    assert PA.fenster(int(0.1 * r), r) == [(0, int(0.1 * r))], "kurzes Audio ganz verworfen"
+    # ── (2) Stuecke: kurze Datei unveraendert, lange in Fenster-WAVs
+    d = _ph.verzeichnis()
+    kurz = _w4_wav(os.path.join(d, "kurz.wav"), 12)
+    teile, dauer = PA.stuecke(kurz, d)
+    assert teile == [kurz] and dauer == 12.0, (teile, dauer)
+    alt = PA.FENSTER_S
+    try:
+        PA.FENSTER_S = 2.0
+        lang = _w4_wav(os.path.join(d, "lang.wav"), 5)
+        teile, dauer = PA.stuecke(lang, d)
+        import wave as _wave
+        laengen = []
+        for t in teile:
+            with _wave.open(t) as w:
+                laengen.append(w.getnframes() / w.getframerate())
+                assert w.getframerate() == 16000 and w.getnchannels() == 1
+        assert laengen == [2.0, 2.0, 1.0] and dauer == 5.0, laengen
+    finally:
+        PA.FENSTER_S = alt
+    assert PA.stuecke(_w4_wav(os.path.join(d, "leer.wav"), 0), d)[0] == [], "leere WAV"
+    # ── (3) Protokoll im echten Kindprozess, mit Attrappen
+    att = _ph.verzeichnis()
+    _w4_attrappen(att, {"onnx_asr": ("0.12.0", _W4_ONNX_ASR),
+                        "onnxruntime": ("1.20.0", _W4_ONNXRT)})
+    skript = os.path.join(os.path.dirname(os.path.abspath(PA.__file__)), "parakeetarbeiter.py")
+    rc, aus, roh = _w4_protokoll(skript, ["--modell", "nemo-x", "--threads", "3"],
+                                 [{"wav": kurz}, {"wav": os.path.join(d, "fehlt.wav")}], att)
+    assert "Lade Modell" not in roh, "Bibliotheks-Ausgabe im Protokoll"
+    assert rc == 0 and aus[0] == {"bereit": True, "version": "0.12.0", "modell": "nemo-x",
+                                  "quant": "int8", "threads": 3}, aus
+    assert aus[1]["ok"] and aus[1]["text"] == "w12.0" and aus[1]["audio_s"] == 12.0, aus[1]
+    assert aus[2]["ok"] is False and "FileNotFoundError" in aus[2]["fehler"], aus[2]
+    rc, aus, _ = _w4_protokoll(skript, ["--modell", "kaputt"], [], att)
+    assert rc == 3 and aus == [{"bereit": False,
+                                "grund": "FileNotFoundError: model.onnx fehlt"}], (rc, aus)
+    # Paket fehlt: eine Attrappe, die beim Import scheitert, verdeckt auch ein
+    # echt installiertes onnx_asr — der Vertrag laedt nie ein echtes Modell.
+    ohne = _ph.verzeichnis()
+    _w4_attrappen(ohne, {"onnx_asr": ("0", "raise ImportError('kein Modul onnx_asr')\n")})
+    rc, aus, _ = _w4_protokoll(skript, [], [], ohne)
+    assert rc == 3 and not aus[0]["bereit"] and "onnx_asr" in aus[0]["grund"], aus
+    assert 'pip install "onnx-asr[cpu,hub]"' in aus[0]["grund"], "der Startgrund nennt die Abhilfe nicht"
+    # ── (4) Schalter: als Funktion gelesen, auto nur mit Paket
+    alt_inst = PD.installiert
+    try:
+        for wert, inst, an in (("", True, True), ("", False, False), ("auto", False, False),
+                               ("parakeet", False, True), ("whisper", True, False),
+                               ("quatsch", True, True)):
+            os.environ["TRANSKRIPT_ENGINE"] = wert
+            PD.installiert = lambda inst=inst: inst
+            assert PD.an() is an, (wert, inst)
+    finally:
+        PD.installiert = alt_inst
+        os.environ.pop("TRANSKRIPT_ENGINE", None)
+    os.environ.update(PARAKEET_MODELL_DIR="modelle/pk", PARAKEET_THREADS="99",
+                      PARAKEET_QUANT="")
+    try:
+        a = PD.argumente()
+        assert a[a.index("--pfad") + 1] == os.path.abspath("modelle/pk"), a
+        assert a[a.index("--threads") + 1] == "64" and a[a.index("--quant") + 1] == "", a
+    finally:
+        for k in ("PARAKEET_MODELL_DIR", "PARAKEET_THREADS", "PARAKEET_QUANT"):
+            os.environ.pop(k, None)
+    a = PD.argumente()
+    assert "--pfad" not in a and a[a.index("--modell") + 1] == "nemo-parakeet-tdt-0.6b-v3", a
+    assert 1 <= int(a[a.index("--threads") + 1]) <= 4
+    assert PD.DIENST.befehl()[-len(a):] == a and PD.DIENST.skript.endswith("parakeetarbeiter.py")
+    # Das Deck nennt die Engine, die zuletzt gerechnet hat — nicht fest Whisper
+    assert PD.anzeige({}, "base", 2) == {"engine": "whisper", "modell": "base", "threads": 2}
+    assert PD.anzeige({"engine": "whisper"}, "small", 4)["modell"] == "small"
+    alt_kopf = PD.DIENST.kopf
+    try:
+        PD.DIENST.kopf = {}
+        z = PD.anzeige({"engine": "parakeet"}, "base", 2)
+        assert z["engine"] == "parakeet" and z["modell"] == "nemo-parakeet-tdt-0.6b-v3" \
+            and 1 <= z["threads"] <= 4, z
+        PD.DIENST.kopf = {"modell": "eigen-asr", "threads": 3}
+        assert PD.anzeige({"engine": "parakeet"}, "base", 2) == \
+            {"engine": "parakeet", "modell": "eigen-asr", "threads": 3}
+    finally:
+        PD.DIENST.kopf = alt_kopf
+    sl = open(os.path.join("nc", "routes", "systemlage.py"), encoding="utf-8").read()
+    assert '_nc_parakeet.anzeige(_w, _nc_whisper.MODELL["name"], c["WHISPER_THREADS"])' in sl
+    assert '"engine": _anz["engine"], "modell": _anz["modell"]' in sl
+    assert "(w.engine==='parakeet'?'Parakeet':'Whisper')" in \
+        open(os.path.join("templates", "dashboard.html"), encoding="utf-8").read()
+    ok("v5.16 W4: Parakeet — Fenster ohne numpy, Protokoll sauber trotz Bibliotheks-"
+       "Ausgabe, Startgrund mit Exitcode 3, auto nur mit installiertem Paket")
+
+
+_W4_KOKORO = '''
+class Kokoro:
+    @classmethod
+    def from_session(cls, sitzung, stimmen_pfad):
+        print("koko-onnx laedt")           # darf das Protokoll nicht stoeren
+        k = cls()
+        k.sitzung = sitzung
+        k.stimmen = open(stimmen_pfad).read().split()
+        return k
+    def get_voices(self):
+        return sorted(self.stimmen)
+    def create(self, text, voice, speed=1.0, lang="en-us"):
+        if text == "leer":
+            return [], 24000
+        n = int(24000 * 0.5 * len(text.split()) / speed)
+        return [1.5 if i == 0 else 0.25 for i in range(n)], 24000
+'''
+
+
+def _test_v516_kokoro():
+    """v5.16-W4: Kokoro als Stimme neben Piper (nc/kokoroarbeiter.py,
+    nc/kokorodienst.py). PCM ohne numpy, Tempo geklemmt, Stimme geprueft,
+    `auto` nur mit abgelegten Modelldateien."""
+    import wave as _wave
+    from unittest import mock as _mock
+    from nc import kokoroarbeiter as KA, kokorodienst as KD
+    # ── (1) Tempo: geklemmt; Muell ist ein Fehler des Aufrufers und faellt auf
+    assert [KA.tempo(x) for x in (None, 5, 0.1, 1.3, "1.5")] == [1.0, 2.0, 0.5, 1.3, 1.5]
+    for muell in ("x", float("nan")):
+        try:
+            KA.tempo(muell)
+            raise AssertionError("Tempo-Muell %r still zu einer Zahl" % (muell,))
+        except ValueError:
+            pass
+    # ── (2) PCM: geklemmt statt umgebrochen, little endian
+    import struct as _st
+    assert _st.unpack("<4h", KA.pcm16([0.0, 1.5, -2.0, 0.5])) == (0, 32767, -32767, 16383)
+    d = _ph.verzeichnis()
+    p = os.path.join(d, "a.wav")
+    assert KA.wav_schreiben(p, [0.1] * 12000, 24000) == 0.5
+    with _wave.open(p) as w:
+        assert (w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()) == \
+            (1, 2, 24000, 12000)
+    # ── (3) Protokoll im Kindprozess
+    att = _ph.verzeichnis()
+    _w4_attrappen(att, {"kokoro_onnx": ("0.6.1", _W4_KOKORO),
+                        "onnxruntime": ("1.20.0", _W4_ONNXRT)})
+    modell = os.path.join(d, "kokoro.onnx")
+    stimmen = os.path.join(d, "stimmen.bin")
+    _ph.attrappe(modell, 16)
+    with open(stimmen, "w") as f:
+        f.write("df_eva af_heart")
+    skript = os.path.join(os.path.dirname(os.path.abspath(KA.__file__)), "kokoroarbeiter.py")
+    aus1 = os.path.join(d, "s1.wav")
+    rc, aus, roh = _w4_protokoll(
+        skript, ["--modell", modell, "--stimmen", stimmen, "--threads", "2"],
+        [{"text": "eins zwei", "aus": aus1, "stimme": "df_eva", "tempo": 2.0},
+         {"text": "drei", "aus": os.path.join(d, "s2.wav"), "stimme": "gibtsnicht"},
+         {"text": "leer", "aus": os.path.join(d, "s3.wav")},
+         {"text": "vier", "aus": os.path.join(d, "s4.wav"), "tempo": "kaputt"}], att)
+    assert "koko-onnx laedt" not in roh, "Bibliotheks-Ausgabe im Protokoll"
+    assert rc == 0 and aus[0] == {"bereit": True, "version": "0.6.1",
+                                  "stimmen": ["af_heart", "df_eva"], "threads": 2}, aus[0]
+    assert aus[1]["ok"] and aus[1]["audio_s"] == 0.5, aus[1]      # 2 Woerter bei Tempo 2
+    with _wave.open(aus1) as w:
+        erste = _st.unpack("<h", w.readframes(1))[0]
+    assert erste == 32767, "Ueberschwinger nicht geklemmt"
+    assert not aus[2]["ok"] and "gibtsnicht" in aus[2]["fehler"] and "df_eva" in aus[2]["fehler"]
+    assert not aus[3]["ok"] and "keine Proben" in aus[3]["fehler"], aus[3]
+    assert not aus[4]["ok"] and aus[4]["fehler"].startswith("ValueError"), \
+        "Tempo-Muell muss als Fehlerantwort beim Bot ankommen (dort laut, Piper spricht)"
+    assert len(aus) == 5, "nach einer Fehlerantwort arbeitet der Arbeiter weiter"
+    rc, aus, _ = _w4_protokoll(skript, ["--modell", os.path.join(d, "fehlt.onnx"),
+                                        "--stimmen", stimmen], [], att)
+    assert rc == 3 and not aus[0]["bereit"] and "FileNotFoundError" in aus[0]["grund"], aus
+    ohne_k = _ph.verzeichnis()
+    _w4_attrappen(ohne_k, {"onnxruntime": ("1.20.0", _W4_ONNXRT)})
+    rc, aus, _ = _w4_protokoll(skript, ["--modell", modell, "--stimmen", stimmen], [], ohne_k)
+    assert rc == 3 and "pip install kokoro-onnx" in aus[0]["grund"], aus
+    # ── (4) Dienst: Dateien suchen, auto nur mit Dateien UND Paket
+    alt = (KD.ORDNER, KD.installiert)
+    try:
+        KD.ORDNER = os.path.join(d, "kk")
+        os.makedirs(KD.ORDNER)
+        KD.installiert = lambda: True
+        # Fehlt alles, nennt der Pfad den Ort, an den die Datei gehoert
+        assert KD.modell_pfad() == os.path.abspath(os.path.join(KD.ORDNER, "kokoro-v1.0.int8.onnx"))
+        assert KD.stimmen_pfad().endswith(os.path.join("kk", "voices-v1.0.bin"))
+        assert not KD.dateien_da() and not KD.an()
+        _ph.attrappe(os.path.join(KD.ORDNER, "kokoro-v1.0.onnx"), 16)
+        _ph.attrappe(os.path.join(KD.ORDNER, "voices-v1.0.bin"), 16)
+        assert KD.modell_pfad().endswith("kokoro-v1.0.onnx") and KD.an()
+        _ph.attrappe(os.path.join(KD.ORDNER, "kokoro-v1.0.int8.onnx"), 16)
+        assert KD.modell_pfad().endswith("int8.onnx"), "int8 nicht zuerst"
+        os.environ["TTS_ENGINE"] = "piper"
+        assert not KD.an()
+        os.environ["TTS_ENGINE"] = "kokoro"
+        KD.installiert = lambda: False
+        assert KD.an(), "ausdruecklich gewaehlt: der Start sagt laut, was fehlt"
+        os.environ.update(TTS_ENGINE="auto", KOKORO_MODELL_PATH="eigen/k.onnx")
+        assert KD.modell_pfad() == os.path.abspath("eigen/k.onnx") and not KD.an()
+        a = KD.argumente()
+        assert a[a.index("--modell") + 1] == os.path.abspath("eigen/k.onnx")
+        assert a[a.index("--stimmen") + 1].endswith("voices-v1.0.bin"), a
+    finally:
+        KD.ORDNER, KD.installiert = alt
+        for k in ("TTS_ENGINE", "KOKORO_MODELL_PATH"):
+            os.environ.pop(k, None)
+    # ── (5) Piper-Laenge -> Kokoro-Tempo: der Regie-Faktor wirkt gleich herum
+    assert [KD.tempo_aus_laenge(x) for x in (1.0, 0.8, 2.0, 3.0)] == [1.0, 1.25, 0.5, 0.5]
+    # ── (6) Was sprechen() wirklich an den Arbeiter schickt
+    import asyncio as _aio
+    gesendet = []
+
+    async def anfrage(daten, zeitlimit):
+        gesendet.append((daten, zeitlimit))
+        return {"ok": True}
+    alt_anfrage = KD.DIENST.anfrage
+    KD.DIENST.anfrage = anfrage
+    try:
+        with _mock.patch.dict(os.environ, {"KOKORO_STIMME": " df_eva ", "KOKORO_SPRACHE": "",
+                                           "KOKORO_ZEITLIMIT_S": "12"}):
+            _aio.run(KD.sprechen("Hallo", "tts/x.wav", 0.8))
+    finally:
+        KD.DIENST.anfrage = alt_anfrage
+    assert gesendet == [({"text": "Hallo", "aus": os.path.abspath("tts/x.wav"), "stimme": "df_eva",
+                          "sprache": "de", "tempo": 1.25}, 12.0)], gesendet
+    ok("v5.16 W4: Kokoro — PCM geklemmt ohne numpy, Stimme geprueft, Tempo geklemmt, "
+       "Protokoll sauber, auto nur mit Dateien und Paket, int8 zuerst")
+
+def _test_v516_ytchatstrom():
+    """v5.16-W4: YouTube-Chat als Strom (nc/ytchatstrom.py). Zerleger fuer
+    beide Formen, Wahl zwischen Strom und Abfrage, Kontingent nach
+    Pazifik-Tag — und lesen()/abfragen() gegen einen echten HTTP-Server."""
+    import asyncio as _aio
+    import json as _j
+    from nc import ytchatstrom as Y
+
+    # ── (1) Zerleger: SSE, an jeder Stelle geschnitten, auch mitten im UTF-8
+    ereignisse = [{"items": [{"snippet": {"displayMessage": "Grüße ä"}}], "nextPageToken": "p1"},
+                  {"items": [], "nextPageToken": "p2", "offlineAt": "2026-12-03T20:00:00Z"}]
+    sse = (": lebt\n\n" + "".join("data: %s\n\n" % _j.dumps(e, ensure_ascii=False)
+                                  for e in ereignisse)).encode("utf-8")
+    for schnitt in (1, 2, 3, 7, len(sse)):
+        z = Y.Zerleger()
+        aus = []
+        for i in range(0, len(sse), schnitt):
+            aus += z.futter(sse[i:i + schnitt])
+        assert aus == ereignisse and z.art == "sse", (schnitt, aus)
+    # Mehrzeiliges data-Feld und CRLF
+    z = Y.Zerleger()
+    assert z.futter(b'data: {"a":\r\ndata: 1}\r\n\r\n') == [{"a": 1}]
+    # gestreamtes JSON-Array, ebenfalls zerschnitten
+    arr = ("[" + ",\n".join(_j.dumps(e, ensure_ascii=False) for e in ereignisse) + "]").encode()
+    for schnitt in (1, 5, len(arr)):
+        z = Y.Zerleger()
+        aus = []
+        for i in range(0, len(arr), schnitt):
+            aus += z.futter(arr[i:i + schnitt])
+        assert aus == ereignisse and z.art == "json", schnitt
+    # eine einzelne Fehlerantwort passt auch hinein
+    z = Y.Zerleger()
+    assert z.futter(b'{"error": {"code": 403}}') == [{"error": {"code": 403}}]
+    # Unzerlegbares: Fehler, kein stilles Weiterwachsen
+    for roh in (b"data: [1,2]\n\n", b"data: kein json\n\n"):
+        try:
+            Y.Zerleger().futter(roh)
+            raise AssertionError("StromFehler erwartet: %r" % roh)
+        except Y.StromFehler:
+            pass
+    alt = Y.PUFFER_MAX
+    try:
+        Y.PUFFER_MAX = 50
+        try:
+            Y.Zerleger().futter(b'[{"a": "' + b"x" * 100)
+            raise AssertionError("Puffergrenze wirkt nicht")
+        except Y.StromFehler:
+            pass
+    finally:
+        Y.PUFFER_MAX = alt
+
+    # ── (2) Wahl: was nach einer Verbindung geschieht
+    def erg(**k):
+        return dict({"grund": "ende", "status": 200, "fehler": "", "reason": "", "page": "",
+                     "nachrichten": 0, "antworten": 0, "dauer": 60.0}, **k)
+    w = Y.Wahl()
+    assert w.weg(0) == "strom"
+    assert w.nach_verbindung(erg(grund="offline"), 0) == Y.CHAT_NEU
+    assert w.nach_verbindung(erg(), 0) == Y.WEITER
+    # Drei kurze, leere Verbindungen in Folge: der Strom taugt hier nicht
+    for _i in range(2):
+        assert w.nach_verbindung(erg(dauer=1.0), 0) == Y.WEITER
+    assert w.nach_verbindung(erg(grund="abriss", dauer=1.0), 100) == Y.ABFRAGE
+    assert w.weg(101) == "abfrage" and w.weg(100 + Y.Wahl.RUHE_S + 1) == "strom", \
+        "der Rueckfall muss zeitlich begrenzt sein"
+    assert "unter" in w.grund
+    # Der Rhythmus von YouTube: jede Verbindung endet nach ~10 s, auch leer und
+    # mitten im Chat (Issue Tracker 476293143). Kein Befund — die erste Fassung
+    # (Schwelle 20 s) fiel davon nach drei ruhigen Verbindungen auf die Abfrage.
+    # Getrennte Folgen: im Wechsel setzte die eine Art den Zaehler der anderen
+    # zurueck, und die Mutationsprobe (Schwelle wieder 20 s) entwischte.
+    for grund in ("ende", "abriss"):
+        w = Y.Wahl()
+        for _i in range(10):
+            assert w.nach_verbindung(erg(grund=grund, dauer=10.4), 0) == Y.WEITER, \
+                "der normale 10-s-Rhythmus gilt als Defekt (%s)" % grund
+        assert w.weg(1) == "strom" and w.kurz == 0
+    w = Y.Wahl()
+    for _ in range(5):                         # kurz, aber mit Nachrichten: Alltag
+        assert w.nach_verbindung(erg(dauer=1.0, nachrichten=3), 0) == Y.WEITER
+    for reason, st, folge in (("livechatended", 403, Y.CHAT_NEU),
+                              ("livechatnotfound", 404, Y.CHAT_NEU),
+                              ("quotaexceeded", 403, Y.PAUSE),
+                              ("ratelimitexceeded", 403, Y.PAUSE),
+                              ("pagetokeninvalid", 400, Y.NEU_OHNE_PAGE),
+                              ("autherror", 401, Y.TOKEN),
+                              ("ohne-grund", 403, Y.TOKEN),
+                              ("ohne-grund", 503, Y.PAUSE)):
+        w = Y.Wahl()
+        assert w.nach_verbindung(erg(grund="http", status=st, reason=reason), 0) == folge, reason
+        assert w.weg(1) == "strom"
+    w = Y.Wahl()
+    assert w.nach_verbindung(erg(grund="http", status=404, fehler="HTTP 404"), 0) == Y.ABFRAGE
+    assert "404" in w.grund and w.weg(1) == "abfrage"
+    # Dieselbe 404 beim ABRUF heisst „Chat neu holen", nicht noch einmal Abfrage
+    assert w.nach_abfrage(erg(grund="http", status=404), 1) == Y.CHAT_NEU
+    assert w.nach_abfrage(erg(), 1) == Y.WEITER
+    assert w.nach_abfrage(erg(grund="offline"), 1) == Y.CHAT_NEU
+    w = Y.Wahl()
+    assert w.nach_verbindung(erg(grund="kaputt", fehler="Objekt erwartet"), 0) == Y.ABFRAGE
+    os.environ["YT_CHAT_STROM"] = "0"
+    try:
+        assert Y.Wahl().weg(0) == "abfrage", "YT_CHAT_STROM=0 wirkt nicht"
+    finally:
+        os.environ.pop("YT_CHAT_STROM")
+    # Seite und Chat ueberleben den Neuaufbau, ein neuer Chat beginnt leer
+    w = Y.Wahl()
+    w.chat("c1")
+    w.page = "p9"
+    w.chat("c1")
+    assert w.page == "p9", "derselbe Chat verliert seine Seite"
+    w.chat("c2")
+    assert w.page == "" and w.lcid == "c2"
+    # Pausen
+    assert Y.pause_s({"reason": "ratelimitexceeded"}) == 30.0 and Y.pause_s({}) == 15.0
+    assert 60 <= Y.pause_s({"reason": "quotaexceeded"}) <= 25 * 3600
+
+    # ── (3) Kontingent: Tag nach US-Pazifik, Warnung einmal je Tag
+    os.environ["YT_KONTINGENT_TAG"] = "100"
+    try:
+        k = Y.Kontingent()
+        t = 1764806400.0                   # 2025-12-04 00:00 UTC = 03.12. 16:00 Pazifik
+        assert Y.pazifik_tag(t) == "2025-12-03"
+        warnungen = [k.buchen("strom" if i % 2 else "abfrage", t) for i in range(20)]
+        assert warnungen.count(True) == 1 and warnungen.index(True) == 15, warnungen
+        assert k.stand() == {"tag": "2025-12-03", "einheiten": 100, "grenze": 100,
+                             "anteil": 1.0, "strom": 10, "abfrage": 10}, k.stand()
+        # 8 Stunden spaeter ist in Kalifornien Mitternacht vorbei
+        assert not k.buchen("strom", t + 8 * 3600 + 60)
+        assert k.stand()["einheiten"] == 5 and k.stand()["tag"] == "2025-12-04"
+        assert 3500 < Y.bis_kontingent_frei(t + 7 * 3600) <= 3600
+    finally:
+        os.environ.pop("YT_KONTINGENT_TAG")
+    assert [Y.dauer_text(x) for x in (5, 119, 600, 3600 * 5 + 180)] == \
+        ["5 s", "119 s", "10 min", "5 h 3 min"]
+    # Unsinn in der .env: Vorgabe, und EINE Warnung — gelesen wird je Abruf
+    from unittest import mock as _m
+    from nc import arbeiterdienst as _A
+    _A._ZAHL_GEMELDET.clear()
+    with _m.patch.dict(os.environ, {"YT_KONTINGENT_TAG": "viel", "YT_CHAT_STROM_STILLE_S": "5"}), \
+            _m.patch.object(_A.log, "warning") as warn:
+        k = Y.Kontingent()
+        for _ in range(5):
+            k.buchen("strom", t)
+            k.stand()
+        assert k.stand()["grenze"] == 10000 and Y.stille_s() == 30.0, k.stand()
+    assert warn.call_count == 1, "Unsinn je Abruf gemeldet (Log-Flut) oder gar nicht"
+
+    # ── (3b) Takt: das Restkontingent reicht bis Mitternacht Pazifik. Ohne ihn
+    # sind es bei ~10 s je Verbindung rund 1.800 Einheiten je Stunde — bei 24/7
+    # nach gut fuenf Stunden leer, danach ist der Chat bis Mitternacht taub.
+    with _m.patch.dict(os.environ, {"YT_KONTINGENT_TAG": "10000"}):
+        os.environ.pop("YT_CHAT_TAKT_MAX_S", None)
+        k = Y.Kontingent()
+        assert Y.bis_kontingent_frei(t) == 28800.0          # 16:00 Pazifik
+        # 75 % von 10.000 = 1.500 Aufrufe auf 8 h verteilt
+        assert abs(Y.abstand_s(k, t) - 19.2) < 1e-9, Y.abstand_s(k, t)
+        k.tag, k.einheiten = Y.pazifik_tag(t), 5000
+        assert abs(Y.abstand_s(k, t) - 57.6) < 1e-9, "Verbrauchtes zaehlt nicht"
+        k.einheiten = 7000
+        assert Y.abstand_s(k, t) == 60.0, "der Deckel wirkt nicht (288 s Abstand)"
+        k.einheiten = 9000
+        assert Y.abstand_s(k, t) == 60.0, "ueber dem Plan: der Deckel, nicht null"
+        k.tag = "2025-12-02"
+        assert abs(Y.abstand_s(k, t) - 19.2) < 1e-9, "die Buchungen von gestern zaehlen"
+        # Morgens bei 24/7 knapp unter dem Deckel — sonst ist der Deckel zu klein
+        frisch = Y.Kontingent()
+        morgen = t + 8 * 3600 + 1
+        assert 57.0 < Y.abstand_s(frisch, morgen) < 60.0, Y.abstand_s(frisch, morgen)
+        # Warten = Abstand minus Dauer; der Strom mindestens 1 s, die Abfrage
+        # mindestens das, was YouTube verlangt
+        e = dict(erg(dauer=10.4))
+        assert abs(Y.warte_s("strom", e, Y.Kontingent(), t) - 8.8) < 1e-9
+        assert Y.warte_s("strom", erg(dauer=60.0), Y.Kontingent(), t) == 1.0
+        assert abs(Y.warte_s("abfrage", dict(erg(dauer=0.2), poll_s=5.0),
+                             Y.Kontingent(), t) - 19.0) < 1e-9
+        assert Y.warte_s("abfrage", dict(erg(dauer=0.2), poll_s=25.0), Y.Kontingent(), t) == 25.0
+        with _m.patch.dict(os.environ, {"YT_CHAT_TAKT_MAX_S": "0"}):
+            assert Y.abstand_s(Y.Kontingent(), t) == 0.0
+            assert Y.warte_s("strom", e, Y.Kontingent(), t) == 1.0
+            assert Y.warte_s("abfrage", dict(e, poll_s=4.0), Y.Kontingent(), t) == 4.0
+        with _m.patch.dict(os.environ, {"YT_CHAT_TAKT_MAX_S": "15"}):
+            assert Y.abstand_s(Y.Kontingent(), t) == 15.0
+    with _m.patch.dict(os.environ, {"YT_KONTINGENT_TAG": "100000"}):
+        assert abs(Y.abstand_s(Y.Kontingent(), t) - 1.92) < 1e-9, \
+            "ein hoeheres Kontingent verkuerzt den Takt nicht"
+
+    # ── (4) lesen() und abfragen() gegen einen echten Server
+    from aiohttp import web as _web
+    from unittest import mock as _mock
+    import aiohttp as _ah
+    gesehen = []
+
+    async def strom(req):
+        gesehen.append(dict(req.query))
+        art = req.query.get("liveChatId")
+        if art == "verboten":
+            return _web.json_response({"error": {"code": 403, "message": "Quota", "errors": [
+                {"reason": "quotaExceeded", "message": "Quota"}]}}, status=403)
+        r = _web.StreamResponse(headers={"Content-Type": "text/event-stream"})
+        await r.prepare(req)
+        if art == "still":
+            await _aio.sleep(1.5)
+            return r
+        for e in ereignisse[:1]:
+            await r.write(("data: %s\n\n" % _j.dumps(e)).encode())
+        if art == "abriss":
+            req.transport.close()
+            return r
+        if art == "offline":
+            await r.write(("data: %s\n\n" % _j.dumps(ereignisse[1])).encode())
+        await r.write_eof()
+        return r
+
+    async def abruf(req):
+        gesehen.append(dict(req.query))
+        return _web.json_response({"items": [], "nextPageToken": "q2",
+                                   "pollingIntervalMillis": 7000})
+
+    async def ablauf():
+        app = _web.Application()
+        app.router.add_get("/stream", strom)
+        app.router.add_get("/list", abruf)
+        runner = _web.AppRunner(app)
+        await runner.setup()
+        site = _web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        alt = (Y.STROM_URL, Y.MESSAGES_URL)
+        Y.STROM_URL = "http://127.0.0.1:%d/stream" % port
+        Y.MESSAGES_URL = "http://127.0.0.1:%d/list" % port
+        bekommen = []
+
+        async def verarbeiten(m):
+            bekommen.append(m)
+        try:
+            async with _ah.ClientSession() as sess:
+                e = await Y.lesen(sess, "tok", "normal", "p0", verarbeiten)
+                assert e["grund"] == "ende" and e["page"] == "p1" and e["antworten"] == 1, e
+                assert gesehen[-1] == {"liveChatId": "normal", "part": "snippet,authorDetails",
+                                       "alt": "sse", "pageToken": "p0"}, gesehen[-1]
+                e = await Y.lesen(sess, "tok", "offline", "", verarbeiten)
+                assert e["grund"] == "offline" and e["page"] == "p2", e
+                with _mock.patch.object(Y.log, "info") as info:
+                    e = await Y.lesen(sess, "tok", "abriss", "", verarbeiten)
+                assert e["grund"] in ("abriss", "ende") and e["page"] == "p1", e
+                print("  w4: Abriss kam als %r an" % e["grund"])
+                if e["grund"] == "abriss":
+                    assert info.called and "abgerissen" in info.call_args[0][0], \
+                        "ein Abriss steht nirgends im Log"
+                e = await Y.lesen(sess, "tok", "verboten", "", verarbeiten)
+                assert (e["grund"], e["status"], e["reason"]) == ("http", 403, "quotaexceeded"), e
+                assert "Kontingent" in e["fehler"] and "quotaexceeded" in e["fehler"], e
+                e = await Y.lesen(sess, "tok", "still", "p5", verarbeiten, stille=0.3)
+                assert e["grund"] == "stille" and e["page"] == "p5", "Seite bei Stille verloren"
+                e = await Y.abfragen(sess, "tok", "x", "p7", verarbeiten)
+                assert e["grund"] == "ende" and e["page"] == "q2" and e["poll_s"] == 7.0, e
+                assert gesehen[-1]["pageToken"] == "p7"
+        finally:
+            Y.STROM_URL, Y.MESSAGES_URL = alt
+            await runner.cleanup()
+
+    _aio.run(ablauf())
+    ok("v5.16 W4: YouTube-Chat-Strom — SSE/JSON an jeder Stelle geschnitten, Wahl mit "
+       "zeitlich begrenztem Rueckfall, Kontingent nach Pazifik-Tag, Abriss behaelt die Seite")
+
+def _test_v516_moe_profil():
+    """v5.16-W4: tools/ikllama.sh waehlt zwischen dem dichten Qwen3-14B und dem
+    MoE-Modell Qwen3.5-35B-A3B. Gemessen am Werkzeug gegen die W181-Attrappen:
+    welches Profil, welche RAM-Rechnung — und dass ein Update niemanden
+    ungefragt auf 22 GB umstellt, bei dem das dichte Modell schon liegt."""
+    import json as _json
+    import os as _os
+    import re as _re
+    import subprocess as _sp
+    import pruefhilfen as P
+
+    heim = P.verzeichnis("nc-w4-moe-")
+    w = _os.path.join(heim, "w")
+    ziel = _os.path.join(heim, "bot")
+    modelle = _os.path.join(w, "opt/models")
+    _os.makedirs(ziel)
+    _os.makedirs(modelle)
+    fake, log = _w181_attrappen(heim)
+    with open(_os.path.join(heim, "inhalt"), "wb") as f:
+        f.write(b"GGUF" + b"\0" * 60)
+    dicht = "Qwen3-14B-Uncensored.Q4_K_M.gguf"
+    moe = "Qwen3.5-35B-A3B-Q4_K_M.gguf"
+
+    def api(*dateien):
+        with open(_os.path.join(heim, "api.json"), "w") as f:
+            _json.dump([{"type": "file", "path": n, "size": 99,
+                         "lfs": {"oid": "a" * 64, "size": g}} for n, g in dateien], f)
+    umg = dict(_os.environ, PATH=fake + ":" + _os.environ["PATH"], NC_IK_WURZEL=w,
+               NC_IK_SUDO="", NC_INIT="systemd", NC_PKG="apt", NC_IK_WARTEN="5", NC_LANG="de")
+    for k in ("LLM_MODELL_REPO", "LLM_MODELL_DATEI", "LLM_MODELL_SHA256", "LLM_MODELL_PROFIL",
+              "BRAIN_LLAMACPP_URL", "LLM_THREADS", "LLM_KONTEXT", "LLM_PLAETZE", "LLM_KV_CACHE",
+              "IK_LLAMA_DIR", "LLM_MODELL_VERZ", "LLM_MODELL_QUANT"):
+        umg.pop(k, None)
+
+    def lauf(*args, **extra):
+        return _sp.run(["bash", "tools/ikllama.sh", "--dir", ziel, "--no-color", *args],
+                       capture_output=True, text=True, env=dict(umg, **extra), timeout=120)
+
+    def profil(**extra):
+        r = lauf("--check", **extra)
+        m = _re.search(r"Profil: (\w+) \(", r.stdout)
+        assert m, r.stdout + r.stderr
+        return m.group(1), r.stdout
+
+    api((moe, 22016023168), (dicht, 9001234567))
+    # ── (1) auto: der RAM entscheidet, solange nichts daliegt
+    p, aus = profil(NC_IK_RAM_MB="32000")
+    assert p == "moe" and "unsloth/Qwen3.5-35B-A3B-GGUF/" + moe in aus, aus
+    p, aus = profil(NC_IK_RAM_MB="16000")
+    assert p == "dicht" and "mradermacher/Qwen3-14B-Uncensored-GGUF/" + dicht in aus, aus
+    assert "29696" in aus, "die Grenze steht nicht im Grund"
+    # ── (2) auto: was schon daliegt, gewinnt — vor dem RAM. update.sh ruft das
+    # Skript bei jedem Update; mit 64 GB und dem 14B auf der Platte darf es
+    # nicht 22 GB nachladen.
+    with open(_os.path.join(modelle, dicht), "wb") as f:
+        f.write(b"GGUF")
+    assert profil(NC_IK_RAM_MB="64000")[0] == "dicht"
+    assert profil(NC_IK_RAM_MB="64000", LLM_MODELL_PROFIL="moe")[0] == "moe", \
+        "ausdruecklich gewaehlt gilt auch neben einem liegenden Modell"
+    _os.remove(_os.path.join(modelle, dicht))
+    with open(_os.path.join(modelle, moe), "wb") as f:
+        f.write(b"GGUF")
+    assert profil(NC_IK_RAM_MB="8000")[0] == "moe", "ein liegendes MoE-Modell wird verdraengt"
+    _os.remove(_os.path.join(modelle, moe))
+    assert profil(NC_IK_RAM_MB="64000", LLM_MODELL_PROFIL="dicht")[0] == "dicht"
+    # Eigene Datei: Profil egal, MoE am Namen erkannt
+    p, aus = profil(NC_IK_RAM_MB="64000", LLM_MODELL_DATEI="Eigenes-30B-A3B-Q4_K_M.gguf")
+    assert p == "eigen" and "Eigenes-30B-A3B-Q4_K_M.gguf" in aus, aus
+    # ── (3) Unsinn bricht ab, bevor etwas geschieht
+    r = lauf("--check", NC_IK_RAM_MB="64000", LLM_MODELL_PROFIL="quatsch")
+    assert r.returncode == 2 and "LLM_MODELL_PROFIL" in r.stdout + r.stderr, r.stdout + r.stderr
+    assert not _os.path.exists(log) or "git" not in open(log).read()
+
+    # ── (4) Die RAM-Rechnung folgt dem Modell, das WIRKLICH geladen wird
+    def noetig(**extra):
+        r = lauf("--unattended", NC_IK_RAM_MB="1000", **extra)
+        assert r.returncode == 1 and "Zu wenig Arbeitsspeicher" in r.stderr, r.stdout + r.stderr
+        return int(_re.search(r"rund (\d+) MB noetig", r.stderr).group(1)), r.stdout + r.stderr
+    mb = lambda b: (b + 524288) // 1048576  # noqa: E731
+    n, text = noetig(LLM_MODELL_PROFIL="moe")
+    # q8_0 bei 8192 Token: 11 KiB je Token + 64 MB Zustand = 152 MB je Platz
+    assert n == mb(22016023168) + 3072 + 3 * 152, n
+    assert "LLM_MODELL_PROFIL=dicht" in text, "der MoE-Rat nennt den Weg zurueck nicht"
+    n, text = noetig(LLM_MODELL_PROFIL="dicht")
+    assert n == mb(9001234567) + 3072 + 3 * 680, n
+    # Das Repo hat die MoE-Datei nicht, nur eine gleicher Quantisierung — der
+    # Rueckfall tauscht die Datei, und die Rechnung muss mitwandern.
+    api((dicht, 9001234567))
+    n, text = noetig(LLM_MODELL_PROFIL="moe")
+    assert n == mb(9001234567) + 3072 + 3 * 680, \
+        "nach dem Dateitausch gilt noch die MoE-Rechnung (%d)" % n
+    assert "Q3_K_M.gguf (rund 7 GB)" in text, "nach dem Tausch der MoE-Rat"
+
+    # ── (5) KV je Platz, beide Familien, jede Stufe
+    fkt = _sp.run(["sed", "-n", "/^kv_rechnen(){/,/^}/p", "tools/ikllama.sh"],
+                  capture_output=True, text=True).stdout
+    assert fkt.strip(), "kv_rechnen fehlt"
+
+    def kv(moe_, stufe, kontext=8192):
+        r = _sp.run(["bash", "-c", fkt + '\nkv_rechnen; printf %s "$KV_MB_JE_PLATZ"'],
+                    capture_output=True, text=True,
+                    env=dict(_os.environ, MOE=moe_, KV_CACHE=stufe, KONTEXT=str(kontext)))
+        return int(r.stdout)
+    assert [kv("1", s) for s in ("q8_0", "q5_0", "q4_0", "f16")] == [152, 120, 112, 224]
+    assert [kv("0", s) for s in ("q8_0", "q5_0", "q4_0", "f16")] == [680, 440, 360, 1280]
+    assert kv("1", "q8_0", 32768) == 416, "der Zustand haengt nicht am Kontext"
+
+    # ── (6) Eine Quelle ohne qwen35moe wird neu gebaut, eine mit nicht
+    src = _os.path.join(w, "opt/ik_llama.cpp/src")
+    _os.makedirs(src)
+    with open(_os.path.join(src, "llama-arch.cpp"), "w") as f:
+        f.write('{ LLM_ARCH_QWEN3MOE, "qwen3moe" },\n')
+    aus = profil(NC_IK_RAM_MB="32000")[1]
+    assert "kennt die Architektur qwen35moe nicht" in aus, aus
+    assert "qwen35moe nicht" not in profil(NC_IK_RAM_MB="16000")[1], "dichtes Modell baut neu"
+    with open(_os.path.join(src, "llama-arch.cpp"), "a") as f:
+        f.write('{ LLM_ARCH_QWEN35MOE, "qwen35moe" },\n')
+    assert "qwen35moe nicht" not in profil(NC_IK_RAM_MB="32000")[1]
+    ok("v5.16 W4: MoE-Profil — RAM entscheidet nur ohne liegendes Modell, Unsinn bricht ab, "
+       "RAM-Rechnung wandert mit dem Rueckfall, KV je Familie, alte Quelle wird neu gebaut")
+
+def _test_v516_bot_einbau():
+    """v5.16-W4: wie bot.py die drei Tausche benutzt — ausgefuehrt mit
+    Attrappen, nicht am Text gesucht. Jede Zusicherung hat ihr Fehlerbild:
+    der heisse Wiederverbindungs-Kreis der YouTube-Abfrage (Kontingent weg),
+    Whisper, das neben Parakeet doch geladen wird, und eine Stimme, die bei
+    einem Kokoro-Fehler gar nichts sagt."""
+    import ast as _ast
+    import asyncio as _aio
+    import types as _ty
+    from unittest import mock as _mock
+    from nc import arbeiterdienst as A
+    from nc import parakeetdienst as PD
+    from nc import ytchatstrom as Y
+
+    src = open("bot.py", encoding="utf-8").read()
+    baum = _ast.parse(src)
+    fn = {n.name: n for n in baum.body if isinstance(n, (_ast.FunctionDef, _ast.AsyncFunctionDef))}
+
+    def quelle(name):
+        return _ast.unparse(fn[name])
+
+    def ausfuehren(namen, ns):
+        for n in namen:
+            exec(compile(_ast.Module(body=[fn[n]], type_ignores=[]), "bot.py", "exec"), ns)
+        return ns
+
+    class _Log:
+        def __init__(self):
+            self.zeilen = []
+
+        def __getattr__(self, stufe):
+            return lambda text, *a: self.zeilen.append((stufe, text % a if a else text))
+
+    class _Takt:
+        """nc.meldetakt-Attrappe: jede Meldung laut, Zuruecksetzen gezaehlt."""
+        def __init__(self):
+            self.gemeldet, self.zurueck = [], []
+
+        def melden(self, kanal, grund, jetzt):
+            self.gemeldet.append((kanal, grund))
+            return True, 0
+
+        def zuruecksetzen(self, kanal):
+            self.zurueck.append(kanal)
+
+        @staticmethod
+        def zusatz(weg):
+            return ""
+
+    def erg(**k):
+        return dict({"grund": "ende", "status": 200, "fehler": "", "reason": "", "page": "",
+                     "nachrichten": 0, "antworten": 0, "dauer": 60.0}, **k)
+
+    # ── (1) YouTube: jeder Abbruch wartet, die Seite ueberlebt
+    def yt_lauf(folge_erg, weg_von_wahl=None):
+        """_yt_chat_lesen mit einer Folge vorgegebener Ergebnisse."""
+        schlaf, aufrufe, verarbeitet = [], [], []
+        rest = list(folge_erg)
+
+        async def lesen(sess, tok, lcid, page, verarbeiten, stille=None):
+            aufrufe.append(("strom", page))
+            await verarbeiten({"id": len(aufrufe)})
+            return rest.pop(0)
+
+        async def abfragen(sess, tok, lcid, page, verarbeiten):
+            aufrufe.append(("abfrage", page))
+            return rest.pop(0)
+
+        async def schlafen(s):
+            schlaf.append(s)
+
+        strom = _ty.SimpleNamespace(**{k: getattr(Y, k) for k in dir(Y) if not k.startswith("__")})
+        strom.lesen, strom.abfragen, strom.KONTINGENT = lesen, abfragen, Y.Kontingent()
+        takt, log = _Takt(), _Log()
+        ns = ausfuehren(["_yt_chat_lesen"], {
+            "_WCHAT_STATUS": {"youtube": {"connected": True}},
+            "_YT_SEND": {"token_exp": 99, "lcid_exp": 99},
+            "_time_mod": _ty.SimpleNamespace(monotonic=lambda: 1000.0),
+            "_nc_ytstrom": strom, "_nc_meldetakt": takt, "log": log,
+            "asyncio": _ty.SimpleNamespace(sleep=schlafen)})
+        wahl = weg_von_wahl or Y.Wahl()
+
+        async def verarbeiten(m):
+            verarbeitet.append(m)
+        _aio.run(_aio.wait_for(ns["_yt_chat_lesen"]("S", "tok", "c1", wahl, verarbeiten), 5))
+        assert not rest, "nicht alle Ergebnisse verbraucht: %r" % rest
+        return ns, wahl, schlaf, aufrufe, verarbeitet, takt, log
+
+    with _mock.patch.dict(os.environ, {"YT_KONTINGENT_TAG": "10"}):
+        ns, wahl, schlaf, aufrufe, verarbeitet, takt, log = yt_lauf([
+            erg(page="p1", nachrichten=2),
+            erg(grund="http", status=403, reason="quotaexceeded",
+                fehler="Kontingent erschoepft (quotaexceeded)", page="p1")])
+    # 2 x 5 Einheiten von 10: die 80-%-Warnung steht genau einmal im Log
+    assert [t for s_, t in log.zeilen if "Kontingent-Einheiten" in t and s_ == "warning"] and \
+        sum("Kontingent-Einheiten" in t for _s, t in log.zeilen) == 1, log.zeilen
+    assert aufrufe == [("strom", ""), ("strom", "p1")], "die Seite wandert nicht weiter"
+    assert schlaf[0] == 1.0 and len(schlaf) == 2 and schlaf[1] >= 60, \
+        "nach einem Kontingent-Fehler sofort neu verbunden: %r" % schlaf
+    st = ns["_WCHAT_STATUS"]["youtube"]
+    assert st["connected"] is False and "Kontingent" in st["error"] and st["weg"] == "strom"
+    assert st["kontingent"]["einheiten"] == 10, st["kontingent"]
+    assert verarbeitet == [{"id": 1}, {"id": 2}], "der Nachrichten-Handler kam nicht an"
+    assert ("youtube-chat", "quotaexceeded") in takt.gemeldet
+    assert any(s == "warning" and "naechster Versuch" in t for s, t in log.zeilen), log.zeilen
+    assert wahl.page == "p1", "die Seite geht beim Neuaufbau verloren — doppelte Antworten"
+
+    # Der Takt: nach einem normalen Ende wartet die Schleife Abstand minus
+    # Dauer (Kontingent hier verbraucht -> Deckel 60 s, unabhaengig von der Uhr)
+    with _mock.patch.dict(os.environ, {"YT_KONTINGENT_TAG": "10"}):
+        os.environ.pop("YT_CHAT_TAKT_MAX_S", None)
+        ns, wahl, schlaf, *_ = yt_lauf([erg(dauer=10.4), erg(grund="offline")])
+    assert schlaf == [49.6, 30.0], "der Strom verbindet ohne Takt neu: %r" % schlaf
+    assert ns["_WCHAT_STATUS"]["youtube"]["takt_s"] == 49.6, "der Takt steht nicht im Status"
+    with _mock.patch.dict(os.environ, {"YT_KONTINGENT_TAG": "10", "YT_CHAT_TAKT_MAX_S": "0"}):
+        ns, wahl, schlaf, *_ = yt_lauf([erg(dauer=10.4), erg(grund="offline")])
+    assert schlaf == [1.0, 30.0], schlaf
+
+    # Chat beendet: Chat-ID neu holen, nicht 5 min lang die alte aus dem Cache
+    ns, wahl, schlaf, *_ = yt_lauf([erg(grund="offline", page="p2")])
+    assert ns["_YT_SEND"]["lcid_exp"] == 0 and wahl.lcid == "" and schlaf == [30.0]
+    # Token abgelaufen
+    ns, wahl, schlaf, *_ = yt_lauf([erg(grund="http", status=401, reason="autherror")])
+    assert ns["_YT_SEND"]["token_exp"] == 0 and schlaf == [5.0]
+    assert ns["_YT_SEND"]["lcid_exp"] == 99, "ein Token-Fehler verwirft die Chat-ID"
+    # Ungueltige Seite: ohne Seite weiter, ohne zu warten
+    ns, wahl, schlaf, aufrufe, *_ = yt_lauf([
+        erg(grund="http", status=400, reason="pagetokeninvalid", page="kaputt"),
+        erg(grund="offline")])
+    assert aufrufe == [("strom", ""), ("strom", "")] and schlaf == [30.0], (aufrufe, schlaf)
+    # Drei kurze leere Verbindungen: Abfrage, laut, und sie wird auch benutzt
+    ns, wahl, schlaf, aufrufe, _v, _t, log = yt_lauf([
+        erg(dauer=1.0), erg(dauer=1.0), erg(dauer=1.0, grund="abriss"),
+        dict(erg(grund="offline"), poll_s=6.0)])
+    assert [a[0] for a in aufrufe] == ["strom"] * 3 + ["abfrage"], aufrufe
+    assert any("Strom nicht nutzbar" in t for _s, t in log.zeilen), log.zeilen
+    # Die aeussere Schleife: Wahl VOR der Schleife (sonst verlöre jeder Neuaufbau
+    # Seite und Rueckfall), und keine eigene Abfrage mehr daneben.
+    lp = fn["_youtube_api_chat_loop"]
+    oben = [_ast.unparse(k) for k in lp.body]
+    assert any(z.startswith("wahl = _nc_ytstrom.Wahl()") for z in oben), oben
+    assert quelle("_youtube_api_chat_loop").count("_nc_ytstrom.Wahl()") == 1, \
+        "eine zweite Wahl in der Schleife verliert bei jedem Neuaufbau Seite und Rueckfall"
+    assert "_yt_chat_lesen(sess, tok, lcid, wahl, _verarbeiten)" in quelle("_youtube_api_chat_loop")
+    assert "MESSAGES_URL" not in quelle("_youtube_api_chat_loop"), "die alte Abfrage steht noch da"
+
+    # ── (2) Transkript: Parakeet zuerst, Whisper nur als Ersatz
+    def tr_lauf(antwort, whisper="w-text", startet=False):
+        geladen = []
+
+        async def transkribieren(p):
+            return dict(antwort)
+
+        async def modell():
+            geladen.append(1)
+            return None                    # Whisper „nicht da": der Rest bleibt unberuehrt
+        pd = _ty.SimpleNamespace(an=lambda: True, transkribieren=transkribieren,
+                                 folge=PD.folge, messen=PD.messen,
+                                 DIENST=_ty.SimpleNamespace(startet=lambda: startet))
+        takt, log, stand = _Takt(), _Log(), {}
+        ns = ausfuehren(["_parakeet_melden", "_whisper_transcribe"], {
+            "_nc_parakeetdienst": pd, "_nc_meldetakt": takt, "log": log,
+            "_WHISPER_STATE": stand, "_whisper_get_model": modell,
+            "_time_mod": _ty.SimpleNamespace(monotonic=lambda: 5.0), "_whisper_sem": None})
+        text = _aio.run(ns["_whisper_transcribe"]("/tmp/x.wav"))
+        return text, geladen, takt, log, stand
+
+    text, geladen, takt, log, stand = tr_lauf({"ok": True, "ersatz": False, "text": "hallo welt",
+                                               "audio_s": 5.0, "rechen_s": 0.5})
+    assert text == "hallo welt" and not geladen, "Whisper neben Parakeet geladen"
+    assert stand["engine"] == "parakeet" and stand["last_rtf"] == 0.1 and "parakeet" in takt.zurueck
+    text, geladen, takt, log, _st = tr_lauf(A.ersatz("Arbeiter startet"))
+    assert geladen == [1] and ("parakeet", "Arbeiter startet") in takt.gemeldet, \
+        "ohne Parakeet kein Transkript — Whisper muss uebernehmen"
+    assert any(s == "warning" and "Whisper uebernimmt" in t for s, t in log.zeilen), log.zeilen
+    _t, geladen, _tk, log, _st = tr_lauf(A.ersatz("Arbeiter startet"), startet=True)
+    assert geladen == [1] and [s for s, _x in log.zeilen] == ["info"], \
+        "das erste Laden des Modells ist kein Befund: %r" % log.zeilen
+    text, geladen, takt, log, _st = tr_lauf({"ok": False, "ersatz": False, "grund": "Zeitlimit 60 s"})
+    assert text == "" and not geladen, "nach einem Zeitlimit zusaetzlich Whisper geladen"
+    assert any("verworfen" in t for _s, t in log.zeilen)
+    # Ein Fehler des Arbeiters (z. B. eine WAV, die `wave` nicht liest): Whisper
+    _t, geladen, *_ = tr_lauf({"ok": False, "ersatz": False, "grund": "wave.Error: unknown format"})
+    assert geladen == [1]
+    assert [PD.folge(x) for x in ({"ok": True}, A.ersatz("x"), {"ok": False, "grund": "Zeitlimit 9 s"},
+                                  {"ok": False, "ersatz": True, "grund": "Zeitlimit"})] == \
+        ["text", "whisper", "verwerfen", "whisper"]
+    st = {"rtf_avg": 0.5}
+    assert PD.messen(st, {"audio_s": 0, "rechen_s": 1.0}) == 0.0 and st["rtf_avg"] == 0.4
+    assert quelle("_whisper_transcribe").index("_nc_parakeetdienst.transkribieren(") < \
+        quelle("_whisper_transcribe").index("_whisper_get_model()")
+
+    # ── (3) Stimme: Kokoro zuerst, bei jedem Fehlschlag Piper
+    def kk_lauf(antwort):
+        eingereiht = []
+
+        async def sprechen(text, aus, laenge):
+            sprechen.laenge = laenge
+            return dict(antwort)
+
+        async def einreihen(out, source_user=None):
+            eingereiht.append((out, source_user))
+
+        async def im_thread(f, *a, **k):
+            return f(*a, **k)
+        kd = _ty.SimpleNamespace(sprechen=sprechen, DIENST=_ty.SimpleNamespace(startet=lambda: True))
+        takt, log = _Takt(), _Log()
+        ns = ausfuehren(["_stimme_laenge", "_kokoro_melden", "_kokoro_sagen"], {
+            "_nc_kokorodienst": kd, "_nc_meldetakt": takt, "log": log,
+            "_OVERLAY": {"piper_length": 1.5}, "_TTS_DIR": _ph.verzeichnis(),
+            "_time_mod": _ty.SimpleNamespace(time=lambda: 1.0, monotonic=lambda: 1.0),
+            "os": os, "_tts_cleanup": lambda: None, "_restream_tts_enqueue_wav": einreihen,
+            "asyncio": _ty.SimpleNamespace(to_thread=im_thread)})
+        url = _aio.run(ns["_kokoro_sagen"]("Hallo", 1.2, "nutzer"))
+        return url, eingereiht, takt, log, sprechen
+    url, eingereiht, takt, log, sp = kk_lauf({"ok": True, "ersatz": False, "audio_s": 1.0})
+    assert url and url.startswith("/api/tts/az_") and eingereiht[0][1] == "nutzer"
+    assert sp.laenge == 1.25 and "kokoro" in takt.zurueck, "Regler und Regie-Faktor nicht wie bei Piper"
+    url, eingereiht, takt, log, _sp = kk_lauf(A.ersatz("Arbeiter startet"))
+    assert url is None and not eingereiht and ("kokoro", "Arbeiter startet") in takt.gemeldet
+    assert log.zeilen and log.zeilen[0][0] == "info", "der Start ist kein Befund"
+    def ps_lauf(an, kokoro_url):
+        gefragt = []
+
+        async def kokoro(text, rate, source_user):
+            gefragt.append(("kokoro", text, rate, source_user))
+            return kokoro_url
+
+        def piper_da():
+            gefragt.append(("piper",))
+            return False
+        ns = ausfuehren(["_piper_say"], {
+            "_stimme_saubern": lambda t: t.strip(), "_stimme_schon_gesagt": lambda t: False,
+            "_nc_kokorodienst": _ty.SimpleNamespace(an=lambda: an), "_kokoro_sagen": kokoro,
+            "_piper_available": piper_da, "_piper_warned": {"done": True}})
+        return _aio.run(ns["_piper_say"](" Hallo ", 1.1, "nutzer")), gefragt
+    assert ps_lauf(True, "/api/tts/az_1.wav") == \
+        ("/api/tts/az_1.wav", [("kokoro", "Hallo", 1.1, "nutzer")]), "Kokoro nicht zuerst gefragt"
+    assert ps_lauf(True, None) == (None, [("kokoro", "Hallo", 1.1, "nutzer"), ("piper",)]), \
+        "nach einem Kokoro-Fehlschlag spricht Piper nicht"
+    assert ps_lauf(False, "x") == (None, [("piper",)]), "Kokoro gefragt, obwohl aus"
+    ps = quelle("_piper_say")
+    assert ps.index("_stimme_schon_gesagt(text)") < ps.index("_kokoro_sagen(") < \
+        ps.index("_piper_available()"), "Kokoro nicht zuerst — oder vor dem Wiederholungsriegel"
+    assert "length = _stimme_laenge(rate)" in ps
+
+    # ── (4) Start und Herunterfahren
+    ganz = _ast.unparse(baum)
+    for z in ("_nc_parakeetdienst.DIENST.vorwaermen()", "_nc_kokorodienst.DIENST.vorwaermen()",
+              "await _nc_parakeetdienst.DIENST.beenden()", "await _nc_kokorodienst.DIENST.beenden()"):
+        assert z in ganz, z
+    sl = quelle("_sparen_lage")
+    for k in ("'parakeet'", "'kokoro'", "'youtube_kontingent'"):
+        assert k in sl, k
+
+    # ── (5) Zahlen aus der .env: Unsinn einmal laut, dann Vorgabe
+    A._ZAHL_GEMELDET.clear()
+    with _mock.patch.dict(os.environ, {"W4_PROBE_ZAHL": "vier"}), \
+            _mock.patch.object(A.log, "warning") as warn:
+        assert A.zahl_aus_env("W4_PROBE_ZAHL", 7, 1, 10) == 7.0
+        assert A.zahl_aus_env("W4_PROBE_ZAHL", 7, 1, 10) == 7.0
+        os.environ["W4_PROBE_ZAHL"] = "nan"
+        assert A.zahl_aus_env("W4_PROBE_ZAHL", 7, 1, 10) == 7.0
+        os.environ["W4_PROBE_ZAHL"] = "99"
+        assert A.zahl_aus_env("W4_PROBE_ZAHL", 7, 1, 10) == 10.0
+    assert warn.call_count == 2, "Unsinn still geschluckt oder je Aufruf gemeldet"
+    assert A.zahl_aus_env("W4_PROBE_GIBTSNICHT", 7, 1, 10) == 7.0
+    # ── (6) Die Vorlage kennt die Zahlen hinter dem Alias `_zahl = ...`
+    import importlib.util as _ilu
+    spec = _ilu.spec_from_file_location("_w4_genenv", os.path.join("tools", "gen_env_example.py"))
+    G = _ilu.module_from_spec(spec)
+    spec.loader.exec_module(G)
+    namen, luecken = G.durchleiter_namen({
+        "nc/hilfe.py": "import os\ndef zahl(name, vorgabe):\n    return os.getenv(name, vorgabe)\n",
+        "nc/nutzer.py": "from nc import hilfe\n_z = hilfe.zahl\ndef f():\n    return _z('W4_ALIAS_ZAHL', 3)\n"})
+    assert namen.get("W4_ALIAS_ZAHL") == "3" and not luecken, (namen, luecken)
+    vorlage = open(".env.example", encoding="utf-8").read()
+    for name in ("PARAKEET_THREADS", "PARAKEET_ZEITLIMIT_S", "KOKORO_THREADS", "KOKORO_ZEITLIMIT_S",
+                 "YT_KONTINGENT_TAG", "TRANSKRIPT_ENGINE", "TTS_ENGINE"):
+        assert "# %s=" % name in vorlage, "%s fehlt in .env.example" % name
+    ok("v5.16 W4: bot.py — YouTube wartet vor jedem Neuaufbau und behaelt die Seite, "
+       "Parakeet vor Whisper (Zeitlimit verwirft), Kokoro vor Piper, Start/Ende, .env-Zahlen")
+
+
+
 def main():
     tmp, rid = richte_testdatenbank_ein()
     ok("db_conn aus nc.dbwrap: echtes Schema angelegt, Commit durchgelaufen")
@@ -50149,6 +51313,12 @@ def main():
     _test_v5131_logfehler_welle1()
     _test_v514_gleichstand()
     _test_v515_signal()
+    _test_v516_arbeiterdienst()
+    _test_v516_parakeet()
+    _test_v516_kokoro()
+    _test_v516_ytchatstrom()
+    _test_v516_moe_profil()
+    _test_v516_bot_einbau()
     _test_v5114_tg1_telegram_start_wiederholt()
     _test_v5114_tg2_untrack_wie_stoppknopf()
     _test_v5114_dc5_schleifen_ueberleben_neustartfenster()

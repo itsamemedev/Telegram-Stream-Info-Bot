@@ -66,7 +66,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 comandos"]:::ein --> BOT
     TT["🎥 TikTok<br/>detección en directo + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolito · 28.794 líneas"]:::core
+    BOT["bot.py<br/>monolito · 28.932 líneas"]:::core
     BOT -->|configure| NC["nc/ — 185 módulos<br/>39 blueprints"]:::lib
     BOT --> BRAIN["brain/ — 19 agentes vigilantes"]:::brain
     BOT --> DB[("SQLite o MariaDB<br/>+ ajustes")]:::db
@@ -323,7 +323,18 @@ Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
 
-## 🆕 Novedades en v5.15
+## 🆕 Novedades en v5.16
+
+**“Intercambio” (5.16.0)** — cuatro piezas sustituidas, cada una con vuelta
+atrás. El chat de YouTube llega como **flujo** en lugar de una consulta cada
+pocos segundos. YouTube cierra cada conexión tras unos diez segundos, así que un
+ritmo reparte la cuota restante hasta la medianoche del Pacífico, y el chat
+sigue legible todo el día en lugar de quedarse sordo a las dos horas. La transcripción usa **Parakeet**
+(Whisper toma el relevo sin el paquete o ante un fallo), AZRAEL puede hablar
+con **Kokoro** (Piper ante cualquier fallo) y el instalador conoce el modelo
+MoE **Qwen3.5-35B-A3B** — por defecto a partir de unos 29 GB de RAM, sin
+desplazar un modelo que ya esté instalado. `tools/modellmessung.py` mide los
+cambios en tu propia máquina antes de cambiar.
 
 **“Señal” (5.15.0)** — la vista general como sala de situación: una red de
 fuente, usuarios, puente de emisión, plataformas, AZRAEL y vigilantes en la
@@ -498,11 +509,11 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.15.0** — “Señal” (2026.12) |
+| Versión actual | **5.16.0** — “Intercambio” (2026.12) |
 | Rutas Flask | 395 (34 en `bot.py` · 361 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |
-| Variables de configuración | ~637 |
+| Variables de configuración | ~656 |
 | Idiomas | alemán (origen), inglés, español |
 
 ---

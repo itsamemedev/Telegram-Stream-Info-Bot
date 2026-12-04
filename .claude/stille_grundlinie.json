@@ -139,8 +139,9 @@
     "nc/videoteil.py": 7,
     "nc/whispercfg.py": 1,
     "nc/youtube_api.py": 1,
+    "nc/ytchatstrom.py": 2,
     "nc/ytoauth.py": 4,
     "telegramversand.py": 11
   },
-  "summe": 1023
+  "summe": 1025
 }
