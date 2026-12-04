@@ -1967,7 +1967,6 @@ def _test_w24_wartung_blueprint():
     # `abspath(fp).startswith(rec_root + os.sep)` im Text; seit v5.21 laufen
     # beide Retentionen durch nc.retention.drinnen() mit sicherpfad.unter()
     # (Symlinks aufgeloest). Geprueft wird jetzt das Verhalten, nicht der Text.
-    import ast as _ast
     baum = _ast.parse(open("nc/retention.py", encoding="utf-8").read())
     fn = {n.name: n for n in baum.body if isinstance(n, _ast.FunctionDef)}
     def _ruft(f, name):
@@ -1997,7 +1996,14 @@ def _test_w24_wartung_blueprint():
         # scan() gegen eine leere Testdatenbank liefert eine wohlgeformte
         # Null-Antwort. (Eine UNLESBARE Datenbank fliegt seit v5.21 — die
         # Routen antworten dann 503; siehe _test_v521_vorschau_bindet.)
-        r = RET.scan(1, drinnen, delete=False)
+        # Eigene Datenbank: die geteilte kann im Gesamtlauf schon umgestellt
+        # sein (s. _w521_eigene_db).
+        echt_db = RET.db_conn
+        RET.db_conn = _w521_eigene_db()
+        try:
+            r = RET.scan(1, drinnen, delete=False)
+        finally:
+            RET.db_conn = echt_db
         assert r == {"count": 0, "freed_bytes": 0, "ids": []}, r
         assert _os.path.isfile(aussen), "Datei ausserhalb wurde angefasst"
 
@@ -52447,6 +52453,36 @@ def _test_v520_eingang():
        "bestaetigte Anzahl, Tagesgrenzen oben, Sperre ueber %d Routen" % geprueft)
 
 
+def _w521_eigene_db():
+    """Eigene SQLite-Datei mit `recordings`, als Ersatz fuer `db_conn`.
+
+    v5.21: Die Retention liest seit dieser Welle streng — ein Lesefehler fliegt,
+    statt als „0 Treffer“ durchzugehen. Im Gesamtlauf hatte ein frueherer
+    Vertrag die geteilte Testdatenbank umgestellt, `recordings` fehlte dort, und
+    die beiden Retention-Vertraege fielen nur im Gesamtlauf, einzeln nie. Wer
+    Zeilen einfuegt und loescht, nimmt deshalb diese Datei, nicht die geteilte."""
+    import contextlib as _cl
+    import sqlite3 as _sq
+    pfad = os.path.join(_ph.verzeichnis(), "w521.db")
+    k = _sq.connect(pfad)
+    k.execute("CREATE TABLE recordings (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+              "username TEXT, filepath TEXT, created_at TEXT, "
+              "starred INT DEFAULT 0, deleted_at TEXT, backed_up INT DEFAULT 0)")
+    k.commit()
+    k.close()
+
+    @_cl.contextmanager
+    def db():
+        c = _sq.connect(pfad)
+        c.row_factory = _sq.Row
+        try:
+            yield c
+            c.commit()
+        finally:
+            c.close()
+    return db
+
+
 def _w521_app(*bps):
     """Flask-App aus Blueprints, mit dem 400-Handler fuer FeldFalsch, den bot.py
     verdrahtet. Ohne ihn saehe ein Blueprint im Vertrag aus jedem FeldFalsch
@@ -52619,11 +52655,14 @@ def _test_v521_vorschau_bindet():
     from nc import ctx as _ncctx
     from nc import retention as RET
     from nc import storage as ST
-    from nc.dbwrap import db_conn
     from nc.routes import recordings as rt
     from nc.routes import wartung as wt
 
     heim = _ph.verzeichnis()
+    # Eigene Datenbank fuer alles, was hier liest und schreibt — die geteilte
+    # kann im Gesamtlauf schon umgestellt sein (s. _w521_eigene_db).
+    db_conn = _w521_eigene_db()
+    echt = (RET.db_conn, ST.db_conn, wt.db_conn)
     rec = os.path.join(heim, "rec")
     os.makedirs(rec)
 
@@ -52677,6 +52716,7 @@ def _test_v521_vorschau_bindet():
     alt = "2020-01-01T00:00:00+00:00"
     p1, p2, p3, pst = (_datei(n) for n in ("r1.mp4", "r2.mp4", "r3.mp4", "rs.mp4"))
     ids = []
+    RET.db_conn = ST.db_conn = wt.db_conn = db_conn
     try:
         with db_conn() as conn:
             for p, stern in ((p1, 0), (p2, 0), (pst, 1)):
@@ -52708,7 +52748,6 @@ def _test_v521_vorschau_bindet():
             "warning": print, "info": print, "error": print, "debug": print})(),
             log_event=lambda *x, **y: None, arg_int=lambda *x, **y: 0,
             ffmpeg_threads_bg=1, ffmpeg_nice_bg=10)
-        echt_db = RET.db_conn
         try:
             kl = _w521_app(wt.bp, rt.bp).test_client()
             for koerper, soll in (({"days": 1}, None), ({"days": 1, "bestaetigt": "1"}, "ganzzahlliste"),
@@ -52728,7 +52767,7 @@ def _test_v521_vorschau_bindet():
             r = kl.post("/api/retention/run", json={"days": 1, "bestaetigt": [ids[3]]})
             assert r.status_code == 503 and r.get_json()["count"] == 0, r.get_json()
             assert "nichts" in r.get_json()["error"], r.get_json()
-            RET.db_conn = echt_db
+            RET.db_conn = db_conn
 
             # Speicher-Aufraeumen: ohne Bestaetigung kein Loeschlauf.
             r = kl.post("/api/storage/cleanup", json={"days": 1, "dry_run": False})
@@ -52755,29 +52794,28 @@ def _test_v521_vorschau_bindet():
             finally:
                 rt._find_orphans = echt_find
         finally:
-            RET.db_conn = echt_db
             _ncctx._CTX = alt_ctx
-    finally:
-        with db_conn() as conn:
-            conn.execute("DELETE FROM recordings WHERE username='w9'")
 
-    # ── (4) storage.cleanup: Probelauf nennt Namen, Loeschlauf nur die ────
-    lager = os.path.join(heim, "lager")
-    os.makedirs(lager)
-    import time as _t
-    vorgestern = _t.time() - 3 * 86400
-    for n in ("s1.mp4", "s2.mp4"):
-        with open(os.path.join(lager, n), "wb") as f:
-            f.write(b"y")
-        os.utime(os.path.join(lager, n), (vorgestern, vorgestern))
-    v = ST.cleanup(lager, days=1, dry_run=True)
-    assert sorted(v["namen"]) == ["s1.mp4", "s2.mp4"] and v["would_delete"] == 2, v
-    with open(os.path.join(lager, "s3.mp4"), "wb") as f:
-        f.write(b"z")
-    os.utime(os.path.join(lager, "s3.mp4"), (vorgestern, vorgestern))
-    r = ST.cleanup(lager, days=1, bestaetigt={"s1.mp4", "s2.mp4"})
-    assert r["deleted"] == 2 and r["nicht_bestaetigt"] == 1, r
-    assert sorted(os.listdir(lager)) == ["s3.mp4"], os.listdir(lager)
+        # ── (4) storage.cleanup: Probelauf nennt Namen, Loeschlauf nur die ─
+        # (liest die markierten Aufnahmen — also noch gegen die eigene Datenbank)
+        lager = os.path.join(heim, "lager")
+        os.makedirs(lager)
+        import time as _t
+        vorgestern = _t.time() - 3 * 86400
+        for n in ("s1.mp4", "s2.mp4"):
+            with open(os.path.join(lager, n), "wb") as f:
+                f.write(b"y")
+            os.utime(os.path.join(lager, n), (vorgestern, vorgestern))
+        v = ST.cleanup(lager, days=1, dry_run=True)
+        assert sorted(v["namen"]) == ["s1.mp4", "s2.mp4"] and v["would_delete"] == 2, v
+        with open(os.path.join(lager, "s3.mp4"), "wb") as f:
+            f.write(b"z")
+        os.utime(os.path.join(lager, "s3.mp4"), (vorgestern, vorgestern))
+        r = ST.cleanup(lager, days=1, bestaetigt={"s1.mp4", "s2.mp4"})
+        assert r["deleted"] == 2 and r["nicht_bestaetigt"] == 1, r
+        assert sorted(os.listdir(lager)) == ["s3.mp4"], os.listdir(lager)
+    finally:
+        RET.db_conn, ST.db_conn, wt.db_conn = echt
 
     # ── (5) das Deck schickt zurueck, was die Vorschau gezeigt hat ────────
     html = open("templates/dashboard.html", encoding="utf-8").read()
