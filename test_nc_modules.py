@@ -51611,6 +51611,22 @@ def _test_v518_azrael3d():
     with open(F.FIGUREN["3d"] + "/alpha.png", "rb") as f:
         kopf = f.read(24)
     assert _struct.unpack(">II", kopf[16:24]) == (A.BREITE, A.HOEHE)
+    with open(F.FIGUREN["3d"] + "/LIESMICH.json", encoding="utf-8") as f:
+        lies = _json.load(f)
+    assert lies["groesse"] == [A.BREITE, A.HOEHE] and lies["fps"] == A.FPS, lies
+    assert lies["schleifen"] == list(L.ZUSTAENDE) and lies["vrm"] == A.VRM_DATEI, lies
+    # Die Schleifen sind WebM (EBML-Kopf) — das laesst sich ohne ffmpeg pruefen.
+    for name in ("ruhe.webm", "sprich.webm", "afk.webm"):
+        with open(F.FIGUREN["3d"] + "/" + name, "rb") as f:
+            assert f.read(4) == b"\x1a\x45\xdf\xa3", "%s ist kein WebM" % name
+    # Die Suiten-Jobs der CI haben kein ffmpeg; der Dekodierteil laeuft dort
+    # nicht und sagt das (dasselbe Muster wie v5.17). Lokal und auf dem Server
+    # laeuft er — wer hier etwas aendert, sieht nach, ob die Zeile
+    # "ffmpeg fehlt" erscheint.
+    import shutil as _shutil
+    if not (_shutil.which("ffmpeg") and _shutil.which("ffprobe")):
+        ok("v5.18 W6: 3D-Figur (statisch); ffmpeg fehlt — echte Dekodierkette uebersprungen")
+        return
     # ── (4) Durch die ECHTE Kette des Feeders: dekodieren wie im Betrieb,
     # Mundblatt dagegen pruefen und in Kacheln zerlegen. Erst das beweist,
     # dass AVATAR_FIGUR=3d im Sendebild einen Mund bewegt.
@@ -51639,10 +51655,6 @@ def _test_v518_azrael3d():
     mund = ns["_avatar_mund_laden"](d3 + "mund.json", r_bilder, rw_, rh_, "t")
     assert mund and sorted(mund["zeilen"]) == list(range(1, M.STUFEN + 1)), zeilen
     assert not zeilen, zeilen
-    with open(F.FIGUREN["3d"] + "/LIESMICH.json", encoding="utf-8") as f:
-        lies = _json.load(f)
-    assert lies["groesse"] == [A.BREITE, A.HOEHE] and lies["fps"] == A.FPS, lies
-    assert lies["schleifen"] == list(L.ZUSTAENDE) and lies["vrm"] == A.VRM_DATEI, lies
     ok("v5.18 W6: 3D-Figur — Masse wie 2D, pose() nahtlos mit Lidschlag/Vokalen/AFK-Haltung, "
        "Ausdruecke aus der Datei, Mundblatt passt zur 3D-Ruheschleife, Dateien vollstaendig")
 
