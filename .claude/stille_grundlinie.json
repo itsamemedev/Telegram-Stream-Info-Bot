@@ -17,7 +17,7 @@
     "nc/_vendor/segno/writers.py": 5,
     "nc/abo.py": 1,
     "nc/abwehrlage.py": 4,
-    "nc/archive.py": 6,
+    "nc/archive.py": 4,
     "nc/archivename.py": 1,
     "nc/archiverules.py": 3,
     "nc/audio_cue.py": 1,
@@ -143,5 +143,5 @@
     "nc/ytoauth.py": 4,
     "telegramversand.py": 11
   },
-  "summe": 1025
+  "summe": 1023
 }

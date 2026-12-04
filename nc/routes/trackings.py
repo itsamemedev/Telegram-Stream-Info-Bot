@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 import json
 import re
 from flask import Blueprint, jsonify, request
+from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 
 from nc import prueflage as _nc_prueflage  # v4.2-W138
 from nc import livecache as _nc_livecache  # LIVE-6: Cache-Schluessel
@@ -396,7 +397,7 @@ def api_tracking_tags(tid):
     if request.method == "GET":
         return jsonify(ok=True, tags=get_tags_for_tracking(tid))
     data = request.get_json(silent=True) or {}
-    tag = data.get("tag", "")
+    tag = _nc_koerper.text(data, "tag")
     if request.method == "POST":
         ok = add_tracking_tag(tid, tag)
         return jsonify(ok=ok, tags=get_tags_for_tracking(tid))
@@ -410,8 +411,10 @@ def api_tracking_priority(tid):
     if request.method == "GET":
         return jsonify(ok=True, **get_tracking_priority(tid))
     data = request.get_json(silent=True) or {}
-    level = data.get("level", 0)
-    custom = data.get("custom_interval")
+    # v5.20: int() steckte in set_tracking_priority — "abc" und [1] wurden
+    # dort zum 500. Geklemmt wird weiter dort (0..2, 5..3600).
+    level = _nc_koerper.ganzzahl(data, "level", 0)
+    custom = _nc_koerper.ganzzahl(data, "custom_interval")
     ok = set_tracking_priority(tid, level, custom)
     if not ok:
         return jsonify(ok=False, error=_t("Tracking nicht gefunden")), 404

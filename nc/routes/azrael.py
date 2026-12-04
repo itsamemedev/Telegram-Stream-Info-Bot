@@ -39,6 +39,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, jsonify, request
+from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 
 from nc import azraelstate as _nc_azrael
 from nc import fehlertext as _nc_fehlertext
@@ -99,7 +100,7 @@ def _fehler(e, code=500):
 def api_azrael_ask():
     """v37: AZRAEL direkt aus dem Dashboard testen (dieselbe eine KI-Identität)."""
     d = request.get_json(silent=True) or {}
-    q = (d.get("q") or "").strip()[:2000]   # v37: Längen-Cap gegen Missbrauch
+    q = _nc_koerper.text(d, "q")[:2000]   # v37: Längen-Cap gegen Missbrauch
     if not q:
         return jsonify(ok=False, error=_t("leere Frage")), 400
     chat = _nc_azrael.haken("chat")
@@ -191,7 +192,7 @@ def api_azrael_react():
     """AZRAEL erzeugt eine Live-Reaktion (KI-Kette) auf eine Aussage/Behauptung.
        Optional direkt in den Chat posten. Die Reaktion erscheint im Overlay."""
     d = request.get_json(silent=True) or {}
-    statement = (d.get("statement") or "").strip()
+    statement = _nc_koerper.text(d, "statement")
     if not statement:
         return jsonify(ok=False, error=_t("statement fehlt")), 400
     mod = _mod()
@@ -224,7 +225,7 @@ def api_azrael_context():
     """Aktuellen Stream-Kontext für emotionale AZRAEL-Reaktionen setzen/lesen."""
     if request.method == "POST":
         d = request.get_json(silent=True) or {}
-        _nc_azrael.CONTEXT.update(text=(d.get("context") or "").strip()[:400], ts=time.time())
+        _nc_azrael.CONTEXT.update(text=_nc_koerper.text(d, "context")[:400], ts=time.time())
     return jsonify(ok=True, context=_nc_azrael.CONTEXT.get("text", ""))
 
 
@@ -285,7 +286,7 @@ def api_azrael_tts_test():
         return jsonify(ok=False,
                        error=_t("Piper-CLI nicht gefunden — `pip install piper-tts`")), 502
     d = request.get_json(silent=True) or {}
-    text = (d.get("text") or _t("Friede sei mit dir. Ich bin AZRAEL.")).strip()[:300]
+    text = (_nc_koerper.text(d, "text") or _t("Friede sei mit dir. Ich bin AZRAEL."))[:300]
     # optionales Override fürs Testen, ohne die Config zu speichern
     if d.get("piper_model"):
         _nc_azrael.OVERLAY["piper_model"] = str(d["piper_model"]).strip()[:300]
@@ -351,8 +352,8 @@ def api_azrael_live_pause():
 def api_azrael_live_test():
     """Test-Reaktion durch die volle Kette (react → Overlay/Stimme) ohne echten Live-User."""
     d = request.get_json(silent=True) or {}
-    statement = (d.get("statement")
-                 or _t("Jemand im Chat behauptet etwas Zweifelhaftes.")).strip()[:500]
+    statement = (_nc_koerper.text(d, "statement")
+                 or _t("Jemand im Chat behauptet etwas Zweifelhaftes."))[:500]
     mod = _mod()
     if mod is None:
         return jsonify(ok=False, error=_t("Bot-Loop startet noch"), transient=True), 503
@@ -383,7 +384,7 @@ def api_azrael_whisper_model():
        POST {model} -> setzt Namen + leert Cache (Reload beim naechsten Transkript)."""
     if request.method == "POST":
         d = request.get_json(silent=True) or {}
-        m = (d.get("model") or "").strip()
+        m = _nc_koerper.text(d, "model")
         if not m:
             return jsonify(ok=False, error=_t("model fehlt")), 400
         # v5.1-W180: am 11.11. hob ein Klick auf `medium` den Bot von 973 auf
@@ -420,8 +421,8 @@ def api_azrael_persona_set():
     """UPGRADE: setzt/loescht die AZRAEL-Persona fuer einen Streamer.
        Body {username, persona}; leere persona entfernt den Override."""
     d = request.get_json(silent=True) or {}
-    user = (d.get("username") or "").strip().lstrip("@").lower()
-    persona = (d.get("persona") or "").strip()
+    user = _nc_koerper.text(d, "username").lstrip("@").lower()
+    persona = _nc_koerper.text(d, "persona")
     if not user:
         return jsonify(ok=False, error=_t("username fehlt")), 400
     try:

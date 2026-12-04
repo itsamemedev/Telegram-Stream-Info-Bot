@@ -13,6 +13,7 @@ import os
 import re
 import logging as _logging
 from flask import Blueprint, Response, jsonify, request
+from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 from nc.textmore import _parse_iso
 from nc.dbwrap import db_conn
 import threading
@@ -399,7 +400,7 @@ def api_ai_conversations_create():
     """Neue (leere) Conversation. POST ohne Body = leere Conversation.
        Optionaler Body: {"title": "..."}"""
     payload = request.get_json(silent=True) or {}
-    title = (payload.get("title") or "").strip() or None
+    title = _nc_koerper.text(payload, "title") or None
     conv_id = _conv_create(title=title)
     return jsonify({"ok": True, "id": conv_id})
 
@@ -438,9 +439,9 @@ def api_ai_conversation_delete(conv_id):
 def api_ai_conversation_patch(conv_id):
     """Titel ändern. Body: {"title": "..."}"""
     payload = request.get_json(silent=True) or {}
-    title = payload.get("title")
-    if title is None:
+    if payload.get("title") is None:
         return jsonify(ok=False, error=_t("Feld title erforderlich")), 400
+    title = _nc_koerper.text(payload, "title")
     _conv_rename(conv_id, title)
     return jsonify({"ok": True})
 
@@ -457,7 +458,7 @@ def api_ai_conversation_send(conv_id):
                        error=f"Rate-Limit erreicht ({_c().cfg["_AI_DASHBOARD_MAX_PER_MIN"]}/min)"), 429
 
     payload = request.get_json(silent=True) or {}
-    prompt = (payload.get("prompt") or "").strip()
+    prompt = _nc_koerper.text(payload, "prompt")
     if not prompt:
         return jsonify(ok=False, error=_t("prompt darf nicht leer sein")), 400
     if len(prompt) > _c().cfg["AI_TEXT_MAX_CHARS"]:
@@ -476,7 +477,7 @@ def api_ai_conversation_send(conv_id):
     # aber unflexibel. Jetzt: Operator kann pro Konversation wählen,
     # ABER nur aus der Liste die das LLM tatsächlich installed hat
     # (keine arbitrary downloads via Dashboard).
-    requested = (payload.get("model") or "").strip()
+    requested = _nc_koerper.text(payload, "model")
     if requested:
         installed = _llm_list_models()
         if requested in installed:
@@ -586,7 +587,7 @@ def api_ai_conversation_stream(conv_id):
     if not _ai_dashboard_rate_check():
         return jsonify(ok=False, error=f"Rate-Limit erreicht ({_c().cfg["_AI_DASHBOARD_MAX_PER_MIN"]}/min)"), 429
     payload = request.get_json(silent=True) or {}
-    prompt = (payload.get("prompt") or "").strip()
+    prompt = _nc_koerper.text(payload, "prompt")
     if not prompt:
         return jsonify(ok=False, error=_t("prompt darf nicht leer sein")), 400
     if len(prompt) > _c().cfg["AI_TEXT_MAX_CHARS"]:
@@ -599,7 +600,7 @@ def api_ai_conversation_stream(conv_id):
         return jsonify(ok=False, error=_t("Konversation nicht gefunden")), 404
 
     # Model-Auflösung (wie im Nicht-Stream-Endpoint)
-    requested = (payload.get("model") or "").strip()
+    requested = _nc_koerper.text(payload, "model")
     if requested and requested in _llm_list_models():
         model = requested
     else:
@@ -791,7 +792,7 @@ def api_ai_ask():
                        error=f"Rate-Limit erreicht ({_c().cfg["_AI_DASHBOARD_MAX_PER_MIN"]}/min)"), 429
 
     payload = request.get_json(silent=True) or {}
-    prompt = (payload.get("prompt") or "").strip()
+    prompt = _nc_koerper.text(payload, "prompt")
     if not prompt:
         return jsonify(ok=False, error=_t("prompt darf nicht leer sein")), 400
     if len(prompt) > _c().cfg["AI_TEXT_MAX_CHARS"]:
@@ -1004,7 +1005,7 @@ def api_ai_query():
     """KI-Fähigkeit: natürlichsprachige Frage → sichere SELECT → Antwort.
        Body: {"q": "welcher streamer scheitert am häufigsten diese woche?"}"""
     data = request.get_json(silent=True) or {}
-    q = (data.get("q") or data.get("question") or "").strip()
+    q = (_nc_koerper.text(data, "q") or _nc_koerper.text(data, "question"))
     if not q:
         return jsonify(ok=False, error=_t("q (Frage) erforderlich")), 400
     sql, source = _nl_to_sql(q)

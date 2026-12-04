@@ -8,6 +8,7 @@ stellen muss, kommt ueber nc.ctx statt ueber einen Import aus bot.py.
 
 from datetime import datetime, timezone
 from flask import Blueprint, jsonify, request
+from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 
 from nc import fehlertext as _nc_fehlertext
 
@@ -54,8 +55,8 @@ def api_webhooks():
        {url, events?: 'kindA,kindB' | '*', enabled?}."""
     if request.method == "POST":
         payload = request.get_json(silent=True) or {}
-        url = (payload.get("url") or "").strip()
-        events = (payload.get("events") or "*").strip()[:255]
+        url = _nc_koerper.text(payload, "url")
+        events = (_nc_koerper.text(payload, "events") or "*")[:255]
         enabled = 0 if payload.get("enabled") is False else 1
         if not (url.startswith("http://") or url.startswith("https://")):
             return jsonify(ok=False, error=_t("url muss mit http:// oder https:// beginnen.")), 400

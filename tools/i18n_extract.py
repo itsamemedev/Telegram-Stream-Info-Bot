@@ -73,7 +73,9 @@ MARKIERT = ["nc/befehle.py",
             # Die Route uebersetzt die Vorlage und fuellt sie erst danach.
             "nc/mcpdienste.py",
             # v5.13: warum ein hochgeladenes Pausenbild abgelehnt wird.
-            "nc/pausenbild.py"]
+            "nc/pausenbild.py",
+            # v5.20: Koerper kein Objekt, Feld vom falschen Typ (400).
+            "nc/koerper.py"]
 
 # Ein Text ist uebersetzbar, wenn er ueberhaupt Sprache enthaelt. Reine Zahlen,
 # Symbole, CSS-Werte und Platzhalter fliegen raus.

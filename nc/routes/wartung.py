@@ -34,6 +34,7 @@ from flask import Blueprint, jsonify, request
 from nc import archiverules as _nc_arules
 from nc import backupcfg as _nc_backup
 from nc import i18n as _nc_i18n
+from nc import koerper as _nc_koerper
 from nc import retention as _nc_retention
 from nc import storage as _nc_storage
 from nc.dbwrap import db_conn
@@ -49,11 +50,13 @@ def _c():
     return _ctx.get()
 
 
-def _t(s):
+def _t(s, **kw):
     """v4.1-W24: an der Quelle uebersetzen. Diese Texte erreichen das DOM
        meist verkettet ("Fehler: " + error) — ein Katalogeintrag fuer den
        blossen Text traefe dort nie."""
-    return _nc_i18n.t(s)
+    # v5.20: Platzhalter setzt nc.i18n.t NACH der Uebersetzung ein — ohne
+    # **kw starb jeder Satz mit {feld}/{max} als TypeError (500).
+    return _nc_i18n.t(s, **kw)
 
 
 def _rec_dir() -> str:
@@ -118,10 +121,17 @@ def api_storage_cleanup():
        Defaults: days = RECORDINGS_RETAIN_DAYS, dry_run = True.
        Schutz: ohne explizites dry_run:false wird NICHT wirklich gelöscht."""
     payload = request.get_json(silent=True) or {}
-    try:
-        days = int(payload.get("days", _nc_backup.recordings_retain_days()))
-    except (TypeError, ValueError):
-        return jsonify(ok=False, error=_t("days muss eine Zahl sein")), 400
+    # v5.20: int() nahm hier `true` als 1 Tag und 1e300 als Zahl, die danach
+    # in der Zeitrechnung mit OverflowError starb (500). Derselbe Leser wie
+    # bei /api/retention/*, mit derselben Obergrenze.
+    if payload.get("days") is None:
+        days = _nc_backup.recordings_retain_days()
+    else:
+        days, keine_zahl = _tage_aus(payload.get("days"), 0)
+        if keine_zahl:
+            return jsonify(ok=False, error=_t("days muss eine Zahl sein")), 400
+    if days > TAGE_MAX:
+        return jsonify(ok=False, error=_t("days darf höchstens {max} sein", max=TAGE_MAX)), 400
     # F47: Safety — explizit dry_run:false setzen muss der Caller
     dry_run = payload.get("dry_run", True)
     if days <= 0 and not payload.get("force"):
@@ -130,18 +140,26 @@ def api_storage_cleanup():
     return jsonify(ok=True, **result)
 
 
+# v5.20: 100 Jahre. Darueber starb die Route mit OverflowError (500) —
+# timedelta(days=10**10) wirft, und SQLite nimmt keine Zahl ueber 2**63. Ein
+# Riegel nach unten (days < 1) stand seit Jahren, einer nach oben nie.
+TAGE_MAX = 36500
+
+
 def _tage_aus(roh, auto):
     """-> (tage, keine_zahl). Fehlt der Wert: die Vorgabe. Ist er keine
     ganze Zahl, ist `keine_zahl` wahr — der Aufrufer lehnt ab, statt still auf
     die Vorgabe zu fallen (siehe api_retention_run). "0" und "-3" kommen als
-    Zahl zurueck und scheitern am Riegel `days < 1` des Aufrufers."""
+    Zahl zurueck und scheitern am Riegel `days < 1` des Aufrufers.
+
+    v5.20: nicht mehr `str(roh).lstrip("-").isdigit()` — "²" ist dort eine
+    Ziffer und int("²") wirft (500). Der Leser ist der aus nc/koerper.py."""
     if roh is None or (isinstance(roh, str) and not roh.strip()):
         return (auto if auto > 0 else 30), False
-    if isinstance(roh, int) and not isinstance(roh, bool):
-        return roh, False
-    t = str(roh).strip()
-    zahl = t.lstrip("-").isdigit() and not isinstance(roh, bool)
-    return (int(t) if zahl else 0), not zahl
+    try:
+        return _nc_koerper.ganzzahl({"days": roh}, "days"), False
+    except _nc_koerper.FeldFalsch:
+        return 0, True
 
 
 @bp.route("/api/retention/preview")
@@ -152,6 +170,8 @@ def api_retention_preview():
         return jsonify(ok=False, error=_t("days muss eine Zahl sein")), 400
     if days < 1:
         return jsonify(ok=False, error=_t("days muss mindestens 1 sein")), 400
+    if days > TAGE_MAX:
+        return jsonify(ok=False, error=_t("days darf höchstens {max} sein", max=TAGE_MAX)), 400
     res = _nc_retention_scan(days, delete=False)
     return jsonify(ok=True, days=days, auto=auto, **res)
 
@@ -169,6 +189,8 @@ def api_retention_run():
         return jsonify(ok=False, error=_t("days muss eine Zahl sein")), 400
     if days < 1:
         return jsonify(ok=False, error=_t("days muss mindestens 1 sein")), 400
+    if days > TAGE_MAX:
+        return jsonify(ok=False, error=_t("days darf höchstens {max} sein", max=TAGE_MAX)), 400
     res = _nc_retention_scan(days, delete=True)
     _c().log.info("Retention manuell: %d Aufnahmen > %d Tage gelöscht (%.1f GB).",
                   res["count"], days, res["freed_bytes"] / 1024**3)
@@ -248,7 +270,7 @@ def api_archive_rules():
             "created_at": r["created_at"],
         } for r in rows])
     data = request.get_json(silent=True) or {}
-    name = (data.get("name") or "").strip()
+    name = _nc_koerper.text(data, "name")
     condition = data.get("condition") or {}
     action = data.get("action") or {}
     if not name or not isinstance(condition, dict) or not isinstance(action, dict):

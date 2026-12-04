@@ -11677,7 +11677,7 @@ async function trkGroupsFill(){
    Verdrahtet: recording-attempts, active-recordings, recordings/{starred,
    labels,manual/start,dedup-scan}, rec/{orphans(+clean),compress-candidates,
    retention/preview+apply,quality,classify,timeline}, recordings/<id>/rating. */
-let _rtRetRules=null;
+let _rtRetRules=null, _rtRetAnzahl=null;
 async function loadRecTools(){
   loadRtActive();
   loadRtManual();
@@ -11885,17 +11885,22 @@ async function rtRetentionPreview(){
   if(!out) return;
   _rtRetRules=rtRetRules();
   out.innerHTML='<div class="faint" style="font-size:11px">… Vorschau</div>';
+  _rtRetAnzahl=null;
+  if(applyBtn) applyBtn.style.display='none';
   const d=await apiPost('/api/rec/retention/preview', _rtRetRules);
   if(!d||!d.ok){ out.innerHTML='<div class="kc-row sev-high"><div class="kc-t">'+esc((d&&d.error)||'Fehler')+'</div></div>'; return; }
+  _rtRetAnzahl=d.would_delete;
   out.innerHTML='<div class="kc-row'+(d.would_delete?' sev-medium':'')+'"><div><div class="kc-t">'+
     d.would_delete+' Aufnahmen · '+rtMb(d.reclaim_mb)+' freigebbar</div>'+
     '<div class="kc-d">'+(d.would_delete?'Prüfen, dann „Anwenden & löschen".':'Nichts würde gelöscht.')+'</div></div></div>';
   if(applyBtn) applyBtn.style.display=d.would_delete?'':'none';
 }
 async function rtRetentionApply(){
-  if(!_rtRetRules) return;
+  if(!_rtRetRules||_rtRetAnzahl==null) return;
   if(typeof confirm==='function' && !confirm(T('Aufnahmen laut Vorschau endgültig löschen?'))) return;
-  const d=await apiPost('/api/rec/retention/apply',{confirm:true, rules:_rtRetRules});
+  // v5.20: die Anzahl aus der Vorschau ist die Bestätigung — trifft die Regel
+  // inzwischen mehr, lehnt der Server ab, statt mehr zu löschen.
+  const d=await apiPost('/api/rec/retention/apply',{confirm:true, rules:_rtRetRules, erwartet:_rtRetAnzahl});
   if(typeof toast==='function') toast(d&&d.ok?(T('Gelöscht: ')+(d.deleted||0)):((d&&d.error)||T('Fehler')), d&&d.ok?'ok':'err');
   const applyBtn=$('#rt_ret_apply'); if(applyBtn) applyBtn.style.display='none';
   rtRetentionPreview();

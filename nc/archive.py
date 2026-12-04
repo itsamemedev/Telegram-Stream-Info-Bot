@@ -6,6 +6,7 @@ import logging
 import time as _time
 from datetime import datetime, timezone, timedelta  # noqa: F401
 import os
+import re
 
 from hashlib import md5 as _md5, sha256 as _sha256
 from typing import Optional
@@ -370,23 +371,95 @@ def get_archive_entries_paged(*, page=1, per_page=25, sort='date', direction='de
         return [], 0, 0
 
 
+# v5.20: die Regel-Retention ist der Zwilling von nc/routes/wartung.py
+# (/api/retention/*). Dort lehnt der Riegel days<1 und Nicht-Zahlen seit
+# Jahren ab; hier wurde jeder unlesbare Wert still zu 0 — und 0 heisst bei
+# older_than_days „ohne Altersgrenze". Ein geleertes Feld im Deck, ein „abc"
+# oder ein fehlendes `rules` ergab damit eine Regel, die JEDE nicht markierte
+# Aufnahme trifft, und /api/rec/retention/apply loeschte sie. Dieselbe Klasse
+# wie W91: „ich kann den Wert nicht lesen" darf nie „alles" heissen.
+RETENTION_TAGE_MAX = 3650
+
+
+class RegelUngueltig(ValueError):
+    """Die Retention-Regel taugt nicht. `art` benennt den Grund (objekt,
+    ganzzahl, negativ, zu_gross, zahl, text, ohne_filter), `feld` das Feld.
+    Den Satz fuer das Deck baut die Route — nur dort sieht ihn der
+    Uebersetzungs-Extraktor (`_t("...")` als Literal)."""
+
+    def __init__(self, art, feld=None):
+        self.art, self.feld = art, feld
+        super().__init__("%s%s" % (art, " (%s)" % feld if feld else ""))
+
+
+def _ganze_zahl(roh, name):
+    """None/"" -> 0; int oder Ziffern-Text -> int; alles andere -> RegelUngueltig.
+    bool ist in Python ein int — `true` als Tageszahl waere 1 Tag."""
+    if roh is None or (isinstance(roh, str) and not roh.strip()):
+        return 0
+    if isinstance(roh, bool):
+        raise RegelUngueltig("ganzzahl", name)
+    if isinstance(roh, int):
+        wert = roh
+    elif isinstance(roh, str) and re.fullmatch(r"-?[0-9]+", roh.strip()):
+        # Nicht str.isdigit(): "²".isdigit() ist wahr, int("²") wirft.
+        wert = int(roh.strip())
+    else:
+        raise RegelUngueltig("ganzzahl", name)
+    if wert < 0:
+        raise RegelUngueltig("negativ", name)
+    return wert
+
+
+def retention_regel(roh):
+    """Liest eine Retention-Regel streng. -> dict mit older, min_mb, keep_rated,
+    keep_starred, keep_label; wirft RegelUngueltig mit dem Grund.
+
+    Eine Regel ohne Alter UND ohne Groesse trifft jede Aufnahme, die kein
+    Behalten-Haken schuetzt — sie wird abgelehnt, nicht ausgefuehrt. Wer
+    wirklich alles loeschen will, hat dafuer die Auswahl im Archiv."""
+    if not isinstance(roh, dict):
+        raise RegelUngueltig("objekt")
+    older = _ganze_zahl(roh.get("older_than_days"), "older_than_days")
+    if older > RETENTION_TAGE_MAX:
+        # Frueher still auf 3650 gekappt — bei „aelter als" heisst Kappen nach
+        # unten: MEHR loeschen als verlangt.
+        raise RegelUngueltig("zu_gross", "older_than_days")
+    mb_roh = roh.get("min_mb")
+    if mb_roh is None or (isinstance(mb_roh, str) and not mb_roh.strip()):
+        min_mb = 0.0
+    elif isinstance(mb_roh, bool):
+        raise RegelUngueltig("zahl", "min_mb")
+    else:
+        try:
+            min_mb = float(mb_roh)
+        except (TypeError, ValueError):
+            raise RegelUngueltig("zahl", "min_mb") from None
+        if min_mb != min_mb or min_mb in (float("inf"), float("-inf")):
+            raise RegelUngueltig("zahl", "min_mb")
+        if min_mb < 0:
+            raise RegelUngueltig("negativ", "min_mb")
+    label = roh.get("keep_label")
+    if label is not None and not isinstance(label, str):
+        raise RegelUngueltig("text", "keep_label")
+    if older == 0 and min_mb <= 0:
+        raise RegelUngueltig("ohne_filter")
+    return {"older": older, "min_mb": min_mb,
+            # Behalten-Haken: im Zweifel behalten. bool("false") ist wahr — das
+            # heisst hier „behalten", also die sichere Richtung.
+            "keep_rated": bool(roh.get("keep_rated")),
+            "keep_starred": bool(roh.get("keep_starred", True)),
+            "keep_label": (label or "").strip()}
+
+
 def _retention_match(rules):
     """Wählt Aufnahmen die eine Retention-Regel treffen WÜRDEN (Vorschau).
-       rules: {older_than_days, min_mb, keep_rated, keep_starred, keep_label}"""
-    # BUG-FIX: int()/float() auf User-Input wirft ValueError bei nicht-numerischen
-    # Werten → unkontrollierter 500. Außerdem: older_than_days=999999 erzeugt
-    # einen datetime vor Unix-Epoch → falsche SQLite-Ergebnisse.
-    try:
-        older = max(0, min(int(rules.get("older_than_days") or 0), 3650))
-    except (ValueError, TypeError):
-        older = 0
-    try:
-        min_mb = max(0.0, float(rules.get("min_mb") or 0))
-    except (ValueError, TypeError):
-        min_mb = 0.0
-    keep_rated = bool(rules.get("keep_rated"))
-    keep_starred = bool(rules.get("keep_starred", True))
-    keep_label = (rules.get("keep_label") or "").strip()
+       rules: {older_than_days, min_mb, keep_rated, keep_starred, keep_label}
+       Wirft RegelUngueltig (siehe retention_regel) — JEDER Aufrufer bekommt
+       damit den strengen Leser, auch einer, der ihn vergessen hat."""
+    r = retention_regel(rules)
+    older, min_mb = r["older"], r["min_mb"]
+    keep_rated, keep_starred, keep_label = r["keep_rated"], r["keep_starred"], r["keep_label"]
     cond = ["1=1"]
     params = []
     if older > 0:

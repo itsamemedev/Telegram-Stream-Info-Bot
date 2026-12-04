@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 from flask import Blueprint, jsonify, request
+from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 from nc.dbwrap import db_conn
 from flask import current_app
 from nc import i18n as _nc_i18n
@@ -120,7 +121,7 @@ def api_tunnel_toggle():
 @bp.route("/api/tunnel/set", methods=["POST"])
 def api_tunnel_set():
     d = request.get_json(silent=True) or {}
-    p = (d.get("proxy") or "").strip()
+    p = _nc_koerper.text(d, "proxy")
     if p and not re.match(r"^(socks5h?|https?)://", p):
         return jsonify(ok=False, error=_t("Format: socks5://host:port oder http://host:port")), 400
     _nc_proxyutil.tunnel_state()["override"] = p or None
@@ -458,7 +459,7 @@ def api_update_backups():
 def api_update_rollback():
     """Ein Backup zurueckspielen. Ohne Namen das neueste."""
     body = request.get_json(silent=True) or {}
-    name = (body.get("backup") or "").strip()
+    name = _nc_koerper.text(body, "backup")
     if not name:
         bl = _nc_updater.list_backups()
         if not bl:

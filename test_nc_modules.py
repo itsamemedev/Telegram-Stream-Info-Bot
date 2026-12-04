@@ -16948,8 +16948,9 @@ def _test_v42_w91_retention_haelt_datei_und_eintrag_zusammen():
         rt.os.remove = lambda p: (_ for _ in ()).throw(
             OSError(16, "Device or resource busy"))
 
+        # ANKER GEWANDERT (v5.20): apply verlangt die Anzahl aus der Vorschau.
         antwort = klient.post("/api/rec/retention/apply",
-                              json={"confirm": True, "rules": {}})
+                              json={"confirm": True, "rules": {}, "erwartet": 1})
         daten = antwort.get_json()
         assert daten["ok"] is True, daten
         assert daten["deleted"] == 0, \
@@ -16967,8 +16968,9 @@ def _test_v42_w91_retention_haelt_datei_und_eintrag_zusammen():
         # Und der Normalfall: Datei weg -> Eintrag faellt mit.
         del gefallene_ids[:]
         rt.os.remove = echt_remove
+        # ANKER GEWANDERT (v5.20): apply verlangt die Anzahl aus der Vorschau.
         antwort = klient.post("/api/rec/retention/apply",
-                              json={"confirm": True, "rules": {}})
+                              json={"confirm": True, "rules": {}, "erwartet": 1})
         daten = antwort.get_json()
         assert daten["deleted"] == 1 and daten["failed"] == 0, daten
         assert gefallene_ids == [4711], gefallene_ids
@@ -28663,7 +28665,11 @@ def _test_v42_w149_tiefengrund():
     assert 'payload.get("scan_root"' not in d and "_scan_wurzel()" in d and "realpath" in d, \
         "scan_root aus der Anfrage — Loeschwerkzeug fuer das ganze Dateisystem"
     r = open("nc/routes/recordings.py", encoding="utf-8").read()
-    r = r[r.index("def api_rec_retention_apply("):]
+    # ANKER GEWANDERT (v5.20, nicht der Vertrag): die Loeschschleife steht als
+    # benannter Schritt in `_retention_loeschen`, und die Route ruft ihn.
+    assert "_retention_loeschen(matched)" in r[r.index("def api_rec_retention_apply("):], \
+        "Regel-Retention loescht nicht mehr ueber den geprueften Schritt"
+    r = r[r.index("def _retention_loeschen("):]
     assert "_nc_sicherpfad.unter(rec_root, fp)" in r[:3000], "Regel-Retention ohne Pfad-Riegel"
     ok("W149: Archiv- und Regel-Loeschung nur im eigenen Ordner, Spur bleibt bei Fehlschlag")
 
@@ -43452,7 +43458,9 @@ def _test_auf6_retention_je_datei_committen():
         rt.db_conn = lambda: _Conn()
         rt._retention_match = lambda rules: [{"id": i, "filepath": pfade[i]}
                                              for i in sorted(zeilen)]
-        d = klient.post("/api/rec/retention/apply", json={"confirm": True}).get_json()
+        # ANKER GEWANDERT (v5.20): apply verlangt die Anzahl aus der Vorschau.
+        d = klient.post("/api/rec/retention/apply",
+                        json={"confirm": True, "erwartet": len(zeilen)}).get_json()
         assert not os.path.exists(pfade[1]) and 1 not in zeilen, \
             ("Datei 1 weg, Zeile 1 zurueckgerollt — die W91-Lage andersherum", zeilen)
         assert os.path.exists(pfade[3]) and 3 in zeilen, \
@@ -43460,7 +43468,9 @@ def _test_auf6_retention_je_datei_committen():
         assert d["deleted"] == 1 and d["failed"] == 1, d
         # Der Rest heilt beim zweiten Lauf: Zeile 2 hat keine Datei mehr.
         sperre.update(id=None, zu=False)
-        d = klient.post("/api/rec/retention/apply", json={"confirm": True}).get_json()
+        # ANKER GEWANDERT (v5.20): apply verlangt die Anzahl aus der Vorschau.
+        d = klient.post("/api/rec/retention/apply",
+                        json={"confirm": True, "erwartet": len(zeilen)}).get_json()
         assert zeilen == set() and not os.path.exists(pfade[3]), (zeilen, d)
     finally:
         rt.db_conn, rt._retention_match = echt_db, echt_match
@@ -52174,6 +52184,272 @@ def _test_v519_figurknopf():
        "dem Einsetzen, Knopf benennt sein Ergebnis")
 
 
+def _test_v520_eingang():
+    """v5.20-W8 „Eingang“: Eingabefehler sind 400, nie 500 — und eine
+    Retention-Regel, die niemand lesen kann, loescht nichts.
+
+    Fehlerbilder: `request.get_json(silent=True) or {}` laesst eine Liste
+    durch (sie ist wahr) und die Route stirbt an `.get` (74 Routen, 500 mit
+    ERROR-Zeile); `(d.get("k") or "").strip()` stirbt an 123/true/[..];
+    int(inf) wirft OverflowError, den kein `except (TypeError, ValueError)`
+    faengt; die Regel-Retention las „abc“ und ein leeres Feld als 0 Tage —
+    „ohne Altersgrenze“ — und apply loeschte jede nicht markierte Aufnahme;
+    apply rechnete die Regel neu und loeschte, was sie JETZT traf, nicht was
+    die Vorschau gezeigt hatte (W91, eine Ebene hoeher)."""
+    import ast as _ast
+    import glob as _glob
+    from flask import Flask
+    from nc import archive as A
+    from nc import ctx as _ncctx
+    from nc import koerper as K
+    from nc.routes import recordings as rt
+    from nc.routes import wartung as wt
+
+    # ── nc/koerper: der Koerper als Ganzes ───────────────────────────────
+    def _nie():
+        raise AssertionError("GET/Formular darf nicht geparst werden")
+    assert K.kein_objekt("GET", True, _nie) is K.OBJEKT
+    assert K.kein_objekt("POST", False, _nie) is K.OBJEKT
+    for m in ("POST", "PUT", "PATCH", "DELETE"):
+        assert K.kein_objekt(m, True, lambda: [1]) == "liste", m
+    assert K.kein_objekt("POST", True, lambda: None) is K.OBJEKT, "fehlt/null: Route entscheidet"
+    for leer in (b"", b"  \n", b"null", b" null "):
+        assert K.kein_objekt("POST", True, lambda: None, lambda l=leer: l) is K.OBJEKT, leer
+    for kaputt in (b"{", b'{"a": 1', b"{'a': 1}", b'{"a": NaN}'):
+        # Kaputt ist NICHT leer: mit `or {}` wurde es zum leeren Update, und
+        # eine Route mit Vorgaben schrieb sie (quiet-hours: Ruhezeit aus).
+        assert K.kein_objekt("POST", True, lambda: None, lambda k=kaputt: k) == "kein_json", kaputt
+    assert K.kein_objekt("POST", True, lambda: {"a": 1}) is K.OBJEKT
+    assert K.kein_objekt("POST", True, lambda: "x") == "text"
+    assert K.kein_objekt("POST", True, lambda: 7) == "zahl"
+    assert K.kein_objekt("POST", True, lambda: True) == "wahrheitswert", \
+        "true ist in Python ein int — und `true or {}` ist true"
+    for tief in ({"a": float("nan")}, {"a": [{"b": float("inf")}]}, {"x": -float("inf")}):
+        assert K.kein_objekt("POST", True, lambda t=tief: t) == "nicht_endlich", tief
+    assert K.kein_objekt("POST", True, lambda: {"a": [1.5, {"b": 2.0}]}) is K.OBJEKT
+
+    # ── nc/koerper: die Feldleser ────────────────────────────────────────
+    def _falsch(f, *a, **k):
+        try:
+            f(*a, **k)
+        except K.FeldFalsch as e:
+            return e
+        raise AssertionError("keine FeldFalsch: %r %r" % (a, k))
+    assert K.text({}, "k") == "" and K.text({"k": None}, "k", "v") == "v"
+    assert K.text({"k": "  a "}, "k") == "a" and K.text({"k": ""}, "k", "v") == "", \
+        "leerer Text bleibt leer — ob das erlaubt ist, entscheidet die Route"
+    assert K.text({"k": 12345}, "k") == "12345" and K.text({"k": 1.5}, "k") == "1.5"
+    for schlecht in (True, False, [1], {"a": 1}):
+        e = _falsch(K.text, {"name": schlecht}, "name")
+        assert (e.feld, e.art) == ("name", "text"), (schlecht, e.feld, e.art)
+    assert K.ganzzahl({"n": "12"}, "n") == 12 and K.ganzzahl({"n": "-3"}, "n") == -3
+    assert K.ganzzahl({"n": 7}, "n") == 7 and K.ganzzahl({"n": " "}, "n", 5) == 5
+    assert K.ganzzahl({}, "n", 5) == 5
+    for schlecht in (True, 1.5, "1.5", "abc", "²", "٣", [1], "1" * 31):
+        assert _falsch(K.ganzzahl, {"n": schlecht}, "n").art == "ganzzahl", schlecht
+    e = _falsch(K.ganzzahl, {"n": 10 ** 40}, "n", oben=100)
+    assert e.art == "bereich" and e.mehr == {"min": None, "max": 100}, e.mehr
+    assert K.zahl({"z": "1.5"}, "z") == 1.5 and K.zahl({"z": 3}, "z") == 3.0
+    for schlecht in (True, "nan", "inf", "-Infinity", "x", [1]):
+        assert _falsch(K.zahl, {"z": schlecht}, "z").art == "zahl", schlecht
+    assert K.textliste({"u": [" a", 2]}, "u") == ["a", "2"] and K.textliste({}, "u") == []
+    for schlecht in ("a,b", [True], [["a"]], [{"a": 1}]):
+        assert _falsch(K.textliste, {"u": schlecht}, "u").art == "textliste", schlecht
+    gesehen = {}
+    def _ue(satz, **kw):
+        gesehen.update(kw)
+        return satz.format(**kw)
+    daten, status = K.antwort(K.FeldFalsch("level", "bereich", min=0, max=2), _ue)
+    assert status == 400 and daten["feld"] == "level" and daten["art"] == "bereich"
+    assert "level" in daten["error"] and "2" in daten["error"], daten
+    assert gesehen == {"feld": "level", "min": 0, "max": 2}, \
+        "Platzhalter muessen an den Uebersetzer, nicht vorher eingesetzt"
+    daten, _s = K.antwort(K.FeldFalsch("ts", "bereich", min=None, max=1e9), _ue)
+    assert "None" not in daten["error"] and "1000000000" in daten["error"] \
+        and "1000000000.0" not in daten["error"], daten["error"]
+    daten, _s = K.antwort(K.FeldFalsch("n", "bereich", min=5, max=None), _ue)
+    assert "None" not in daten["error"] and "5" in daten["error"], daten["error"]
+
+    # ── die Regel-Retention liest streng ─────────────────────────────────
+    def _regel(roh):
+        try:
+            return A.retention_regel(roh)
+        except A.RegelUngueltig as e:
+            return e.art
+    assert _regel({"older_than_days": 30}) == {"older": 30, "min_mb": 0.0, "keep_rated": False,
+                                                "keep_starred": True, "keep_label": ""}
+    assert _regel({"older_than_days": "30"})["older"] == 30
+    assert _regel({"min_mb": 500})["min_mb"] == 500.0
+    for roh, art in (
+            ({}, "ohne_filter"),
+            ({"older_than_days": 0, "min_mb": 0}, "ohne_filter"),
+            ({"older_than_days": ""}, "ohne_filter"),          # das geleerte Feld im Deck
+            ({"older_than_days": "abc"}, "ganzzahl"),         # frueher still 0 = alles
+            ({"older_than_days": True}, "ganzzahl"),
+            ({"older_than_days": "²"}, "ganzzahl"),
+            ({"older_than_days": 2.5}, "ganzzahl"),
+            ({"older_than_days": -1}, "negativ"),
+            ({"older_than_days": 3651}, "zu_gross"),          # frueher gekappt = mehr loeschen
+            ({"older_than_days": 30, "min_mb": "nan"}, "zahl"),
+            ({"older_than_days": 30, "min_mb": True}, "zahl"),
+            ({"older_than_days": 30, "min_mb": -1}, "negativ"),
+            ({"older_than_days": 30, "keep_label": ["a"]}, "text"),
+            (None, "objekt"), ([1], "objekt"), ("x", "objekt")):
+        assert _regel(roh) == art, (roh, _regel(roh))
+    assert _regel({"older_than_days": 30, "keep_starred": "false"})["keep_starred"] is True, \
+        "Behalten-Haken: im Zweifel behalten"
+
+    # ── die Routen der Regel-Retention ───────────────────────────────────
+    heim = _ph.verzeichnis()
+    alt_ctx = _ncctx._CTX
+    _ncctx.configure(recordings_dir=heim, log=type("L", (), {
+        "warning": print, "info": print, "error": print, "debug": print})(),
+        log_event=lambda *a, **k: None, arg_int=lambda *a, **k: 0,
+        ffmpeg_threads_bg=1, ffmpeg_nice_bg=10)
+    app = Flask(__name__)
+    app.register_blueprint(rt.bp)
+    app.register_blueprint(wt.bp)
+    kl = app.test_client()
+    echt_match, echt_db, echt_remove = rt._retention_match, rt.db_conn, rt.os.remove
+    angefasst = []
+    try:
+        for koerper, art in (({}, "ohne_filter"), ({"older_than_days": "abc"}, "ganzzahl"),
+                             ([1], "objekt"), ({"older_than_days": 99999}, "zu_gross")):
+            r = kl.post("/api/rec/retention/preview", json=koerper)
+            d = r.get_json()
+            assert r.status_code == 400 and d["art"] == art, (koerper, r.status_code, d)
+            assert d["error"] and "{" not in d["error"], \
+                "Platzhalter nicht eingesetzt (lokales _t ohne **kw?): %r" % d
+        r = kl.post("/api/rec/retention/apply",
+                    json={"confirm": True, "rules": {"older_than_days": "abc"}, "erwartet": 5})
+        assert r.status_code == 400 and r.get_json()["art"] == "ganzzahl", r.get_json()
+
+        rt.os.remove = lambda p: angefasst.append(("rm", p))
+        rt.db_conn = lambda: angefasst.append(("db",)) or (_ for _ in ()).throw(
+            AssertionError("Datenbank angefasst"))
+        rt._retention_match = lambda regeln: [{"id": i, "filepath": "/x/%d.mp4" % i,
+                                               "file_size": 1} for i in range(3)]
+        regel = {"older_than_days": 30}
+        for ohne in ({"confirm": True, "rules": regel},
+                     {"confirm": True, "rules": regel, "erwartet": True},
+                     {"confirm": True, "rules": regel, "erwartet": "3"},
+                     {"confirm": True, "rules": regel, "erwartet": -1}):
+            r = kl.post("/api/rec/retention/apply", json=ohne)
+            assert r.status_code == 400, (ohne, r.status_code, r.get_json())
+        r = kl.post("/api/rec/retention/apply", json={"confirm": True, "rules": regel, "erwartet": 2})
+        d = r.get_json()
+        assert r.status_code == 409 and d["would_delete"] == 3 and d["erwartet"] == 2, d
+        assert "3" in d["error"] and "2" in d["error"], d
+        assert angefasst == [], "trotz Abweichung geloescht: %r" % angefasst
+    finally:
+        rt._retention_match, rt.db_conn, rt.os.remove = echt_match, echt_db, echt_remove
+        _ncctx._CTX = alt_ctx
+
+    # ── Wartungs-Retention und Speicher-Aufraeumen: Obergrenze ───────────
+    for frage in ("days=99999999999", "days=%C2%B2", "days=36501"):
+        r = kl.get("/api/retention/preview?" + frage)
+        assert r.status_code == 400, (frage, r.status_code, r.get_json())
+    for koerper in ({"days": 10 ** 30}, {"days": True}, {"days": "²"}, {"days": 36501}):
+        for pfad in ("/api/retention/run", "/api/storage/cleanup"):
+            r = kl.post(pfad, json=koerper)
+            assert r.status_code == 400, (pfad, koerper, r.status_code, r.get_json())
+            assert "{" not in r.get_json()["error"], r.get_json()
+
+    # ── das Deck schickt die bestaetigte Anzahl ──────────────────────────
+    html = open("templates/dashboard.html", encoding="utf-8").read()
+    i = html.index("async function rtRetentionApply(")
+    rumpf = html[i:html.index("\n}\n", i)]
+    assert "erwartet:_rtRetAnzahl" in rumpf.replace(" ", ""), \
+        "das Deck schickt die Anzahl aus der Vorschau nicht mit"
+    assert "_rtRetAnzahl==null" in rumpf.replace(" ", ""), "ohne Vorschau darf nichts gehen"
+    i = html.index("async function rtRetentionPreview(")
+    rumpf = html[i:html.index("\n}\n", i)].replace(" ", "")
+    assert rumpf.index("_rtRetAnzahl=null") < rumpf.index("apiPost("), \
+        "eine gescheiterte Vorschau liesse die alte Anzahl stehen"
+
+    # ── Sperre: keine Stringmethode und kein Schnitt auf einem Koerperfeld ──
+    STRM = {"strip", "lstrip", "rstrip", "lower", "upper", "split", "replace",
+            "startswith", "endswith", "casefold", "splitlines", "encode"}
+
+    def _feld(n, namen):
+        if isinstance(n, _ast.BoolOp) and isinstance(n.op, _ast.Or):
+            n = n.values[0]
+        if (isinstance(n, _ast.Call) and isinstance(n.func, _ast.Attribute)
+                and n.func.attr == "get" and isinstance(n.func.value, _ast.Name)
+                and n.func.value.id in namen):
+            return True
+        return (isinstance(n, _ast.Subscript) and isinstance(n.value, _ast.Name)
+                and n.value.id in namen and isinstance(n.slice, _ast.Constant)
+                and isinstance(n.slice.value, str))
+    funde, geprueft = [], 0
+    for datei in ["bot.py"] + sorted(_glob.glob("nc/routes/*.py")):
+        baum = _ast.parse(open(datei, encoding="utf-8").read())
+        for fn in _ast.walk(baum):
+            if not isinstance(fn, (_ast.FunctionDef, _ast.AsyncFunctionDef)):
+                continue
+            namen = {z.id for n in _ast.walk(fn) if isinstance(n, _ast.Assign)
+                     and "get_json(" in _ast.unparse(n.value)
+                     for z in n.targets if isinstance(z, _ast.Name)}
+            if not namen:
+                continue
+            geprueft += 1
+            for n in _ast.walk(fn):
+                if ((isinstance(n, _ast.Attribute) and n.attr in STRM and _feld(n.value, namen))
+                        or (isinstance(n, _ast.Subscript) and isinstance(n.slice, _ast.Slice)
+                            and _feld(n.value, namen))):
+                    funde.append("%s:%d %s" % (datei, n.lineno, _ast.unparse(n)[:70]))
+    assert geprueft > 90, "die Sperre sieht kaum Routen (%d) — Erkennung kaputt?" % geprueft
+    assert not funde, ("Feld aus dem Anfragekoerper direkt als Text benutzt — 123, true "
+                       "oder [..] werden zum 500. nc.koerper.text(d, \"k\") nehmen:\n  "
+                       + "\n  ".join(funde))
+    ok("v5.20 W8: Eingang — Koerper muss Objekt sein (auch ohne NaN/Infinity), Feld vom "
+       "falschen Typ ist 400 mit Feldname, Regel-Retention liest streng und loescht nur die "
+       "bestaetigte Anzahl, Tagesgrenzen oben, Sperre ueber %d Routen" % geprueft)
+
+
+def _test_v520_aufraeumen_ausweich():
+    """v5.20-W8: nach dem Aufraeumen der Suiten darf kein spaeter Thread ins
+    Repo schreiben — auf dem Server ist das Repo das Installationsverzeichnis.
+
+    Fehlerbild (gefunden an einer Mutationsprobe dieser Welle): nach einem
+    gefallenen Rauchtest wechselte `pruefhilfen.aufraeumen()` zurueck ins
+    STARTverzeichnis, und die Waechter-Threads aus dem Import von `bot.py`
+    oeffneten `tiktok_bot.db` relativ — `tiktok_bot.db-wal` und `-shm`
+    lagen danach neben der echten Datenbank."""
+    import ast as _ast
+    import subprocess as _sp
+    import tempfile as _tf
+    hier = os.path.dirname(os.path.abspath(__file__))
+    start = _ph.verzeichnis("nc-pruef-start-")
+    code = ("import os, sys; sys.path.insert(0, %r)\n"
+            "import pruefhilfen as P\n"
+            "d = P.verzeichnis('nc-pruef-ausweich-'); os.chdir(d)\n"
+            "P.aufraeumen()\n"
+            "print(os.getcwd()); print(os.path.exists(d))\n") % hier
+    r = _sp.run([sys.executable, "-c", code], cwd=start, capture_output=True,
+                text=True, timeout=60)
+    assert r.returncode == 0, r.stderr[-800:]
+    cwd, noch_da = r.stdout.split()
+    assert os.path.realpath(cwd) != os.path.realpath(start), \
+        "aufraeumen() wechselt ins Startverzeichnis — dort oeffnen spaete Threads tiktok_bot.db"
+    assert os.path.realpath(cwd) == os.path.realpath(_tf.gettempdir()), cwd
+    assert noch_da == "False", "das Pruefverzeichnis blieb liegen"
+    assert os.listdir(start) == [], os.listdir(start)
+
+    # Zweiter Riegel: der Rauchtest stellt die Datenbank auf einen ABSOLUTEN
+    # Pfad im Temp-Verzeichnis — ein spaeter Thread findet nach dem Aufraeumen
+    # gar keine Datei mehr. Gemessen im Syntaxbaum, nicht im Text (W102-W104:
+    # sonst traefe die Zusicherung den Kommentar, der sie begruendet).
+    baum = _ast.parse(open(os.path.join(hier, "test_smoke.py"), encoding="utf-8").read())
+    treffer = [n for n in _ast.walk(baum) if isinstance(n, _ast.Call)
+               and _ast.unparse(n.func).endswith("configure_db")
+               and any(k.arg == "db_path" and _ast.unparse(k.value).startswith("os.path.abspath(")
+                       for k in n.keywords)]
+    assert treffer, "test_smoke.py setzt den Datenbankpfad nicht absolut"
+    ok("v5.20 W8: Aufraeumen weicht ins Temp-Verzeichnis aus, nicht ins Repo; der Rauchtest "
+       "fuehrt die Datenbank absolut")
+
+
 def main():
     tmp, rid = richte_testdatenbank_ein()
     ok("db_conn aus nc.dbwrap: echtes Schema angelegt, Commit durchgelaufen")
@@ -52699,6 +52975,8 @@ def main():
     _test_v518_azrael3d()
     _test_v518_avatarfigur()
     _test_v519_figurknopf()
+    _test_v520_eingang()
+    _test_v520_aufraeumen_ausweich()
     _test_v5114_tg1_telegram_start_wiederholt()
     _test_v5114_tg2_untrack_wie_stoppknopf()
     _test_v5114_dc5_schleifen_ueberleben_neustartfenster()
