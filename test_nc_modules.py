@@ -50801,6 +50801,586 @@ def _test_v516_bot_einbau():
 
 
 
+def _test_v517_mundpegel():
+    """v5.17-W5: der Mund folgt der Stimme, ohne Stimme dem Text.
+
+    Jede Zusicherung hat ihr Fehlerbild aus der Welle: ein Mund, der zwanzig
+    Sekunden klappert, obwohl der Ton nach einer zu Ende ist; ein Piepton, den
+    AZRAEL „sagt"; ein Mund, der in jeder Wortpause zuschnappt; zwei Uhren, die
+    verglichen statt umgerechnet werden."""
+    import array as _arr
+    import logging as _logging
+    import math as _m
+    from nc import mundpegel as M
+
+    sr = 44100
+
+    def ton(dauer, amp, f=220):
+        a = _arr.array("h")
+        for i in range(int(sr * dauer)):
+            v = int(amp * 32767 * _m.sin(2 * _m.pi * f * i / sr))
+            a.extend([v, v])
+        return a.tobytes()
+
+    # ── (1) Huellkurve: gleichmaessig geteilt, Stille, ungerade Bytezahl
+    k = M.huellkurve(ton(0.1, 0.5))
+    assert len(k) == 4, "0,1 s sind vier 25-ms-Fenster, nicht %d" % len(k)
+    assert all(abs(v - (-9.03)) < 0.1 for v in k), k
+    assert M.huellkurve(bytes(17640)) == (-120.0,) * 4, "Stille ist -120 dB"
+    assert M.huellkurve(b"") == ()
+    assert len(M.huellkurve(ton(0.1, 0.5) + b"\x01")) == 4, "halbes Sample bricht nichts"
+
+    # ── (2) Stufen relativ zur Spitze, Stille, Untergrenze
+    assert M.stufe(-36, -9) == 0 and M.stufe(-34, -9) == 1 and M.stufe(-9, -9) == M.STUFEN
+    assert M.stufe(-20, -20) == M.STUFEN, "eine leisere Stimme oeffnet trotzdem ganz"
+    assert M.stufe(-50, -50) == 0, "Knacken in einer stillen Sekunde oeffnet nicht"
+    # Zwischen der Stille (-45) und SPITZE_MIN_DB (-34) ist ein Knacken in einer
+    # sonst stillen Sekunde seine eigene Spitze — ohne den Boden stuende der
+    # Mund dafuer ganz offen. (-50 oben faengt das nicht: es liegt unter -45.)
+    assert 0 < M.stufe(-40, -40) < M.STUFEN, M.stufe(-40, -40)
+    assert M.stufe(-120, -9) == 0
+    # Glaetten: auf sofort, zu je Bild eine Stufe
+    assert [M.glaetten(a, b) for a, b in ((0, 3), (3, 0), (2, 0), (1, 3), (1, 0))] == [3, 2, 1, 3, 0]
+
+    # ── (3) Pegel: spricht nur mit Ton, Wortpause traegt, danach still
+    p = M.Pegel(sr, 2)
+    assert p.lage(5.0) is None, "ohne Meldung kein Pegel — sonst nie der Text"
+    t = 100.0
+    folge = [0, 0, 0.5, 0.5, 0.05, 0.5, 0, 0, 0, 0, 0]
+    for i, amp in enumerate(folge):
+        p.melden(t + i * 0.1, ton(0.1, amp) if amp else None)
+    lagen = {round(d, 2): p.lage(t + d, 0.0, 0.1) for d in (0.15, 0.25, 0.45, 0.55, 0.62, 0.7, 0.95, 1.05)}
+    assert lagen[0.15] == (False, 0), "vor dem ersten Laut spricht er nicht: %r" % (lagen[0.15],)
+    assert lagen[0.25] == (True, M.STUFEN), lagen
+    assert lagen[0.55] == (True, M.STUFEN), lagen
+    # Bei 0,45 liegt t im LEISEN Stueck, das laute endete 0,05 s vorher —
+    # noch im selben Bild. Wer nur das Fenster unter t abtastet, verfehlt es.
+    assert lagen[0.45] == (True, M.STUFEN), "Bildbreite: das laute Fenster davor zaehlt mit: %r" % (lagen,)
+    assert lagen[0.62][0] is True, "eine Wortpause von 0,1 s beendet das Sprechen nicht"
+    assert lagen[0.95] == (False, 0) and lagen[1.05] == (False, 0), lagen
+    leise = p.lage(t + 0.45, 0.0, 0.02)
+    assert leise[0] and 0 < leise[1] < M.STUFEN, "leises Fenster ist eine kleine Stufe: %r" % (leise,)
+    # Versatz: der Mund zeigt, was vor `versatz` Sekunden geschrieben wurde
+    assert p.lage(t + 0.45, 0.2, 0.02) == (True, M.STUFEN)
+    assert p.lage(t + 0.15, 0.0, 0.1) == p.lage(t + 0.35, 0.2, 0.1)
+    # Frische: der Feeder meldet auch Stille — und ohne Meldung ist der Pegel weg
+    assert p.lage(t + 1.0 + M.FRISCH_S + 0.05) is None
+    # Der Ring ist begrenzt und ein Tupel: der Leser greift einmal und rechnet
+    # auf seiner Kopie (ein Ring, an den angehaengt wird, wirft beim Lesen).
+    for i in range(200):
+        p.melden(t + 2 + i * 0.1, None)
+    assert isinstance(p._ring, tuple) and len(p._ring) <= int(M.RING_S / 0.1) + 2, len(p._ring)
+
+    # ── (4) Textmund: Dauer aus der Laenge, Lippen bei m/b/p, Pausen
+    tk = M.text_takte("Mama!")
+    assert [s for _, s in tk] == [0, 3, 0, 3], "Lippen zu bei m, Pause am Ende weg: %r" % (tk,)
+    assert abs(sum(d for d, _ in tk) - 4 / M.ZEICHEN_JE_S) < 1e-9
+    assert M.text_takte("🙂") == () and M.text_takte("") == ()
+    hallo = M.text_takte("Hallo, Welt")
+    assert any(abs(d - M._KOMMA_S) < 1e-9 for d, _ in hallo), "Komma ist eine Pause"
+    danke = sum(d for d, _ in M.text_takte("Danke!"))
+    lang = sum(d for d, _ in M.text_takte("x" * 200))
+    assert danke < 0.6 and lang > 10, "ein Danke dauert keinen Absatz lang: %.2f/%.2f" % (danke, lang)
+    assert M.text_lage(tk, -0.1) == (False, 0)
+    assert M.text_lage(tk, 0.0, 0.1) == (True, 3), "Bildbreite: das a im naechsten Takt zaehlt"
+    assert M.text_lage(tk, 0.0, 0.05) == (True, 0), "nur das m: Lippen zu"
+    assert M.text_lage(tk, 0.3) == (False, 0), "nach dem Text schweigt der Mund"
+    assert M.text_lage(M.text_takte("x" * 400), 15.0, 0.1, 20) == (True, 1)
+    assert M.text_lage(M.text_takte("x" * 400), 21.0, 0.1, 20) == (False, 0), \
+        "steht die Zeile nicht mehr im Bild, redet auch der Mund nicht"
+
+    # ── (5) Zwei Uhren: verglichen wird das Alter, nicht der Stempel
+    assert M.juengste({"text": "alt", "ts": 1000.0}, {"text": "neu", "ts": 50.0}, 1010.0, 52.0) \
+        == ("neu", 2.0)
+    assert M.juengste({"text": "neu", "ts": 1009.0}, {"text": "alt", "ts": 50.0}, 1010.0, 60.0) \
+        == ("neu", 1.0)
+    assert M.juengste({}, None, 1.0, 1.0) == ("", None)
+
+    # ── (6) Entscheidung
+    assert M.entscheiden("schleife", (True, 3), "Mama", 0.0, 0.1, 20, True) == ("schleife", True, None)
+    assert M.entscheiden("auto", (False, 0), "Mama", 0.0, 0.1, 20, True) == ("stimme", False, 0), \
+        "laeuft die Stimme, ist ein stiller Mund die Antwort auf einen ungesprochenen Text"
+    assert M.entscheiden("auto", None, "Mama", 0.0, 0.1, 20, False) == ("text", True, 3)
+    assert M.entscheiden("text", (True, 1), "Mama", 0.0, 0.1, 20, False) == ("text", True, 3)
+    assert M.entscheiden("auto", None, "", None, 0.1, 20, True) == ("text", False, 0)
+
+    # ── (7) Einstellungen: unbekannt = auto, einmal laut; Versatz geklemmt
+    alt = {n: os.environ.get(n) for n in ("AVATAR_MUND", "AVATAR_MUND_VERSATZ_MS")}
+    gemeldet = []
+
+    class _H(_logging.Handler):
+        def emit(self, rec):
+            gemeldet.append(rec.getMessage())
+
+    h = _H()
+    M.log.addHandler(h)
+    try:
+        for wert, soll in (("", "auto"), ("TEXT", "text"), ("schleife", "schleife")):
+            os.environ["AVATAR_MUND"] = wert
+            assert M.modus() == soll, (wert, M.modus())
+        M._MODUS_GEMELDET.discard("lippen")
+        os.environ["AVATAR_MUND"] = "lippen"
+        assert M.modus() == "auto" and M.modus() == "auto"
+        assert len([g for g in gemeldet if "lippen" in g]) == 1, gemeldet
+        for wert, soll in (("", 0.0), ("250", 0.25), ("5000", 1.0), ("-30", 0.0)):
+            os.environ["AVATAR_MUND_VERSATZ_MS"] = wert
+            assert abs(M.versatz_s() - soll) < 1e-9, (wert, M.versatz_s())
+    finally:
+        M.log.removeHandler(h)
+        for n, v in alt.items():
+            if v is None:
+                os.environ.pop(n, None)
+            else:
+                os.environ[n] = v
+    ok("v5.17 W5: Mundpegel — Huellkurve, Stufen relativ zur Spitze, Wortpause, Frische, "
+       "Versatz, Textmund (m/b/p, Pausen, Haltezeit), zwei Uhren, Entscheidung, Einstellungen")
+
+
+def _test_v517_mundblatt():
+    """v5.17-W5: Mundkacheln auf dem Ruhe-Koerper — und das ausgelieferte Blatt
+    passt zur ausgelieferten Ruheschleife. Fehlerbilder: ein Blatt aus einem
+    anderen Lauf (Mund neben dem Kinn), eine Kachel, die das Alpha der Maske
+    ueberschreibt, ein Blatt falscher Breite (schraege Streifen)."""
+    import json as _json
+    import struct as _struct
+    import sys as _sys
+    from nc import avatarloop as L
+    from nc import mundpegel as M
+
+    _sys.path.insert(0, "tools")
+    try:
+        import azrael_frames as AF
+    finally:
+        _sys.path.remove("tools")
+
+    assert L.koerper(L.MUND) == L.RUHE and L.koerper(L.SPRICH) == L.SPRICH
+    assert L.MUND not in L.ZUSTAENDE, "MUND ist eine Anzeige, keine Schleife des Generators"
+
+    # ── (1) Einsetzen: Farbe aus der Kachel, Alpha aus dem Rahmen, Rest gleich
+    w, h = 6, 5
+    rahmen = bytes(b for i in range(w * h) for b in (i, 100 + i, 200, 7 + i))
+    meta = {"format": 1, "groesse": [w, h], "bilder": 2, "stufen": 2, "rechteck": [2, 1, 3, 2]}
+    rw, rh = 3, 2
+    blatt = bytes((s * 50 + i * 10 + j, 1, 2) [c] for s in range(2) for j in range(rh)
+                  for i in range(2) for _x in range(rw) for c in range(3))
+    k = L.kacheln(blatt, meta)
+    assert sorted(k) == [1, 2] and len(k[1]) == 2 and len(k[1][0]) == rh
+    z = L.zeilen(rahmen, w, meta["rechteck"], k[2][1])
+    aus = L.einsetzen(rahmen, w, meta["rechteck"], z)
+    assert len(aus) == len(rahmen)
+    for y in range(h):
+        for x in range(w):
+            o = (y * w + x) * 4
+            drin = 2 <= x < 5 and 1 <= y < 3
+            if not drin:
+                assert aus[o:o + 4] == rahmen[o:o + 4], "ausserhalb unberuehrt (%d,%d)" % (x, y)
+            else:
+                assert aus[o + 3] == rahmen[o + 3], "Alpha bleibt das des Rahmens"
+                assert aus[o] == 50 + 10 + (y - 1), (x, y, aus[o])
+    for falsch in (blatt[:-3], blatt + b"\0\0\0"):
+        try:
+            L.kacheln(falsch, meta)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("ein Blatt falscher Groesse wird nicht zerlegt")
+
+    # ── (2) Pruefung gegen die Ruheschleife: jeder Grund nennt die Abhilfe
+    assert L.mund_pruefen(meta, w, h, 2, 2) == ""
+    for aend, args in ((dict(format=2), (w, h, 2, 2)), ({}, (w + 1, h, 2, 2)),
+                       ({}, (w, h, 3, 2)), ({}, (w, h, 2, 3)),
+                       (dict(rechteck=[4, 1, 3, 2]), (w, h, 2, 2)),
+                       (dict(rechteck=[0, 0, 0, 2]), (w, h, 2, 2))):
+        grund = L.mund_pruefen(dict(meta, **aend), *args)
+        assert grund and "--mund" in grund, (aend, args, grund)
+
+    # ── (3) Das ausgelieferte Blatt passt zur ausgelieferten Ruheschleife
+    with open("assets/azrael/mund.json", encoding="utf-8") as f:
+        m = _json.load(f)
+    breite = int(AF.HOEHE * (AF.ZUSCHNITT[2] - AF.ZUSCHNITT[0]) / (AF.ZUSCHNITT[3] - AF.ZUSCHNITT[1]))
+    bilder = int(round(AF.RUHE_S * AF.FPS))
+    assert L.mund_pruefen(m, breite, AF.HOEHE, bilder, M.STUFEN) == "", m
+    with open("assets/azrael/" + m["blatt"], "rb") as f:
+        kopf = f.read(24)
+    assert kopf[:8] == b"\x89PNG\r\n\x1a\n"
+    bw, bh = _struct.unpack(">II", kopf[16:24])
+    assert (bw, bh) == (bilder * m["rechteck"][2], M.STUFEN * m["rechteck"][3]), (bw, bh, m)
+    # Die oberste Stufe oeffnet so weit wie die Sprechschleife bisher
+    weiteste = max(AF.bewegung(i / AF.FPS, AF.SPRICH)["mund_auf"]
+                   for i in range(int(AF.SPRECH_S * AF.FPS)))
+    assert abs(AF.mund_auf(M.STUFEN) - weiteste) < 1e-9 and abs(AF.MUND_AUF_MAX - weiteste) < 1e-9
+    assert AF.mund_auf(1) < AF.mund_auf(2) < AF.mund_auf(M.STUFEN)
+    assert m["auf"] == [round(AF.mund_auf(s), 2) for s in range(1, M.STUFEN + 1)]
+    # Rechteck: Vereinigung, geklemmt, leer ist ein Fehler
+    assert AF.rechteck_aus([(5, 6, 10, 12), (3, 8, 7, 20), None], 15, 15) == [2, 5, 9, 10]
+    assert AF.rechteck_aus([(0, 0, 15, 15)], 15, 15) == [0, 0, 15, 15]
+    try:
+        AF.rechteck_aus([None, None], 10, 10)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("eine Mundstufe ohne Wirkung ist ein Generatorfehler")
+    ok("v5.17 W5: Mundblatt — Kacheln, Alpha aus dem Rahmen, Groessenriegel, Pruefung mit "
+       "Abhilfe, ausgeliefertes Blatt passt zu Ruheschleife und Sprechschleife")
+
+
+def _test_v517_bot_einbau():
+    """v5.17-W5: wie bot.py den Mund bewegt — ausgefuehrt mit Attrappen, nicht
+    am Text gesucht. Fehlerbilder: der Piepton oeffnet den Mund; ein Wechsel
+    Ruhe <-> Mund springt an den Schleifenanfang (die Figur zuckt je Silbe);
+    die Stimme schweigt, und der Text bewegt den Mund trotzdem; eine Kachel,
+    deren Rand als Rahmen im Gesicht steht."""
+    import ast as _ast
+    import collections as _col
+    import shutil as _shutil
+    import threading as _th
+    import time as _time
+    import types as _ty
+    from nc import avatarloop as L
+    from nc import mundpegel as M
+
+    src = open("bot.py", encoding="utf-8").read()
+    baum = _ast.parse(src)
+    fn = {n.name: n for n in baum.body if isinstance(n, (_ast.FunctionDef, _ast.AsyncFunctionDef))}
+
+    def ausfuehren(namen, ns):
+        for n in namen:
+            exec(compile(_ast.Module(body=[fn[n]], type_ignores=[]), "bot.py", "exec"), ns)
+        return ns
+
+    class _Log:
+        def __init__(self):
+            self.zeilen = []
+
+        def __getattr__(self, stufe):
+            return lambda text, *a: self.zeilen.append((stufe, text % a if a else text))
+
+    sr, ch = 44100, 2
+    stueck = int(sr * 0.1) * ch * 2
+
+    # ── (1) TTS-Feeder: Signalton in den Ton, aber als Stille an den Pegel
+    class _Stopp:
+        def __init__(self, n):
+            self.n = n
+
+        def is_set(self):
+            self.n -= 1
+            return self.n < 0
+
+    class _Uhr:
+        @staticmethod
+        def monotonic():
+            return 500.0
+
+        @staticmethod
+        def sleep(_s):
+            pass
+
+    class _PegelAtt:
+        def __init__(self):
+            self.meldungen = []
+
+        def melden(self, t0, pcm=None):
+            self.meldungen.append((round(t0, 6), None if pcm is None else len(pcm)))
+
+    d = _ph.verzeichnis()
+    try:
+        ns = ausfuehren(["_restream_tts_feeder"], {
+            "_tts_pcm_queue": _col.deque(), "_TTS_SR": sr, "_TTS_CH": ch,
+            "_time_mod": _Uhr, "_nc_mund": M})
+        q = _col.deque([M.Signalton(b"\x10\x00" * (stueck // 2 + stueck // 4)),
+                        b"\x20\x00" * (stueck + stueck // 4)])
+        pg = _PegelAtt()
+        ziel = os.path.join(d, "tts.pcm")
+        ns["_restream_tts_feeder"](ziel, _Stopp(6), q, pg)
+        # 1,5 Stuecke Signalton, 2,5 Stuecke Stimme (das letzte mit Stille
+        # aufgefuellt — es traegt trotzdem Stimme), dann Stille.
+        assert [p for _, p in pg.meldungen] == [None, None, stueck, stueck, stueck, None], pg.meldungen
+        assert [t for t, _ in pg.meldungen] == [500.0, 500.1, 500.2, 500.3, 500.4, 500.5]
+        assert os.path.getsize(ziel) == 6 * stueck, "der Signalton geht trotzdem in den Ton"
+    finally:
+        _shutil.rmtree(d, ignore_errors=True)
+
+    # Der Start legt den Pegel unter _restream_tts[rid] ab — DORT liest ihn
+    # der Avatar-Feeder. Ein Pegel, den nur der Feeder-Thread kennt, wird
+    # beschrieben und nie gelesen: der Mund faellt still auf den Text zurueck.
+    gestartet = []
+
+    class _Faden:
+        def __init__(self, target=None, args=(), **k):
+            gestartet.append(args)
+
+        def start(self):
+            pass
+
+    d = _ph.verzeichnis()
+    try:
+        tts = {}
+        ns = ausfuehren(["_restream_tts_start"], {
+            "RESTREAM_TTS": True, "_restream_tts_stop": lambda rid: None, "os": os,
+            "_RESTREAM_OV_DIR": d, "_restream_tts_fifo_path": lambda rid: os.path.join(d, rid + ".fifo"),
+            "_threading": _ty.SimpleNamespace(Event=_th.Event, Thread=_Faden),
+            "_collections": _col, "_restream_tts_feeder": None, "_nc_mund": M,
+            "_TTS_SR": sr, "_TTS_CH": ch, "_restream_tts": tts, "log": _Log()})
+        assert ns["_restream_tts_start"]("r1") == os.path.join(d, "r1.fifo")
+        pegel = tts["r1"].get("pegel")
+        assert isinstance(pegel, M.Pegel) and gestartet and gestartet[0][3] is pegel, \
+            "der Feeder schreibt in den Pegel, den der Avatar liest: %r" % (tts["r1"],)
+        assert (pegel.rate, pegel.kanaele) == (sr, ch)
+    finally:
+        _shutil.rmtree(d, ignore_errors=True)
+
+    # ── (2) Der Signalton vor der Stimme wird markiert, die Stimme nicht
+    import asyncio as _aio
+
+    class _Kind:
+        DEVNULL = None
+
+        @staticmethod
+        async def ausfuehren(cmd, frist, art=None, stderr=None):
+            return 0, b"\x01\x00" * 100, b""
+
+    zielq = _col.deque()
+    gemeldet = []
+    ns = ausfuehren(["_restream_tts_enqueue_wav"], {
+        "RESTREAM_TTS": True, "_restream_tts": {"r1": {"queue": zielq}},
+        "_nc_kind": _Kind, "_ff_cmd": lambda c, **k: c, "FFMPEG_THREADS_BG": 1,
+        "_TTS_SR": sr, "_TTS_CH": ch, "_RESTREAM_ACTIVE_ALL": {}, "_RESTREAM_OV_DIR": "/x",
+        "_restream_active": lambda: {"rid": "r1"}, "_tts_pcm_queue": _col.deque(),
+        "_audio_cfg": lambda: {"tone": True, "freq": 880, "ms": 50, "vol": 0.2, "gap_ms": 10},
+        "_nc_audio": _ty.SimpleNamespace(cue_pcm=lambda **k: b"\x05\x00" * 10),
+        "_nc_mund": M, "clean_username": lambda u: u, "os": os, "log": _Log(),
+        "_nc_meldetakt": _ty.SimpleNamespace(zuruecksetzen=lambda k: None),
+        "_azrael_stimme_stumm": lambda *a: gemeldet.append(a)})
+    _aio.run(ns["_restream_tts_enqueue_wav"]("/tmp/x.wav"))
+    assert not gemeldet, gemeldet
+    assert len(zielq) == 2 and isinstance(zielq[0], M.Signalton), list(map(type, zielq))
+    assert not isinstance(zielq[1], M.Signalton), "die Stimme selbst ist kein Signalton"
+
+    # ── (3) Testton aus dem Deck: Signalton
+    import flask as _flask
+    from unittest import mock as _mock
+    from nc.routes import audio as RA
+    tq = _col.deque()
+    app = _flask.Flask("v517")
+    with app.app_context(), \
+            _mock.patch.object(RA._nc_audiocue, "config",
+                               lambda: {"freq": 880, "ms": 50, "vol": 0.2, "gap_ms": 10}), \
+            _mock.patch.object(RA._nc_audio, "cue_pcm", lambda **k: b"\x05\x00" * 10), \
+            _mock.patch.object(RA._nc_channels, "RESTREAM_TTS", {"r": {"queue": tq}}):
+        RA.api_audio_testtone()
+    assert len(tq) == 1 and isinstance(tq[0], M.Signalton), list(tq)
+
+    # ── (4) Avatar-Feeder: Mund nach Stimme/Text/Schleife, Zeitachse
+    w, h = 6, 5
+    ruhe = [bytes([10 + i] * (w * h * 4)) for i in range(4)]
+    sprich = [bytes([90 + i] * (w * h * 4)) for i in range(2)]
+    rechteck = [1, 1, 2, 2]
+    mund = {"rechteck": rechteck,
+            "zeilen": {s: [L.zeilen(ruhe[i], w, rechteck,
+                                    [bytes([200 + s * 10 + i] * 6)] * 2) for i in range(4)]
+                       for s in range(1, M.STUFEN + 1)}}
+
+    def stufe_von(b):
+        """0 = Ruhebild, sonst die Stufe der eingesetzten Kachel; dazu der
+        Bildindex des Koerpers."""
+        o = ((1 * w) + 1) * 4
+        if b[o] >= 200:
+            return (b[o] - 200) // 10, (b[o] - 200) % 10
+        return 0, b[0] - 10 if b[0] < 90 else ("sprich", b[0] - 90)
+
+    lage = {"pegel": None, "schleife": False}
+
+    class _Pg:
+        def lage(self, jetzt, versatz=0.0, breite=0.1):
+            lage["frage"] = (versatz, breite)
+            return lage["pegel"]
+
+    gefangen = {}
+
+    def schreiben(fifo, stop, takt, bild, **k):
+        gefangen["bild"] = bild
+        return "stop"
+
+    log = _Log()
+    reaktion = {}
+    tts = {}
+    mund_laden = {"wert": mund}
+    d = _ph.verzeichnis()
+    try:
+        ns = ausfuehren(["_avatar_mundlage", "_restream_avatar_feeder_start"], {
+            "_restream_avatar_feeder_stop": lambda r: None,
+            "_nc_fifoschreiber": _ty.SimpleNamespace(wieder_oeffnen=lambda r: False,
+                                                     schreiben=schreiben),
+            "_avatar_frames_laden": lambda p, m: ((ruhe, w, h) if p == "R" else
+                                                  (sprich, w, h) if p == "S" else None),
+            "_avatar_mund_laden": lambda *a: mund_laden["wert"],
+            "RESTREAM_AVATAR_LOOP": "R", "RESTREAM_AVATAR_ALPHA": "A",
+            "RESTREAM_AVATAR_TALK": "S", "RESTREAM_AVATAR_AFK": "", "RESTREAM_AVATAR_MUND": "J",
+            "RESTREAM_AVATAR_FPS": 10, "RESTREAM_AVATAR_AFK_S": 0, "RESTREAM_REACT_HOLD": 20,
+            "RECORDINGS_DIR": d, "os": os, "threading": _th, "_time_mod": _time,
+            "_nc_avloop": L, "_nc_mund": M, "log": log, "_loop_fehler": lambda *a: None,
+            "_nc_channels": _ty.SimpleNamespace(letzte_zeit=lambda: None),
+            "_AZRAEL_REACTION": reaktion, "_KICK_MOD": None, "_AVATARFEED": {},
+            "_restream_tts": tts, "_azrael_spricht": lambda: lage["schleife"]})
+
+        def starten():
+            gefangen.clear()
+            assert ns["_restream_avatar_feeder_start"]("r1") is not None
+            for _ in range(100):
+                if "bild" in gefangen:
+                    return gefangen["bild"]
+                _time.sleep(0.01)
+            raise AssertionError("der Writer hat bild() nie bekommen")
+
+        alt = os.environ.pop("AVATAR_MUND", None)
+        alt_v = os.environ.get("AVATAR_MUND_VERSATZ_MS")
+        os.environ["AVATAR_MUND_VERSATZ_MS"] = "150"
+        try:
+            # (a) Stimme: der Koerper laeuft auf der Ruhe-Zeitachse weiter
+            tts["r1"] = {"pegel": _Pg()}
+            lage["pegel"] = (False, 0)
+            bild = starten()
+            stufe_von(bild())
+            assert lage["frage"] == (0.15, 0.1), \
+                "AVATAR_MUND_VERSATZ_MS und die Bilddauer kommen beim Pegel an: %r" % (lage["frage"],)
+            bild = starten()
+            folge = [stufe_von(bild())]
+            folge.append(stufe_von(bild()))
+            lage["pegel"] = (True, 3)
+            folge.append(stufe_von(bild()))
+            lage["pegel"] = (True, 0)
+            folge += [stufe_von(bild()) for _ in range(3)]
+            assert folge == [(0, 0), (0, 1), (3, 2), (2, 3), (1, 0), (0, 1)], folge
+            # Ganz offen, dann Satzende (spricht nicht mehr): der naechste Satz
+            # beginnt geschlossen. Eine Stufe, die das Ruhebild ueberdauert,
+            # liesse ihn mit offenem Mund anfangen, obwohl der Pegel 0 sagt.
+            folge = []
+            for pl in ((True, 3), (False, 0), (True, 0)):
+                lage["pegel"] = pl
+                folge.append(stufe_von(bild()))
+            assert folge == [(3, 2), (0, 3), (0, 0)], folge
+            assert not [z for s, z in log.zeilen if " -> " in z], \
+                "Ruhe <-> Mund ist kein Koerperwechsel und steht nicht im Log: %r" % log.zeilen
+            assert [z for s, z in log.zeilen if "Mund folgt der Stimme" in z], log.zeilen
+
+            # (b) Stimme schweigt: ein frischer Text bewegt den Mund NICHT
+            reaktion.update(text="Mama", ts=_time.time())
+            lage["pegel"] = (False, 0)
+            assert stufe_von(bild())[0] == 0, "laeuft die Stimme, folgt der Mund ihr, nicht dem Text"
+
+            # (c) keine Stimme im Mix: der Text entscheidet
+            tts.clear()
+            reaktion.update(text="Mama", ts=_time.time())
+            assert stufe_von(bild())[0] == 3, "Mama: das a oeffnet"
+            reaktion.update(ts=_time.time() - 5)
+            assert stufe_von(bild())[0] == 0, "nach dem Text schweigt der Mund"
+            assert [z for s, z in log.zeilen if "Mund folgt dem Text" in z], log.zeilen
+
+            # (d) ohne Mundblatt: die Sprechschleife, ab ihrem Anfang
+            mund_laden["wert"] = None
+            bild = starten()
+            stufe_von(bild())
+            reaktion.update(text="x" * 60, ts=_time.time())
+            assert stufe_von(bild()) == (0, ("sprich", 0)), "neuer Koerper beginnt am Anfang"
+            assert stufe_von(bild()) == (0, ("sprich", 1))
+            assert [z for s, z in log.zeilen if "ruhe -> sprich" in z], log.zeilen
+
+            # (e) AVATAR_MUND=schleife: die Haltezeit-Antwort, Blatt bleibt ungeladen
+            mund_laden["wert"] = mund
+            os.environ["AVATAR_MUND"] = "schleife"
+            geladen = []
+            ns["_avatar_mund_laden"] = lambda *a: geladen.append(a) or mund
+            reaktion.clear()
+            bild = starten()
+            assert not geladen, "im Schleifen-Modus wird das Mundblatt nicht geladen"
+            lage["schleife"] = True
+            assert stufe_von(bild())[1] == ("sprich", 0)
+            lage["schleife"] = False
+            assert stufe_von(bild()) == (0, 0)
+
+            # (f) Blatt geladen, dann im Deck auf schleife gestellt (die
+            # Einstellung gilt ohne Neustart): die Sprechschleife, nicht ein
+            # Ruhebild mit geschlossenem Mund, waehrend AZRAEL spricht.
+            os.environ.pop("AVATAR_MUND", None)
+            ns["_avatar_mund_laden"] = lambda *a: mund
+            bild = starten()
+            stufe_von(bild())
+            os.environ["AVATAR_MUND"] = "schleife"
+            lage["schleife"] = True
+            assert stufe_von(bild())[1] == ("sprich", 0), "schleife zur Laufzeit: die Sprechschleife"
+            lage["schleife"] = False
+        finally:
+            if alt is None:
+                os.environ.pop("AVATAR_MUND", None)
+            else:
+                os.environ["AVATAR_MUND"] = alt
+            if alt_v is None:
+                os.environ.pop("AVATAR_MUND_VERSATZ_MS", None)
+            else:
+                os.environ["AVATAR_MUND_VERSATZ_MS"] = alt_v
+    finally:
+        _shutil.rmtree(d, ignore_errors=True)
+
+    # ── (5) Echtes Blatt, echte Schleife: Kacheln ohne Naht, Mund geht auf
+    for n in ("AVATAR_MUND", "AVATAR_MUND_VERSATZ_MS", "RESTREAM_AVATAR_MUND"):
+        assert "# %s=" % n in open(".env.example", encoding="utf-8").read(), n
+    if not (_shutil.which("ffmpeg") and _shutil.which("ffprobe")):
+        ok("v5.17 W5: bot.py — Mund (Attrappen); ffmpeg fehlt — echtes Blatt uebersprungen")
+        return
+    import subprocess as _sp
+    log = _Log()
+    ns = ausfuehren(["_avatar_frames_laden", "_avatar_mund_laden"], {
+        "os": os, "subprocess": _sp, "json": __import__("json"), "log": log,
+        "_ff_cmd": lambda c, **k: c, "FFMPEG_THREADS_BG": 1, "FFMPEG_NICE_BG": 0,
+        "_nc_avloop": L, "_nc_mund": M})
+    r_bilder, rw_, rh_ = ns["_avatar_frames_laden"]("assets/azrael/ruhe.webm", "assets/azrael/alpha.png")
+    m = ns["_avatar_mund_laden"]("assets/azrael/mund.json", r_bilder, rw_, rh_, "t")
+    assert m is not None, log.zeilen
+    x, y, kw, kh = m["rechteck"]
+    assert sorted(m["zeilen"]) == list(range(1, M.STUFEN + 1))
+    for s in range(1, M.STUFEN + 1):
+        for i in (0, len(r_bilder) // 2, len(r_bilder) - 1):
+            b = L.einsetzen(r_bilder[i], rw_, m["rechteck"], m["zeilen"][s][i])
+            rand = [(xx, yy) for yy in (y, y + kh - 1) for xx in range(x, x + kw)] + \
+                   [(xx, yy) for xx in (x, x + kw - 1) for yy in range(y, y + kh)]
+            for xx, yy in rand:
+                o = (yy * rw_ + xx) * 4
+                assert b[o:o + 4] == r_bilder[i][o:o + 4], \
+                    "Naht: Stufe %d Bild %d am Rand (%d,%d)" % (s, i, xx, yy)
+            anders = sum(1 for p in range(0, len(b), 4) if b[p:p + 3] != r_bilder[i][p:p + 3])
+            assert anders > 30 * s, "Stufe %d oeffnet den Mund kaum (%d Pixel)" % (s, anders)
+    # Blatt aus einem anderen Lauf: abgelehnt, mit Befehl
+    log = _Log()
+    ns["log"] = log
+    assert ns["_avatar_mund_laden"]("assets/azrael/mund.json", r_bilder[:-1], rw_, rh_, "t") is None
+    assert [z for s, z in log.zeilen if s == "warning" and "passen nicht" in z and "--mund" in z], \
+        log.zeilen
+    # Andere Breite: hier stuerzt nichts ab — ohne die Pruefung saesse jede
+    # Kachel schraeg im Gesicht. Abgelehnt wird VOR dem Laden.
+    log.zeilen.clear()
+    assert ns["_avatar_mund_laden"]("assets/azrael/mund.json", r_bilder, rw_ - 2, rh_, "t") is None
+    assert [z for s, z in log.zeilen if "passen nicht" in z and "Ruheschleife ist" in z], log.zeilen
+    # Das Blatt liegt NEBEN der Beschreibung — ein Pfad darin zeigt nicht woandershin.
+    import json as _json
+    d = _ph.verzeichnis()
+    try:
+        meta = _json.load(open("assets/azrael/mund.json", encoding="utf-8"))
+        meta["blatt"] = "../anderswo/mund.png"
+        with open(os.path.join(d, "mund.json"), "w", encoding="utf-8") as fh:
+            _json.dump(meta, fh)
+        _shutil.copy("assets/azrael/mund.png", os.path.join(d, "mund.png"))
+        assert ns["_avatar_mund_laden"](os.path.join(d, "mund.json"), r_bilder, rw_, rh_, "t") \
+            is not None, log.zeilen
+    finally:
+        _shutil.rmtree(d, ignore_errors=True)
+    assert ns["_avatar_mund_laden"]("/nicht/da.json", r_bilder, rw_, rh_, "t") is None
+    assert [z for s, z in log.zeilen if "--mund" in z and "fehlen" in z], log.zeilen
+    ok("v5.17 W5: bot.py — Signalton markiert (Feeder, Ansage, Testton), Mund nach Stimme "
+       "auf der Ruhe-Zeitachse, Text nur ohne Stimme, Sprechschleife als Rueckweg, "
+       "echtes Blatt ohne Naht")
+
+
 def main():
     tmp, rid = richte_testdatenbank_ein()
     ok("db_conn aus nc.dbwrap: echtes Schema angelegt, Commit durchgelaufen")
@@ -51319,6 +51899,9 @@ def main():
     _test_v516_ytchatstrom()
     _test_v516_moe_profil()
     _test_v516_bot_einbau()
+    _test_v517_mundpegel()
+    _test_v517_mundblatt()
+    _test_v517_bot_einbau()
     _test_v5114_tg1_telegram_start_wiederholt()
     _test_v5114_tg2_untrack_wie_stoppknopf()
     _test_v5114_dc5_schleifen_ueberleben_neustartfenster()

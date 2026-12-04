@@ -9,6 +9,64 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.17.0] — 2026-12-04 · „Lippe" (der Mund folgt der Stimme)
+
+Bis v5.16 lief beim Sprechen eine feste Sprechschleife: der Kiefer bewegte sich
+im immer gleichen Rhythmus, solange die Haltezeit der Reaktion lief — ganz
+gleich, ob AZRAEL gerade ein Wort sagte, Luft holte oder längst fertig war.
+Seit dieser Fassung folgt der Mund dem, was wirklich zu hören ist. Das ist
+zugleich der Unterbau für die 3D-Figur: auch eine VRM-Figur braucht einen
+Pegel, an dem der Mund hängt.
+
+### Neu
+
+- **Pegel aus dem Ton, der in die Sendung geht** (`nc/mundpegel.py`). Der
+  TTS-Feeder meldet jedes Stück, das er in die FIFO schreibt, mit dem
+  Zeitpunkt, an dem es im Mix liegt. Gemessen wird in 25-ms-Fenstern, in drei
+  Stufen und **an der Spitze der letzten Sekunde**: ein leiser Satz bleibt
+  nicht fast zu, ein lauter steht nicht dauernd ganz offen. Unter −45 dBFS
+  ist Stille, und die Pause zwischen zwei Wörtern schließt den Mund. Öffnen
+  geht sofort, Schließen eine Stufe je Bild — ein Mund, der in einem Bild von
+  ganz offen auf zu springt, sieht bei 10 Bildern je Sekunde aus wie ein
+  Bildfehler.
+- **Ohne Stimme spricht der Text.** Läuft kein TTS (`RESTREAM_TTS=0`, die
+  Vorgabe), bewegt sich der Mund nach der gebrannten Zeile: 14 Zeichen je
+  Sekunde, Vokale öffnen, m/b/p schließen die Lippen, Komma und Satzende sind Pausen — und er
+  hört auf, sobald die Zeile aus dem Bild ist.
+- **Mundstufen statt Sprechschleife** (`assets/azrael/mund.png`,
+  `mund.json`). Der Körper bleibt in der Ruhe-Bewegung, nur der Mundbereich
+  wird je Bild eingesetzt. Ruhe und Mund teilen sich die Zeitachse, sonst
+  zuckte die Figur bei jeder Silbe an den Schleifenanfang zurück. Die Kacheln
+  entstehen aus der gelieferten `ruhe.webm` mit **derselben** Dekodierkette
+  wie im Bot (alphamerge) — deshalb ohne Naht, und ohne die Vorlage, die
+  nicht im Repo liegt: `python3 tools/azrael_frames.py --mund`. Stufe 3
+  entspricht der weitesten Öffnung der alten Sprechschleife.
+- **Signalton und Testton öffnen den Mund nicht** (`Signalton`): beide gehen
+  durch dieselbe Schlange wie die Stimme, werden dem Pegel aber als Stille
+  gemeldet.
+- **`AVATAR_MUND`** = `auto` (Vorgabe: Stimme, sonst Text) | `text` |
+  `schleife` (wie bis v5.16). **`AVATAR_MUND_VERSATZ_MS`** (0–1000) schiebt
+  den Mund nach, falls er dem Ton vorausläuft — Bild und Ton laufen durch
+  zwei FIFOs, und wer zuerst gelesen wird, hängt am Start ab.
+  **`RESTREAM_AVATAR_MUND`** zeigt auf die Beschreibung des Mundblatts.
+
+### Sichtbar statt still
+
+- Fehlt das Mundblatt, passt es nicht zur Ruheschleife (andere Größe, andere
+  Bildzahl, Rechteck außerhalb) oder lässt es sich nicht dekodieren, fällt der
+  Mund auf die Sprechschleife zurück — und das Log nennt den Grund **mit dem
+  Befehl zum Neuerzeugen**. Im Sendebild sähe es sonst nicht nach Fehler aus,
+  sondern nach „der Mund passt nicht".
+- Welche Quelle den Mund gerade führt (Stimme, Text, Schleife), steht bei
+  jedem Wechsel als INFO im Log. Ohne diese Zeile wäre „der Mund passt nicht
+  zum Ton" nicht von „es gibt keinen Ton" zu unterscheiden.
+
+### Grundlinien
+
+- `blindstellen` 515 → 525: zehn `return` ohne Meldung in reiner Rechnung je
+  Sendebild (leeres Stück, Stille, kein frischer Pegel, Text zu Ende, Blatt
+  passt). Begründung je Stelle in CLAUDE.md.
+
 ## [5.16.0] — 2026-12-04 · „Austausch" (YouTube-Chat als Strom, Parakeet, Kokoro, MoE-Sprachmodell)
 
 Vier Bausteine getauscht, jeder mit Rückweg — gewünscht am 03.12. („wenn wir

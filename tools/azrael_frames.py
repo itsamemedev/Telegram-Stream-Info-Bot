@@ -31,11 +31,21 @@ wieder zusammen. Ergebnis 122 KB statt 11 MB.
 
 Aufruf:  python tools/azrael_frames.py azrael_vorlage.png
          (ohne Argument wird genau dieser Name angenommen)
+         python tools/azrael_frames.py --mund
+         (v5.17: nur das Mundblatt mund.png/mund.json, aus der schon
+         gelieferten ruhe.webm — ohne Vorlage. Der Vorlagen-Weg oben
+         schreibt das Mundblatt gleich mit.)
+
+Das Mundblatt: AZRAEL bewegt den Mund nach dem Pegel der eigenen Stimme
+statt nach einer Schleife. Dafuer liegen je Stufe (0..3) und Ruhebild die
+Kacheln des Mundbereichs nebeneinander, aus genau der Dekodierkette des Bots
+(alphamerge), damit die eingesetzte Kachel keine Naht zieht.
 
 Der Name steht hier bewusst ohne spitze Klammern: `<vorlage.png>` in eine
 Shell kopiert ist eine Eingabeumlenkung und stirbt mit `parse error`.
 """
 
+import json
 import math
 import os
 import shutil
@@ -49,6 +59,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # Namen — zwei Listen waeren zwei Wahrheiten, und die Abweichung faellt erst
 # im Sendebild auf (fehlende Schleife = stiller Rueckfall auf Ruhe).
 from nc.avatarloop import AFK, RUHE, SPRICH, ZUSTAENDE, blinzeln     # noqa: E402
+# v5.17: wie viele Mundstufen, steht EINMAL im Pegel-Modul — der Feeder prueft
+# das Blatt gegen dieselbe Zahl.
+from nc.mundpegel import STUFEN as MUND_STUFEN                       # noqa: E402
 
 # Pillow wird ERST in den zeichnenden Funktionen geholt, nicht hier oben.
 # Grund: die Bewegungsrechnung (bewegung()) soll in der CI pruefbar sein, und
@@ -355,7 +368,50 @@ def _alpha(bild):
     return maske.filter(ImageFilter.GaussianBlur(5))
 
 
-def frame(basis, bloom, masken, t, zust):
+def _kiefer_folgt(kiefer_maske, kopf_grad, hoch):
+    """Die Kiefermaske dorthin, wo der Kopf gerade steht. -> Maske
+
+    Der Kiefer sitzt IM Kopf: seine Maske muss dieselbe Drehung und dasselbe
+    Heben mitmachen, sonst faellt der Mund neben das Kinn. v5.17 herausgeloest,
+    weil die Mundstufen (mund_blatt_aus_ruhe) dieselbe Rechnung brauchen —
+    auf Bildern, deren Kopf schon gedreht IST."""
+    if abs(kopf_grad) >= 0.1:
+        kiefer_maske = kiefer_maske.rotate(kopf_grad, resample=Image.BICUBIC,
+                                           center=KOPF_DREHPUNKT)
+    if hoch:
+        kiefer_maske = ImageChops.offset(kiefer_maske, 0, hoch)
+    return kiefer_maske
+
+
+def _mund(bild, kiefer_maske, lippe, auf):
+    """Den Mund `auf` Pixel (Vorlagenmass) oeffnen. -> neues Bild.
+
+    Kiefer faellt mit, und in die Hoehle kommt Glut — ohne die liest ein
+    blosses Absenken des Kinns als Rutsch, nicht als Mund.
+
+    v5.17 aus frame() herausgeloest: dieselbe Rechnung oeffnet den Mund auch
+    auf den schon gerenderten Bildern der Ruheschleife (mund_blatt_aus_ruhe),
+    wenn die Vorlage nicht zur Hand ist. Zwei Kopien des Munds liefen
+    auseinander, und die Mundstufen saehen anders aus als die Sprechschleife.
+    """
+    if auf < 1.0:
+        return bild
+    G = bild.size
+    versatz = int(round(auf * 0.55))
+    if versatz:
+        bild = Image.composite(ImageChops.offset(bild, 0, versatz), bild,
+                               ImageChops.offset(kiefer_maske, 0, versatz))
+    hoehle = _ellipse(G, (MUND_X - MUND_B // 2, lippe - 3,
+                          MUND_X + MUND_B // 2, lippe + auf), 3)
+    bild = Image.composite(Image.new("RGB", G, (10, 2, 3)), bild, hoehle)
+    glut = _ellipse(G, (MUND_X - MUND_B // 3, lippe + auf * 0.35,
+                        MUND_X + MUND_B // 3, lippe + auf), 5,
+                    int(150 * min(1, auf / 18)))
+    return ImageChops.screen(bild, Image.merge(
+        "RGB", (glut, glut.point(lambda v: v // 7), glut.point(lambda v: v // 6))))
+
+
+def frame(basis, bloom, masken, t, zust, mund_auf=None):
     """Ein Einzelbild. t laeuft in Sekunden durch die jeweilige Schleife.
 
     **Jede Ebene wird aus BASIS gedreht, nie aus dem halbfertigen Bild.**
@@ -396,41 +452,23 @@ def frame(basis, bloom, masken, t, zust):
     # abgeschnitten.
     kopf_grad, hoch = b["kopf_grad"], int(round(b["kopf_hoch"]))
     kopf_maske = masken["kopf"]
-    kiefer_maske = masken["kiefer"]
+    kiefer_maske = _kiefer_folgt(masken["kiefer"], kopf_grad, hoch)
     if abs(kopf_grad) >= 0.1:
         quelle = basis.rotate(kopf_grad, resample=Image.BICUBIC, center=KOPF_DREHPUNKT)
-        # Der Kiefer sitzt IM Kopf: seine Maske muss dieselbe Drehung
-        # mitmachen, sonst faellt der Mund neben das Kinn.
-        kiefer_maske = kiefer_maske.rotate(kopf_grad, resample=Image.BICUBIC,
-                                           center=KOPF_DREHPUNKT)
     else:
         quelle = basis
     if hoch:
         quelle = ImageChops.offset(quelle, 0, hoch)
         kopf_maske = ImageChops.offset(kopf_maske, 0, hoch)
-        kiefer_maske = ImageChops.offset(kiefer_maske, 0, hoch)
     if abs(kopf_grad) >= 0.1 or hoch:
         bild = Image.composite(quelle, bild, kopf_maske)
 
-    # Mund: Silbentakt. Kiefer faellt mit, und in die Hoehle kommt Glut —
-    # ohne die liest ein blosses Absenken des Kinns als Rutsch, nicht als
-    # Mund. Die Lippenlinie wandert mit dem Kopf, sonst haengt der offene
-    # Mund in der Luft, sobald der Kopf gerade oben oder unten steht.
-    auf = b["mund_auf"]
-    lippe = LIPPE + hoch
-    if auf >= 1.0:
-        versatz = int(round(auf * 0.55))
-        if versatz:
-            bild = Image.composite(ImageChops.offset(bild, 0, versatz), bild,
-                                   ImageChops.offset(kiefer_maske, 0, versatz))
-        hoehle = _ellipse(G, (MUND_X - MUND_B // 2, lippe - 3,
-                              MUND_X + MUND_B // 2, lippe + auf), 3)
-        bild = Image.composite(Image.new("RGB", G, (10, 2, 3)), bild, hoehle)
-        glut = _ellipse(G, (MUND_X - MUND_B // 3, lippe + auf * 0.35,
-                            MUND_X + MUND_B // 3, lippe + auf), 5,
-                        int(150 * min(1, auf / 18)))
-        bild = ImageChops.screen(bild, Image.merge(
-            "RGB", (glut, glut.point(lambda v: v // 7), glut.point(lambda v: v // 6))))
+    # Mund: Silbentakt. Die Lippenlinie wandert mit dem Kopf, sonst haengt
+    # der offene Mund in der Luft, sobald der Kopf gerade oben oder unten
+    # steht. v5.17: `mund_auf` ueberschreibt den Wert aus bewegung() — so
+    # entstehen die Mundstufen auf dem Ruhe-Koerper (mund_blatt_aus_vorlage).
+    auf = b["mund_auf"] if mund_auf is None else float(mund_auf)
+    bild = _mund(bild, kiefer_maske, LIPPE + hoch, auf)
 
     # Aura: Schleier dazuschalten, Staerke atmet.
     bild = ImageChops.screen(bild, bloom.point(lambda v: int(v * b["aura"])))
@@ -480,8 +518,184 @@ def frame(basis, bloom, masken, t, zust):
     return bild
 
 
+# --- v5.17: Mundstufen ------------------------------------------------------
+#
+# Der Mund folgt seit v5.17 der Stimme (nc/mundpegel.py). Dafuer braucht der
+# Avatar-Feeder den Mund in mehreren Oeffnungen — und zwar auf DEMSELBEN
+# Koerper wie die Ruheschleife, Bild fuer Bild. Nur dann kann er zwischen
+# „zu" (Ruhebild i) und „halb offen" (Mundstufe 2, Bild i) wechseln, ohne dass
+# Kopf, Arm oder Klinge springen: der Koerper laeuft auf der Ruhe-Zeitachse
+# weiter, nur der Mund aendert sich.
+#
+# WARUM KACHELN STATT GANZER SCHLEIFEN: der Feeder setzt die Kachel in das
+# DEKODIERTE Ruhebild ein. Drei weitere VP9-Schleifen waeren drei weitere
+# verlustbehaftete Fassungen desselben Koerpers — beim Wechsel zwischen
+# ihnen flimmerte das Kompressionsrauschen ueber die ganze Figur. Die Kacheln
+# entstehen aus genau den Pixeln, die der Feeder dekodiert (dieselbe
+# alphamerge-Kette), liegen verlustfrei im PNG, und ausserhalb der Mundmaske
+# sind sie bitgleich mit dem Ruhebild: eine Naht gibt es nicht.
+
+# Die weiteste Oeffnung der Sprechschleife (13 - 13·cos, siehe bewegung()).
+MUND_AUF_MAX = 26.0
+MUND_BLATT = "mund.png"
+MUND_META = "mund.json"
+
+
+def mund_auf(stufe):
+    """Oeffnung (Vorlagenmass) fuer Mundstufe 1..STUFEN — gleichmaessig bis
+    zur weitesten Oeffnung der Sprechschleife, damit Stufe STUFEN genauso
+    weit aufgeht wie bisher."""
+    return MUND_AUF_MAX * stufe / MUND_STUFEN
+
+
+def rechteck_aus(boxen, breite, hoehe, rand=1):
+    """Vereinigung der Kastenlisten (x0, y0, x1, y1). -> [x, y, b, h]
+
+    Rein, ohne Pillow: in der CI pruefbar. Ein leerer Bestand ist ein Fehler
+    und kein leeres Rechteck — eine Mundstufe, die nichts veraendert, waere
+    ein Generatorfehler, und ein Blatt aus Null-Kacheln oeffnete nie den Mund."""
+    boxen = [b for b in boxen if b]
+    if not boxen:
+        raise ValueError("keine Mundstufe veraendert ein Pixel")
+    x0 = max(0, min(b[0] for b in boxen) - rand)
+    y0 = max(0, min(b[1] for b in boxen) - rand)
+    x1 = min(int(breite), max(b[2] for b in boxen) + rand)
+    y1 = min(int(hoehe), max(b[3] for b in boxen) + rand)
+    return [x0, y0, x1 - x0, y1 - y0]
+
+
+def ruhe_dekodieren(schleife, maske):
+    """Die Ruheschleife so dekodieren, wie der Avatar-Feeder es tut.
+    -> (bilder RGB, breite, hoehe)
+
+    DIESELBE Kette wie bot._avatar_frames_laden (alphamerge, rgba): nur dann
+    sind die Kacheln ausserhalb des Munds bitgleich mit dem Bild, in das sie
+    eingesetzt werden. Ein `ffmpeg -i ruhe.webm %03d.png` rechnet yuv420p
+    ueber einen anderen Weg nach RGB, und die Kachelraender stuenden als
+    Rahmen im Gesicht."""
+    _pil()
+    p = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0",
+                        "-show_entries", "stream=width,height",
+                        "-of", "csv=p=0:s=x", schleife],
+                       capture_output=True, text=True, check=True)
+    w, h = (int(v) for v in p.stdout.strip().split("x")[:2])
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error",
+                        "-i", schleife, "-i", maske,
+                        "-filter_complex", "[0:v][1:v]alphamerge",
+                        "-f", "rawvideo", "-pix_fmt", "rgba", "-"],
+                       capture_output=True, check=True)
+    gross = w * h * 4
+    roh = r.stdout
+    return ([Image.frombytes("RGBA", (w, h), roh[i:i + gross]).convert("RGB")
+             for i in range(0, len(roh) - gross + 1, gross)], w, h)
+
+
+def _kachel_maske(offen, zu):
+    """Wo die Mundstufe etwas veraendert — weich ausgelaufen. -> L-Maske"""
+    diff = ImageChops.difference(offen, zu).convert("L")
+    hart = diff.point(lambda v: 255 if v > 0 else 0)
+    return hart.filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.GaussianBlur(1))
+
+
+def _blatt_schreiben(dekodiert, offen_zu, ziel, basis_name):
+    """Kacheln zuschneiden, Blatt und Beschreibung schreiben. -> meta
+
+    `offen_zu[stufe-1][i]` ist (offen, zu) fuer Bild i — `zu` ist dasselbe
+    Bild ohne Mund, aber durch DIESELBE Rechnung gegangen wie `offen`. Nur der
+    Unterschied der beiden zaehlt als Mund; eingesetzt wird in das dekodierte
+    Bild, nie in `zu`."""
+    w, h = dekodiert[0].size
+    flicken, boxen = [], []
+    for reihe in offen_zu:
+        zeile = []
+        for i, (offen, zu) in enumerate(reihe):
+            m = _kachel_maske(offen, zu)
+            boxen.append(m.getbbox())
+            zeile.append(Image.composite(offen, dekodiert[i], m))
+        flicken.append(zeile)
+    x, y, rw, rh = rechteck_aus(boxen, w, h)
+    blatt = Image.new("RGB", (rw * len(dekodiert), rh * len(flicken)))
+    for s, zeile in enumerate(flicken):
+        for i, bild in enumerate(zeile):
+            blatt.paste(bild.crop((x, y, x + rw, y + rh)), (i * rw, s * rh))
+    os.makedirs(ziel, exist_ok=True)
+    blatt.save(os.path.join(ziel, MUND_BLATT), optimize=True)
+    meta = {"format": 1, "basis": basis_name, "blatt": MUND_BLATT,
+            "groesse": [w, h], "bilder": len(dekodiert),
+            "stufen": len(flicken), "rechteck": [x, y, rw, rh], "fps": FPS,
+            "auf": [round(mund_auf(s), 2) for s in range(1, len(flicken) + 1)]}
+    with open(os.path.join(ziel, MUND_META), "w", encoding="utf-8") as f:
+        json.dump(meta, f, indent=1)
+        f.write("\n")
+    print(f"{MUND_BLATT}: {len(flicken)} Stufen x {len(dekodiert)} Bilder, "
+          f"Kachel {rw}x{rh} bei ({x},{y}), "
+          f"{os.path.getsize(os.path.join(ziel, MUND_BLATT)) / 1024:.0f} KB")
+    return meta
+
+
+def _ausschnitt(bild, breite):
+    return bild.crop(ZUSCHNITT).resize((breite, HOEHE), Image.LANCZOS)
+
+
+def mund_blatt_aus_ruhe(ziel=ZIEL):
+    """Mundstufen OHNE Vorlage — aus der fertigen Ruheschleife. -> meta
+
+    Die Vorlage liegt nicht im Repo (nur ihre Schleifen). Das dekodierte
+    Ruhebild wird deshalb auf Vorlagenmass hochgerechnet und an seinen Platz
+    im Zuschnitt gelegt; dort gelten die ausgemessenen Rig-Punkte wieder, und
+    _mund() oeffnet den Mund wie in frame(). Der Kopf steht im Ruhebild schon
+    gedreht — die Kiefermaske folgt ihm mit derselben Bewegung, aus der das
+    Bild entstand (bewegung(t, RUHE))."""
+    _pil()
+    dekodiert, w, h = ruhe_dekodieren(os.path.join(ziel, f"{RUHE}.webm"),
+                                      os.path.join(ziel, "alpha.png"))
+    breite = int(HOEHE * (ZUSCHNITT[2] - ZUSCHNITT[0]) / (ZUSCHNITT[3] - ZUSCHNITT[1]))
+    if (w, h) != (breite, HOEHE):
+        raise SystemExit(f"{RUHE}.webm ist {w}x{h}, erwartet {breite}x{HOEHE} — "
+                         "die Rig-Punkte passen nur zum Zuschnitt dieses Generators.")
+    gross = (ZUSCHNITT[2] - ZUSCHNITT[0], ZUSCHNITT[3] - ZUSCHNITT[1])
+    leinwand = (1024, 1024)
+    kiefer = _masken(leinwand)["kiefer"]
+    offen_zu = [[] for _ in range(MUND_STUFEN)]
+    for i, bild in enumerate(dekodiert):
+        b = bewegung(i / FPS, RUHE)
+        hoch = int(round(b["kopf_hoch"]))
+        basis = Image.new("RGB", leinwand)
+        basis.paste(bild.resize(gross, Image.LANCZOS), ZUSCHNITT[:2])
+        km = _kiefer_folgt(kiefer, b["kopf_grad"], hoch)
+        zu = _ausschnitt(basis, breite)
+        for s in range(1, MUND_STUFEN + 1):
+            offen = _ausschnitt(_mund(basis, km, LIPPE + hoch, mund_auf(s)), breite)
+            offen_zu[s - 1].append((offen, zu))
+    return _blatt_schreiben(dekodiert, offen_zu, ziel, f"{RUHE}.webm")
+
+
+def mund_blatt_aus_vorlage(basis, bloom, masken, ziel=ZIEL):
+    """Mundstufen MIT Vorlage — gerendert wie die Schleifen. -> meta
+
+    Eingesetzt wird trotzdem in die DEKODIERTE Ruheschleife (siehe
+    ruhe_dekodieren): die Kachel kommt verlustfrei aus der Vorlage, ihr Rand
+    aus genau dem Bild, das der Feeder zeigt."""
+    _pil()
+    dekodiert, w, _h = ruhe_dekodieren(os.path.join(ziel, f"{RUHE}.webm"),
+                                       os.path.join(ziel, "alpha.png"))
+    offen_zu = [[] for _ in range(MUND_STUFEN)]
+    for i in range(len(dekodiert)):
+        zu = _ausschnitt(frame(basis, bloom, masken, i / FPS, RUHE, mund_auf=0.0), w)
+        for s in range(1, MUND_STUFEN + 1):
+            offen = _ausschnitt(frame(basis, bloom, masken, i / FPS, RUHE,
+                                      mund_auf=mund_auf(s)), w)
+            offen_zu[s - 1].append((offen, zu))
+    return _blatt_schreiben(dekodiert, offen_zu, ziel, f"{RUHE}.webm")
+
+
 def main():
     _pil()
+    if len(sys.argv) > 1 and sys.argv[1] == "--mund":
+        if not shutil.which("ffmpeg"):
+            raise SystemExit("ffmpeg noetig, um die Ruheschleife zu dekodieren")
+        mund_blatt_aus_ruhe()
+        return
     quelle = sys.argv[1] if len(sys.argv) > 1 else "azrael_vorlage.png"
     if not os.path.isfile(quelle):
         raise SystemExit(f"Vorlage fehlt: {quelle}")
@@ -520,6 +734,9 @@ def main():
     print(f"gesamt {gesamt / 1024:.0f} KB in {ZIEL}/ "
           f"(alpha.png + {len(SCHLEIFEN)} Schleifen: "
           f"{', '.join(n for n, _ in SCHLEIFEN)})")
+    # v5.17: die Mundstufen gehoeren zur Ruheschleife — wer sie neu baut, baut
+    # die Stufen mit, sonst passen Kacheln und Koerper nicht mehr zusammen.
+    mund_blatt_aus_vorlage(basis, bloom, masken)
 
 
 if __name__ == "__main__":

@@ -26,7 +26,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **28.932 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **29.055 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -42,7 +42,7 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
 `find` antwortet aus `.claude/INDEX.md` — 395 Routen (34 in `bot.py`, 361 in
-`nc/routes/`), 67 Slash-Commands, 695 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`nc/routes/`), 67 Slash-Commands, 697 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -71,7 +71,7 @@ Auf diesem Windows-Rechner heißt der Interpreter **`python`** (3.13.12);
     brain_bridge.py      Adapter Bot ↔ brain/ (M2)
     brain/               KI-Kern: state, rules, router, agents, memory,
                          semantic, knowledge, scheduler, llm, report
-    nc/                  236 Fachmodule: db, scraping, restream, oauth, ledger,
+    nc/                  237 Fachmodule: db, scraping, restream, oauth, ledger,
                          i18n, …
     nc/routes/           41 Flask-Blueprints mit 361 weiteren API-Routen
     locales/             de.json, en.json, es.json — der Übersetzungskatalog
@@ -276,10 +276,11 @@ es gibt keinen stillen `except`, sondern ein **stilles `return`**.
 und drei ganz ohne Zeile; `_whisper_transcribe` verschluckte jeden Fehler auf
 `debug`. Ein `log.debug` erscheint in einem INFO- oder ERROR-Log **nie** —
 für den Betreiber ist ein Fehlerpfad auf `debug` dasselbe wie `pass`.
-`tools/blindstellen.py` misst diese Klasse, Bestand **515** (v5.6-W197: drei
+`tools/blindstellen.py` misst diese Klasse, Bestand **525** (v5.6-W197: drei
 verschwanden mit totem Code; v5.8-W200: sechs begründet dazu; v5.9-W202: vier;
 v5.11-W209: eine, s. u.; v5.11.4: eine weniger — die Upload-Schlange liest
-streng statt still `[]` zu liefern; v5.12.1: zwei, s. u.; v5.14: zwölf, s. u.), und wie bei
+streng statt still `[]` zu liefern; v5.12.1: zwei, s. u.; v5.14: zwölf, s. u.;
+v5.17: zehn, s. u.), und wie bei
 W65/W66 wird nur das Wachstum gesperrt. Die zehn aus v4.2-W130 sind keine
 Fehlerpfade, sondern der TS-Paketleser der Sendebrücke: `None` heißt dort
 „dieses Paket trägt keinen Zeitstempel", rund 4000-mal je Sekunde. Eine
@@ -347,6 +348,17 @@ der Normalfall eines Stroms; Müll, der nie fertig wird, fängt die
 Puffergrenze laut. Und ein `StromFehler` wird zum Ergebnis „kaputt", das
 `bot._yt_chat_lesen` mitsamt Folge laut nennt — eine zweite Zeile im Modul
 sagte dasselbe ohne Folge.
+Und die zehn aus v5.17 in `nc/mundpegel.py` und `nc/avatarloop.py` — alles
+reine Rechnung je Sendebild, zehnmal je Sekunde: `huellkurve()` → `()` heisst
+„leeres Stueck", `stufe()` → `0` „Stille", `Pegel.lage()` → `None` „kein
+frischer Pegel, also keine Stimme im Mix" und `(False, 0)` „spricht gerade
+nicht", `_takt()` → `None` „Zeichen ohne Laut", `text_lage()` → `(False, 0)`
+„Text ist zu Ende", `juengste()` → `("", None)` „keine Aeusserung" und
+`mund_pruefen()` → `""` „das Blatt passt". Eine Meldung je stummem Bild waere
+die Log-Flut aus W97. Was wirklich schiefgeht — Blatt fehlt, passt nicht oder
+laesst sich nicht dekodieren — meldet `_avatar_mund_laden` beim Start mit dem
+Befehl zum Neuerzeugen, und welche Quelle den Mund gerade fuehrt, steht bei
+jedem Wechsel als INFO im Log.
 
 **ffprobe öffnet jeden Decoder — und gibt auf, wenn einer nicht aufgeht.**
 Am 26./27.11. scheiterten Discord- und Telegram-Uploads in Serie: „Alle Teile
@@ -1465,6 +1477,17 @@ Bild, und auf einer ausgelasteten Box startete jede Sendung auf Stufe 5. Seit
 v5.13.1 zeichnet ihn der Füller selbst (`nc/restreamcmd.fueller`,
 `nc/fifoschreiber.py`).
 
+**Eine Haltezeit ist kein Ton.** Bis v5.16 lief AZRAELs Sprechschleife, solange
+die Reaktion als frisch galt (`RESTREAM_REACT_HOLD`) — der Kiefer bewegte sich
+auch in Pausen und nach dem letzten Wort. Seit v5.17 hängt der Mund am Pegel
+dessen, was der TTS-Feeder wirklich in die FIFO schreibt (`nc/mundpegel.py`),
+ohne Stimme am Text. Zwei Feinheiten: Signal- und Testton laufen durch dieselbe
+Schlange und sind als `Signalton` markiert — die Markierung muss **vor** dem
+ersten Schnitt gelesen werden, `buf[:n]` ist wieder schlichtes `bytes`. Und Ruhe
+und Mund teilen sich die Zeitachse: ein Zähler, der bei jedem Wechsel auf null
+springt, lässt die Figur bei jeder Silbe zucken. **Wer eine Bewegung an ein
+Signal hängt, nimmt das Signal, das man hört — nicht die Uhr daneben.**
+
 **Einmal-`await` ohne Supervisor.** Jeder Long-Running-Client braucht Reconnect
 mit Backoff **und** ein Abbruchkriterium für deterministische Fehler.
 
@@ -1491,7 +1514,7 @@ Ledger-Einträge sind append-only mit Hash-Kette; Korrektur = Gegenbuchung.
 
 ## Sicherheit
 
-`.env` hat rund 656 Variablen und enthält Cookies, OAuth-Tokens und Stream-Keys — sie
+`.env` hat rund 659 Variablen und enthält Cookies, OAuth-Tokens und Stream-Keys — sie
 liegt nie im Archiv und wird nie ausgegeben. Beim Logging von
 `streamlink`/`ffmpeg`-Kommandos werden Cookie-Header redacted (F4); dieser
 Redact-Pfad darf bei Änderungen an der Kommandozeile nicht umgangen werden. Das

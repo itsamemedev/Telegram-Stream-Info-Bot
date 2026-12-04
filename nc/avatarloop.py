@@ -112,3 +112,99 @@ def blinzeln(t, periode, staerke=30.0, schaerfe=24):
     AFK blinzelte die Figur genau im Moment des Wechsels.
     """
     return staerke * (0.5 - 0.5 * math.cos(2 * math.pi * t / periode)) ** schaerfe
+
+
+# ---- v5.17: der Mund folgt der Stimme -------------------------------------
+#
+# MUND ist kein vierter Zustand der Schleifen, sondern eine Anzeige: der
+# Koerper laeuft auf der RUHE-Zeitachse weiter, nur der Mund wechselt — aus
+# einem Kachelblatt (tools/azrael_frames.py --mund), das genau fuer die Bilder
+# der Ruheschleife gerechnet ist. Deshalb setzt ein Wechsel Ruhe <-> Mund den
+# Bildzaehler NICHT zurueck (koerper()); ein Wechsel auf die Sprech- oder
+# AFK-Schleife schon, weil dort ein anderer Koerper beginnt.
+MUND = "mund"
+
+
+def koerper(zust):
+    """Auf welcher Schleife laeuft der Koerper? -> Zustand aus ZUSTAENDE"""
+    return RUHE if zust == MUND else zust
+
+
+def mund_pruefen(meta, breite, hoehe, bilder, stufen):
+    """Passt das Mundblatt zur geladenen Ruheschleife? -> "" oder Grund.
+
+    Ein Blatt aus einem anderen Generatorlauf setzt Kacheln in einen Koerper,
+    der an dieser Stelle anders steht — dann klebt der Mund neben dem Kinn.
+    Jeder Grund nennt die Abhilfe, denn der Feeder faellt still auf die
+    Sprechschleife zurueck und das Sendebild zeigt keinen Fehler."""
+    m = meta or {}
+    abhilfe = " — neu erzeugen mit: python3 tools/azrael_frames.py --mund"
+    if m.get("format") != 1:
+        return "unbekanntes Format %r%s" % (m.get("format"), abhilfe)
+    if list(m.get("groesse") or []) != [int(breite), int(hoehe)]:
+        return "Blatt fuer %s, Ruheschleife ist %dx%d%s" % (
+            m.get("groesse"), breite, hoehe, abhilfe)
+    if m.get("bilder") != int(bilder):
+        return "Blatt fuer %s Bilder, Ruheschleife hat %d%s" % (
+            m.get("bilder"), bilder, abhilfe)
+    if m.get("stufen") != int(stufen):
+        return "Blatt mit %s Stufen, erwartet %d%s" % (m.get("stufen"), stufen, abhilfe)
+    r = m.get("rechteck") or []
+    if len(r) != 4 or min(r) < 0 or r[2] <= 0 or r[3] <= 0 \
+            or r[0] + r[2] > breite or r[1] + r[3] > hoehe:
+        return "Rechteck %r liegt nicht im Bild%s" % (r, abhilfe)
+    return ""
+
+
+def kacheln(blatt_rgb, meta):
+    """Das Blatt (rohes RGB, 3 Byte je Pixel) in Kacheln zerlegen.
+    -> {stufe: [kachel je Bild]}, jede Kachel als Liste von RGB-Zeilen.
+
+    Spalten sind die Bilder der Ruheschleife, Zeilen die Stufen 1..n."""
+    _x, _y, rw, rh = meta["rechteck"]
+    n, stufen = int(meta["bilder"]), int(meta["stufen"])
+    zeile_b = n * rw * 3
+    # Genau, nicht „mindestens": ein Blatt anderer Breite ist laenger oder
+    # kuerzer, und jede Kachel daraus waere ein schraeg verschobener Streifen.
+    if len(blatt_rgb) != zeile_b * rh * stufen:
+        raise ValueError("Mundblatt hat %d Byte, erwartet %d (%d Bilder x %d Stufen "
+                         "zu %dx%d)" % (len(blatt_rgb), zeile_b * rh * stufen,
+                                        n, stufen, rw, rh))
+    aus = {}
+    for s in range(stufen):
+        reihe = []
+        for i in range(n):
+            reihe.append([bytes(blatt_rgb[(s * rh + j) * zeile_b + i * rw * 3:
+                                          (s * rh + j) * zeile_b + (i + 1) * rw * 3])
+                          for j in range(rh)])
+        aus[s + 1] = reihe
+    return aus
+
+
+def zeilen(rahmen, breite, rechteck, kachel):
+    """Die RGBA-Zeilen, die eine Kachel in `rahmen` ersetzt. -> [bytes]
+
+    Farbe aus der Kachel, Transparenz aus dem Rahmen: das Blatt traegt kein
+    Alpha, und die Maske (alpha.png) gehoert dem Bild, nicht dem Mund. Einmal
+    beim Laden gerechnet — im Takt bleibt dann nur das Einsetzen."""
+    x, y, rw, _rh = rechteck
+    aus = []
+    for j, rgb in enumerate(kachel):
+        o = ((y + j) * int(breite) + x) * 4
+        z = bytearray(rahmen[o:o + rw * 4])
+        z[0::4], z[1::4], z[2::4] = rgb[0::3], rgb[1::3], rgb[2::3]
+        aus.append(bytes(z))
+    return aus
+
+
+def einsetzen(rahmen, breite, rechteck, zeilen_rgba):
+    """Den Mund ins Ruhebild setzen. -> bytearray, `rahmen` bleibt unberuehrt.
+
+    Ausserhalb des Rechtecks Byte fuer Byte das Ruhebild — der Koerper ist
+    derselbe, und genau das macht den Wechsel zwischen den Stufen nahtlos."""
+    x, y, rw, _rh = rechteck
+    aus = bytearray(rahmen)
+    for j, z in enumerate(zeilen_rgba):
+        o = ((y + j) * int(breite) + x) * 4
+        aus[o:o + rw * 4] = z
+    return aus

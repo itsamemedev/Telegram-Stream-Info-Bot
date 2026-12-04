@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.16.0"
-CODENAME = "Austausch"
+VERSION = "5.17.0"
+CODENAME = "Lippe"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,20 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.17.0",
+        "date": "2026-12",
+        "title": "Lippe",
+        # Der Mund folgt der Stimme: Pegel aus dem TTS-Feeder, ohne Stimme der
+        # Text, Mundstufen aus der Ruheschleife. Traegt spaeter die 3D-Figur.
+        "highlights": [
+            "AZRAELs Mund folgt der eigenen Stimme: der Pegel kommt aus dem Ton, der wirklich in die Sendung geht, in drei Stufen und gemessen an der Spitze der letzten Sekunde — ein leiser Satz bleibt nicht fast zu, ein lauter steht nicht dauernd ganz offen, und Pausen zwischen Woertern schliessen ihn",
+            "Ohne Stimme im Mix (TTS aus) spricht der Mund den Text: Vokale oeffnen, m/b/p schliessen die Lippen, Komma und Satzende sind Pausen — und er hoert auf, sobald die Zeile aus dem Bild ist",
+            "Mundstufen statt Sprechschleife: der Koerper bleibt in der Ruhe-Bewegung, nur der Mund wechselt — kein Zucken an den Schleifenanfang bei jeder Silbe; die Kacheln entstehen aus der gelieferten Ruheschleife (tools/azrael_frames.py --mund), ohne Vorlage",
+            "Signalton und Testton oeffnen den Mund nicht mehr — AZRAEL „sagt“ den Piepton nicht",
+            "AVATAR_MUND=auto|text|schleife (schleife = wie bis v5.16), AVATAR_MUND_VERSATZ_MS schiebt den Mund nach, falls er dem Ton vorauslaeuft; ein fehlendes oder unpassendes Mundblatt steht mit dem Befehl zum Neuerzeugen im Log",
+        ],
+    },
     {
         "version": "5.16.0",
         "date": "2026-12",
