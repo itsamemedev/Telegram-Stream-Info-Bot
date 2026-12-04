@@ -81,7 +81,7 @@ from datetime import datetime, timezone
 from typing import List, Optional
 
 from nc.dbwrap import db_conn
-from nc.textutil import clean_username
+from nc.textutil import clean_username, is_valid_tiktok_username
 
 log = logging.getLogger("TikTokBot")
 
@@ -157,7 +157,12 @@ def bulk_add_trackings(group_id: int, usernames: list, added_by: int) -> dict:
 
         for raw in usernames:
             u = clean_username(raw) if raw else None
-            if not u:
+            # v5.22-W10: clean_username macht aus einer URL einen Namen, prueft
+            # aber nicht, ob es ihn auf TikTok geben KANN. `/bulkadd -1 x 999…`
+            # legte drei Trackings an, die jede Runde aufgeloest wurden und nie
+            # etwas fanden — `/track_exact` und Discord lehnten dieselben Namen
+            # laengst ab. Die Regel gilt jetzt an der Stelle, die schreibt.
+            if not u or not is_valid_tiktok_username(u):
                 invalid.append(raw); continue
             if u in seen_in_batch:
                 # Doppelt im Input — als Duplicate werten

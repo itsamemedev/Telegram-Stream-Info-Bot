@@ -66,7 +66,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 comandos"]:::ein --> BOT
     TT["🎥 TikTok<br/>detección en directo + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolito · 29.276 líneas"]:::core
+    BOT["bot.py<br/>monolito · 29.303 líneas"]:::core
     BOT -->|configure| NC["nc/ — 185 módulos<br/>39 blueprints"]:::lib
     BOT --> BRAIN["brain/ — 19 agentes vigilantes"]:::brain
     BOT --> DB[("SQLite o MariaDB<br/>+ ajustes")]:::db
@@ -323,7 +323,16 @@ Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
 
-## 🆕 Novedades en v5.21
+## 🆕 Novedades en v5.22
+
+**“Comandos” (5.22.0)** — la búsqueda de errores de las dos últimas versiones,
+ahora en los comandos. 609 llamadas a 29 comandos de Telegram con argumentos
+hostiles pasaron sin una sola excepción — el hallazgo fue una respuesta
+*amable*: `/track -1` decía “seguimiento activo”, `/bulkadd` aceptaba `x` y 40
+dígitos. Ahora `/track`, `/track_exact` y `/bulkadd` solo aceptan nombres que
+TikTok puede asignar, y `/bulkadd` nombra los rechazados. `/timeout` y `/purge`
+de Discord llevan sus límites en la firma (como máximo 28 días y 100 mensajes),
+y el módulo de aprendizaje escribe su estado de forma atómica.
 
 **“Límite” (5.21.0)** — solo se borra lo que mostró la vista previa, y ningún
 número tumba ya una ruta. Tres botones de borrado del panel — retención de
@@ -564,7 +573,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.21.0** — “Límite” (2026.12) |
+| Versión actual | **5.22.0** — “Comandos” (2026.12) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |

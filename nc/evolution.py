@@ -563,9 +563,8 @@ _{ts}_
                     "samples": (t[2] if isinstance(t, (list, tuple)) and len(t) > 2 else None),
                     "category": (t[3] if isinstance(t, (list, tuple)) and len(t) > 3 else None)}
                 for k, t in learned.items()}
-        with open(os.path.join(bdir, "learned_state.json"), "w", encoding="utf-8") as f:
-            json.dump({"version": version, "generated": ts, "params": dump}, f,
-                      ensure_ascii=False, indent=2)
+        json_atomar(os.path.join(bdir, "learned_state.json"),
+                    {"version": version, "generated": ts, "params": dump})
         files += 1
     except Exception:
         pass
@@ -685,14 +684,31 @@ _{ts}_
             "summary":   summary,
         })
         manifest = manifest[:SCHNAPPSCHUESSE_BEHALTEN]
-        with open(manifest_path, "w", encoding="utf-8") as mf:
-            json.dump(manifest, mf, ensure_ascii=False, indent=2)
+        json_atomar(manifest_path, manifest)
         schnappschuesse_kappen(bdir)
 
     except Exception:
         pass   # Self-Repro optional — kein Crash wenn Permissions fehlen
 
     return files
+
+
+def json_atomar(pfad, daten):
+    """JSON ueber eine Zwischendatei und os.replace schreiben (v5.22-W10).
+
+    Das Manifest wird vor jedem Schreiben gelesen, und ein unlesbares wird
+    still zur leeren Liste — ein Abbruch mitten im Schreiben (Platte voll,
+    Neustart waehrend eines Zyklus) hiess damit: die Versionsliste im Deck ist
+    leer, ohne eine einzige Logzeile. Mit os.replace liegt immer entweder die
+    alte oder die neue Fassung da."""
+    tmp = "%s.%d.tmp" % (pfad, os.getpid())
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(daten, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, pfad)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
 
 
 # v5.8-W199: so viele bot_vN.py bleiben liegen — dieselbe Zahl, die das

@@ -26,7 +26,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **29.276 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **29.303 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -42,7 +42,7 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
 `find` antwortet aus `.claude/INDEX.md` — 397 Routen (34 in `bot.py`, 363 in
-`nc/routes/`), 67 Slash-Commands, 705 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`nc/routes/`), 67 Slash-Commands, 706 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -1101,8 +1101,10 @@ Die größte Funktion steht ohnehin nicht in `bot.py`:
 `discordbot.py` wurde in v4.2-W15 aus `bot.py` herausgelöst, genau gegen dieses
 Problem. Die Masse zog um, statt zu schrumpfen. `tools/monolith.py` misst deshalb den **ganzen**
 Produktionscode und zählt, wie viele Funktionen über einer Stufe liegen —
-seit v5.11.2 sind das 60 über 100, 15 über 200, 8 über 300 und 1 über 500
-Zeilen, dazu 19 über 50, 1 über 100 und keine über 150 Verzweigungen. Gezählt
+seit v5.22 sind das 60 über 100, 15 über 200, 8 über 300 und 1 über 500
+Zeilen, dazu 18 über 50, 1 über 100 und keine über 150 Verzweigungen (v5.22:
+`nc/evolution.write_build` fiel von 52 auf 50, als das Schreiben nach
+`json_atomar` zog). Gezählt
 wird die Anzahl, nicht die Länge: eine Sperre, die jede zusätzliche
 Zeile meldet, fällt bei jeder Fehlerbehebung und ist in einer Woche
 abgeschaltet.
@@ -1636,6 +1638,27 @@ Discord-Snowflakes und TikTok-Raumkennungen so lang sind und trotzdem unter
 2⁶³ liegen. Eine Sperre im Syntaxbaum (`_test_v521_grenze`) hält fest, dass im
 Produktionscode kein `isdigit`/`isnumeric`/`isdecimal` mehr steht: **beim
 dritten Mal gehört die Klasse gesperrt** (W99).
+
+**Ein Fuzz ohne Ausnahme ist kein Befund, dass alles stimmt.** v5.22 schickte
+21 böse Argumentlisten an 29 Telegram-Befehle — 609 Aufrufe, keine Ausnahme,
+kein stummer Befehl. Der Fehler lag in einer Antwort, die *freundlich* war:
+`/track -1` meldete „TRACKING AKTIV“, `/bulkadd` nahm `x` und 40 Ziffern an.
+Für einen Fuzzer ist eine Erfolgsmeldung grün. `clean_username` macht aus einer
+URL einen Namen und prüft sonst nichts; ob ein Name ein TikTok-Handle sein
+*kann*, sagt `is_valid_tiktok_username` (2–24 Zeichen aus `[A-Za-z0-9_.]`, kein
+Punkt am Ende) — und das prüfte nur `/track_exact`. Die Regel steht seither an
+der Stelle, die schreibt: `add_tracking` wirft `ValueError`,
+`bulk_add_trackings` sortiert aus, und die drei Befehle sagen es vorher mit
+derselben Meldung. **Wer einen Fuzzer auswertet, liest die Antworten, nicht
+nur die Ausnahmen.**
+
+Dieselbe Welle: eine Grenze, die die Gegenseite setzt, gehört in die Signatur.
+Discord nimmt höchstens 28 Tage Timeout; `minutes: int` nahm jede Zahl, und der
+Fehler kam erst nach dem Absenden. `app_commands.Range[int, 1, …]` lässt den
+Discord-Client schon bei der Eingabe prüfen; die Klemme im Rumpf bleibt als
+zweite Linie. Und Text mit Markup gehört **außerhalb** von `t()` — der
+Extraktor nimmt kein Literal mit `<code>` in den Katalog, der Satz bliebe in
+der englischen Oberfläche still deutsch.
 
 **Einmal-`await` ohne Supervisor.** Jeder Long-Running-Client braucht Reconnect
 mit Backoff **und** ein Abbruchkriterium für deterministische Fehler.

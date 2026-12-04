@@ -119,6 +119,9 @@ _KICK_MOD = None
 _DC_ERR_QUEUE = None
 _BOOT_TS = None
 
+# v5.22-W10: die laengste Stummschaltung, die Discord annimmt (28 Tage).
+TIMEOUT_MAX_MIN = 28 * 24 * 60
+
 # Telegram-Handler, die Discord ueber den Shim mitbenutzt — Name -> Funktion.
 # v4.2-W109: ein Woerterbuch statt 15 einzelner Platzhalter; welche es sind,
 # steht in nc/befehle.py.
@@ -1438,21 +1441,28 @@ def _reg_moderation(tree):
             await inter.response.send_message(_nc_i18n.t(f"Fehler: {e}"), ephemeral=True)
     @tree.command(name="timeout", description=_nc_i18n.t("Mitglied stummschalten (Minuten)"))
     @app_commands.describe(member="Mitglied", minutes="Minuten", reason="Grund (optional)")
-    async def _c_timeout(inter, member: discord.Member, minutes: int, reason: str = None):
+    async def _c_timeout(inter, member: discord.Member,
+                         minutes: app_commands.Range[int, 1, TIMEOUT_MAX_MIN], reason: str = None):
+        # v5.22-W10: Discord nimmt hoechstens 28 Tage. Ohne Grenze kam jede
+        # groessere Zahl als „Fehler: 400 Bad Request …" zurueck, und ab
+        # ~10^12 Minuten starb schon timedelta mit OverflowError. Range
+        # begrenzt die Eingabemaske; die Zeile darunter haelt, falls ein alter
+        # Befehlsstand im Client noch ohne Grenze geschickt wird.
         if not await _guard(inter):
             return
         try:
             if not await _rang_pruefen(inter, ziel=member):
                 return
             import datetime as _dt
-            until = _dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(minutes=max(1, minutes))
+            minutes = max(1, min(TIMEOUT_MAX_MIN, minutes))
+            until = _dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(minutes=minutes)
             await member.timeout(until, reason=reason)
             await inter.response.send_message(_nc_i18n.t(f"🔇 {member} für {minutes} min stummgeschaltet"))
         except Exception as e:
             await inter.response.send_message(_nc_i18n.t(f"Fehler: {e}"), ephemeral=True)
     @tree.command(name="purge", description=_nc_i18n.t("Letzte N Nachrichten im Channel löschen (max 100)"))
     @app_commands.describe(count="Anzahl")
-    async def _c_purge(inter, count: int):
+    async def _c_purge(inter, count: app_commands.Range[int, 1, 100]):
         if not await _guard(inter):
             return
         try:
