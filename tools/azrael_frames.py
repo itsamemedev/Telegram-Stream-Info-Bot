@@ -597,13 +597,19 @@ def _kachel_maske(offen, zu):
     return hart.filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.GaussianBlur(1))
 
 
-def _blatt_schreiben(dekodiert, offen_zu, ziel, basis_name):
+def _blatt_schreiben(dekodiert, offen_zu, ziel, basis_name, auf=None,
+                     erzeuger=None):
     """Kacheln zuschneiden, Blatt und Beschreibung schreiben. -> meta
 
     `offen_zu[stufe-1][i]` ist (offen, zu) fuer Bild i — `zu` ist dasselbe
     Bild ohne Mund, aber durch DIESELBE Rechnung gegangen wie `offen`. Nur der
     Unterschied der beiden zaehlt als Mund; eingesetzt wird in das dekodierte
-    Bild, nie in `zu`."""
+    Bild, nie in `zu`.
+
+    v5.18: auch tools/azrael3d.py schreibt hierueber. `auf` traegt dann die
+    Kiefergewichte statt Vorlagen-Pixel, und `erzeuger` sagt dem Feeder,
+    welcher Befehl das Blatt neu baut — ein Rat zum 2D-Werkzeug waere fuer
+    die 3D-Figur falsch (nc.avatarloop.mund_pruefen)."""
     w, h = dekodiert[0].size
     flicken, boxen = [], []
     for reihe in offen_zu:
@@ -623,7 +629,10 @@ def _blatt_schreiben(dekodiert, offen_zu, ziel, basis_name):
     meta = {"format": 1, "basis": basis_name, "blatt": MUND_BLATT,
             "groesse": [w, h], "bilder": len(dekodiert),
             "stufen": len(flicken), "rechteck": [x, y, rw, rh], "fps": FPS,
-            "auf": [round(mund_auf(s), 2) for s in range(1, len(flicken) + 1)]}
+            "auf": (list(auf) if auf is not None else
+                    [round(mund_auf(s), 2) for s in range(1, len(flicken) + 1)])}
+    if erzeuger:
+        meta["erzeuger"] = erzeuger
     with open(os.path.join(ziel, MUND_META), "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=1)
         f.write("\n")

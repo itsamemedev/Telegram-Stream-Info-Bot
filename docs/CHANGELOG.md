@@ -9,6 +9,62 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.18.0] — 2026-12-04 · „Gestalt" (AZRAEL als 3D-Figur)
+
+Der Betreiber wollte den Avatar als 3D-Charakter und hatte keine VRM-Datei.
+Diese Fassung baut die Figur deshalb selbst — aus Code, ohne Vorlage, ohne
+Fremdmodell — und schreibt sie als offenes Avatar-Format. Im Sendebild steht
+sie per Schalter; die Vorgabe bleibt die 2D-Figur.
+
+### Neu
+
+- **`assets/azrael3d/azrael.vrm`** — AZRAEL als VRM 1.0, gebaut von
+  `tools/azrael3d.py`: Kopf mit Steinrissen und Glutaugen, Kapuze,
+  Stachelrüstung, Klinge in der Faust. Skelett in T-Pose mit 17 Knochen
+  (alle 15 Pflichtknochen), Skin mit normierten Gewichten, Morph-Ziele für
+  die Mundbilder `aa/ih/ou/ee/oh` und den Lidschlag, Texturen eingebettet,
+  Nutzungsrechte ausdrücklich in `meta`. Die Datei lädt in VSeeFace, Warudo
+  oder VMagicMirror. 1,7 MB, deterministisch (gleiche Saat, gleiche Bytes).
+- **Gerendert aus der Datei, nicht aus dem Bauer.** Der Renderer liest
+  `azrael.vrm` mit `tools/vrm.py` — Knoten, Skin, inverse Bindmatrizen,
+  Morph-Ziele, Ausdrücke, Texturen — und zeichnet mit drei Schattenkarten
+  (Haupt- und zwei Randlichter), Glut und Tonwertkurve. Hätte der Schreiber
+  einen Fehler, stünde er in jedem Sendebild: die Schleifen sind der
+  Rundweg-Beweis, dass die Datei trägt.
+- **Dieselben Dateien wie in 2D** (`ruhe/sprich/afk.webm`, `alpha.png`,
+  `mund.png/json`, 350×360, 10 Bilder je Sekunde, gleiche Bildzahl). Damit
+  bleiben Feeder, Mundpegel aus v5.17, Füller und Pausenbild unverändert.
+  Gesprochen wird in Vokalen (aa, oh, ee); AFK ist eine Haltung — Kinn auf
+  der Brust, Lider halb zu, Glut gedimmt.
+- **`AVATAR_FIGUR=2d|3d`** (`nc/avatarfigur.py`). Vorgabe `2d`: ein Update,
+  das die Figur eines laufenden Senders ungefragt tauscht, wäre eine
+  Programmänderung, die man erst im Sendebild bemerkt (dieselbe Regel wie bei
+  `DB_BACKEND`). Ein ausdrücklich gesetztes `RESTREAM_AVATAR_*` gewinnt
+  weiter; leer heißt Vorgabe, beim Standbild `RESTREAM_AVATAR` weiterhin
+  „aus". Ein unbekannter Wert fällt auf `2d` und steht gedrosselt im Log.
+- **`tools/vrm.py`** — VRM lesen, schreiben und prüfen ohne Fremdpaket:
+  glb-Stücke, Zugriffe (dicht, normiert, sparse), Pflichtknochen, Elternkette,
+  Gewichtssummen, Morph-Ziele, Ausdrücke, Lizenzangaben.
+  `python3 tools/vrm.py datei.vrm` prüft jede fremde Figur genauso.
+
+### Behoben
+
+- **Die Abhilfe nannte immer den 2D-Generator.** Drei Meldungen des Feeders
+  (Schleife fehlt, Mundblatt fehlt, Mundblatt unlesbar) und die Prüfung des
+  Mundblatts empfahlen fest `tools/azrael_frames.py`. Mit 3D-Figur hätte das
+  Befolgen nichts erzeugt. Sie nennen jetzt den Befehl der wirksamen Figur;
+  das Blatt trägt seinen Erzeuger, übernommen nur aus einer festen Liste.
+
+### Gemessen
+
+- Die erste Fassung des 3D-Mundblatts zählte jede Schattenabweichung im
+  ganzen Bild als Mund: Rechteck 350×345, Blatt 7 MB, im Feeder rund 43 MB
+  Kacheln. Seither begrenzt `_mund_kasten()` auf die projizierten Ecken, die
+  das Morph-Ziel `aa` bewegt — gemessen an derselben Projektion wie das Bild.
+  Danach: Kachel 114×93, Blatt 901 KB, im Feeder unter 4 MB.
+
+---
+
 ## [5.17.0] — 2026-12-04 · „Lippe" (der Mund folgt der Stimme)
 
 Bis v5.16 lief beim Sprechen eine feste Sprechschleife: der Kiefer bewegte sich

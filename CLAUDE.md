@@ -26,7 +26,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **29.055 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **29.090 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -42,7 +42,7 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
 `find` antwortet aus `.claude/INDEX.md` — 395 Routen (34 in `bot.py`, 361 in
-`nc/routes/`), 67 Slash-Commands, 697 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`nc/routes/`), 67 Slash-Commands, 698 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -71,7 +71,7 @@ Auf diesem Windows-Rechner heißt der Interpreter **`python`** (3.13.12);
     brain_bridge.py      Adapter Bot ↔ brain/ (M2)
     brain/               KI-Kern: state, rules, router, agents, memory,
                          semantic, knowledge, scheduler, llm, report
-    nc/                  237 Fachmodule: db, scraping, restream, oauth, ledger,
+    nc/                  238 Fachmodule: db, scraping, restream, oauth, ledger,
                          i18n, …
     nc/routes/           41 Flask-Blueprints mit 361 weiteren API-Routen
     locales/             de.json, en.json, es.json — der Übersetzungskatalog
@@ -1488,6 +1488,23 @@ und Mund teilen sich die Zeitachse: ein Zähler, der bei jedem Wechsel auf null
 springt, lässt die Figur bei jeder Silbe zucken. **Wer eine Bewegung an ein
 Signal hängt, nimmt das Signal, das man hört — nicht die Uhr daneben.**
 
+**Ein Unterschiedsbild ist kein Mundbild.** Das 3D-Mundblatt (v5.18) nahm
+zuerst jeden Pixel als Mund, der sich zwischen offenem und geschlossenem Kiefer
+um mehr als null unterschied. Beim 2D-Generator war das richtig, dort ändert
+sich nur der Mund. Ein gerenderter Kopf wirft aber Schatten, und die
+Schattenkarten tasten jede Änderung ab: Rechteck 350×345, Blatt 7 MB, im
+Feeder rund 43 MB Kacheln. Kein Vertrag war rot, die Kacheln passten ja.
+Seither kommt der Bereich aus der Geometrie (`_mund_kasten()`: die Ecken, die
+das Morph-Ziel bewegt, durch dieselbe Projektion wie das Bild), nicht aus dem
+Unterschied — 114×93 und 901 KB. **Wer eine Schwelle aus einem Werkzeug übernimmt, prüft, ob die
+Eingabe dieselbe Art Bild ist.**
+
+Dieselbe Welle: drei Meldungen des Feeders nannten als Abhilfe fest den
+2D-Generator, auch die im Fehlerpfad, den die Durchsicht übersehen hatte —
+gefunden hat sie der Vertrag, der den Funktionsrumpf nach dem festen Namen
+absucht. **Eine Abhilfe ist eine Aussage über die Lage; ändert sich die Lage
+per Schalter, muss die Abhilfe dem Schalter folgen.**
+
 **Einmal-`await` ohne Supervisor.** Jeder Long-Running-Client braucht Reconnect
 mit Backoff **und** ein Abbruchkriterium für deterministische Fehler.
 
@@ -1514,7 +1531,7 @@ Ledger-Einträge sind append-only mit Hash-Kette; Korrektur = Gegenbuchung.
 
 ## Sicherheit
 
-`.env` hat rund 659 Variablen und enthält Cookies, OAuth-Tokens und Stream-Keys — sie
+`.env` hat rund 660 Variablen und enthält Cookies, OAuth-Tokens und Stream-Keys — sie
 liegt nie im Archiv und wird nie ausgegeben. Beim Logging von
 `streamlink`/`ffmpeg`-Kommandos werden Cookie-Header redacted (F4); dieser
 Redact-Pfad darf bei Änderungen an der Kommandozeile nicht umgangen werden. Das

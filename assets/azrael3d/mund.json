@@ -1,0 +1,24 @@
+{
+ "format": 1,
+ "basis": "ruhe.webm",
+ "blatt": "mund.png",
+ "groesse": [
+  350,
+  360
+ ],
+ "bilder": 30,
+ "stufen": 3,
+ "rechteck": [
+  119,
+  145,
+  114,
+  93
+ ],
+ "fps": 10,
+ "auf": [
+  0.283,
+  0.567,
+  0.85
+ ],
+ "erzeuger": "tools/azrael3d.py"
+}

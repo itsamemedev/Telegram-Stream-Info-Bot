@@ -130,6 +130,19 @@ def koerper(zust):
     return RUHE if zust == MUND else zust
 
 
+# v5.18: zwei Generatoren schreiben Mundblaetter (2D aus der Bildvorlage, 3D
+# aus dem VRM-Modell). Das Blatt nennt seinen Erzeuger; uebernommen wird der
+# Name nur aus dieser Liste — eine Beschreibung aus einer Datei soll keinen
+# beliebigen Text in eine Logzeile mit „neu erzeugen mit" schreiben koennen.
+ERZEUGER_BEKANNT = ("tools/azrael_frames.py --mund", "tools/azrael3d.py")
+
+
+def _erzeuger(meta):
+    """Welcher Befehl dieses Blatt neu erzeugt (Vorgabe: der 2D-Generator)."""
+    e = (meta or {}).get("erzeuger")
+    return e if e in ERZEUGER_BEKANNT else ERZEUGER_BEKANNT[0]
+
+
 def mund_pruefen(meta, breite, hoehe, bilder, stufen):
     """Passt das Mundblatt zur geladenen Ruheschleife? -> "" oder Grund.
 
@@ -138,7 +151,7 @@ def mund_pruefen(meta, breite, hoehe, bilder, stufen):
     Jeder Grund nennt die Abhilfe, denn der Feeder faellt still auf die
     Sprechschleife zurueck und das Sendebild zeigt keinen Fehler."""
     m = meta or {}
-    abhilfe = " — neu erzeugen mit: python3 tools/azrael_frames.py --mund"
+    abhilfe = " — neu erzeugen mit: python3 " + _erzeuger(m)
     if m.get("format") != 1:
         return "unbekanntes Format %r%s" % (m.get("format"), abhilfe)
     if list(m.get("groesse") or []) != [int(breite), int(hoehe)]:
