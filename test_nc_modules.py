@@ -52650,6 +52650,116 @@ def _test_v521_grenze():
        "Koerperfelder mit der Grenze von SQLite, Co-Host schreibt nichts Unlesbares" % len(dateien))
 
 
+def _test_v522_befehle():
+    """v5.22-W10: Befehle mit kaputten Argumenten.
+
+    Ein Fuzz ueber alle Telegram-Befehle (609 Aufrufe, Netz und Subprozesse
+    gesperrt) fand keine Ausnahme — aber /track und /bulkadd legten Trackings
+    fuer Namen an, die TikTok nicht vergeben kann (`-1`, `x`, 40 Ziffern).
+    Dazu zwei Discord-Zahlen ohne Grenze und zwei JSON-Dateien, die ein
+    Abbruch mitten im Schreiben still leerte."""
+    import ast as _ast
+    import contextlib as _cl
+    import json as _js
+    import sqlite3 as _sq
+    from nc import evolution as EV
+    from nc import trackingdb as TDB
+
+    # ── (1) die Sammelanlage nimmt nur echte Handles ────────────────────
+    pfad = os.path.join(_ph.verzeichnis(), "w522.db")
+    k = _sq.connect(pfad)
+    k.execute("CREATE TABLE trackings (id INTEGER PRIMARY KEY AUTOINCREMENT, group_id INT, "
+              "username TEXT, added_by INT, created_at TEXT, UNIQUE(group_id, username))")
+    k.commit()
+    k.close()
+
+    @_cl.contextmanager
+    def _db():
+        c = _sq.connect(pfad)
+        c.row_factory = _sq.Row
+        try:
+            yield c
+            c.commit()
+        finally:
+            c.close()
+    echt = TDB.db_conn
+    TDB.db_conn = _db
+    try:
+        schlecht = ["-1", "x", "9" * 40, "a" * 25, "punkt.", "<b>x</b>", "²", "🙂",
+                    "https://www.tiktok.com/@x/live", "@@"]
+        gut = ["anna.b", "@kaja_77", "https://www.tiktok.com/@lena_99/live", "ab"]
+        r = TDB.bulk_add_trackings(1, schlecht + gut, added_by=7)
+        assert sorted(r["added"]) == ["ab", "anna.b", "kaja_77", "lena_99"], r
+        assert sorted(map(str, r["invalid"])) == sorted(schlecht), r["invalid"]
+        with _db() as c:
+            da = {z[0] for z in c.execute("SELECT username FROM trackings").fetchall()}
+        assert da == {"ab", "anna.b", "kaja_77", "lena_99"}, da
+    finally:
+        TDB.db_conn = echt
+
+    # ── (2) bot.py: eine Ablehnung, und add_tracking als letzte Sperre ──
+    baum = _ast.parse(open("bot.py", encoding="utf-8").read())
+    fn = {n.name: n for n in baum.body
+          if isinstance(n, (_ast.FunctionDef, _ast.AsyncFunctionDef))}
+
+    def _ruft(f, name):
+        return any(isinstance(x, _ast.Call) and (getattr(x.func, "id", None) == name
+                   or getattr(x.func, "attr", None) == name) for x in _ast.walk(fn[f]))
+    assert _ruft("track", "_kein_handle_text") and _ruft("track_exact", "_kein_handle_text")
+    erster = fn["add_tracking"].body[1]      # [0] ist der Docstring
+    assert isinstance(erster, _ast.If) and "is_valid_tiktok_username" in _ast.unparse(erster.test) \
+        and isinstance(erster.body[0], _ast.Raise), "add_tracking prueft den Namen nicht zuerst"
+    # Die Ablehnung kommt in /track VOR dem URL-Hinweis — sonst hiesse es
+    # erst „getrackt wird @b" und dann nichts.
+    src = _ast.get_source_segment(open("bot.py", encoding="utf-8").read(), fn["track"])
+    assert src.index("_kein_handle_text(") < src.index("Eingabe als URL gelesen"), \
+        "die Handle-Pruefung steht hinter dem URL-Hinweis"
+    assert 'result["invalid"][:10]' in _ast.get_source_segment(
+        open("bot.py", encoding="utf-8").read(), fn["bulkadd"]), "/bulkadd nennt die Namen nicht"
+
+    # ── (3) Discord: /timeout und /purge haben eine Grenze ──────────────
+    dsrc = open("discordbot.py", encoding="utf-8").read()
+    dbaum = _ast.parse(dsrc)
+    anno = {}
+    for n in _ast.walk(dbaum):
+        if isinstance(n, _ast.AsyncFunctionDef) and n.name in ("_c_timeout", "_c_purge"):
+            anno[n.name] = {a.arg: _ast.unparse(a.annotation) for a in n.args.args if a.annotation}
+    assert anno["_c_timeout"]["minutes"] == "app_commands.Range[int, 1, TIMEOUT_MAX_MIN]", anno
+    assert anno["_c_purge"]["count"] == "app_commands.Range[int, 1, 100]", anno
+    # Die Grenze haelt auch im Code — ein alter Befehlsstand im Client schickt
+    # sonst weiter ohne Range, und timedelta stirbt ab ~10^12 Minuten.
+    t_src = next(_ast.unparse(n) for n in _ast.walk(dbaum)
+                 if isinstance(n, _ast.AsyncFunctionDef) and n.name == "_c_timeout")
+    assert "minutes = max(1, min(TIMEOUT_MAX_MIN, minutes))" in t_src, "Klemme fehlt"
+    assert t_src.index("min(TIMEOUT_MAX_MIN") < t_src.index("timedelta("), t_src[:300]
+    konst = [n for n in dbaum.body if isinstance(n, _ast.Assign)
+             and any(getattr(t, "id", None) == "TIMEOUT_MAX_MIN" for t in n.targets)]
+    assert konst and eval(compile(_ast.Expression(konst[0].value), "x", "eval")) == 40320, \
+        "Discord nimmt hoechstens 28 Tage"
+
+    # ── (4) evolution schreibt JSON atomar ──────────────────────────────
+    ordner = _ph.verzeichnis()
+    ziel = os.path.join(ordner, "snapshots.json")
+    EV.json_atomar(ziel, [{"version": 1}])
+    try:
+        EV.json_atomar(ziel, [{"version": 2, "kaputt": object()}])   # nicht serialisierbar
+    except TypeError:
+        pass
+    else:
+        raise AssertionError("ein Schreibfehler muss durchkommen")
+    with open(ziel, encoding="utf-8") as f:
+        assert _js.load(f) == [{"version": 1}], "die alte Fassung muss heil bleiben"
+    assert os.listdir(ordner) == ["snapshots.json"], os.listdir(ordner)
+    ebaum = _ast.parse(open("nc/evolution.py", encoding="utf-8").read())
+    for n in _ast.walk(ebaum):
+        if isinstance(n, _ast.FunctionDef) and n.name != "json_atomar":
+            for x in _ast.walk(n):
+                assert not (isinstance(x, _ast.Call) and getattr(x.func, "attr", None) == "dump"), \
+                    "%s schreibt JSON direkt (Zeile %d)" % (n.name, x.lineno)
+    ok("v5.22 W10: Befehle — /track und /bulkadd nehmen nur echte TikTok-Handles, "
+       "Discord-/timeout und /purge haben Grenzen, evolution schreibt JSON atomar")
+
+
 def _test_v521_vorschau_bindet():
     """v5.21-W9: Geloescht wird nur, was die Vorschau gezeigt hat — in allen
     drei Loesch-Ablaeufen des Decks, und ueber EINE Loeschschleife.
@@ -53424,6 +53534,7 @@ def main():
     _test_v520_aufraeumen_ausweich()
     _test_v521_grenze()
     _test_v521_vorschau_bindet()
+    _test_v522_befehle()
     _test_v5114_tg1_telegram_start_wiederholt()
     _test_v5114_tg2_untrack_wie_stoppknopf()
     _test_v5114_dc5_schleifen_ueberleben_neustartfenster()

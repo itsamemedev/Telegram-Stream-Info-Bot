@@ -4857,7 +4857,13 @@ def add_tracking(group_id: int, username: str, added_by: int) -> bool:
     """F64: Quota-Check. Wenn MAX_TRACKINGS_PER_CHAT > 0 und Chat schon
        diese Anzahl Trackings hat, return False (analog zu IntegrityError).
        Caller kann unterscheiden via separater count_trackings_for_chat-Abfrage
-       wenn er die genaue Fehlermeldung "Quota" anzeigen will."""
+       wenn er die genaue Fehlermeldung "Quota" anzeigen will.
+
+       v5.22-W10: ein Name, den TikTok nicht vergeben kann, ist ein Fehler im
+       AUFRUFER (alle drei pruefen vorher und antworten mit Grund) — deshalb
+       ValueError statt False: False hiesse dort „bereits aktiv"."""
+    if not is_valid_tiktok_username(username):
+        raise ValueError("kein TikTok-Handle: %r" % (username,))
     if MAX_TRACKINGS_PER_CHAT > 0:
         if count_trackings_for_chat(group_id) >= MAX_TRACKINGS_PER_CHAT:
             log.info(f"add_tracking: chat {group_id} hat Quota erreicht "
@@ -5965,6 +5971,20 @@ async def live(update: Update, context: ContextTypes.DEFAULT_TYPE):
             _nc_i18n.t(f"⚠️ <b>FEHLER · @{safe(username)}</b>\n<i>{safe(str(e))}</i>"),
             parse_mode=ParseMode.HTML)
 
+def _kein_handle_text(name: str) -> str:
+    """v5.22-W10: dieselbe Ablehnung fuer /track und /track_exact. Bis hier
+    lehnte nur /track_exact ab; /track nahm `-1`, `x` oder 40 Ziffern an und
+    legte ein Tracking an, das nie etwas finden kann.
+
+    Markup und Name stehen AUSSERHALB von t(): der Extraktor nimmt kein
+    Literal mit `<code>` in den Katalog, und der Satz bliebe in der
+    englischen Oberflaeche still deutsch."""
+    return ("⚠️ <code>" + safe(name[:40]) + "</code>\n"
+            + _nc_i18n.t("Das kann kein TikTok-Handle sein.")
+            + "\n<i>" + _nc_i18n.t("Erlaubt: 2–24 Zeichen, nur Buchstaben, Ziffern, Punkt "
+                                   "und Unterstrich; kein Punkt am Ende.") + "</i>")
+
+
 async def track_exact(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """B125: /track_exact <name> — Handle WOERTLICH uebernehmen, ohne
     URL-Erkennung.
@@ -5984,11 +6004,8 @@ async def track_exact(update: Update, context: ContextTypes.DEFAULT_TYPE):
             parse_mode=ParseMode.HTML); return
     name = context.args[0].strip().lstrip("@")
     if not is_valid_tiktok_username(name):
-        await update.message.reply_text(
-            f"⚠️ <code>{safe(name)}</code> kann kein TikTok-Handle sein.\n"
-            "<i>Erlaubt: 2–24 Zeichen, nur Buchstaben, Ziffern, Punkt und "
-            "Unterstrich; kein Punkt am Ende.</i>",
-            parse_mode=ParseMode.HTML); return
+        await update.message.reply_text(_kein_handle_text(name or context.args[0]),
+                                        parse_mode=ParseMode.HTML); return
     gid = update.effective_chat.id
     if add_tracking(gid, name, update.effective_user.id):
         await update.message.reply_text(
@@ -6009,6 +6026,11 @@ async def track(update: Update, context: ContextTypes.DEFAULT_TYPE):
     username = clean_username(_raw_in)
     if not username:
         await update.message.reply_text(_nc_i18n.t("⚠️ Ungültiger Username.")); return
+    # v5.22-W10: vor dem URL-Hinweis — sonst hiesse es erst „getrackt wird @b"
+    # und dann gar nichts, oder (bis hier) es wurde wirklich @b getrackt.
+    if not is_valid_tiktok_username(username):
+        await update.message.reply_text(_kein_handle_text(username),
+                                        parse_mode=ParseMode.HTML); return
     # B125: Hat clean_username den Namen VERAENDERT, das sichtbar machen.
     # Anlass war "@www.tiktok.comrabi1978" — ein echter Handle, der wie eine
     # URL aussieht. Wer so einen Namen tippt, soll sofort sehen, ob der Bot
@@ -7540,6 +7562,11 @@ async def bulkadd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         lines.append(f"  ⏭ {len(result['duplicates'])} bereits getrackt")
     if result["invalid"]:
         lines.append(f"  ❌ {len(result['invalid'])} ungültig")
+        # v5.22-W10: WELCHE — „3 ungültig" bei 40 Namen sucht sonst jemand von Hand.
+        lines.append("  <i>" + ", ".join(safe(str(u)[:30]) for u in result["invalid"][:10])
+                     + (" …" if len(result["invalid"]) > 10 else "") + "</i>")
+        lines.append("  <i>" + _nc_i18n.t("Erlaubt: 2–24 Zeichen, nur Buchstaben, Ziffern, Punkt "
+                                          "und Unterstrich; kein Punkt am Ende.") + "</i>")
     # F64: Quota-Hinweise wenn MAX_TRACKINGS_PER_CHAT greift
     qe = result.get("quota_exceeded", [])
     if qe:

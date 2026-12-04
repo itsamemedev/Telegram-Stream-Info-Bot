@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.21.0"
-CODENAME = "Grenze"
+VERSION = "5.22.0"
+CODENAME = "Befehle"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,20 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.22.0",
+        "date": "2026-12",
+        "title": "Befehle",
+        # Fehlersuche an der Befehlsflaeche: jeder Telegram-Befehl mit kaputten
+        # Argumenten, Netz und Subprozesse gesperrt.
+        "highlights": [
+            "Ein Fuzz ueber alle Telegram-Befehle (609 Aufrufe mit leeren, ueberlangen, nicht-ASCII- und Pfad-Argumenten) fand keine Ausnahme und keinen Befehl ohne Antwort — aber /track und /bulkadd legten Trackings fuer Namen an, die TikTok nicht vergeben kann",
+            "/track, /bulkadd und die Sammelanlage im Deck nehmen nur noch echte TikTok-Handles (2–24 Zeichen, Buchstaben, Ziffern, Punkt, Unterstrich): `-1`, `x`, 40 Ziffern oder `<b>x</b>` (wurde zu @b) wurden jede Runde aufgeloest und fanden nie etwas — /track_exact und Discord lehnten dieselben Namen laengst ab",
+            "/bulkadd nennt die abgelehnten Namen statt nur „3 ungueltig“, und add_tracking sperrt als letzte Stelle jeden Namen, den ein kuenftiger Aufrufer ungeprueft durchreicht",
+            "Discord-/timeout und /purge haben eine Grenze in der Eingabemaske (app_commands.Range): Discord nimmt hoechstens 28 Tage, jede groessere Zahl kam als „Fehler: 400 Bad Request“ zurueck, ab ~10^12 Minuten starb schon timedelta",
+            "Evolution schreibt learned_state.json und das Schnappschuss-Manifest atomar: ein Abbruch mitten im Schreiben leerte die Versionsliste im Deck still, weil ein unlesbares Manifest zur leeren Liste wird",
+        ],
+    },
     {
         "version": "5.21.0",
         "date": "2026-12",

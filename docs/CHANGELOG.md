@@ -9,6 +9,58 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.22.0] — 2026-12-04 · „Befehle" (nur echte TikTok-Handles, Discord-Grenzen, atomares JSON)
+
+Die Fehlersuche aus 5.20/5.21 auf der anderen Oberfläche: den Befehlen. Ein
+Durchlauf schickte 21 böse Argumentlisten (leer, `@`, `²`, `-1`, 40 Ziffern,
+5000 Zeichen, `../../etc/passwd`, Markup, NUL, `1e400`, zu viele Argumente …)
+an 29 Telegram-Befehle — 609 Aufrufe ohne Netz und ohne Unterprozess. Vier
+Befehle blieben ausgenommen, weil sie wirklich etwas tun (`/update`,
+`/cleanup`, `/teststream`, `/aireset`). Ergebnis: keine Ausnahme, kein stummer
+Befehl — und eine Erfolgsmeldung, wo eine Ablehnung hingehört.
+
+### Behoben
+
+- **`/track` legte Trackings an, die nie etwas finden können.** `-1`, `x`,
+  40 Ziffern oder `@x//` liefen durch `clean_username` und standen danach als
+  „TRACKING AKTIV“ in der Datenbank; die Handle-Regel prüfte nur
+  `/track_exact`. Jetzt lehnen `/track`, `/track_exact` und `/bulkadd` mit
+  derselben Meldung ab (2–24 Zeichen, Buchstaben, Ziffern, Punkt, Unterstrich,
+  kein Punkt am Ende), und die Regel steht an der Stelle, die schreibt:
+  `add_tracking` wirft `ValueError`, `bulk_add_trackings` sortiert aus.
+- **`/bulkadd` meldete „3 ungültig“, ohne zu sagen, welche.** Jetzt stehen die
+  ersten zehn Namen und die Regel in der Antwort.
+- **`/track_exact @` nannte die Eingabe „Unbekannt“.** Jetzt steht dort, was
+  getippt wurde.
+- **Discord `/timeout` hatte keine Obergrenze.** Discord nimmt höchstens
+  28 Tage; `minutes: int` nahm jede Zahl, und die Ablehnung kam erst nach dem
+  Absenden als „Fehler: …“ zurück (bei sehr großen Zahlen warf schon
+  `timedelta`). Jetzt `app_commands.Range[int, 1, 40320]` — der Discord-Client
+  prüft schon bei der Eingabe —, und eine Klemme im Rumpf als zweite Linie.
+  `/purge` klemmte schon im Rumpf auf 1–100 und trägt die Grenze jetzt auch in
+  der Signatur, damit der Client sie zeigt.
+- **`nc/evolution.py` schrieb `learned_state.json` und `snapshots.json`
+  direkt.** Ein Abbruch mitten im Schreiben (Platte voll,
+  Kill, nicht serialisierbarer Wert) hinterließ eine halbe Datei. Jetzt
+  `json_atomar()`: temporäre Datei, dann `os.replace`, der Rest wird
+  weggeräumt.
+- **Die Ablehnung war in der englischen und spanischen Oberfläche deutsch.**
+  Der Satz stand mit `<code>` in `t()`, und der Extraktor nimmt kein Literal
+  mit Markup in den Katalog. Markup und Name stehen jetzt außerhalb.
+
+### Prüfung
+
+- Neuer Vertrag `_test_v522_befehle`: Sammelanlage gegen eine eigene
+  SQLite-Datei, die Ablehnung in `/track`, `/track_exact` und `add_tracking`
+  im Syntaxbaum (vor dem URL-Hinweis), die Discord-Signaturen und
+  `json_atomar` mit einem nicht serialisierbaren Wert (alte Datei bleibt, kein
+  Rest).
+- Rauchtest W10 fährt `/track`, `/track_exact` und `/bulkadd` echt mit acht
+  bösen Namen und einem gültigen, und prüft, was danach in der Datenbank steht.
+- 12 Mutationsproben, alle gefangen.
+
+---
+
 ## [5.21.0] — 2026-12-04 · „Grenze" (Löschen nur nach Vorschau, Zahlen mit Grenze)
 
 Die Fehlersuche aus 5.20 eine Klasse weiter: ein Durchlauf über alle Routen

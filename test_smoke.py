@@ -930,6 +930,58 @@ def main():
     ok("W9: Grenze \u2014 %d Regeln mit <int:\u2026> weisen 2**63 mit 404 ab und lassen "
        "2**63-1 durch; ein kaputtes PIN-Cookie ist 401, nicht 500" % _int_regeln)
 
+    # v5.22-W10: /track und /bulkadd legten Trackings fuer Namen an, die TikTok
+    # gar nicht vergeben kann (`-1`, `x`, 40 Ziffern, `<b>x</b>` -> `b`) \u2014 jedes
+    # davon wurde jede Runde aufgeloest und fand nie etwas. /track_exact und
+    # Discord lehnten dieselben Namen laengst ab. Gefunden hat das ein Fuzz
+    # ueber alle Telegram-Befehle, nicht ein Vertrag: es gab keine Ausnahme,
+    # nur eine freundliche Antwort \u201eTRACKING AKTIV".
+    _antw = []
+
+    class _Nachricht:
+        reply_to_message = None
+
+        async def reply_text(self, text, *a, **k):
+            _antw.append(text)
+
+    def _tg(gid=-4242):
+        return types.SimpleNamespace(
+            message=_Nachricht(), effective_chat=types.SimpleNamespace(id=gid, type="group"),
+            effective_user=types.SimpleNamespace(id=7))
+    _echt_auth = m._is_authorized
+    m._is_authorized = lambda u: True
+    try:
+        for _name in ("-1", "x", "9" * 40, "<b>x</b>", "https://www.tiktok.com/@x/live",
+                      "a" * 25, "punkt.", "@x//"):
+            del _antw[:]
+            asyncio.run(m.track(_tg(), types.SimpleNamespace(args=[_name])))
+            assert len(_antw) == 1 and "kann kein TikTok-Handle sein" in _antw[0], (_name, _antw)
+        del _antw[:]
+        asyncio.run(m.track_exact(_tg(), types.SimpleNamespace(args=["@"])))
+        assert "<code>@</code>" in _antw[0] and "Unbekannt" not in _antw[0], _antw
+        del _antw[:]
+        asyncio.run(m.bulkadd(_tg(), types.SimpleNamespace(
+            args=["-1", "x", "gueltig_1", "9" * 40, "@anna.b"])))
+        assert "2 hinzugef\u00fcgt" in _antw[0] and "3 ung\u00fcltig" in _antw[0], _antw
+        assert "-1, x, 999" in _antw[0], "die abgelehnten Namen stehen in der Antwort"
+        del _antw[:]
+        asyncio.run(m.track(_tg(), types.SimpleNamespace(args=["@kaja_77"])))
+        assert "TRACKING AKTIV" in _antw[0], _antw
+        try:
+            m.add_tracking(-4242, "-1", 7)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("add_tracking schrieb einen Namen, den TikTok nicht vergibt")
+        with _dbw.db_conn() as _c:
+            _da = {r["username"] for r in _c.execute(
+                "SELECT username FROM trackings WHERE group_id=-4242").fetchall()}
+        assert _da == {"gueltig_1", "anna.b", "kaja_77"}, _da
+    finally:
+        m._is_authorized = _echt_auth
+    ok("W10: /track, /track_exact und /bulkadd nehmen nur Namen, die TikTok vergeben "
+       "kann; /bulkadd nennt die abgelehnten, add_tracking sperrt den Rest")
+
     print("test_smoke OK \u2014 %d Vertraege gruen" % PASS)
 
 

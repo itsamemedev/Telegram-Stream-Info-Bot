@@ -120,7 +120,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 Slash-Commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>Live-Erkennung + Chat"]:::ein --> BOT
-    BOT["bot.py<br/>Monolith · 29.276 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
+    BOT["bot.py<br/>Monolith · 29.303 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
     BOT -->|configure| NC["nc/ — 239 Fachmodule<br/>41 Blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — eigene brain.db<br/>Regeln · Gedächtnis · Wissensgraph<br/>19 Wächter-Agenten"]:::brain
@@ -560,8 +560,8 @@ python3 -m pytest -k w145          # eine Welle einzeln
 python3 tools/ncpatch.py find "donations"      # wo steht etwas in bot.py?
 ```
 
-`bot.py` hat 29.276 Zeilen und wird nie ganz gelesen — die Navigationskarte
-`.claude/INDEX.md` kennt 397 Routen und 705 Funktionen mit Zeilennummer. Vor
+`bot.py` hat 29.303 Zeilen und wird nie ganz gelesen — die Navigationskarte
+`.claude/INDEX.md` kennt 397 Routen und 706 Funktionen mit Zeilennummer. Vor
 jedem Pull Request läuft die vollständige Prüfkette aus
 **[`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md)**: Lint, Templates, Doku-Zahlen,
 Sperren gegen stille Fehlerpfade und Riesenfunktionen, Übersetzungskatalog,
@@ -578,7 +578,16 @@ deploy/      Prometheus, Grafana, Alarmregeln      docs/      Anleitungen, Chang
 
 ---
 
-## 🆕 Neu in v5.21
+## 🆕 Neu in v5.22
+
+**„Befehle“ (5.22.0)** — die Fehlersuche der letzten beiden Fassungen auf der
+Befehlsseite. 609 Aufrufe von 29 Telegram-Befehlen mit bösen Argumenten liefen
+ohne eine Ausnahme durch — der Befund war eine *freundliche* Antwort: `/track -1`
+meldete „TRACKING AKTIV“, `/bulkadd` nahm `x` und 40 Ziffern an. Jetzt nehmen
+`/track`, `/track_exact` und `/bulkadd` nur Namen, die TikTok vergeben kann, und
+`/bulkadd` nennt die abgelehnten. Discords `/timeout` und `/purge` tragen ihre
+Grenzen in der Signatur (höchstens 28 Tage bzw. 100 Nachrichten), und das
+Lernmodul schreibt seinen Zustand atomar.
 
 **„Grenze“ (5.21.0)** — gelöscht wird nur, was die Vorschau gezeigt hat, und
 keine Zahl reißt mehr eine Route um. Drei Löschknöpfe des Decks —
@@ -996,7 +1005,7 @@ Alle Wellen einzeln: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Aktuelle Version | **5.21.0** — „Grenze“ (2026.12) |
+| Aktuelle Version | **5.22.0** — „Befehle“ (2026.12) |
 | Flask-Routen | 397 (34 in `bot.py` · 363 in `nc/routes/`) |
 | Discord-Slash-Commands | 67 |
 | Fachmodule | 239 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
