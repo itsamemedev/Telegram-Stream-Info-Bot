@@ -36,6 +36,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from flask import Blueprint, jsonify, request
+from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 
 from nc import ctx as _ctx
 from nc import recdb
@@ -51,6 +52,7 @@ from nc import stats as _nc_stats             # v5.10-W207: Tageszaehlung, getei
 from nc import trackingdb as _nc_trackingdb   # v4.0-W117: Tags direkt statt ueber nc.ctx
 from nc import videoteil as _nc_videoteil     # AUF-2: Teil-Reste exakt + laufender Versand
 from nc.archive import compute_recording_fingerprint, _retention_match
+from nc.archive import RegelUngueltig, RETENTION_TAGE_MAX
 from nc.ffdiag import _rec_quality
 from nc.notes import add_annotation, set_recording_note, toggle_bookmark
 from nc.recdiag import disconnect_analysis as _rd_analysis, url_refresh_stats as _rd_refresh
@@ -66,11 +68,13 @@ def _fehler_text(e, wo=""):
        Fehler"."""
     return _nc_fehlertext.nach_aussen(e, wo)
 
-def _t(s):
+def _t(s, **kw):
     """v4.1-W20: an der Quelle uebersetzen. Diese Texte erreichen das DOM
        meist verkettet ("Fehler: " + error) — ein Katalogeintrag fuer den
        blossen Text traefe dort nie."""
-    return _nc_i18n.t(s)
+    # v5.20: Platzhalter setzt nc.i18n.t NACH der Uebersetzung ein — ohne
+    # **kw starb jeder Satz mit {feld}/{max} als TypeError (500).
+    return _nc_i18n.t(s, **kw)
 
 
 
@@ -631,7 +635,9 @@ def api_recording_notes(rid):
         ok = set_recording_note(rid, "")
         return jsonify(ok=ok)
     data = request.get_json(silent=True) or {}
-    note = data.get("note", "")
+    # v5.20: eine Liste als Notiz war `[] or ""` — und eine leere Notiz
+    # LOESCHT die bestehende. Kein Text, keine Aenderung: 400.
+    note = _nc_koerper.text(data, "note")
     ok = set_recording_note(rid, note)
     if not ok:
         return jsonify(ok=False, error=_t("Aufnahme nicht gefunden")), 404
@@ -652,8 +658,8 @@ def api_recording_annotations(rid):
             "label": a["label"], "created_at": a["created_at"],
         } for a in rows])
     data = request.get_json(silent=True) or {}
-    ts = data.get("timestamp_secs", 0)
-    label = data.get("label", "")
+    ts = int(_nc_koerper.zahl(data, "timestamp_secs", 0, oben=1e9))
+    label = _nc_koerper.text(data, "label")
     aid = add_annotation(rid, ts, label)
     if aid is None:
         return jsonify(ok=False, error=_t("Anmerkung ungültig oder Aufnahme nicht gefunden")), 400
@@ -702,8 +708,8 @@ def api_recording_fingerprint(rid):
 @bp.route("/api/recordings/manual/start", methods=["POST"])
 def api_manual_start():
     data = request.get_json(silent=True) or {}
-    username = (data.get("username") or "").strip()
-    duration = data.get("duration_secs", 300)
+    username = _nc_koerper.text(data, "username")
+    duration = _nc_koerper.ganzzahl(data, "duration_secs", 300)
     if not username:
         return jsonify(ok=False, error=_t("username erforderlich")), 400
     try:
@@ -907,7 +913,7 @@ def api_recording_rating(rid):
 def api_recording_label(rid):
     """Setzt/löscht ein freies Label (z.B. 'Highlight', 'Drama', 'Musik')."""
     payload = request.get_json(silent=True) or {}
-    label = (payload.get("label") or "").strip()[:64] or None
+    label = _nc_koerper.text(payload, "label")[:64] or None
     try:
         with db_conn() as conn:
             r = conn.execute("SELECT 1 FROM recordings WHERE id=?", (rid,)).fetchone()
@@ -1024,89 +1030,141 @@ def api_rec_timeline(username):
         return jsonify(ok=False, error=_fehler_text(e, "api_rec_timeline")), 500
 
 
+def _regel_fehler(e):
+    """v5.20: der Satz zu einer abgelehnten Retention-Regel (400). Die Texte
+    stehen hier als Literal, damit der Extraktor sie in den Katalog bringt."""
+    texte = {
+        "objekt": _t("Die Retention-Regel muss ein JSON-Objekt sein."),
+        "ganzzahl": _t("{feld} muss eine ganze Zahl sein.", feld=e.feld),
+        "negativ": _t("{feld} darf nicht negativ sein.", feld=e.feld),
+        "zu_gross": _t("{feld} darf höchstens {max} sein.", feld=e.feld,
+                       max=RETENTION_TAGE_MAX),
+        "zahl": _t("{feld} muss eine endliche Zahl sein.", feld=e.feld),
+        "text": _t("{feld} muss Text sein.", feld=e.feld),
+        "ohne_filter": _t("Die Regel hat weder ein Alter (Tage) noch eine Mindestgröße (MB) "
+                          "und träfe damit jede Aufnahme — mindestens eins von beiden setzen."),
+    }
+    # Laut, nicht still: eine abgelehnte Loeschregel ist genau die Zeile, die
+    # man nach „warum hat die Retention nichts geloescht?“ im Log sucht.
+    log.info("Retention-Regel abgelehnt: %s%s", e.art, " (%s)" % e.feld if e.feld else "")
+    return jsonify(ok=False, error=texte.get(e.art, texte["objekt"]), art=e.art), 400
+
+
 @bp.route("/api/rec/retention/preview", methods=["POST"])
 def api_rec_retention_preview():
     """Vorschau: welche Aufnahmen eine Retention-Regel löschen würde."""
-    rules = request.get_json(silent=True) or {}
+    rules = request.get_json(silent=True)
     try:
         matched = _retention_match(rules)
         total_mb = round(sum((m.get("file_size") or 0) for m in matched) / 1048576.0, 1)
         return jsonify(ok=True, rules=rules, would_delete=len(matched),
                        reclaim_mb=total_mb, sample=matched[:50])
+    except RegelUngueltig as e:
+        return _regel_fehler(e)
     except Exception as e:
         return jsonify(ok=False, error=_fehler_text(e, "api_rec_retention_preview")), 500
 
 
+def _retention_loeschen(matched):
+    """Loescht die bestaetigten Treffer — Datei, dann Zeile, je Datei
+    committet. -> (geloescht, freie_bytes, gescheitert, wortlaut).
+
+    v5.20 aus `api_rec_retention_apply` herausgeloest: die Bestaetigung der
+    Anzahl hob die Route ueber die 100er-Stufe der Monolith-Sperre. Inhalt
+    unveraendert; die Gruende stehen an den Zeilen."""
+    deleted, freed = 0, 0
+    gescheitert, wortlaut = [], []
+    with db_conn() as conn:
+        rec_root = os.path.realpath(_c().recordings_dir)
+        for m in matched:
+            fp = m.get("filepath")
+            if fp and os.path.exists(fp) and not (
+                    _nc_sicherpfad.unter(rec_root, fp)
+                    and os.path.realpath(fp) != rec_root):
+                # v4.2-W149: dieselbe Haertung wie nc/retention.py. Der Pfad
+                # kommt aus der Datenbank; ein `filepath`, der dort mit
+                # `../` oder als Systempfad steht, wurde hier bis jetzt
+                # geloescht — die Regel-Retention war damit das einzige
+                # Loeschwerkzeug ohne Riegel. Datei UND Zeile bleiben.
+                gescheitert.append({"id": m["id"], "name": os.path.basename(fp),
+                                    "grund": _t("liegt ausserhalb des Aufnahmeordners")})
+                wortlaut.append("%s (ausserhalb von %s)" % (fp, rec_root))
+                continue
+            if fp and os.path.exists(fp):
+                try:
+                    groesse = os.path.getsize(fp)
+                    os.remove(fp)
+                except OSError as e:
+                    # Bis W91 fiel die DB-Zeile auch dann, wenn die Datei
+                    # liegen blieb: das Ergebnis war eine Aufnahme ohne
+                    # Eintrag, die kein Werkzeug mehr kennt, waehrend das
+                    # Deck den Platz als frei meldete. Wer die Datei nicht
+                    # loeschen kann, darf auch ihre Spur nicht loeschen —
+                    # sonst ist sie unauffindbar statt nur uebrig.
+                    # Gesaeubert nach aussen (str(OSError) traegt den
+                    # vollen Pfad), im Klartext ins Log.
+                    gescheitert.append({"id": m["id"],
+                                        "name": os.path.basename(fp),
+                                        "grund": _fehler_text(
+                                            e, "retention_apply")})
+                    wortlaut.append("%s (%s)" % (os.path.basename(fp), e))
+                    continue
+                freed += groesse
+            # AUF-6: je Datei committen. Bis hier stand EIN commit nach der
+            # Schleife — warf ein spaeteres DELETE oder der commit
+            # („database is locked", Alltag bei laufendem Recorder), rollte
+            # die Transaktion alle Zeilen zurueck, waehrend die Dateien
+            # laengst geloescht waren: Eintraege ohne Datei, das Deck
+            # zaehlte den Platz als belegt. Die W91-Regel gilt in beide
+            # Richtungen. Reihenfolge Datei, dann Zeile: faellt die Zeile,
+            # bleibt genau EIN Eintrag ohne Datei, und ein zweiter Lauf
+            # raeumt ihn weg (fehlende Datei -> nur DELETE). Andersherum
+            # bliebe eine Datei ohne Eintrag, die kein Lauf mehr findet.
+            try:
+                conn.execute("DELETE FROM recordings WHERE id=?", (m["id"],))
+                conn.commit()
+            except Exception as e:
+                gescheitert.append({"id": m["id"], "name": os.path.basename(fp or ""),
+                                    "grund": _fehler_text(e, "retention_apply")})
+                log.error("retention_apply: Datenbank nach %d Aufnahmen nicht mehr "
+                          "schreibbar (%s) — abgebrochen. %s ist von der Platte, "
+                          "die Zeile steht noch; erneut anwenden raeumt sie weg.",
+                          deleted, e, os.path.basename(fp or "") or "#%s" % m["id"])
+                break
+            deleted += 1
+    return deleted, freed, gescheitert, wortlaut
+
+
 @bp.route("/api/rec/retention/apply", methods=["POST"])
 def api_rec_retention_apply():
-    """Wendet eine Retention-Regel an. Erfordert confirm=true. Löscht Dateien
-       von der Platte + DB-Einträge. Mit Trockenlauf-Schutz."""
+    """Wendet eine Retention-Regel an. Erfordert confirm=true UND die Anzahl
+       aus der Vorschau (`erwartet`). Löscht Dateien von der Platte + DB-Einträge.
+
+       v5.20: `erwartet` ist die Bestaetigung selbst. Der Betreiber sieht in
+       der Vorschau „12 Aufnahmen" und klickt; apply rechnet die Regel neu.
+       Trifft sie inzwischen mehr (anderes Fenster, Regel per Hand geschickt,
+       Aufnahmen dazugekommen), wird NICHT geloescht — dieselbe Lage wie W91,
+       wo „drei Reste bestaetigt" zu „alles weg" wurde. Weniger ist in
+       Ordnung: es wird nur geloescht, was bestaetigt war und noch trifft."""
     data = request.get_json(silent=True) or {}
     if not data.get("confirm"):
         return jsonify(ok=False, error=_t("confirm=true erforderlich (Sicherheitsabfrage)")), 400
-    rules = data.get("rules") or {}
+    erwartet = data.get("erwartet")
+    if isinstance(erwartet, bool) or not isinstance(erwartet, int) or erwartet < 0:
+        return jsonify(ok=False, error=_t("Erst die Vorschau laden: Ohne die bestätigte Anzahl "
+                                          "(erwartet) wird nichts gelöscht.")), 400
+    rules = data.get("rules")
     try:
         matched = _retention_match(rules)
-        deleted, freed = 0, 0
-        gescheitert, wortlaut = [], []
-        with db_conn() as conn:
-            rec_root = os.path.realpath(_c().recordings_dir)
-            for m in matched:
-                fp = m.get("filepath")
-                if fp and os.path.exists(fp) and not (
-                        _nc_sicherpfad.unter(rec_root, fp)
-                        and os.path.realpath(fp) != rec_root):
-                    # v4.2-W149: dieselbe Haertung wie nc/retention.py. Der Pfad
-                    # kommt aus der Datenbank; ein `filepath`, der dort mit
-                    # `../` oder als Systempfad steht, wurde hier bis jetzt
-                    # geloescht — die Regel-Retention war damit das einzige
-                    # Loeschwerkzeug ohne Riegel. Datei UND Zeile bleiben.
-                    gescheitert.append({"id": m["id"], "name": os.path.basename(fp),
-                                        "grund": _t("liegt ausserhalb des Aufnahmeordners")})
-                    wortlaut.append("%s (ausserhalb von %s)" % (fp, rec_root))
-                    continue
-                if fp and os.path.exists(fp):
-                    try:
-                        groesse = os.path.getsize(fp)
-                        os.remove(fp)
-                    except OSError as e:
-                        # Bis W91 fiel die DB-Zeile auch dann, wenn die Datei
-                        # liegen blieb: das Ergebnis war eine Aufnahme ohne
-                        # Eintrag, die kein Werkzeug mehr kennt, waehrend das
-                        # Deck den Platz als frei meldete. Wer die Datei nicht
-                        # loeschen kann, darf auch ihre Spur nicht loeschen —
-                        # sonst ist sie unauffindbar statt nur uebrig.
-                        # Gesaeubert nach aussen (str(OSError) traegt den
-                        # vollen Pfad), im Klartext ins Log.
-                        gescheitert.append({"id": m["id"],
-                                            "name": os.path.basename(fp),
-                                            "grund": _fehler_text(
-                                                e, "retention_apply")})
-                        wortlaut.append("%s (%s)" % (os.path.basename(fp), e))
-                        continue
-                    freed += groesse
-                # AUF-6: je Datei committen. Bis hier stand EIN commit nach der
-                # Schleife — warf ein spaeteres DELETE oder der commit
-                # („database is locked", Alltag bei laufendem Recorder), rollte
-                # die Transaktion alle Zeilen zurueck, waehrend die Dateien
-                # laengst geloescht waren: Eintraege ohne Datei, das Deck
-                # zaehlte den Platz als belegt. Die W91-Regel gilt in beide
-                # Richtungen. Reihenfolge Datei, dann Zeile: faellt die Zeile,
-                # bleibt genau EIN Eintrag ohne Datei, und ein zweiter Lauf
-                # raeumt ihn weg (fehlende Datei -> nur DELETE). Andersherum
-                # bliebe eine Datei ohne Eintrag, die kein Lauf mehr findet.
-                try:
-                    conn.execute("DELETE FROM recordings WHERE id=?", (m["id"],))
-                    conn.commit()
-                except Exception as e:
-                    gescheitert.append({"id": m["id"], "name": os.path.basename(fp or ""),
-                                        "grund": _fehler_text(e, "retention_apply")})
-                    log.error("retention_apply: Datenbank nach %d Aufnahmen nicht mehr "
-                              "schreibbar (%s) — abgebrochen. %s ist von der Platte, "
-                              "die Zeile steht noch; erneut anwenden raeumt sie weg.",
-                              deleted, e, os.path.basename(fp or "") or "#%s" % m["id"])
-                    break
-                deleted += 1
+        if len(matched) > erwartet:
+            log.warning("retention_apply: die Regel trifft jetzt %d Aufnahmen, bestaetigt "
+                        "waren %d — nichts geloescht.", len(matched), erwartet)
+            return jsonify(ok=False, would_delete=len(matched), erwartet=erwartet,
+                           error=_t("Die Regel trifft jetzt {jetzt} statt der bestätigten "
+                                    "{erwartet} Aufnahmen — nichts gelöscht. Vorschau neu "
+                                    "laden und erneut bestätigen.",
+                                    jetzt=len(matched), erwartet=erwartet)), 409
+        deleted, freed, gescheitert, wortlaut = _retention_loeschen(matched)
         try:
             log_event("retention_apply", "warn",
                       f"Retention löschte {deleted} Aufnahmen ({round(freed/1048576.0)} MB)")
@@ -1125,6 +1183,8 @@ def api_rec_retention_apply():
         return jsonify(ok=True, deleted=deleted,
                        freed_mb=round(freed / 1048576.0, 1),
                        failed=len(gescheitert), failed_details=gescheitert[:20])
+    except RegelUngueltig as e:
+        return _regel_fehler(e)
     except Exception as e:
         return jsonify(ok=False, error=_fehler_text(e, "api_rec_retention_apply")), 500
 

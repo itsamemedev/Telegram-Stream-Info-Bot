@@ -8,6 +8,7 @@ stellen muss, kommt ueber nc.ctx statt ueber einen Import aus bot.py.
 
 from datetime import datetime, timezone
 from flask import Blueprint, jsonify, request
+from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 
 from nc import fehlertext as _nc_fehlertext
 
@@ -53,8 +54,8 @@ def api_collections():
     """GET: alle Collections + Mitglieder-Anzahl. POST: neue Collection anlegen."""
     if request.method == "POST":
         payload = request.get_json(silent=True) or {}
-        name = (payload.get("name") or "").strip()[:64]
-        color = (payload.get("color") or "").strip()[:16] or None
+        name = _nc_koerper.text(payload, "name")[:64]
+        color = _nc_koerper.text(payload, "color")[:16] or None
         if not name:
             return jsonify(ok=False, error=_t("name erforderlich.")), 400
         try:
@@ -87,6 +88,11 @@ def api_collections():
 def api_collection_modify(cid):
     """POST: umbenennen/Farbe ändern. DELETE: Collection löschen (Mitglieder
        werden nur entkoppelt, nicht gelöscht)."""
+    # v5.20: vor dem try — ein Feld vom falschen Typ ist 400 (nc/koerper.py),
+    # das `except Exception` darunter haette daraus ein 500 gemacht.
+    payload = request.get_json(silent=True) or {}
+    name = _nc_koerper.text(payload, "name")[:64]
+    color = _nc_koerper.text(payload, "color")[:16]
     try:
         with db_conn() as conn:
             row = conn.execute("SELECT 1 FROM tracking_collections WHERE id=?",
@@ -99,9 +105,6 @@ def api_collection_modify(cid):
                 conn.execute("DELETE FROM tracking_collections WHERE id=?", (cid,))
                 conn.commit()
                 return jsonify(ok=True, deleted=cid)
-            payload = request.get_json(silent=True) or {}
-            name = (payload.get("name") or "").strip()[:64]
-            color = (payload.get("color") or "").strip()[:16]
             sets, params = [], []
             if name:
                 sets.append("name=?"); params.append(name)

@@ -11,6 +11,7 @@ import json
 import os
 import re
 from flask import Blueprint, Response, jsonify, request
+from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 
 from nc import fehlertext as _nc_fehlertext
 
@@ -95,7 +96,11 @@ def api_cookies_update():
     """
     payload = request.get_json(silent=True) or {}
     datei = _c().cfg["COOKIE_FILE"]
-    erg = _nc_cookieholen.uebernehmen(payload.get("cookies") or "", datei)
+    # v5.20: das JSON-Array, das Cookie-Editor exportiert, darf auch als echtes
+    # Array kommen statt als Text — der Leser nimmt dieselbe Form als Text.
+    roh = payload.get("cookies")
+    roh = json.dumps(roh) if isinstance(roh, (list, dict)) else _nc_koerper.text(payload, "cookies")
+    erg = _nc_cookieholen.uebernehmen(roh, datei)
     if not erg["ok"]:
         art = erg["art"]
         if art == "leer":
@@ -147,8 +152,8 @@ def api_cookies_fetch():
        hat keins und darf trotzdem schreiben — zwei verschiedene Vertraege in
        einer Route waeren die naechste stille Fehlbedienung."""
     payload = request.get_json(silent=True) or {}
-    quelle = (payload.get("source") or "gast").strip().lower()
-    browser = (payload.get("browser") or "").strip().lower() or None
+    quelle = (_nc_koerper.text(payload, "source") or "gast").lower()
+    browser = _nc_koerper.text(payload, "browser").lower() or None
     if quelle not in ("gast", "guest", "browser"):
         return jsonify(ok=False, error=_t("Unbekannte Quelle.")), 400
     if quelle == "guest":
@@ -360,7 +365,7 @@ def api_db_restore_prepare():
     daneben, samt Zeilen je Tabelle — damit der Betreiber VOR dem Einsetzen
     sieht, ob die Zahlen plausibel sind."""
     data = request.get_json(silent=True) or {}
-    name = (data.get("archiv") or "").strip()
+    name = _nc_koerper.text(data, "archiv")
     if not name:
         return jsonify(ok=False, error=_t("archiv erforderlich")), 400
     try:
@@ -406,7 +411,7 @@ def api_db_restore_apply():
     data = request.get_json(silent=True) or {}
     if not data.get("confirm"):
         return jsonify(ok=False, error=_t("confirm=true erforderlich")), 400
-    name = (data.get("datei") or "").strip()
+    name = _nc_koerper.text(data, "datei")
     if not name:
         return jsonify(ok=False, error=_t("datei erforderlich")), 400
     try:
@@ -615,7 +620,7 @@ def api_schedule_add():
     """Fügt ein geplantes Aufnahmefenster hinzu.
        Body: {username, weekday(0-6), hour(0-23), duration_min}"""
     data = request.get_json(silent=True) or {}
-    u = (data.get("username") or "").lstrip("@")
+    u = _nc_koerper.text(data, "username").lstrip("@")
     if not u:
         return jsonify(ok=False, error=_t("username erforderlich")), 400
     try:

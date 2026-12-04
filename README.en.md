@@ -121,7 +121,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 slash commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>live detection + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolith · 29,055 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
+    BOT["bot.py<br/>monolith · 29,268 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
     BOT -->|configure| NC["nc/ — 185 domain modules<br/>39 blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — own brain.db<br/>rules · memory · knowledge graph<br/>19 watchdog agents"]:::brain
@@ -557,8 +557,8 @@ python3 -m pytest -k w145          # one wave on its own
 python3 tools/ncpatch.py find "donations"      # where is something in bot.py?
 ```
 
-`bot.py` has 29,055 lines and is never read in full — the navigation map
-`.claude/INDEX.md` knows 397 routes and 703 functions with line numbers. Before
+`bot.py` has 29,268 lines and is never read in full — the navigation map
+`.claude/INDEX.md` knows 397 routes and 705 functions with line numbers. Before
 every pull request the full verification chain from
 **[`docs/en/CONTRIBUTING.md`](docs/en/CONTRIBUTING.md)** runs: lint, templates,
 documentation figures, locks against silent failure paths and giant functions,
@@ -576,7 +576,19 @@ deploy/      Prometheus, Grafana, alert rules      docs/      guides, changelog
 
 ---
 
-## 🆕 New in v5.19
+## 🆕 New in v5.20
+
+**“Intake” (5.20.0)** — input errors are 400, never 500. A bug hunt across
+every write route of the deck found 74 that died on a request body that is not
+a JSON object, and about 40 that died on a field of the wrong type — each time
+a 500 with an ERROR line. A gate in front of every write route now rejects
+lists, strings, numbers, broken JSON and NaN/Infinity, and `nc/koerper.py`
+reads fields strictly: the response names the field and the reason. Two spots
+that did not crash weighed more: the rule-based retention read “abc” or an
+empty field as “no age limit” and would have deleted every unmarked recording
+on apply, and broken JSON passed as an empty update on some routes. Apply now
+deletes only the count the preview showed; if the rule matches more by then,
+the server answers 409 and deletes nothing.
 
 **“Switch” (5.19.0)** — AZRAEL's figure at the press of a button. The
 dashboard overview (control room) now has an “Enable 3D avatar” / “Disable 3D
@@ -926,7 +938,7 @@ Every wave on its own: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Current version | **5.19.0** — “Switch” (2026.12) |
+| Current version | **5.20.0** — “Intake” (2026.12) |
 | Flask routes | 397 (34 in `bot.py` · 363 in `nc/routes/`) |
 | Discord slash commands | 67 |
 | Domain modules | 237 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |

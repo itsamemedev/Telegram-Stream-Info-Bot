@@ -566,6 +566,7 @@ from typing import Optional, List, Tuple
 from nc import envnum as _nc_envnum          # env/Zahl-Parser (gebündelt)
 from nc import clientip as _nc_clientip     # v4.2-W149: echte Client-IP, lokal vs. Proxy
 from nc import herkunft as _nc_herkunft     # v4.2-W178: schreibende Anfragen nur von der eigenen Seite
+from nc import koerper as _nc_koerper       # v5.20: Koerper und Felder pruefen, 400 statt 500
 from nc import geschuetzt as _nc_geschuetzt  # v4.2-W154: live, aber verschlossen (Abo/18+)
 from nc import aufnahmechat as _nc_aufnahmechat  # v4.2-W158: Chat in die Aufnahme
 from nc import chatnachtrag as _nc_chatnachtrag  # v4.2-W163: Chat aus dem Stopp nachtragen
@@ -10981,6 +10982,16 @@ def _json_error_handler(e):
     return jsonify(ok=False, error=_fehler_text(e, "_json_error_handler"), where=request.path), 500
 
 
+@dashboard_app.errorhandler(_nc_koerper.FeldFalsch)
+def _feld_falsch_handler(e):
+    # v5.20: ein Feld vom falschen Typ ist ein Eingabefehler (400 mit Feldname),
+    # kein Serverfehler. Flask nimmt den spezifischsten Handler, dieser schlaegt
+    # also den fuer Exception — und nur fuer genau diese Klasse: TypeError und
+    # AttributeError bleiben 500, die stehen auch fuer echte Fehler im Code.
+    daten, status = _nc_koerper.antwort(e, _nc_i18n.t)
+    return jsonify(daten), status
+
+
 def _arg_int(name: str, default: int, lo: int = None, hi: int = None) -> int:
     # v4.0-W32: robuster Query-Parser — reiner Kern in nc/envnum.clamp_int
     # (fängt int('abc') ab → sauberer Fallback statt Flask-500).
@@ -11406,6 +11417,28 @@ def _rate_guard():
        (is_write and wcount > max(5, DASHBOARD_RATE_LIMIT_WRITE_PER_MIN)):
         return (jsonify(ok=False, error="rate limit — zu viele Anfragen"), 429)
     return None
+
+
+@dashboard_app.before_request
+def _koerper_guard():
+    """v5.20: ein schreibender JSON-Koerper muss ein Objekt sein.
+
+    `request.get_json(silent=True) or {}` steht 93-mal im Bestand und laesst
+    eine Liste durch — sie ist wahr. 74 Routen starben daran mit 500 und einer
+    ERROR-Zeile. Und ein Koerper, der sich nicht lesen laesst, wurde mit
+    `or {}` zum leeren Update — eine Route mit Vorgaben schrieb sie dann.
+    Hier einmal fuer alle, nach Anmeldung, Herkunft und Bremse (Reihenfolge
+    der Anmeldung): wer nicht hinein darf, erfaehrt nichts ueber die Form.
+    Die Regel und ihre Begruendung: nc/koerper.py."""
+    art = _nc_koerper.kein_objekt(request.method, request.is_json,
+                                  lambda: request.get_json(silent=True),
+                                  lambda: request.get_data(cache=True))
+    if art is _nc_koerper.OBJEKT:
+        return _nc_koerper.OBJEKT            # None: Flask macht weiter
+    satz = {"nicht_endlich": _nc_koerper.NICHT_ENDLICH,
+            "kein_json": _nc_koerper.KEIN_JSON}.get(art, _nc_koerper.KEIN_OBJEKT)
+    return jsonify(ok=False, error=_nc_i18n.t(satz), art=art), 400
+
 
 def _pwa_dir():
     """Verzeichnis, in dem die PWA-Dateien liegen (neben den Templates)."""
@@ -12169,7 +12202,7 @@ def api_automation_status():
 @dashboard_app.route("/api/automation/toggle", methods=["POST"])
 def api_automation_toggle():
     d = request.get_json(silent=True) or {}
-    key = (d.get("key") or "").strip()
+    key = _nc_koerper.text(d, "key")
     if key == "autopilot":
         _AUTOMATION["autopilot"] = bool(d.get("on"))
         log.info("v37 Autopilot MASTER=%s (Dashboard)", _AUTOMATION["autopilot"])
@@ -22331,7 +22364,7 @@ def api_channel_set():
     title = d.get("title")
     if title is not None:
         title = str(title).strip() or None
-    label = (d.get("category") or "").strip()
+    label = _nc_koerper.text(d, "category")
     if title is None and not label:
         return jsonify(ok=False, error="Titel oder Kategorie nötig"), 400
     cat = None

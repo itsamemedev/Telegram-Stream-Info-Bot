@@ -66,7 +66,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 comandos"]:::ein --> BOT
     TT["🎥 TikTok<br/>detección en directo + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolito · 29.055 líneas"]:::core
+    BOT["bot.py<br/>monolito · 29.268 líneas"]:::core
     BOT -->|configure| NC["nc/ — 185 módulos<br/>39 blueprints"]:::lib
     BOT --> BRAIN["brain/ — 19 agentes vigilantes"]:::brain
     BOT --> DB[("SQLite o MariaDB<br/>+ ajustes")]:::db
@@ -323,7 +323,20 @@ Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
 
-## 🆕 Novedades en v5.19
+## 🆕 Novedades en v5.20
+
+**“Entrada” (5.20.0)** — los errores de entrada son 400, nunca 500. Una
+búsqueda de fallos en todas las rutas de escritura del panel encontró 74 que
+morían con un cuerpo que no es un objeto JSON, y unas 40 que morían con un
+campo de tipo equivocado — cada vez un 500 con línea ERROR. Un cerrojo delante
+de cada ruta de escritura rechaza ahora listas, textos, números, JSON roto y
+NaN/Infinity, y `nc/koerper.py` lee los campos de forma estricta: la respuesta
+nombra el campo y el motivo. Pesaban más dos puntos que no fallaban: la
+retención por reglas leía «abc» o un campo vacío como «sin límite de edad» y al
+aplicarla habría borrado toda grabación sin marcar, y el JSON roto pasaba en
+algunas rutas como actualización vacía. Ahora solo se borra la cantidad que
+mostró la vista previa; si la regla abarca más, el servidor responde 409 y no
+borra nada.
 
 **“Cambio” (5.19.0)** — la figura de AZRAEL con un botón. En la vista
 general (centro de control) aparece en la cabecera de *SENDUNG · LIVE* el botón
@@ -539,7 +552,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.19.0** — “Cambio” (2026.12) |
+| Versión actual | **5.20.0** — “Entrada” (2026.12) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |

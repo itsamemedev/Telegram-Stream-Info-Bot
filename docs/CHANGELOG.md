@@ -9,6 +9,64 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.20.0] — 2026-12-04 · „Eingang" (Eingabefehler sind 400, nie 500)
+
+Eine intensive Fehlersuche an den Eingängen des Decks. Ein Fuzzer über alle
+schreibenden Routen fand 74, die an einem Anfragekörper starben, der kein
+JSON-Objekt ist, und rund 40, die an einem Feld vom falschen Typ starben —
+jedes Mal 500 mit ERROR-Zeile. Schwerer wogen zwei Stellen, die nicht
+abstürzten, sondern etwas Falsches taten.
+
+### Behoben
+
+- **Die Regel-Retention hätte bei unlesbarer Altersgrenze alles gelöscht.**
+  `"abc"` oder ein leeres Feld galt als 0 Tage, also „ohne Altersgrenze"; zwei
+  stille `except` in `nc/archive.py` machten daraus still eine 0.
+  `retention_regel()` liest jetzt streng (ganze Zahl, nicht negativ, höchstens
+  3650 Tage, endliche MB-Zahl, Text als Schutz-Label), eine Regel ganz ohne Filter
+  wird abgelehnt — 400 mit Grund.
+- **Anwenden löschte, was die Regel jetzt trifft, nicht was die Vorschau
+  zeigte.** apply verlangt die bestätigte Anzahl (`erwartet`, das Deck schickt
+  sie mit); trifft die Regel inzwischen mehr Aufnahmen, antwortet der Server
+  mit 409 und löscht nichts.
+- **Kaputtes JSON war ein leeres Update.** Der schnelle JSON-Leser verwirft
+  `NaN`, `Infinity` und `1e400`; `get_json(silent=True) or {}` machte daraus
+  `{}`, und die Route lief mit Vorgaben weiter — die Ruhezeiten speicherten so
+  still ihre Vorgabewerte. Jetzt 400.
+- **Liste, Text oder Zahl statt Objekt:** 74 Routen starben an `.get` (500).
+  Ein Riegel vor jeder schreibenden Route (`_koerper_guard`) antwortet mit 400
+  und nennt die Art.
+- **Feld vom falschen Typ:** `123`, `true` oder `[..]` als Text, `1.5` oder
+  `1e400` als Anzahl — rund 40 Routen starben an `.strip()`, Slices oder
+  `int(inf)` (OverflowError fängt kein `except (TypeError, ValueError)`). Jetzt
+  400 mit Feldname.
+- **Wartung ohne Obergrenze:** `days` über 36500 starb mit OverflowError,
+  `"²"` galt als Ziffer und `int("²")` warf, und zwei lokale
+  Übersetzungshüllen ohne Parameter ließen jeden Satz mit Platzhalter als
+  `TypeError` sterben.
+- **Prüfgerüst:** nach einem gefallenen Rauchtest wechselte das Aufräumen ins
+  Startverzeichnis zurück, und ein später Wächter-Thread öffnete dort
+  `tiktok_bot.db` — auf dem Server die echte Datenbank. Das cwd weicht jetzt ins
+  Temp-Verzeichnis aus, und der Rauchtest führt die Datenbank absolut.
+
+### Neu
+
+- **`nc/koerper.py`**: Riegel `kein_objekt()` und strenge Feldleser
+  `text`, `ganzzahl`, `zahl`, `textliste`; `FeldFalsch` wird app-weit zu 400
+  mit `feld` und `art`. Alle Sätze in de/en/es.
+- **Sperre im Syntaxbaum** über 102 Routen: kein Feld aus dem Anfragekörper
+  wird mehr roh mit einer str-Methode oder einem Slice benutzt.
+
+### Prüfung
+
+- Verträge `_test_v520_eingang` und `_test_v520_aufraeumen_ausweich`, dazu ein
+  Rauchtest-Abschnitt über alle schreibenden Regeln — mit Attrappen an Stelle
+  der Views, damit ein Loch im Riegel keine echte Route auslöst.
+- 20 Mutationsproben, alle gefangen.
+- `api_rec_retention_apply` war über die 100er-Stufe der Monolith-Sperre
+  gewachsen; die Löschschleife steht jetzt als benannter Schritt
+  (`_retention_loeschen`).
+
 ## [5.19.0] — 2026-12-04 · „Wechsel" (AZRAELs Figur per Knopf)
 
 Der Betreiber wollte die 3D-Figur aus v5.18 im Deck ein- und ausschalten,

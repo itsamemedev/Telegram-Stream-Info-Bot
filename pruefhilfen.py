@@ -38,11 +38,20 @@ import os
 import shutil
 import tempfile
 
-# Das Verzeichnis, aus dem der Lauf gestartet wurde. `test_smoke.py` wechselt
-# absichtlich in ein leeres Verzeichnis, damit der Import von `bot.py` nichts
-# ins Repo schreibt — liegt das cwd beim Aufraeumen unter einem Pfad, den wir
-# gerade loeschen, braucht es einen Ort zum Zurueckwechseln.
-_START = os.getcwd()
+# Wohin das cwd beim Aufraeumen ausweicht. `test_smoke.py` wechselt absichtlich
+# in ein leeres Verzeichnis, damit der Import von `bot.py` nichts ins Repo
+# schreibt — liegt das cwd beim Aufraeumen unter einem Pfad, den wir gerade
+# loeschen, braucht es einen anderen Ort.
+#
+# v5.20: bis dahin war das das STARTverzeichnis, also das Repo — auf dem
+# Server das Installationsverzeichnis. Die Waechter-Threads aus dem Import von
+# `bot.py` leben beim Prozessende noch und oeffnen `tiktok_bot.db` RELATIV:
+# nach dem Wechsel genau die echte Datenbank. Gefunden an einer Mutationsprobe,
+# nach der `tiktok_bot.db-wal` und `-shm` im Repo lagen. Im Temp-Verzeichnis
+# kostet ein spaeter Schreibzugriff nichts. Ein Rueckfall auf das Start-
+# verzeichnis waere die Luecke wieder; schlaegt der Wechsel fehl, bleibt im
+# schlimmsten Fall ein Verzeichnis liegen — und das meldet `aufraeumen()` laut.
+_AUSWEICH = tempfile.gettempdir()
 
 _ANGELEGT = []
 
@@ -96,7 +105,7 @@ def aufraeumen():
     if hier is None or any(hier == d or hier.startswith(d + os.sep)
                            for d in _ANGELEGT):
         try:
-            os.chdir(_START)
+            os.chdir(_AUSWEICH)
         except OSError:
             pass                         # nicht zu retten; rmtree versucht es dennoch
     # Zwei Durchgaenge, und der zweite ist nicht Zierde: `test_smoke.py`

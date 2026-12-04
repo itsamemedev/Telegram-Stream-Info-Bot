@@ -31,6 +31,7 @@ import time
 from datetime import datetime, timezone
 
 from flask import Blueprint, jsonify, request, send_file
+from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 
 from nc import avatarfigur as _nc_avfigur
 from nc import channels as _nc_channels
@@ -142,7 +143,8 @@ def api_restream_report():
     # Wie in /api/stream/timeline: Schreibweise aus den trackings auflösen,
     # sonst zählt der Report für "@RabiLive" nichts (Aufnahmen, Dauer, Momente).
     user = _nc_trackingdb.resolve_tracked_user(
-        (d.get("user") or _nc_channels.restream_active().get("user") or "").lstrip("@").strip())
+        (_nc_koerper.text(d, "user")
+         or str(_nc_channels.restream_active().get("user") or "")).lstrip("@").strip())
     if not user:
         return jsonify(ok=False, error=_t("kein aktiver Stream — Streamer angeben")), 400
     _sk = _nc_trackingdb.ci_key(_nc_rsstate.SESSION_START, user)
@@ -465,9 +467,13 @@ def api_restream_create():
     # "https://www.tiktok.com/@rabi1978" durch, der Chat-Listener scheiterte dann
     # an einem Phantom-User ("www.tiktok.comrabi1978"). clean_username extrahiert
     # das echte Handle aus URL/@-Formen.
-    src = clean_username(d.get("source_username") or "")
+    src = clean_username(_nc_koerper.text(d, "source_username"))
     if not src:
         return jsonify(ok=False, error=_t("source_username fehlt")), 400
+    # v5.20: vor dem try — ein Feld vom falschen Typ ist 400 (nc/koerper.py),
+    # das `except Exception` darunter haette daraus ein 500 gemacht.
+    label = (_nc_koerper.text(d, "label") or src)[:120]
+    ingest, schluessel = _nc_koerper.text(d, "ingest_url"), _nc_koerper.text(d, "stream_key")
     try:
         # v5.9-W204: wer einen Nutzer von Hand anlegt, nimmt ihn von der
         # Ausschlussliste — sonst bliebe er nach dem naechsten Loeschen aus.
@@ -477,8 +483,7 @@ def api_restream_create():
             conn.execute(
                 "INSERT INTO restreams (created_at, label, source_username, ingest_url, stream_key, "
                 "transcode, enabled, auto_restream, status) VALUES (?,?,?,?,?,?,1,?,'idle')",
-                (datetime.now(timezone.utc).isoformat(), (d.get("label") or src)[:120], src,
-                 (d.get("ingest_url") or "").strip(), (d.get("stream_key") or "").strip(),
+                (datetime.now(timezone.utc).isoformat(), label, src, ingest, schluessel,
                  1 if d.get("transcode") else 0, 1 if d.get("auto_restream") else 0))
             conn.commit()
         return jsonify(ok=True)
@@ -491,9 +496,9 @@ def api_restream_edit(rid):
     """Ziel-Parameter ändern (Label, Ingest, Key, Transcode, Auto). Nicht im Live-Betrieb."""
     d = request.get_json(silent=True) or {}
     fields, vals = [], []
-    if "label" in d:        fields.append("label=?");        vals.append((d["label"] or "")[:120])
-    if "ingest_url" in d:   fields.append("ingest_url=?");   vals.append((d["ingest_url"] or "").strip())
-    if "stream_key" in d:   fields.append("stream_key=?");   vals.append((d["stream_key"] or "").strip())
+    if "label" in d:        fields.append("label=?");        vals.append(_nc_koerper.text(d, "label")[:120])
+    if "ingest_url" in d:   fields.append("ingest_url=?");   vals.append(_nc_koerper.text(d, "ingest_url"))
+    if "stream_key" in d:   fields.append("stream_key=?");   vals.append(_nc_koerper.text(d, "stream_key"))
     if "transcode" in d:    fields.append("transcode=?");    vals.append(1 if d["transcode"] else 0)
     if "auto_restream" in d:fields.append("auto_restream=?");vals.append(1 if d["auto_restream"] else 0)
     if not fields:
@@ -648,7 +653,7 @@ def api_restream_layout():
     """Layout zur Laufzeit umschalten (studio|burnin). Greift beim NÄCHSTEN
        Relay-Start — ein laufender ffmpeg behält seinen Filtergraph."""
     d = request.get_json(silent=True) or {}
-    mode = (d.get("mode") or "").strip().lower()
+    mode = _nc_koerper.text(d, "mode").lower()
     if mode not in ("studio", "burnin"):
         return jsonify(ok=False, error=_t("mode muss studio|burnin sein")), 400
     _nc_rsstate.LAYOUT["mode"] = mode

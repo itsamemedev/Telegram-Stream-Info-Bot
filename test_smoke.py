@@ -118,6 +118,19 @@ def main():
     spec.loader.exec_module(m)          # NameError/Reihenfolge-Fallen knallen hier
     ok("bot.py importiert — Modul-Ebene laeuft ohne Fehler durch")
 
+    # v5.20: die Datenbank auf einen ABSOLUTEN Pfad in diesem Temp-Verzeichnis.
+    # `bot.py` setzt `tiktok_bot.db` relativ, und die Waechter-Threads aus dem
+    # Import leben beim Prozessende noch. Nach dem Aufraeumen wechselt das cwd
+    # weg (pruefhilfen._AUSWEICH) — ein relativer Pfad landete dann dort, bis
+    # v5.20 sogar im Repo, also auf dem Server in der echten Datenbank. Mit
+    # dem absoluten Pfad findet ein spaeter Thread nach dem Aufraeumen gar
+    # keine Datei mehr und legt auch keine an (SQLite oeffnet in einem
+    # fehlenden Verzeichnis nichts).
+    from nc import dbwrap as _dbw
+    _dbw.configure_db(db_path=os.path.abspath(m.DB_PATH))
+    assert os.path.isabs(_dbw.DB_PATH) and \
+        os.path.dirname(_dbw.DB_PATH) == os.getcwd(), _dbw.DB_PATH
+
     # v4.1-W31: discord.py ist im Code OPTIONAL (`except Exception: discord =
     # None`). Fehlt das Paket, laeuft dieser Test bis zum Ende gruen — und hat
     # dabei die gesamte Slash-Command-Registrierung nie angefasst. Genau dort
@@ -752,6 +765,108 @@ def main():
     finally:
         m._nc_cfgstore.lesen, _rl.abgleichen = _echt4
     ok("W204: Restream-Liste \u2014 ohne lesbaren Ausschluss kein Abgleich, sonst mit")
+
+    # v5.20-W8: der Koerper-Riegel und der 400-Handler fuer Felder im echten
+    # Bot. Nur hier sind beide verdrahtet (bot.py: before_request und
+    # errorhandler) — ein Blueprint im Vertrag allein saehe aus einem
+    # FeldFalsch ein 500.
+    #
+    # JEDE Route ist dabei durch eine Attrappe ersetzt. Die erste Fassung
+    # dieses Vertrags rief die echten Routen und verliess sich darauf, dass der
+    # Riegel davor haelt. Er hielt nicht: orjson verwirft NaN wie kaputtes
+    # JSON, get_json(silent=True) gab None, die Route bekam `{}` — und
+    # /api/update/start spielte den Stand von main ueber den Arbeitsbaum.
+    # Ein Vertrag, der eine Luecke im Riegel finden soll, darf nicht davon
+    # leben, dass es keine gibt.
+    from werkzeug.routing import IntegerConverter, FloatConverter
+    _bau = m.dashboard_app.url_map.bind("localhost")
+    _ende = ("liste", "kein_json", "nicht_endlich")
+    _schlecht = ((("liste",), "[1]"), (("text",), '"x"'), (("zahl",), "7"),
+                 (("wahrheitswert",), "true"), (("kein_json",), "{"),
+                 (("kein_json",), '{"a": 1'),
+                 # NaN/Infinity: orjson (Deck) verwirft sie -> kein_json,
+                 # der Standard-Leser liest sie -> nicht_endlich. Beides haelt.
+                 (_ende[1:], '{"a": [1, NaN]}'), (_ende[1:], '{"a": 1e400}'))
+    _erreicht = []
+    _echte_views = dict(m.dashboard_app.view_functions)
+
+    def _attrappe(_name):
+        def _v(*a, **k):
+            _erreicht.append(_name)
+            return m.jsonify(ok=True, attrappe=True)
+        return _v
+    _durch, _routen = [], 0
+    try:
+        for _name in list(m.dashboard_app.view_functions):
+            m.dashboard_app.view_functions[_name] = _attrappe(_name)
+        for _r in rules:
+            _meth = sorted(set(_r.methods) & {"POST", "PUT", "PATCH", "DELETE"})
+            if not _meth:
+                continue
+            _werte = {}
+            for _a in _r.arguments:
+                _k = _r._converters.get(_a)
+                _werte[_a] = 1 if isinstance(_k, IntegerConverter) else (
+                    1.0 if isinstance(_k, FloatConverter) else "x")
+            _pfad = _bau.build(_r.endpoint, _werte, method=_meth[0])
+            _routen += 1
+            for _mm in _meth:
+                for _arten, _roh in _schlecht:
+                    _a = client.open(_pfad, method=_mm, data=_roh,
+                                     content_type="application/json")
+                    _d = _a.get_json(silent=True) or {}
+                    if _a.status_code != 400 or _d.get("art") not in _arten:
+                        _durch.append("%s %s %s -> %s %s" % (_mm, _pfad, _roh, _a.status_code,
+                                                             str(_d)[:80]))
+        # Gegenprobe: ein Objekt, ein leerer Koerper und `null` gehen durch.
+        for _roh in ('{"a": 1}', "", "null", "  "):
+            _a = client.open("/api/automation/toggle", method="POST", data=_roh,
+                             content_type="application/json")
+            assert _a.status_code == 200 and (_a.get_json() or {}).get("attrappe"), \
+                (_roh, _a.status_code, _a.get_json())
+    finally:
+        m.dashboard_app.view_functions.clear()
+        m.dashboard_app.view_functions.update(_echte_views)
+    assert _erreicht == ["api_automation_toggle"] * 4, \
+        "an einer Route angekommen: %r" % sorted(set(_erreicht))[:10]
+    assert _routen > 150, "nur %d schreibende Routen gesehen" % _routen
+    assert not _durch, ("Koerper, der kein Objekt ist (oder NaN/Infinity traegt), kam an "
+                        "der Route an:\n  " + "\n  ".join(_durch[:15]))
+    _a = client.post("/api/automation/toggle", json={"key": "gibtsnicht"})
+    assert _a.status_code == 400 and "art" not in (_a.get_json() or {}), \
+        "ein Objekt muss durch den Riegel — die Route entscheidet selbst"
+
+    # Ein Feld vom falschen Typ: 400 mit Feldname, nie 500, nie ein Platzhalter.
+    _echt_ov = dict(m._nc_azrael.OVERLAY)
+    for _mm, _pfad, _k, _feld, _art in (
+            ("POST", "/api/trackings/1/tags", {"tag": [1]}, "tag", "text"),
+            ("DELETE", "/api/trackings/1/tags", {"tag": True}, "tag", "text"),
+            ("POST", "/api/trackings/1/priority", {"level": "abc"}, "level", "ganzzahl"),
+            ("POST", "/api/recordings/1/notes", {"note": {"a": 1}}, "note", "text"),
+            ("POST", "/api/recordings/1/annotations", {"timestamp_secs": "x", "label": "a"},
+             "timestamp_secs", "zahl"),
+            ("POST", "/api/restream/1/edit", {"label": [1]}, "label", "text"),
+            ("POST", "/api/overlay/config", {"title": [1]}, "title", "text"),
+            ("POST", "/api/profile/lookup-bulk", {"usernames": ["a", True]}, "usernames",
+             "textliste"),
+            ("POST", "/api/webhooks", {"url": {"a": 1}}, "url", "text"),
+            ("POST", "/api/cookies/update", {"cookies": True}, "cookies", "text"),
+            ("POST", "/api/automation/toggle", {"key": [1]}, "key", "text"),
+            # Beide lasen ihre Felder IN einem `try ... except Exception` —
+            # dort waere aus dem 400 wieder ein 500 geworden.
+            ("POST", "/api/restream/create", {"source_username": "a", "label": [1]},
+             "label", "text"),
+            ("POST", "/api/collections/1", {"name": {"a": 1}}, "name", "text")):
+        _a = client.open(_pfad, method=_mm, json=_k)
+        _d = _a.get_json(silent=True) or {}
+        assert _a.status_code == 400 and _d.get("feld") == _feld and _d.get("art") == _art, \
+            (_mm, _pfad, _k, _a.status_code, _d)
+        assert _feld in _d["error"] and "{" not in _d["error"], _d
+    assert m._nc_azrael.OVERLAY == _echt_ov, "Overlay vor der Ablehnung veraendert"
+    _a = client.post("/api/trackings/1/priority", json={"level": "2"})
+    assert _a.status_code in (200, 404), (_a.status_code, _a.get_json())
+    ok("W8: Eingang \u2014 %d schreibende Routen weisen Liste/Text/Zahl/true/NaN als "
+       "Koerper mit 400 ab, ein falsches Feld ist 400 mit Feldname" % _routen)
 
     print("test_smoke OK \u2014 %d Vertraege gruen" % PASS)
 

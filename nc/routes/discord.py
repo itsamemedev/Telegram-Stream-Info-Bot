@@ -22,6 +22,7 @@ ersten Reconnect auf den alten Client.
 from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, jsonify, request
+from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 
 from nc import i18n as _nc_i18n
 from nc import discordstate as _nc_discordstate
@@ -247,7 +248,7 @@ def api_discord_announce():
     if not _c().cfg["DISCORD_WEBHOOK_URL"]:
         return jsonify(ok=False, error=_t("Kein DISCORD_WEBHOOK_URL in der .env konfiguriert")), 400
     d = request.get_json(silent=True) or {}
-    text = (d.get("text") or "").strip()[:3000]   # v37: Längen-Cap
+    text = _nc_koerper.text(d, "text")[:3000]   # v37: Längen-Cap
     if not text:
         return jsonify(ok=False, error=_t("leere Nachricht")), 400
 

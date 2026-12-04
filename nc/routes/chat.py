@@ -16,6 +16,7 @@ run_async, das es ohnehin schon gab. Neue Kontext-Eintraege: null.
 import os
 
 from flask import Blueprint, jsonify, request
+from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 
 from nc import channels as _nc_channels
 from nc import fehlertext as _nc_fehlertext
@@ -83,8 +84,8 @@ def api_chat_send():
     der Mobile-Operator muss dafür nicht mehr die Plattform-App öffnen.
     YouTube ist lesend (Senden bräuchte OAuth) → 501."""
     d = request.get_json(silent=True) or {}
-    platform = (d.get("platform") or "kick").strip().lower()
-    text = (d.get("text") or "").strip()[:450]
+    platform = (_nc_koerper.text(d, "platform") or "kick").lower()
+    text = _nc_koerper.text(d, "text")[:450]
     if not text:
         return jsonify(ok=False, error=_t("text fehlt")), 400
     if platform == "kick":

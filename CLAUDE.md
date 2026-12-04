@@ -26,7 +26,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **29.235 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **29.268 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -42,7 +42,7 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
 `find` antwortet aus `.claude/INDEX.md` — 397 Routen (34 in `bot.py`, 363 in
-`nc/routes/`), 67 Slash-Commands, 703 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`nc/routes/`), 67 Slash-Commands, 705 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -71,7 +71,7 @@ Auf diesem Windows-Rechner heißt der Interpreter **`python`** (3.13.12);
     brain_bridge.py      Adapter Bot ↔ brain/ (M2)
     brain/               KI-Kern: state, rules, router, agents, memory,
                          semantic, knowledge, scheduler, llm, report
-    nc/                  238 Fachmodule: db, scraping, restream, oauth, ledger,
+    nc/                  239 Fachmodule: db, scraping, restream, oauth, ledger,
                          i18n, …
     nc/routes/           41 Flask-Blueprints mit 363 weiteren API-Routen
     locales/             de.json, en.json, es.json — der Übersetzungskatalog
@@ -276,11 +276,11 @@ es gibt keinen stillen `except`, sondern ein **stilles `return`**.
 und drei ganz ohne Zeile; `_whisper_transcribe` verschluckte jeden Fehler auf
 `debug`. Ein `log.debug` erscheint in einem INFO- oder ERROR-Log **nie** —
 für den Betreiber ist ein Fehlerpfad auf `debug` dasselbe wie `pass`.
-`tools/blindstellen.py` misst diese Klasse, Bestand **525** (v5.6-W197: drei
+`tools/blindstellen.py` misst diese Klasse, Bestand **529** (v5.6-W197: drei
 verschwanden mit totem Code; v5.8-W200: sechs begründet dazu; v5.9-W202: vier;
 v5.11-W209: eine, s. u.; v5.11.4: eine weniger — die Upload-Schlange liest
 streng statt still `[]` zu liefern; v5.12.1: zwei, s. u.; v5.14: zwölf, s. u.;
-v5.17: zehn, s. u.), und wie bei
+v5.17: zehn, s. u.; v5.20: vier, s. u.), und wie bei
 W65/W66 wird nur das Wachstum gesperrt. Die zehn aus v4.2-W130 sind keine
 Fehlerpfade, sondern der TS-Paketleser der Sendebrücke: `None` heißt dort
 „dieses Paket trägt keinen Zeitstempel", rund 4000-mal je Sekunde. Eine
@@ -359,6 +359,15 @@ die Log-Flut aus W97. Was wirklich schiefgeht — Blatt fehlt, passt nicht oder
 laesst sich nicht dekodieren — meldet `_avatar_mund_laden` beim Start mit dem
 Befehl zum Neuerzeugen, und welche Quelle den Mund gerade fuehrt, steht bei
 jedem Wechsel als INFO im Log.
+Und die vier aus v5.20 in `nc/koerper.py` und `nc/archive.py` — reine
+Prüfprädikate des Eingangsriegels: `_endlich()` → `False` heisst „NaN oder
+Infinity gefunden", `_ziffern()` → `False` „kein Ganzzahltext",
+`textliste()` → `[]` „Feld fehlt" und `_ganze_zahl()` → `0` „kein Alter
+gesetzt". Jeder Aufrufer sagt laut, was folgt — 400 mit Grund und Feldname,
+und eine Regel, die mit `0` ganz ohne Filter dastünde, lehnt
+`retention_regel()` ab. Dieselbe Welle senkte `stillecheck` 1025 → 1023: es
+entfielen genau die zwei stillen Fänge in `nc/archive.py`, die „abc" zu
+0 Tagen machten (s. „Kein Wert ist kein 0" unten).
 
 **ffprobe öffnet jeden Decoder — und gibt auf, wenn einer nicht aufgeht.**
 Am 26./27.11. scheiterten Discord- und Telegram-Uploads in Serie: „Alle Teile
@@ -1521,6 +1530,56 @@ Feeder-Neustart legt sie neu an und beendet die Sendung. Der neue Bildsatz
 wird deshalb im laufenden Writer zwischen zwei Bildern eingesetzt
 (`zug["neu"]`), und der Füller startet nur dort neu, wo kein getauschter
 Pausen-Feeder die Figur schon trägt.
+
+**`get_json(silent=True) or {}` lässt eine Liste durch.** Eine Liste ist wahr,
+also bleibt sie stehen, und die Route stirbt an `.get`. Ein Fuzzer über alle
+schreibenden Routen fand in v5.20 74 solche Fälle, je 500 mit ERROR-Zeile.
+Dazu die leisere Hälfte: der schnelle JSON-Leser des Decks (orjson,
+`_install_fast_json`) verwirft `NaN`, `Infinity` und `1e400`;
+`get_json(silent=True)` liefert dann `None`, `or {}` macht daraus `{}`, und die
+Route läuft mit **leerem Körper** weiter — die Ruhezeiten speicherten so still
+ihre Vorgaben. Seither steht ein Riegel vor jeder schreibenden Route
+(`_koerper_guard`, `nc/koerper.py`): kein Objekt, kein lesbares JSON
+(Rohdaten da, aber `None`) oder nicht endlich → 400 mit Grund. Felder liest
+`nc.koerper.text/ganzzahl/zahl/textliste` streng, `FeldFalsch` ist 400 mit
+Feldname, und ein Vertrag sperrt im Syntaxbaum jede str-Methode und jeden
+Slice auf einem rohen Körperfeld. Die Lesestelle gehört **vor** das `try`:
+ein `except Exception` darunter macht aus dem 400 ein 500. `TypeError` und
+`AttributeError` bleiben absichtlich 500 — das sind Fehler im Code, nicht in
+der Eingabe.
+
+**Kein Wert ist kein 0.** Die Regel-Retention las `"abc"` und ein leeres Feld
+als 0 Tage — „ohne Altersgrenze" —, und „Anwenden" hätte jede nicht markierte
+Aufnahme gelöscht. Dazu rechnete apply die Regel neu und löschte, was sie
+*jetzt* traf, nicht was die Vorschau gezeigt hatte. Seither liest
+`nc.archive.retention_regel()` streng, eine Regel ohne Filter wird abgelehnt,
+und apply verlangt die bestätigte Anzahl (`erwartet`): mehr Treffer → 409,
+nichts gelöscht. Es ist W91 eine Ebene höher — bestätigt ist die Zahl, die
+der Betreiber gesehen hat. Und `str.isdigit()` prüft keine Zahl:
+`"²".isdigit()` ist wahr, `int("²")` wirft.
+
+**Ein Vertrag, der eine Lücke im Riegel finden soll, darf nicht davon leben,
+dass es keine gibt.** Die erste Fassung des v5.20-Rauchtests schickte
+NaN-Körper an **jede echte** schreibende Route, in der Annahme, der Riegel
+halte sie auf. Er hielt sie nicht — genau das war der Befund, orjson machte
+daraus `{}` —, und `/api/update/start` lief mit leerem Körper: 22 Dateien im
+Arbeitsbaum wurden durch den Stand von `main` ersetzt, `.nc_update.json` und
+`backups/` angelegt. Gerettet aus der ZIP-Sicherung, die der Updater selbst
+schreibt. Seither prüft der Rauchtest den Riegel über alle schreibenden Regeln
+mit **Attrappen** an Stelle der Views (`view_functions`, im `finally`
+zurückgesetzt) und belegt mit einem Gegentest, dass gültige Körper die
+Attrappe erreichen. Wer eine Route wirklich aufruft, ruft sie einzeln und mit
+Absicht auf.
+
+**Nach dem Aufräumen schrieb ein später Thread ins Repo.**
+`pruefhilfen.aufraeumen()` wechselte zurück ins Startverzeichnis, und die
+Wächter-Threads aus dem Import von `bot.py` öffneten `tiktok_bot.db` relativ:
+nach einem gefallenen Rauchtest lagen `-wal` und `-shm` neben der Datenbank im
+Repo — auf dem Server wäre es die echte gewesen. Gefunden hat das eine
+Mutationsprobe, die den Riegel abschaltete, kein Vertrag. Seither weicht das
+cwd ins Temp-Verzeichnis aus (`_AUSWEICH`), und der Rauchtest führt die
+Datenbank absolut. **Ein Prüflauf auf dem Server darf nie neben die echte
+Datenbank fallen können.**
 
 **Einmal-`await` ohne Supervisor.** Jeder Long-Running-Client braucht Reconnect
 mit Backoff **und** ein Abbruchkriterium für deterministische Fehler.

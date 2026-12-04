@@ -27,6 +27,7 @@ import os
 import time
 
 from flask import Blueprint, jsonify, request
+from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 
 from nc import azraelstate as _nc_azrael
 from nc import channels as _nc_channels
@@ -298,7 +299,7 @@ def api_overlay_event():
        Bis hier wurde jede ohne Angabe eine Kick-Spende, und der Test-Knopf des
        Decks buchte so 5 € erfundene Einnahme. test=true zeigt nur an."""
     d = request.get_json(silent=True) or {}
-    kind = (d.get("kind") or "").strip()
+    kind = _nc_koerper.text(d, "kind")
     if kind not in ("follow", "donation"):
         return jsonify(ok=False, error=_t("kind muss 'follow' oder 'donation' sein")), 400
     test = d.get("test") in (True, 1, "1", "true")
@@ -327,16 +328,16 @@ def api_overlay_config():
     """Sendername + Spendenziel setzen (persistiert über Laufzeit)."""
     d = request.get_json(silent=True) or {}
     ov = _nc_azrael.OVERLAY
-    if "title" in d: ov["title"] = (d["title"] or "Azrael Sentinel")[:60]
+    if "title" in d: ov["title"] = (_nc_koerper.text(d, "title") or "Azrael Sentinel")[:60]
     if "azrael_show" in d: ov["azrael_show"] = bool(d["azrael_show"])
     if "voice_enabled" in d: ov["voice_enabled"] = bool(d["voice_enabled"])
-    if "voice_engine" in d: ov["voice_engine"] = (d["voice_engine"] or "browser").strip().lower()
-    if "piper_model" in d: ov["piper_model"] = (d["piper_model"] or "").strip()[:300]
+    if "voice_engine" in d: ov["voice_engine"] = (_nc_koerper.text(d, "voice_engine") or "browser").lower()
+    if "piper_model" in d: ov["piper_model"] = _nc_koerper.text(d, "piper_model")[:300]
     if "piper_length" in d:
         try: ov["piper_length"] = max(0.5, min(2.0, float(d["piper_length"])))
         except (TypeError, ValueError): pass
-    if "voice_lang" in d: ov["voice_lang"] = (d["voice_lang"] or "de-DE")[:20]
-    if "voice_name" in d: ov["voice_name"] = (d["voice_name"] or "")[:80]
+    if "voice_lang" in d: ov["voice_lang"] = (_nc_koerper.text(d, "voice_lang") or "de-DE")[:20]
+    if "voice_name" in d: ov["voice_name"] = _nc_koerper.text(d, "voice_name")[:80]
     if "voice_reactions" in d: ov["voice_reactions"] = bool(d["voice_reactions"])
     if "voice_mod" in d: ov["voice_mod"] = bool(d["voice_mod"])
     for _k, _lo, _hi in (("voice_rate", 0.5, 2.0), ("voice_pitch", 0.0, 2.0),

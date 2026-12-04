@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.19.0"
-CODENAME = "Wechsel"
+VERSION = "5.20.0"
+CODENAME = "Eingang"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,21 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.20.0",
+        "date": "2026-12",
+        "title": "Eingang",
+        # Intensive Fehlersuche an den Eingaengen des Decks: Eingabefehler
+        # sind 400 mit Grund, nie 500 — und eine unlesbare Regel loescht nichts.
+        "highlights": [
+            "Regel-Retention liest streng: „abc“ oder ein leeres Feld als Altersgrenze hiess bis dahin 0 Tage, also „ohne Altersgrenze“ — Anwenden haette jede nicht markierte Aufnahme geloescht; jetzt 400 mit Grund, und eine Regel ganz ohne Filter wird abgelehnt",
+            "Geloescht wird nur, was die Vorschau gezeigt hat: Anwenden traegt die bestaetigte Anzahl mit (erwartet); trifft die Regel inzwischen mehr Aufnahmen, ist das 409 und nichts wird geloescht",
+            "Ein Riegel vor jeder schreibenden Route: ein JSON-Koerper, der kein Objekt ist (Liste, Text, Zahl), kein gueltiges JSON ist oder NaN/Infinity traegt, ist 400 — 74 Routen starben vorher mit 500 und ERROR-Zeile, und kaputtes JSON lief bei manchen als leeres Update durch (die Ruhezeiten speicherten still ihre Vorgaben)",
+            "Feldtypen statt Absturz (nc/koerper.py): 123, true oder [..] als Text, 1.5 oder 1e400 als Anzahl sind 400 mit Feldname; rund 40 Routen starben vorher an .strip() oder int(inf), und eine Sperre im Syntaxbaum haelt ueber 102 Routen fest, dass kein Feld mehr roh als Text benutzt wird",
+            "Wartung mit Obergrenze: days ueber 36500 starb mit OverflowError, „²“ galt als Ziffer und int(\"²\") warf, Saetze mit Platzhalter starben an einer lokalen Uebersetzungshuelle ohne Parameter — alles 500, jetzt 400 mit Satz",
+            "Die Pruefsuiten weichen beim Aufraeumen ins Temp-Verzeichnis aus statt ins Repo: nach einem gefallenen Rauchtest oeffnete ein spaeter Waechter-Thread dort tiktok_bot.db — auf dem Server die echte Datenbank",
+        ],
+    },
     {
         "version": "5.19.0",
         "date": "2026-12",

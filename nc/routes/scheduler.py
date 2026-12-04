@@ -9,6 +9,7 @@ stellen muss, kommt ueber nc.ctx statt ueber einen Import aus bot.py.
 from datetime import datetime, timezone
 import re
 from flask import Blueprint, jsonify, request
+from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 from nc import i18n as _nc_i18n
 from nc import envnum as _nc_envnum
 from nc import fehlertext as _nc_fehlertext
@@ -64,9 +65,9 @@ def api_scheduler_list():
 @bp.route("/api/scheduler/add", methods=["POST"])
 def api_scheduler_add():
     d = request.get_json(silent=True) or {}
-    kind = (d.get("kind") or "").strip()
-    at = (d.get("at") or "").strip()
-    payload = (d.get("payload") or "").strip()[:1000]
+    kind = _nc_koerper.text(d, "kind")
+    at = _nc_koerper.text(d, "at")
+    payload = _nc_koerper.text(d, "payload")[:1000]
     if kind not in ("announce", "push"):
         return jsonify(ok=False, error=_t("kind muss 'announce' oder 'push' sein")), 400
     if not re.match(r'^([01]\d|2[0-3]):[0-5]\d$', at):

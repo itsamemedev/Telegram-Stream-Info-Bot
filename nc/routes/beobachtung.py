@@ -25,6 +25,7 @@ from typing import Optional
 
 
 from flask import Blueprint, jsonify, request
+from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 
 from nc import azraelstate as _nc_azrael
 from nc import beobachtungslage as _nc_beoblage  # v4.2-W144
@@ -589,8 +590,8 @@ def api_stream_inspect(username):
 @bp.route("/api/profile/lookup-bulk", methods=["POST"])
 def api_profile_lookup_bulk():
     data = request.get_json(silent=True) or {}
-    usernames = data.get("usernames") or []
-    if not isinstance(usernames, list) or not usernames:
+    usernames = _nc_koerper.textliste(data, "usernames")
+    if not usernames:
         return jsonify(ok=False, error=_t("usernames[] erforderlich")), 400
     usernames = [clean_username(u) for u in usernames[:20]]
     usernames = [u for u in usernames if u]

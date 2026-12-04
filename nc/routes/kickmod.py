@@ -27,6 +27,7 @@ Aus dem Kontext kommt einzig run_async, das es ohnehin schon gab.
 import os
 
 from flask import Blueprint, jsonify, request
+from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 
 from nc import badwords as _nc_badwords
 from nc import fehlertext as _nc_fehlertext
@@ -129,9 +130,9 @@ def api_kickmod_config():
     if "engage_min" in d:
         try: mod.cfg["engage_min"] = max(0, min(120, int(d["engage_min"])))
         except (TypeError, ValueError): pass
-    if "persona" in d:  mod.cfg["persona"] = (d["persona"] or "")[:200]
-    if "persona_full" in d:  mod.cfg["persona_full"] = (d["persona_full"] or "")[:4000]
-    if "reaction_prompt" in d: mod.cfg["reaction_prompt"] = (d["reaction_prompt"] or "")[:4000]
+    if "persona" in d:  mod.cfg["persona"] = _nc_koerper.text(d, "persona")[:200]
+    if "persona_full" in d:  mod.cfg["persona_full"] = _nc_koerper.text(d, "persona_full")[:4000]
+    if "reaction_prompt" in d: mod.cfg["reaction_prompt"] = _nc_koerper.text(d, "reaction_prompt")[:4000]
     if "learn_badwords" in d: mod.cfg["learn_badwords"] = bool(d["learn_badwords"])
     if "learn_autoadd" in d: mod.cfg["learn_autoadd"] = bool(d["learn_autoadd"])
     # AUSBAU: Spam-Heuristik + Eskalation + Persona-Ton
@@ -152,7 +153,7 @@ def api_kickmod_config():
     if "auto_timeout_max_min" in d:
         try: mod.cfg["auto_timeout_max_min"] = max(1, min(1440, int(d["auto_timeout_max_min"])))
         except (TypeError, ValueError): pass
-    if "greeting" in d: mod.cfg["greeting"] = (d["greeting"] or "")[:300]
+    if "greeting" in d: mod.cfg["greeting"] = _nc_koerper.text(d, "greeting")[:300]
     if "banned_words" in d:
         bw = d["banned_words"]
         if isinstance(bw, str):
@@ -254,7 +255,7 @@ def api_kickmod_say():
     if mod is None:
         return jsonify(ok=False, error=_t("Kick-Moderator läuft nicht")), 503
     d = request.get_json(silent=True) or {}
-    msg = (d.get("message") or "").strip()
+    msg = _nc_koerper.text(d, "message")
     if not msg:
         return jsonify(ok=False, error=_t("leere Nachricht")), 400
     try:
