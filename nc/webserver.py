@@ -58,6 +58,7 @@ als ein dokumentierter.
 """
 
 import os
+from nc.envnum import ziffern as _ziffern   # v5.21: statt str.isdigit() ("²")
 
 # Adressen, bei denen nur der lokale Rechner (bzw. ein SSH-Tunnel) durchkommt.
 # Bewusst dieselbe Liste wie in nc/dashauth.py — wer sie hier erweitert, muss
@@ -91,7 +92,7 @@ def _an(roh) -> bool:
 def threads() -> int:
     """Grösse des Thread-Pools. -> int >= 1"""
     roh = (os.getenv("DASHBOARD_THREADS", "") or "").strip()
-    if roh.isdigit() and int(roh) >= 1:
+    if _ziffern(roh) and int(roh) >= 1:
         return int(roh)
     return THREADS_VORGABE
 
@@ -254,7 +255,7 @@ def _url_teile(url):
         port_s = nach[1:] if nach.startswith(":") else ""
     else:
         host, _, port_s = hostport.partition(":")
-    return schema.lower(), host.lower(), (int(port_s) if port_s.isdigit() else None), pfad
+    return schema.lower(), host.lower(), (int(port_s) if _ziffern(port_s, 5) else None), pfad
 
 
 def eigene_url(url, basis) -> str:

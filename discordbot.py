@@ -62,6 +62,7 @@ from nc import textutil as _nc_textutil       # DC-3: dieselbe Namenspruefung wi
 from nc.dbwrap import db_async, db_conn
 from nc.logfilters import _DiscordErrorHandler
 from nc.shield import _sentinel_screen
+from nc.envnum import ziffern as _ziffern   # v5.21: statt str.isdigit() ("²")
 
 # B79-Fix: discord.py wertet Parameter-Annotationen (z.B. `member: discord.Member`)
 # zur Command-Registrierung ueber callback.__globals__ aus. Steht der Import nur
@@ -724,7 +725,7 @@ async def _clips_einsortieren(guild):
 def _ziele_takt_min():
     """DISCORD_ZIELE_SYNC_MIN — als Funktion gelesen (.env kommt spaeter)."""
     roh = (os.getenv("DISCORD_ZIELE_SYNC_MIN", "10") or "").strip()
-    return float(roh) if roh.replace(".", "", 1).isdigit() else 10.0
+    return float(roh) if _ziffern(roh.replace(".", "", 1)) else 10.0
 
 
 async def _ziele_sync_loop():

@@ -21,6 +21,7 @@ DIE MESSUNG
 """
 
 import os
+from nc.envnum import ziffern as _ziffern   # v5.21: statt str.isdigit() ("²")
 
 # Rolle -> Erkennungsmerkmale in der Kommandozeile (klein geschrieben). Die
 # Reihenfolge entscheidet: ein ffmpeg mit „-f flv" ist ein Sende-Encode, auch
@@ -78,7 +79,7 @@ def schnappschuss(proc="/proc"):
         return None
     aus = {}
     for name in os.listdir(proc):
-        if not name.isdigit():
+        if not _ziffern(name):
             continue
         try:
             stat = _lesen(os.path.join(proc, name, "stat")).decode("ascii", "replace")

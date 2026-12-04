@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.20.0"
-CODENAME = "Eingang"
+VERSION = "5.21.0"
+CODENAME = "Grenze"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,21 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.21.0",
+        "date": "2026-12",
+        "title": "Grenze",
+        # Fehlersuche in der Nachbarklasse von W8: Zahlen, die SQLite nicht
+        # halten kann, Ziffern, die keine sind, und Loeschen ohne gesehene Liste.
+        "highlights": [
+            "Geloescht wird nur, was die Vorschau gezeigt hat — jetzt auch bei Wartungs-Retention, Speicher-Aufraeumen und verwaisten Dateien: der Knopf schickt die Liste aus der Vorschau zurueck, und was seither dazugekommen ist, bleibt liegen und wird als „nicht bestaetigt“ gemeldet",
+            "Eine Loeschschleife fuer beide Retentionen (nc/retention.loeschen): Datei, dann Zeile, je Datei committet, Abbruch beim ersten Datenbankfehler — die Wartungs-Retention committete bis dahin erst am Ende und verwarf bei einem Fehler in der Mitte jede Zeile, waehrend die Dateien schon weg waren",
+            "Eine unlesbare Datenbank ist bei der Wartungs-Retention 503 statt „0 Treffer“: ein stiller except meldete „nichts aelter als 30 Tage“, wo niemand nachgesehen hatte",
+            "Pfadnummern mit der Grenze von SQLite: /download/100000000000000000000 starb an WHERE id=? mit OverflowError — 33 Routen, je 500 mit ERROR-Zeile; jetzt 404. Koerperfelder ebenso (400), und der Co-Host speichert keine Zahl mehr, an der danach jede Antwort starb",
+            "„²“ ist keine Ziffer: 38 Aufrufe von str.isdigit() in 29 Dateien durch nc.envnum.ziffern() ersetzt, eine Sperre im Syntaxbaum haelt es fest — ein Anmelde-Cookie `nc_auth=².x` machte aus jeder Anfrage eines nicht angemeldeten Clients ein 500",
+            "Stille except-Bloecke 1023 -> 1020: der Co-Host verwarf „abc“ still, jetzt 400 mit Feldname",
+        ],
+    },
     {
         "version": "5.20.0",
         "date": "2026-12",

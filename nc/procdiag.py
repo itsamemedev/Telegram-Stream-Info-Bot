@@ -12,6 +12,7 @@ import os
 import glob
 import time
 from datetime import datetime
+from nc.envnum import ziffern as _ziffern   # v5.21: statt str.isdigit() ("²")
 
 
 def prune_stall_dumps(log_dir, keep: int = 10):
@@ -37,7 +38,7 @@ def zombie_child_count() -> int:
         mypid = os.getpid()
         n = 0
         for d in os.listdir("/proc"):
-            if not d.isdigit():
+            if not _ziffern(d):
                 continue
             try:
                 with open("/proc/%s/stat" % d) as fh:

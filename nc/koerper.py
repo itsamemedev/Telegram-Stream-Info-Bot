@@ -28,8 +28,13 @@ Zwei Riegel, beide hier:
     TypeError/AttributeError auf 400: die stehen auch für echte Fehler im
     Code, und die müssen ein 500 bleiben.
 
-Bot-frei: nur stdlib, kein Flask-Import. Die Anfrage kommt als Parameter.
+Bot-frei: nur stdlib, kein Flask-Import auf Modul-Ebene. Die Anfrage kommt
+als Parameter. Werkzeug braucht allein `int_konverter()`, beim Aufruf — der
+Konverter ist der Pfad-Zwilling von `ganzzahl()` und gehoert neben ihn.
 """
+
+from nc.envnum import SQL_GANZ_MAX, SQL_GANZ_MIN
+from nc.envnum import ziffern as _envziffern
 
 SCHREIBEND = frozenset(("POST", "PUT", "PATCH", "DELETE"))
 
@@ -51,12 +56,14 @@ FELD_TEXT = _t("Das Feld „{feld}“ muss Text sein.")
 FELD_GANZZAHL = _t("Das Feld „{feld}“ muss eine ganze Zahl sein.")
 FELD_ZAHL = _t("Das Feld „{feld}“ muss eine Zahl sein.")
 FELD_TEXTLISTE = _t("Das Feld „{feld}“ muss eine Liste aus Texten sein.")
+FELD_GANZZAHLLISTE = _t("Das Feld „{feld}“ muss eine Liste aus ganzen Zahlen sein.")
 FELD_BEREICH = _t("Das Feld „{feld}“ muss zwischen {min} und {max} liegen.")
 FELD_HOECHSTENS = _t("Das Feld „{feld}“ darf höchstens {max} sein.")
 FELD_MINDESTENS = _t("Das Feld „{feld}“ muss mindestens {min} sein.")
 
 _SAETZE = {"text": FELD_TEXT, "ganzzahl": FELD_GANZZAHL, "zahl": FELD_ZAHL,
-           "textliste": FELD_TEXTLISTE, "bereich": FELD_BEREICH}
+           "textliste": FELD_TEXTLISTE, "ganzzahlliste": FELD_GANZZAHLLISTE,
+           "bereich": FELD_BEREICH}
 
 # Typnamen fuer die Antwort (`art`). Deutsch wie die Satzschluessel, damit ein
 # Aufrufer, der darauf verzweigt, nicht Pythons Klassennamen lernen muss.
@@ -205,7 +212,39 @@ def ganzzahl(d, feld, vorgabe=None, unten=None, oben=None):
         raise FeldFalsch(feld, "ganzzahl")
     if (unten is not None and zahl < unten) or (oben is not None and zahl > oben):
         raise FeldFalsch(feld, "bereich", min=unten, max=oben)
+    # v5.21: ohne eigene Grenze steht dieselbe, die SQLite hat. 2**64 als id
+    # lief sonst bis in die Abfrage und starb dort mit OverflowError (500);
+    # orjson liest so eine Zahl im Koerper als int, nicht als Kommazahl.
+    if not SQL_GANZ_MIN <= zahl <= SQL_GANZ_MAX:
+        raise FeldFalsch(feld, "bereich",
+                         min=SQL_GANZ_MIN if unten is None else unten,
+                         max=SQL_GANZ_MAX if oben is None else oben)
     return zahl
+
+
+def int_konverter():
+    """-> Werkzeug-Konverter fuer `<int:…>` mit der Obergrenze von SQLite.
+
+    Werkzeugs `int` nimmt jede Ziffernfolge. /download/100000000000000000000
+    passte also auf die Regel, und die Route starb an `WHERE id=?` mit
+    OverflowError — 33 Routen, je ein 500 mit ERROR-Zeile (v5.21). Mit `max`
+    passt die Regel nicht, und es ist 404: eine Aufnahme mit dieser Nummer
+    gibt es nicht, und das ist die ehrliche Antwort.
+
+    bot.py setzt ihn als `int` in die url_map, BEVOR die erste Route steht —
+    der Konverter wird beim Anlegen einer Regel gebunden, nicht beim Aufruf."""
+    from werkzeug.routing import IntegerConverter
+
+    class SqlGanzzahl(IntegerConverter):
+        # Die Namen min/max sind Werkzeugs: <int(max=99):x> reicht sie so durch.
+        def __init__(self, map, fixed_digits=0, min=None, max=None, signed=False):
+            if max is None or max > SQL_GANZ_MAX:
+                max = SQL_GANZ_MAX
+            if min is None or min < SQL_GANZ_MIN:
+                min = SQL_GANZ_MIN
+            super().__init__(map, fixed_digits, min, max, signed)
+
+    return SqlGanzzahl
 
 
 def zahl(d, feld, vorgabe=None, unten=None, oben=None):
@@ -254,12 +293,37 @@ def textliste(d, feld):
     return aus
 
 
+def ganzzahlliste(d, feld):
+    """Eine Liste aus ganzen Zahlen, je gelesen wie `ganzzahl()` (also auch mit
+    der Grenze von SQLite). Fehlt das Feld (oder ist null): None.
+
+    None und nicht [] wie bei `textliste()`: hier heisst „fehlt" etwas. Die
+    Loesch-Routen (v5.21) nehmen damit die ids, die die Vorschau gezeigt hat —
+    „keine Bestaetigung geschickt" ist ein 400, „nichts bestaetigt" eine leere
+    Liste und loescht nichts. Ein einziger falscher Eintrag lehnt die ganze
+    Liste ab: eine still uebersprungene id ist eine Aufnahme, die dann bleibt,
+    obwohl der Betreiber sie loeschen wollte — und niemand sagt es ihm."""
+    wert = d.get(feld) if isinstance(d, dict) else None
+    if wert is None:
+        return None
+    if not isinstance(wert, list):
+        raise FeldFalsch(feld, "ganzzahlliste")
+    aus = []
+    for w in wert:
+        if isinstance(w, bool) or w is None:
+            raise FeldFalsch(feld, "ganzzahlliste")
+        try:
+            zahl = ganzzahl({feld: w}, feld)
+        except FeldFalsch:
+            raise FeldFalsch(feld, "ganzzahlliste") from None
+        if zahl is None:                # "" oder "  " — ganzzahl() nimmt das als fehlend
+            raise FeldFalsch(feld, "ganzzahlliste")
+        aus.append(zahl)
+    return aus
+
+
 def _ziffern(s):
     """Nur ASCII-Ziffern, optional mit Minus. Nicht str.isdigit(): "²" ist
-    dort eine Ziffer, int("²") wirft. Laenge gedeckelt: int() auf einem Text
-    mit 5000 Ziffern ist seit Python 3.11 selbst ein ValueError."""
-    if not s or len(s) > 30:
-        return False
-    if s[0] == "-":
-        s = s[1:]
-    return bool(s) and all("0" <= z <= "9" for z in s)
+    dort eine Ziffer, int("²") wirft. Seit v5.21 ueber nc.envnum.ziffern —
+    eine Pruefung fuer den ganzen Bestand, mit Laengen- und Wertgrenze."""
+    return _envziffern(s[1:] if s[:1] == "-" else s)

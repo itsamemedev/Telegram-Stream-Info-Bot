@@ -138,7 +138,7 @@ AUFNAHME_ENDUNGEN = frozenset({".mp4", ".flv", ".ts", ".mkv", ".webm", ".m4v",
 
 
 def cleanup(recordings_dir: str, days: int = 0,
-            dry_run: bool = False) -> dict:
+            dry_run: bool = False, bestaetigt=None) -> dict:
     """Löscht Recordings-Files (nur AUFNAHME_ENDUNGEN, s. dort) älter als
        `days` Tage von Disk. DB-Einträge
        werden NICHT gelöscht (User kann immer noch sehen dass es Aufnahmen
@@ -150,7 +150,16 @@ def cleanup(recordings_dir: str, days: int = 0,
        einen Loeschlauf halten.
 
        Aufrufer: hourly background task (wenn retain_days > 0)
-       oder manueller Dashboard-Button."""
+       oder manueller Dashboard-Button.
+
+       v5.21: der Probelauf nennt die Dateien (`namen`), und der Knopf schickt
+       sie als `bestaetigt` zurueck — geloescht wird nur, was darin steht.
+       Bis dahin rechnete der Loeschlauf neu und nahm alles, was JETZT aelter
+       als `days` war: wer die Vorschau ueber Nacht offen liess, bestaetigte
+       „7 Aufnahmen" und verlor die, die seither ueber die Grenze gerutscht
+       waren. Was so liegen bleibt, zaehlt `nicht_bestaetigt`. Die stuendliche
+       Schleife ruft ohne — sie folgt RECORDINGS_RETAIN_DAYS, nicht einer
+       Vorschau."""
     if days <= 0:
         return {"deleted": 0, "freed_bytes": 0, "skipped": 0, "errors": 0,
                 "would_delete": 0, "would_free_bytes": 0,
@@ -183,6 +192,7 @@ def cleanup(recordings_dir: str, days: int = 0,
     # lieferte das Modul es nie.
     deleted = 0; freed = 0; skipped = 0; errors = 0
     wuerde = 0; wuerde_frei = 0
+    namen = []; offen = 0
     try:
         for entry in os.scandir(recordings_dir):
             if not entry.is_file(follow_symlinks=False):
@@ -197,7 +207,10 @@ def cleanup(recordings_dir: str, days: int = 0,
                 skipped += 1; continue
             if dry_run:
                 wuerde += 1; wuerde_frei += st.st_size
+                namen.append(entry.name)
                 continue
+            if bestaetigt is not None and entry.name not in bestaetigt:
+                offen += 1; continue        # seit der Vorschau dazugekommen
             try:
                 os.remove(entry.path)
                 deleted += 1; freed += st.st_size
@@ -211,6 +224,7 @@ def cleanup(recordings_dir: str, days: int = 0,
                 "errors": errors + 1, "error": str(e)}
     return {"deleted": deleted, "freed_bytes": freed, "skipped": skipped,
             "would_delete": wuerde, "would_free_bytes": wuerde_frei,
+            "namen": namen, "nicht_bestaetigt": offen,
             "errors": errors, "dry_run": dry_run, "retain_days": days}
 
 

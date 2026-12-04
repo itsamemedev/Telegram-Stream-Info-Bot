@@ -14,6 +14,7 @@ from nc.dbwrap import db_conn
 import glob
 
 from nc import ctx as _ctx
+from nc.envnum import ziffern as _ziffern   # v5.21: statt str.isdigit() ("²")
 
 bp = Blueprint("health", __name__)
 
@@ -203,7 +204,7 @@ def api_system_resources():
     try:
         ff = yt = 0
         for pid_dir in os.listdir("/proc"):
-            if not pid_dir.isdigit(): continue
+            if not _ziffern(pid_dir): continue
             try:
                 with open(f"/proc/{pid_dir}/comm") as f:
                     comm = f.read().strip()

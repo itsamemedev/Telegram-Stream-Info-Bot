@@ -15,6 +15,7 @@ Guild-Objekt braucht — hier steht nur, WELCHE Raenge es gibt und ab wann.
 """
 
 import re
+from nc.envnum import ziffern as _ziffern   # v5.21: statt str.isdigit() ("²")
 
 # (ab Level, Name, Farbe). Reihenfolge aufsteigend — `rang_fuer_level` laeuft
 # sie durch und behaelt den letzten Treffer, damit ein Level ueber der
@@ -184,7 +185,7 @@ def admin_rolle(alle, kennung):
     """
     k = str(kennung or "").strip()
     rollen = list(alle or ()) if k else []     # nichts konfiguriert -> keine Rolle
-    if k.isdigit():
+    if _ziffern(k):
         return next((r for r in rollen if getattr(r, "id", None) == int(k)), None)
     gleich = [r for r in rollen if getattr(r, "name", None) == k]
     return max(gleich, key=_position) if gleich else None

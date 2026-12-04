@@ -41,6 +41,7 @@ from nc import envdatei as _envdatei
 from nc import dbwrap as _dbwrap
 from nc import schema as _schema
 from nc import schemastand as _schemastand
+from nc.envnum import ziffern as _ziffern   # v5.21: statt str.isdigit() ("²")
 
 log = logging.getLogger("TikTokBot")
 
@@ -77,7 +78,7 @@ def geoeffnet_von(sqlite_pfad, proc="/proc"):
     eigene = str(os.getpid())
     pids, unlesbar = [], 0
     for pid in os.listdir(proc):
-        if not pid.isdigit() or pid == eigene:
+        if not _ziffern(pid) or pid == eigene:
             continue
         try:
             links = _fd_ziele(os.path.join(proc, pid, "fd"))

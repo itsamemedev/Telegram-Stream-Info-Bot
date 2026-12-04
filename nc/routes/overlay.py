@@ -41,6 +41,7 @@ from nc import restreamstate as _nc_rsstate    # BH-2: Registry aller aktiven Re
 from nc.dbwrap import db_conn
 from nc.textutil import clean_username
 from nc import donations as _nc_donations
+from nc.envnum import ziffern as _ziffern   # v5.21: statt str.isdigit() ("²")
 
 _log = logging.getLogger("TikTokBot")
 
@@ -163,7 +164,7 @@ def _quelle_fuer(rid):
     Sendebild eines anderen zu zeigen — der Aufrufer filtert dann auf
     „kanalweit" (leerer Nutzer)."""
     alle = _nc_rsstate.ACTIVE_ALL
-    info = alle.get(rid) or (alle.get(int(rid)) if rid.isdigit() else None)
+    info = alle.get(rid) or (alle.get(int(rid)) if _ziffern(rid) else None)
     return ({"user": info.get("user") or "", "label": info.get("label") or ""}
             if info else None)
 

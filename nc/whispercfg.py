@@ -30,6 +30,7 @@ import os
 import re
 import threading
 import time
+from nc.envnum import ziffern as _ziffern   # v5.21: statt str.isdigit() ("²")
 
 # Register: Name UND geladenes Objekt. Beide werden neu gebunden.
 # v5.2-W193: "zuletzt" = monotonic der letzten Anforderung (fuer das Entladen).
@@ -64,7 +65,7 @@ def leerlauf_s() -> float:
     `medium` belegt rund 1,5 GB, und der Sprung am 11.11. (W180) auf 4,5 GB RSS
     war genau so ein Modell, das danach nie wieder ging."""
     roh = os.getenv("WHISPER_ENTLADEN_MIN", "15").strip()
-    return max(0.0, float(roh)) * 60 if roh.replace(".", "", 1).isdigit() else 900.0
+    return max(0.0, float(roh)) * 60 if _ziffern(roh.replace(".", "", 1)) else 900.0
 
 
 def entladen_wenn_leer(jetzt, leerlauf) -> bool:

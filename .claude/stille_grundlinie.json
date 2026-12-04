@@ -81,7 +81,7 @@
     "nc/restreamcmd.py": 1,
     "nc/restreamgesundheit.py": 2,
     "nc/restreamstate.py": 1,
-    "nc/retention.py": 2,
+    "nc/retention.py": 3,
     "nc/routes/abwehr.py": 4,
     "nc/routes/ai.py": 17,
     "nc/routes/archive.py": 17,
@@ -91,7 +91,7 @@
     "nc/routes/beobachtung.py": 12,
     "nc/routes/brain.py": 18,
     "nc/routes/chat.py": 4,
-    "nc/routes/cohost.py": 4,
+    "nc/routes/cohost.py": 1,
     "nc/routes/collections.py": 4,
     "nc/routes/discord.py": 11,
     "nc/routes/evolution.py": 10,
@@ -104,7 +104,7 @@
     "nc/routes/news.py": 5,
     "nc/routes/ops.py": 23,
     "nc/routes/overlay.py": 3,
-    "nc/routes/recordings.py": 39,
+    "nc/routes/recordings.py": 38,
     "nc/routes/restream.py": 23,
     "nc/routes/scheduler.py": 4,
     "nc/routes/selbsttest.py": 3,
@@ -143,5 +143,5 @@
     "nc/ytoauth.py": 4,
     "telegramversand.py": 11
   },
-  "summe": 1023
+  "summe": 1020
 }

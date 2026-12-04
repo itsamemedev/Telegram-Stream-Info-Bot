@@ -21,6 +21,7 @@ from flask import Blueprint, jsonify, request
 from nc import cohost as _nc_cohost
 from nc import fehlertext as _nc_fehlertext
 from nc import cfgstore as _nc_cfgstore
+from nc import koerper as _nc_koerper   # v5.21: Felder streng, mit Obergrenze
 from nc.cohost import STATE as _COHOST
 from nc.cohost import config as _cohost_cfg
 
@@ -51,11 +52,18 @@ def api_cohost():
 def api_cohost_config():
     """v4.0-W24: Co-Host live schalten/justieren (app_config, kein Neustart)."""
     d = request.get_json(silent=True) or {}
+    # v5.21: die Felder VOR dem Schreiben lesen. Bis dahin las _cohost_anwenden
+    # sie mit int()/float() ohne Obergrenze: 2**64 als per_15min landete in der
+    # Datenbank, und ab da starb jede Antwort dieser Route und von /api/cohost
+    # mit 500 (orjson: „Integer exceeds 64-bit range“) — bis jemand die Zeile
+    # von Hand löschte. FeldFalsch hier ist 400 mit Feldname, und nichts ist
+    # geschrieben; im lambda wäre es ein 503 nach dem Lesen der Sperre.
+    neu = _cohost_lesen(d)
     # v5.8-W199: streng gelesen und in einem Schritt angewandt. get(…, None)
     # setzte bei gesperrter Datenbank jedes nicht genannte Feld (auch die
     # Abklingzeiten je Art) still auf die Vorgabe zurück (nc/cfgstore.aendern).
     try:
-        _nc_cfgstore.aendern("azrael.cohost", lambda alt: _cohost_anwenden(dict(alt), d),
+        _nc_cfgstore.aendern("azrael.cohost", lambda alt: _cohost_anwenden(dict(alt), neu),
                              fehlt={}, art=dict)
     except Exception as e:
         return jsonify(ok=False, error=_nc_fehlertext.nach_aussen(e, "api_cohost_config")), 503
@@ -64,33 +72,53 @@ def api_cohost_config():
                    per_15min=cfg["per_15min"], kinds=cfg["kinds"])
 
 
-def _cohost_anwenden(saved, d):
-    """Die Felder aus `d` auf den gespeicherten Stand legen. Ungültige Werte
-    bleiben wie bisher unbeachtet (das Deck sendet Zahlen aus Schiebern)."""
+# Obergrenzen weit über den Reglern des Decks (20–180 s, 1–20 je 15 min). Sie
+# sind kein Geschmack, sondern der Riegel gegen eine Zahl, die SQLite oder
+# orjson nicht mehr halten — und gegen „1e300 Sekunden Abstand", also aus.
+_GAP_MAX_S = 86400.0
+_JE_15MIN_MAX = 1000
+_ABKLING_MAX_S = 86400.0
+
+
+def _cohost_lesen(d):
+    """Die Felder aus dem Körper, geprüft. -> dict nur mit den genannten Feldern.
+
+    Fehlt ein Feld (oder ist null/""), bleibt es weg und damit gespeichert, wie
+    es war. Steht ein falscher Typ oder ein Wert über der Grenze darin, ist das
+    FeldFalsch (400) — bis v5.21 wurde „abc" still übergangen und 2**64
+    gespeichert."""
+    neu = {}
     if "enabled" in d:
-        saved["enabled"] = bool(d["enabled"])
-    if "min_gap_s" in d:
-        try:
-            saved["min_gap_s"] = max(10.0, float(d["min_gap_s"]))
-        except (TypeError, ValueError):
-            pass
-    if "per_15min" in d:
-        try:
-            saved["per_15min"] = max(1, int(d["per_15min"]))
-        except (TypeError, ValueError):
-            pass
-    if isinstance(d.get("kinds"), dict):
-        kd = dict(saved.get("kinds") or {})
-        for name, kc in d["kinds"].items():
+        neu["enabled"] = bool(d["enabled"])
+    gap = _nc_koerper.zahl(d, "min_gap_s", oben=_GAP_MAX_S)
+    if gap is not None:
+        neu["min_gap_s"] = max(10.0, gap)
+    cap = _nc_koerper.ganzzahl(d, "per_15min", oben=_JE_15MIN_MAX)
+    if cap is not None:
+        neu["per_15min"] = max(1, cap)
+    kinds = d.get("kinds")
+    if isinstance(kinds, dict):
+        neu["kinds"] = {}
+        for name, kc in kinds.items():
             if name in ("highlight", "quiet") and isinstance(kc, dict):
-                cur = dict(kd.get(name) or {})
+                cur = {}
                 if "on" in kc:
                     cur["on"] = bool(kc["on"])
-                if "cooldown_s" in kc:
-                    try:
-                        cur["cooldown_s"] = max(30.0, float(kc["cooldown_s"]))
-                    except (TypeError, ValueError):
-                        pass
-                kd[name] = cur
+                cd = _nc_koerper.zahl(kc, "cooldown_s", oben=_ABKLING_MAX_S)
+                if cd is not None:
+                    cur["cooldown_s"] = max(30.0, cd)
+                neu["kinds"][name] = cur
+    return neu
+
+
+def _cohost_anwenden(saved, neu):
+    """Die geprüften Felder aus `_cohost_lesen` auf den gespeicherten Stand legen."""
+    for k in ("enabled", "min_gap_s", "per_15min"):
+        if k in neu:
+            saved[k] = neu[k]
+    if "kinds" in neu:
+        kd = dict(saved.get("kinds") or {})
+        for name, cur in neu["kinds"].items():
+            kd[name] = {**dict(kd.get(name) or {}), **cur}
         saved["kinds"] = kd
     return saved

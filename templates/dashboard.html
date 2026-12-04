@@ -7435,23 +7435,48 @@ async function delSchedule(id){ await api('/api/scheduler/delete',{method:'POST'
 async function toggleSchedule(id,enabled){ await api('/api/scheduler/toggle',{method:'POST',body:{id,enabled}}); loadScheduler(); }
 /* v37 W3: Retention */
 function _gb(b){ return (b/1073741824).toFixed(2)+' GB'; }
+/* v5.21: Geloescht wird nur, was die Vorschau gezeigt hat. retRun schickt die
+   ids aus retPreview zurueck; ohne Vorschau oder nach einem Wechsel der Tage
+   loescht der Knopf nichts, sondern zeigt erst die Vorschau. Vorher bestaetigte
+   der Betreiber eine Zahl, und geloescht wurde, was die Regel beim Klick traf —
+   eine Aufnahme, die inzwischen ueber die Grenze gerutscht war, hatte niemand
+   gesehen. */
+let _retVorschau=null;
 async function retPreview(){
   const days=parseInt(($('#ret_days').value||'30'),10)||30; const el=$('#ret_body');
+  _retVorschau=null;
   if(el) el.textContent='prüfe…';
   const r=await apiGet('/api/retention/preview?days='+days);
   if(!r||r.__neterr||r.ok===false){ if(el) el.innerHTML='<span style="color:var(--magenta)">'+esc((r&&r.error)||'Fehler')+'</span>'; return; }
+  _retVorschau={days, ids:Array.isArray(r.ids)?r.ids:[]};
   const auto=$('#ret_auto'); if(auto) auto.textContent=r.auto>0?(T('auto: ')+r.auto+'T'):'auto: aus';
   if(el) el.innerHTML=r.count?`<b style="color:var(--amber)">${r.count} Aufnahmen</b> älter als ${days} Tage = <b>${_gb(r.freed_bytes)}</b> würden gelöscht.`:`<span style="color:var(--neon)">Nichts älter als ${days} Tage.</span>`;
 }
 async function retRun(){
   const days=parseInt(($('#ret_days').value||'30'),10)||30;
-  if(!confirm(T('WIRKLICH alle Aufnahmen unwiderruflich löschen?')+'\n\n'+T('älter als')+' '+days+' '+T('Tage'))) return;
+  if(!_retVorschau||_retVorschau.days!==days){
+    await retPreview();
+    if(typeof toast==='function') toast(T('Erst die Vorschau prüfen — gelöscht wird nur, was sie zeigt.'),'warn');
+    return;
+  }
+  const ids=_retVorschau.ids;
+  if(!ids.length){ if(typeof toast==='function') toast(T('Die Vorschau zeigt nichts zum Löschen.')); return; }
+  if(!confirm(T('Diese Aufnahmen unwiderruflich löschen?')+'\n\n'+ids.length+' '+T('Aufnahmen')+' · '+T('älter als')+' '+days+' '+T('Tage'))) return;
   const el=$('#ret_body'); if(el) el.textContent='lösche…';
-  const r=await api('/api/retention/run',{method:'POST',body:{days}});
+  const r=await api('/api/retention/run',{method:'POST',body:{days, bestaetigt:ids}});
+  _retVorschau=null;
   if(!r||r.ok===false){ if(el) el.innerHTML='<span style="color:var(--magenta)">'+esc((r&&r.error)||'Fehler')+'</span>'; return; }
-  if(el) el.innerHTML=`<span style="color:var(--amber)">🗑 ${r.count} Aufnahmen gelöscht, ${_gb(r.freed_bytes)} frei.</span>`;
-  if(typeof toast==='function') toast(r.count+T(' Aufnahmen gelöscht'));
+  if(el) el.innerHTML=`<span style="color:var(--amber)">🗑 ${r.count} ${T('Aufnahmen gelöscht')}, ${_gb(r.freed_bytes)} ${T('frei')}.</span>`+_loeschRest(r.nicht_bestaetigt, r.failed);
+  if(typeof toast==='function') toast(r.count+T(' Aufnahmen gelöscht'), r.failed?'warn':'');
   loadResources();
+}
+/* v5.21: was nach der Vorschau dazukam und was liegen blieb, gehoert in die
+   Antwort — sonst liest sich „3 gelöscht" bei 5 gezeigten wie ein Fehler. */
+function _loeschRest(neu, liegen){
+  let h='';
+  if(neu) h+='<div class="faint" style="font-size:11px">'+neu+T(' seit der Vorschau dazugekommen — nicht gelöscht, erst neu prüfen.')+'</div>';
+  if(liegen) h+='<div style="font-size:11px;color:var(--magenta)">'+liegen+T(' blieben liegen und behalten ihren Eintrag — Grund steht im Log.')+'</div>';
+  return h;
 }
 /* v37 W3b: S3/B2-Backup */
 async function loadBackup(){
@@ -11839,20 +11864,28 @@ async function rtRestore(id){
   } else toast('Wiederherstellen fehlgeschlagen','err');
 }
 
+/* v5.21: rtOrphansClean schickt die Namen, die dieser Scan gezeigt hat. */
+let _rtWaisen=null;
 async function rtOrphans(){
   const box=$('#rt_orphans');
   if(!box) return;
+  _rtWaisen=null;
   box.textContent='… scan';
   const d=await apiGet('/api/rec/orphans');
-  if(!d||!d.ok){ box.textContent='Fehler'; return; }
+  if(!d||!d.ok){ box.textContent=(d&&d.error)||'Fehler'; return; }
+  _rtWaisen=(Array.isArray(d.orphans)?d.orphans:[]).map(o=>o.name);
   if(!d.count){ box.textContent='keine verwaisten Dateien'; return; }
   box.innerHTML=d.count+T(' Dateien · ')+rtMb(d.total_mb)+
     ' <button class="btn sm" onclick="rtOrphansClean()" style="margin-left:4px">löschen</button>';
 }
 async function rtOrphansClean(){
-  if(typeof confirm==='function' && !confirm(T('Verwaiste Dateien wirklich löschen?'))) return;
-  const d=await apiPost('/api/rec/orphans/clean',{confirm:true});
-  if(typeof toast==='function') toast(d&&d.ok?(T('Gelöscht: ')+(d.deleted||0)+T(' Dateien')):((d&&d.error)||T('Fehler')), d&&d.ok?'ok':'err');
+  if(!_rtWaisen||!_rtWaisen.length){ rtOrphans(); return; }
+  const namen=_rtWaisen;
+  if(typeof confirm==='function' && !confirm(T('Verwaiste Dateien wirklich löschen?')+'\n\n'+namen.length+T(' Dateien'))) return;
+  const d=await apiPost('/api/rec/orphans/clean',{confirm:true, namen});
+  _rtWaisen=null;
+  const rest=d&&d.ok&&d.nicht_bestaetigt?' · '+d.nicht_bestaetigt+T(' seit dem Scan dazugekommen — nicht gelöscht'):'';
+  if(typeof toast==='function') toast(d&&d.ok?(T('Gelöscht: ')+(d.deleted||0)+T(' Dateien')+rest):((d&&d.error)||T('Fehler')), d&&d.ok?'ok':'err');
   rtOrphans();
 }
 async function rtCompress(){
@@ -12519,15 +12552,23 @@ async function ops6Restore(){
   out.innerHTML='<div class="kc-row '+(d&&d.ok?'sev-info':'sev-high')+'"><div class="kc-t">'+
     (d&&d.ok?('Wiederhergestellt: '+(d.restored||0)+' Schlüssel'+(d.hinweis?' · '+esc(d.hinweis):'')):esc((d&&d.error)||'Fehler'))+'</div></div>';
 }
-let _ops6CleanupDays=null;
+/* v5.21: „Wirklich löschen" schickt die Namen aus dem Probelauf zurueck
+   (bestaetigt); was seither ueber die Grenze gerutscht ist, bleibt liegen.
+   Ohne Probelauf oder nach einem Wechsel der Tage laeuft erst wieder die
+   Vorschau. Die Variable hiess _ops6CleanupDays und wurde nie gelesen. */
+let _ops6Vorschau=null;
 async function ops6Cleanup(dry){
   const out=$('#ops6_cleanup_out'), applyBtn=$('#ops6_cleanup_apply');
   if(!out) return;
   const days=parseInt(($('#ops6_cleanup_days')||{}).value||'30',10)||30;
-  if(!dry && typeof confirm==='function' && !confirm(T('Aufnahmen endgültig löschen?')+'\n\n'+T('älter als')+' '+days+' '+T('Tage'))) return;
+  if(!dry && (!_ops6Vorschau||_ops6Vorschau.days!==days)) return ops6Cleanup(true);
+  const namen=dry?null:_ops6Vorschau.namen;
+  if(!dry && typeof confirm==='function' && !confirm(T('Aufnahmen endgültig löschen?')+'\n\n'+namen.length+' '+T('Aufnahmen')+' · '+T('älter als')+' '+days+' '+T('Tage'))) return;
+  _ops6Vorschau=null;
   out.innerHTML='<div class="faint" style="font-size:11px">…</div>';
-  const d=await apiPost('/api/storage/cleanup',{days, dry_run:!!dry});
-  if(!d||!d.ok){ out.innerHTML='<div class="kc-row sev-high"><div class="kc-t">'+esc((d&&d.error)||'Fehler')+'</div></div>'; return; }
+  const d=await apiPost('/api/storage/cleanup',dry?{days, dry_run:true}:{days, dry_run:false, bestaetigt:namen});
+  if(!d||!d.ok){ if(applyBtn) applyBtn.style.display='none'; out.innerHTML='<div class="kc-row sev-high"><div class="kc-t">'+esc((d&&d.error)||'Fehler')+'</div></div>'; return; }
+  if(dry) _ops6Vorschau={days, namen:Array.isArray(d.namen)?d.namen:[]};
   // v4.2-W89: im Probelauf zuerst would_delete lesen. Der Rueckfall stand hier
   // schon, griff aber nie — nc.storage.cleanup zaehlte den Probelauf in
   // `deleted`, und `d.deleted!=null` ist bei einer 0 wahr. Seit W89 trennt das
@@ -12541,7 +12582,8 @@ async function ops6Cleanup(dry){
               :(fb!=null?Math.round(fb/1048576):d.reclaim_mb);
   out.innerHTML='<div class="kc-row'+(dry?' sev-medium':' sev-info')+'"><div><div class="kc-t">'+
     (dry?'Vorschau: ':'Gelöscht: ')+n+' Aufnahmen'+(freed!=null?' · '+ops6Mb(freed):'')+'</div>'+
-    (dry?'<div class="kc-d">Prüfen, dann „Wirklich löschen".</div>':'')+'</div></div>';
+    (dry?'<div class="kc-d">Prüfen, dann „Wirklich löschen".</div>':'')+'</div></div>'+
+    (dry?'':_loeschRest(d.nicht_bestaetigt, 0));
   if(applyBtn) applyBtn.style.display=(dry&&n)?'':'none';
 }
 async function ops6ClipsClear(){

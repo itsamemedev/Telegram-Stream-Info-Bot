@@ -26,6 +26,8 @@ Die Funktionen bekommen die Uhr deshalb GETRENNT uebergeben und mischen sie
 nie selbst.
 """
 
+from nc.envnum import ziffern as _ziffern   # v5.21: statt str.isdigit() ("²")
+
 # Kategorien, bei denen eine kleine Datei bedeutet: es sind keine echten Daten
 # geflossen. "stall_killed" ist dabei der haeufigste Fall — der Streamer hat
 # "Live pausiert" gedrueckt, TikTok meldet weiter live, der HLS-Pull gibt 404.
@@ -74,7 +76,7 @@ def stall_grenze(groesse_bytes, basis_s=None):
     # Ein int() mit Ausnahme stuende VOR dem try des Waechters — er stuerbe,
     # und eine haengende Aufnahme wuerde nie mehr erkannt (Review #170).
     roh = "" if basis_s is None else str(basis_s).strip()
-    basis = max(10, int(roh)) if roh.isdigit() else STALL_BASIS_S
+    basis = max(10, int(roh)) if _ziffern(roh) else STALL_BASIS_S
     mb = max(0, int(groesse_bytes or 0)) // (1024 * 1024)
     return min(max(basis, STALL_MAX_S), basis + mb // STALL_JE_MB)
 

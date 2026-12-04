@@ -10,6 +10,7 @@ import html
 import logging
 
 import aiohttp
+from nc.envnum import ziffern as _ziffern   # v5.21: statt str.isdigit() ("²")
 
 log = logging.getLogger("TikTokBot")
 
@@ -130,7 +131,7 @@ class TikTokScraper:
         # statsV2 traegt dieselben Zaehler als Zeichenkette; bei grossen
         # Konten sind sie dort genauer (kein Runden auf Ganzzahl-Grenzen).
         for k, v in (info.get("statsV2") or {}).items():
-            if isinstance(v, (int, str)) and str(v).strip().isdigit():
+            if isinstance(v, (int, str)) and _ziffern(str(v).strip()):
                 stats[k] = int(str(v).strip())
         return {"user": user, "stats": stats}
 

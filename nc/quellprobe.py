@@ -41,6 +41,7 @@ import subprocess
 import time
 import urllib.parse
 import urllib.request
+from nc.envnum import ziffern as _ziffern   # v5.21: statt str.isdigit() ("²")
 
 WURZEL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # v4.2-W142: seit die Probe aus dem Bot laeuft (/quelle), gehoert jeder
@@ -62,7 +63,7 @@ def ttl(url, jetzt=None):
     """Restsekunden aus expire=/x-expires= der Adresse, sonst None."""
     q = urllib.parse.parse_qs(urllib.parse.urlsplit(url or "").query)
     werte = [(q.get(k) or [""])[0] for k in ("expire", "x-expires", "expires")]
-    ziffern = [v for v in werte if v.isdigit()]
+    ziffern = [v for v in werte if _ziffern(v)]
     return (int(ziffern[0]) - int(jetzt if jetzt is not None else time.time())
             if ziffern else None)
 

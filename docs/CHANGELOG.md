@@ -9,6 +9,61 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.21.0] — 2026-12-04 · „Grenze" (Löschen nur nach Vorschau, Zahlen mit Grenze)
+
+Die Fehlersuche aus 5.20 eine Klasse weiter: ein Durchlauf über alle Routen
+des Decks mit Query-, Pfad- und Formularwerten (`abc`, `-1`, `10**20`, `1e400`,
+`²`, 5000 Ziffern) und ein zweiter über alle JSON-Körper. Dazu die Frage aus
+W8, an jedem Löschknopf gestellt: löscht er, was der Betreiber gesehen hat?
+
+### Behoben
+
+- **Drei Löschknöpfe löschten, was sie beim Klick fanden, nicht was die
+  Vorschau zeigte** — Wartungs-Retention, Speicher-Aufräumen, verwaiste
+  Dateien. Das Deck schickt jetzt die Liste der Vorschau zurück (`bestaetigt`
+  als ids bzw. Dateinamen, `namen` bei den Waisen); gelöscht wird die
+  Schnittmenge mit den aktuellen Kandidaten, der Rest kommt als
+  `nicht_bestaetigt` zurück. Ohne Liste 400, eine leere Liste löscht nichts.
+- **Die Wartungs-Retention hatte eine eigene Löschschleife ohne das, was die
+  Regel-Retention seit AUF-6/W91/W149 gelernt hatte:** ein Commit erst am Ende
+  (ein Fehler in der Mitte verwarf jede Zeile, während die Dateien schon weg
+  waren), ein Pfad-Riegel per `startswith` (ein Symlink nach draußen kam
+  durch) und ein stiller `except`, der eine unlesbare Datenbank als
+  „0 Treffer“ meldete. Beide laufen jetzt über `nc.retention.loeschen()`;
+  eine unlesbare Datenbank ist 503.
+- **Zahlen über 2⁶³:** Werkzeugs `<int:…>` nahm jede Ziffernfolge, und
+  `WHERE id=?` starb mit `OverflowError` — 33 Routen, je 500 mit ERROR-Zeile.
+  Jetzt 404 (eigener Konverter mit der Grenze von SQLite); Körperfelder und
+  `clamp_int` ohne eigene Grenzen ebenso (400 bzw. Vorgabe).
+- **Der Co-Host speicherte, was danach jede Antwort tötete:** `per_15min:
+  2**64` landete in `app_config`, und orjson konnte die Antwort nicht mehr
+  schreiben — bis jemand die Zeile von Hand löschte. Die Felder werden jetzt
+  vor dem Schreiben gelesen, mit Obergrenze; „abc“ ist 400 statt still
+  übergangen.
+- **`"²"` ist keine Ziffer:** 38 Aufrufe von `str.isdigit()` in 29 Dateien,
+  einer davon im PIN-Cookie des Decks — `nc_auth=².x` machte aus jeder Anfrage
+  eines nicht angemeldeten Clients ein 500.
+
+### Neu
+
+- `nc.envnum.ziffern()` und `SQL_GANZ_MIN`/`SQL_GANZ_MAX`;
+  `nc.koerper.int_konverter()` und `ganzzahlliste()`.
+- `nc.retention`: `drinnen()`, `treffer()`, `loeschen()` — eine Schleife für
+  beide Retentionen.
+- Deck: Retention, Aufräumen und Waisen merken sich die Liste ihrer Vorschau;
+  ohne Vorschau oder nach einem Wechsel der Tage läuft erst wieder die
+  Vorschau.
+
+### Prüfung
+
+- Verträge `_test_v521_grenze` und `_test_v521_vorschau_bindet`, ein
+  Rauchtest-Abschnitt über alle 51 Regeln mit `<int:…>` (2⁶³ → 404, 2⁶³−1
+  erreicht die Attrappe) und über kaputte PIN-Cookies.
+- Sperre im Syntaxbaum: kein `isdigit`/`isnumeric`/`isdecimal` mehr im
+  Produktionscode.
+- 27 Mutationsproben, alle gefangen.
+- Stille `except`-Blöcke 1023 → 1020.
+
 ## [5.20.0] — 2026-12-04 · „Eingang" (Eingabefehler sind 400, nie 500)
 
 Eine intensive Fehlersuche an den Eingängen des Decks. Ein Fuzzer über alle

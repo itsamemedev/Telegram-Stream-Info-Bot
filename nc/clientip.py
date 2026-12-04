@@ -32,6 +32,8 @@ erste Eintrag, der nicht von einem vertrauten Proxy stammt, ist der, den der
 letzte vertraute Proxy selbst gesehen hat.
 """
 
+from nc.envnum import ziffern as _ziffern   # v5.21: statt str.isdigit() ("²")
+
 # Koepfe, mit denen ein Proxy sagt, fuer wen er fragt. Einer genuegt, um eine
 # Anfrage als weitergeleitet zu erkennen.
 WEITERLEITUNGS_KOEPFE = ("X-Forwarded-For", "Forwarded", "X-Real-IP",
@@ -116,7 +118,7 @@ def host_ist_lokal(host, erlaubt=()) -> bool:
         return True
     if h == "::1" or h.startswith("127."):
         teile = h.split(".")
-        return h == "::1" or (len(teile) == 4 and all(t.isdigit() for t in teile))
+        return h == "::1" or (len(teile) == 4 and all(_ziffern(t, 3) for t in teile))
     return h in {_host_name(e) for e in erlaubt if (e or "").strip()}
 
 

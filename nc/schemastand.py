@@ -54,6 +54,7 @@ Bestand kennt.
 """
 
 import os
+from nc.envnum import ziffern as _ziffern   # v5.21: statt str.isdigit() ("²")
 
 # Der Stand, den DIESER Bestand erwartet.
 #
@@ -126,7 +127,7 @@ def lies(conn) -> int:
     roh = zeile["stand"] if zeile else 0
     if not isinstance(roh, int):
         text = str(roh or "").strip()
-        roh = int(text) if text.lstrip("-").isdigit() else 0
+        roh = int(text) if _ziffern(text.lstrip("-")) else 0
     return roh
 
 

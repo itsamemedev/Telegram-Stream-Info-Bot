@@ -40,6 +40,7 @@ from dataclasses import dataclass, field
 from nc import freeai as _nc_freeai
 from nc.cfgstore import get as _cfg_get, set_ as _cfg_set
 from nc.envnum import env_int as _env_int
+from nc.envnum import ziffern as _ziffern   # v5.21: statt str.isdigit() ("²")
 
 DISCORD = "discord"
 TELEGRAM = "telegram"
@@ -311,7 +312,7 @@ async def post_discord(text: str) -> dict:
 async def post_telegram(text: str) -> dict:
     try:
         chat_id = os.getenv("MARKETING_TG_CHAT_ID", "").strip()
-        chat_id = int(chat_id) if chat_id.lstrip("-").isdigit() else (sorted(_conf["allowed_user_ids"])[0] if _conf["allowed_user_ids"] else 0)
+        chat_id = int(chat_id) if _ziffern(chat_id.lstrip("-")) else (sorted(_conf["allowed_user_ids"])[0] if _conf["allowed_user_ids"] else 0)
     except Exception:
         chat_id = sorted(_conf["allowed_user_ids"])[0] if _conf["allowed_user_ids"] else 0
     if not chat_id:

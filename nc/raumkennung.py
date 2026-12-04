@@ -21,6 +21,7 @@ Bot-frei, rein.
 """
 
 import re
+from nc.envnum import ziffern as _ziffern   # v5.21: statt str.isdigit() ("²")
 
 # `int('')` und `int('None')` — die beiden Formen, in denen eine fehlende
 # Kennung aus der Bibliothek kommt. Der Wortlaut ist der von CPython.
@@ -42,7 +43,7 @@ def gueltig(rid):
     # ("-5") fallen damit alle an isdigit() — eine Sonderbehandlung je Typ
     # waere ein zweiter Riegel ohne Wirkung (die Mutationsprobe entwischte).
     s = str(rid).strip()
-    n = int(s) if s.isascii() and s.isdigit() else 0
+    n = int(s) if _ziffern(s) else 0
     return n if n > 0 else None
 
 

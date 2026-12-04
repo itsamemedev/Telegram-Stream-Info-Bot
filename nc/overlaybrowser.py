@@ -40,6 +40,7 @@ import shutil
 import subprocess
 import threading
 import time
+from nc.envnum import ziffern as _ziffern   # v5.21: statt str.isdigit() ("²")
 
 log = logging.getLogger("nc.overlaybrowser")
 
@@ -76,7 +77,7 @@ def _groesse(text):
     oder abgeschnitten im Sendebild — lieber ein Fehler, der den Einzelschuss
     waehlt und das im Log sagt."""
     teile = str(text).split(",")
-    if len(teile) != 2 or not all(t.strip().isdigit() for t in teile):
+    if len(teile) != 2 or not all(_ziffern(t.strip(), 6) for t in teile):
         raise OverlayBrowserFehler("Fenstergroesse %r ist nicht B,H" % (text,))
     return int(teile[0]), int(teile[1])
 
@@ -126,7 +127,7 @@ def teilen() -> bool:
 
 def _gruppe(pgid):
     """(pid, Felder aus /proc/<pid>/stat ab dem Zustand) je Prozess der Gruppe."""
-    for d in (e for e in os.listdir("/proc") if e.isdigit()):
+    for d in (e for e in os.listdir("/proc") if _ziffern(e)):
         try:
             with open("/proc/%s/stat" % d, "rb") as f:
                 felder = f.read().rsplit(b")", 1)[1].split()
