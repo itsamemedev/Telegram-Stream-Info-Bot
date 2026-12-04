@@ -23,6 +23,12 @@
 *.jpg   binary
 *.zip   binary
 *.tgz   binary
+# v5.18: die 3D-Figur. `text=auto` erkennt sie heute am NUL-Byte im Kopf als
+# binaer — eine Zeilenende-Wandlung waere aber fuer ein glb toedlich (jeder
+# Versatz im BIN-Stueck verschoebe sich), also ausdruecklich.
+*.vrm   binary
+*.glb   binary
+*.webm  binary
 
 # bot.py ist 1,5 MB — Diffs darauf sind teuer, aber unverzichtbar.
 # Kein 'binary'-Marker: gerade hier ist der Diff die einzige Chance zu sehen,

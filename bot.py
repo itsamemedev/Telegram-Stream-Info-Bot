@@ -652,6 +652,7 @@ from nc import aufnahmesitzung as _nc_sitzung  # v4.2-W44: die Klammer um die Se
 from nc import chatfolge as _nc_chatfolge  # v4.2-W47: wie oft der TikTok-Chat neu darf
 from nc import memeklip as _nc_memeklip  # v4.2-W24: erkennt meme-wuerdige Chat-Momente
 from nc import avatarloop as _nc_avloop  # v4.2-W62: welche Avatar-Schleife jetzt
+from nc import avatarfigur as _nc_avfigur  # v5.18: 2D- oder 3D-Figur (AVATAR_FIGUR)
 from nc import mundpegel as _nc_mund  # v5.17: der Mund folgt der Stimme, sonst dem Text
 from nc import livefolge as _nc_live  # v4.2-W20: was aus einem Live-Signal folgt
 from nc import livemeldung as _nc_livemeldung   # v4.2-W176: globale Aktionen einmal je Nutzer
@@ -1293,14 +1294,24 @@ _FLAP = _nc_flap.FlapWatch(_nc_flap.FlapConfig(
 RESTREAM_TTS       = os.getenv("RESTREAM_TTS", "0").strip().lower() in ("1","true","yes","on","y")
 # Statisches AZRAEL-Avatar-Bild (transparente PNG) oben rechts ins Overlay brennen.
 # Leer ODER Datei fehlt = aus. Pfad relativ zum Arbeitsverzeichnis des Bots.
-RESTREAM_AVATAR    = os.getenv("RESTREAM_AVATAR", "azrael_avatar.png").strip()
+#
+# v5.18: die Vorgaben dieses Blocks kommen aus der gewaehlten Figur
+# (AVATAR_FIGUR=2d|3d, nc/avatarfigur.py). Beide Generatoren schreiben
+# dieselben Dateinamen, also bleibt die Wahl ein Verzeichnis. Ein ausdruecklich
+# gesetzter Pfad gewinnt weiter — wer seine Schleifen selbst baut, behaelt sie.
+# Hier steht os.getenv mit dem Namen als Literal, nicht ein Helfer: sonst
+# faende tools/gen_env_example.py die Variablen nicht mehr (v5.16).
+# RESTREAM_AVATAR behaelt dabei seine Sonderregel „leer = aus".
+RESTREAM_AVATAR    = os.getenv("RESTREAM_AVATAR", _nc_avfigur.pfad("standbild")).strip()
 # v4.2-W32: AZRAEL bewegt sich. Die Schleife traegt NUR die Farbe (VP9 kann
 # keine Transparenz), die Deckung liegt daneben in einer Graustufenmaske;
 # alphamerge fuegt beides im Filtergraph zusammen. Fehlt eines von beiden,
 # faellt der Bauer stillschweigend auf das Standbild RESTREAM_AVATAR zurueck.
 # Gebaut wird beides mit tools/azrael_frames.py.
-RESTREAM_AVATAR_LOOP  = os.getenv("RESTREAM_AVATAR_LOOP", "assets/azrael/ruhe.webm").strip()
-RESTREAM_AVATAR_ALPHA = os.getenv("RESTREAM_AVATAR_ALPHA", "assets/azrael/alpha.png").strip()
+RESTREAM_AVATAR_LOOP  = ((os.getenv("RESTREAM_AVATAR_LOOP") or "").strip()
+                         or _nc_avfigur.pfad("ruhe.webm"))
+RESTREAM_AVATAR_ALPHA = ((os.getenv("RESTREAM_AVATAR_ALPHA") or "").strip()
+                         or _nc_avfigur.pfad("alpha.png"))
 # Er ist der optische Moderator — wie gross er im Sendebild steht, ist
 # Geschmack und gehoert deshalb in die .env, nicht in den Quelltext.
 # v4.2-W33: 360 -> 420. Die Kopf-Ausblendung (siehe tools/azrael_frames.py)
@@ -1311,18 +1322,21 @@ RESTREAM_AVATAR_H     = _env_int("RESTREAM_AVATAR_H", 420)
 # nicht, es liest einen Input genau einmal. Der Takt MUSS zu dem passen, mit
 # dem tools/azrael_frames.py die Schleifen gebaut hat (dort FPS), sonst laeuft
 # die Figur zu schnell oder zu langsam.
-RESTREAM_AVATAR_TALK  = os.getenv("RESTREAM_AVATAR_TALK", "assets/azrael/sprich.webm").strip()
+RESTREAM_AVATAR_TALK  = ((os.getenv("RESTREAM_AVATAR_TALK") or "").strip()
+                         or _nc_avfigur.pfad("sprich.webm"))
 # v4.2-W62: die dritte Schleife. Ohne sie kannte AZRAEL genau zwei Bilder von
 # sich — er redet, oder er spielt dieselben drei Sekunden. Ueber Stunden liest
 # sich das als Standbild, und ein Standbild sieht im Sendebild genauso aus wie
 # ein abgestuerzter Restream. FEHLT die Datei, faellt der Feeder auf die
 # Ruheschleife zurueck und sagt es im Log — jeder Bestand von vor W62 hat sie
 # noch nicht, sie entsteht erst beim naechsten Lauf von tools/azrael_frames.py.
-RESTREAM_AVATAR_AFK   = os.getenv("RESTREAM_AVATAR_AFK", "assets/azrael/afk.webm").strip()
+RESTREAM_AVATAR_AFK   = ((os.getenv("RESTREAM_AVATAR_AFK") or "").strip()
+                         or _nc_avfigur.pfad("afk.webm"))
 # v5.17: die Mundstufen (tools/azrael_frames.py --mund). Fehlt die Datei,
 # bewegt sich der Mund weiter ueber die Sprechschleife — nur eben nicht nach
 # dem Pegel. Gesagt wird das beim Feeder-Start.
-RESTREAM_AVATAR_MUND  = os.getenv("RESTREAM_AVATAR_MUND", "assets/azrael/mund.json").strip()
+RESTREAM_AVATAR_MUND  = ((os.getenv("RESTREAM_AVATAR_MUND") or "").strip()
+                         or _nc_avfigur.pfad("mund.json"))
 # Nach so vielen Sekunden ohne Chat und ohne AZRAEL geht die Figur in die
 # AFK-Haltung; Vorgabe 90 s (nc.avatarloop.AFK_NACH_S — dort steht auch,
 # warum so lang). 0 schaltet den dritten Zustand ab: der Rueckweg auf das
@@ -14557,6 +14571,22 @@ def _avatar_frames_laden(schleife, maske):
     return [roh[i:i + gross] for i in range(0, len(roh) - gross + 1, gross)], w, h
 
 
+def _avatar_figur_melden():
+    """v5.18: AVATAR_FIGUR mit unbekanntem Wert laut sagen (gedrosselt).
+
+    Die Wahl faellt dann auf die Vorgabe zurueck — ohne diese Zeile haette der
+    Betreiber einen Eintrag in der .env, der nichts tut, und im Sendebild die
+    alte Figur ohne jeden Hinweis warum."""
+    if _nc_avfigur.gueltig():
+        return
+    laut, weg = _nc_meldetakt.melden("avatar-figur", _nc_avfigur.roh(),
+                                     _time_mod.monotonic(), abstand_s=6 * 3600)
+    if laut:
+        log.warning("AVATAR_FIGUR=%r ist unbekannt — es gilt %r. Erlaubt: %s.%s",
+                    _nc_avfigur.roh(), _nc_avfigur.figur(),
+                    ", ".join(sorted(_nc_avfigur.FIGUREN)), _nc_meldetakt.zusatz(weg))
+
+
 def _avatar_mund_laden(meta_pfad, ruhe_bilder, w, h, rid):
     """v5.17: die Mundstufen laden und gegen die Ruheschleife pruefen.
     -> {"rechteck", "zeilen": {stufe: [RGBA-Zeilen je Bild]}} oder None.
@@ -14567,8 +14597,8 @@ def _avatar_mund_laden(meta_pfad, ruhe_bilder, w, h, rid):
     Sendebild nicht nach Fehler aus, sondern nach „der Mund passt nicht"."""
     if not (meta_pfad and os.path.isfile(meta_pfad)):
         log.info("Avatar-Feeder #%s: Mundstufen %s fehlen — der Mund bewegt sich "
-                 "ueber die Sprechschleife. Erzeugen mit python3 "
-                 "tools/azrael_frames.py --mund", rid, meta_pfad)
+                 "ueber die Sprechschleife. Erzeugen mit %s", rid, meta_pfad,
+                 _nc_avfigur.befehl(mund=True))
         return None
     try:
         with open(meta_pfad, encoding="utf-8") as fh:
@@ -14592,8 +14622,8 @@ def _avatar_mund_laden(meta_pfad, ruhe_bilder, w, h, rid):
                   for st, reihe in teile.items()}
     except Exception as e:
         log.warning("Avatar-Feeder #%s: Mundstufen %s nicht lesbar (%s) — der Mund "
-                    "bewegt sich ueber die Sprechschleife. Neu erzeugen mit "
-                    "python3 tools/azrael_frames.py --mund", rid, meta_pfad, e)
+                    "bewegt sich ueber die Sprechschleife. Neu erzeugen mit %s",
+                    rid, meta_pfad, e, _nc_avfigur.befehl(mund=True))
         return None
     return {"rechteck": meta["rechteck"], "zeilen": zeilen}
 
@@ -14647,6 +14677,12 @@ def _restream_avatar_feeder_start(rid, rolle="sender"):
     if not ruhe:
         return None
     ruhe_bilder, w, h = ruhe
+    # v5.18: NACH der Ruheschleife. Ein unbekannter Wert faellt auf die
+    # 2D-Figur, deren Schleifen liegen — die Zeile erscheint also auch dann.
+    # Davor gesetzt zaehlte tools/blindstellen.py den Aufruf als Meldung fuer
+    # das stille `return None` oben, und die Sperre meldete einen Fortschritt,
+    # den es nicht gibt.
+    _avatar_figur_melden()
 
     def _nebenschleife(pfad, name):
         """Eine Schleife neben der Ruheschleife laden. -> frames oder None.
@@ -14663,8 +14699,7 @@ def _restream_avatar_feeder_start(rid, rolle="sender"):
         if not neben:
             log.info("Avatar-Feeder #%s: %s-Schleife %s fehlt oder ist nicht "
                      "lesbar — es bleibt bei der Ruheschleife. Erzeugen mit "
-                     "python3 tools/azrael_frames.py <vorlage.png>",
-                     rid, name, pfad)
+                     "%s", rid, name, pfad, _nc_avfigur.befehl())
             return None
         if (neben[1], neben[2]) != (w, h):
             # Ein Groessenwechsel mitten im rohen RGBA-Strom zerlegt ffmpeg:

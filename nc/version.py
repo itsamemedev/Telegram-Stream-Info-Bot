@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.17.0"
-CODENAME = "Lippe"
+VERSION = "5.18.0"
+CODENAME = "Gestalt"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,20 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.18.0",
+        "date": "2026-12",
+        "title": "Gestalt",
+        # AZRAEL als 3D-Figur: selbst gebautes VRM-Modell, aus der Datei
+        # gerendert, per AVATAR_FIGUR=3d im Sendebild. Vorgabe bleibt 2D.
+        "highlights": [
+            "AZRAEL als 3D-Figur, aus Code gebaut statt geladen: Kopf mit Steinrissen und Glutaugen, Kapuze, Stachelruestung, Klinge — als VRM 1.0 (assets/azrael3d/azrael.vrm) mit Skelett in T-Pose, den fuenfzehn Pflichtknochen, den Mundbildern aa/ih/ou/ee/oh und dem Lidschlag als Morph-Ziele; laedt in VSeeFace, Warudo oder VMagicMirror",
+            "Die Schleifen fuer das Sendebild werden AUS DER DATEI gerendert (tools/azrael3d.py): Skin, Gelenke, Morph-Ziele, Texturen, drei Schattenkarten — haette der Schreiber einen Fehler, stuende er in jedem Bild; die Figur ist damit der Rundweg-Beweis, dass die Datei traegt",
+            "AVATAR_FIGUR=3d schaltet die Figur um, Vorgabe bleibt 2d: beide Generatoren schreiben dieselben Dateien (Ruhe, Sprechen, AFK, Alpha, Mundstufen), also bleiben Feeder, Mundpegel aus v5.17 und Pausenbild unveraendert; ein ausdruecklich gesetzter RESTREAM_AVATAR_*-Pfad gewinnt weiter",
+            "Der 3D-Mund spricht in Vokalen (aa, oh, ee) und folgt im Pausenbild dem Stimmpegel ueber drei Mundstufen aus dem Kiefer-Morph; AFK ist eine Haltung — Kinn auf der Brust, Lider halb zu, Glut gedimmt",
+            "tools/vrm.py prueft jede VRM-Datei ohne Fremdpaket (Pflichtknochen, Elternkette, Gewichte, Morph-Ziele, Ausdruecke, Lizenzangaben): python3 tools/vrm.py datei.vrm; ein unbekannter AVATAR_FIGUR-Wert und jedes fehlende Mundblatt stehen mit dem Befehl der richtigen Figur im Log",
+        ],
+    },
     {
         "version": "5.17.0",
         "date": "2026-12",

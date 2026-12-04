@@ -576,7 +576,17 @@ deploy/      Prometheus, Grafana, alert rules      docs/      guides, changelog
 
 ---
 
-## 🆕 New in v5.17
+## 🆕 New in v5.18
+
+**“Form” (5.18.0)** — AZRAEL as a 3D character, built in-house. No template
+and no third-party model: he is generated from code and shipped in an open
+avatar format, `assets/azrael3d/azrael.vrm` (VRM 1.0 with skeleton, mouth
+shapes and blink as morph targets; loads in VSeeFace, Warudo or VMagicMirror).
+The broadcast loops are rendered **from that file** — idle, speaking in vowels,
+AFK as a posture — with the same names and dimensions as the 2D figure.
+`AVATAR_FIGUR=3d` switches over, the default stays `2d`; mouth level, pause
+picture and filler work unchanged. `python3 tools/vrm.py file.vrm` checks any
+figure.
 
 **“Lips” (5.17.0)** — AZRAEL’s mouth follows what can actually be heard.
 With a voice (`RESTREAM_TTS=1`) the bot measures the level of the audio that
@@ -906,7 +916,7 @@ Every wave on its own: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Current version | **5.17.0** — “Lips” (2026.12) |
+| Current version | **5.18.0** — “Form” (2026.12) |
 | Flask routes | 395 (34 in `bot.py` · 361 in `nc/routes/`) |
 | Discord slash commands | 67 |
 | Domain modules | 237 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |

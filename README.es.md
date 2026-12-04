@@ -323,7 +323,17 @@ Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
 
-## 🆕 Novedades en v5.17
+## 🆕 Novedades en v5.18
+
+**“Forma” (5.18.0)** — AZRAEL como figura 3D, construida en casa. Sin
+plantilla ni modelo ajeno: se genera a partir de código y se entrega en un
+formato de avatar abierto, `assets/azrael3d/azrael.vrm` (VRM 1.0 con esqueleto,
+formas de boca y parpadeo como morph targets; se carga en VSeeFace, Warudo o
+VMagicMirror). Los bucles de la emisión se renderizan **a partir de ese
+archivo** — reposo, habla en vocales, AFK como postura — con los mismos nombres
+y medidas que la figura 2D. `AVATAR_FIGUR=3d` cambia de figura, la opción por
+defecto sigue siendo `2d`; el nivel de la boca, la imagen de pausa y el relleno
+funcionan igual. `python3 tools/vrm.py archivo.vrm` comprueba cualquier figura.
 
 **“Labios” (5.17.0)** — la boca de AZRAEL sigue lo que realmente se oye.
 Con voz (`RESTREAM_TTS=1`) el bot mide el nivel del audio que entra en la
@@ -519,7 +529,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.17.0** — “Labios” (2026.12) |
+| Versión actual | **5.18.0** — “Forma” (2026.12) |
 | Rutas Flask | 395 (34 en `bot.py` · 361 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |

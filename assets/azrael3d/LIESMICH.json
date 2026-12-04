@@ -1,0 +1,15 @@
+{
+ "figur": "AZRAEL 3D",
+ "vrm": "azrael.vrm",
+ "erzeugt_mit": "tools/azrael3d.py",
+ "schleifen": [
+  "ruhe",
+  "sprich",
+  "afk"
+ ],
+ "groesse": [
+  350,
+  360
+ ],
+ "fps": 10
+}

@@ -10,7 +10,8 @@ Studio, Burn-in) liegt deshalb auch über dem Pausenbild, ohne eigenen Weg.
 Welches Bild, entschieden am 27.11.:
 
     1. ein eigenes, hochgeladenes Bild (`<ordner>/pausenbild.png|.jpg`)
-    2. sonst AZRAEL (RESTREAM_AVATAR, Vorgabe azrael_avatar.png)
+    2. sonst AZRAEL (RESTREAM_AVATAR, Vorgabe nach AVATAR_FIGUR: azrael_avatar.png
+       oder assets/azrael3d/standbild.png, siehe nc/avatarfigur.py)
     3. sonst die einfarbige Fläche wie bis v5.12
 
 Ohne Text im Bild: jeder Text im Sendebild wäre Benutzertext und müsste durch

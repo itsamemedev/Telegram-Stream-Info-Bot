@@ -8855,7 +8855,10 @@ def _test_v42_w62_avatar_afk_zustand():
     # Und die Schwelle kommt aus der .env, nicht als Zahl im Quelltext.
     assert "RESTREAM_AVATAR_AFK_S" in flach[i:i + 400], \
         "die Schwelle steht nicht als .env-Wert in der Entscheidung"
-    assert 'RESTREAM_AVATAR_AFK = os.getenv("RESTREAM_AVATAR_AFK"' in flach, \
+    # ANKER GEWANDERT (v5.18): die Vorgabe haengt seither an der Figur
+    # (AVATAR_FIGUR), der Pfad bleibt per .env einstellbar — das beweist
+    # _test_v518_avatarfigur durch Ausfuehren der Zuweisung; hier nur der Anker.
+    assert 'RESTREAM_AVATAR_AFK = ((os.getenv("RESTREAM_AVATAR_AFK")' in flach, \
         "der Pfad zur AFK-Schleife ist nicht einstellbar"
     ok("W62: der Feeder entscheidet ueber nc.avatarloop, mit Startstempel")
 
@@ -51215,6 +51218,8 @@ def _test_v517_bot_einbau():
             "_avatar_frames_laden": lambda p, m: ((ruhe, w, h) if p == "R" else
                                                   (sprich, w, h) if p == "S" else None),
             "_avatar_mund_laden": lambda *a: mund_laden["wert"],
+            "_avatar_figur_melden": lambda: None,   # v5.18, eigener Vertrag
+            "_nc_avfigur": __import__("nc.avatarfigur", fromlist=["x"]),
             "RESTREAM_AVATAR_LOOP": "R", "RESTREAM_AVATAR_ALPHA": "A",
             "RESTREAM_AVATAR_TALK": "S", "RESTREAM_AVATAR_AFK": "", "RESTREAM_AVATAR_MUND": "J",
             "RESTREAM_AVATAR_FPS": 10, "RESTREAM_AVATAR_AFK_S": 0, "RESTREAM_REACT_HOLD": 20,
@@ -51333,7 +51338,7 @@ def _test_v517_bot_einbau():
     ns = ausfuehren(["_avatar_frames_laden", "_avatar_mund_laden"], {
         "os": os, "subprocess": _sp, "json": __import__("json"), "log": log,
         "_ff_cmd": lambda c, **k: c, "FFMPEG_THREADS_BG": 1, "FFMPEG_NICE_BG": 0,
-        "_nc_avloop": L, "_nc_mund": M})
+        "_nc_avloop": L, "_nc_mund": M, "_nc_avfigur": __import__("nc.avatarfigur", fromlist=["x"])})
     r_bilder, rw_, rh_ = ns["_avatar_frames_laden"]("assets/azrael/ruhe.webm", "assets/azrael/alpha.png")
     m = ns["_avatar_mund_laden"]("assets/azrael/mund.json", r_bilder, rw_, rh_, "t")
     assert m is not None, log.zeilen
@@ -51379,6 +51384,400 @@ def _test_v517_bot_einbau():
     ok("v5.17 W5: bot.py — Signalton markiert (Feeder, Ansage, Testton), Mund nach Stimme "
        "auf der Ruhe-Zeitachse, Text nur ohne Stimme, Sprechschleife als Rueckweg, "
        "echtes Blatt ohne Naht")
+
+
+def _test_v518_vrm_datei():
+    """v5.18-W6: das selbst gebaute AZRAEL-Modell ist ein gueltiges VRM 1.0 —
+    geprueft an der AUSGELIEFERTEN Datei, und die Pruefung findet jeden Fehler,
+    den sie behauptet, an genau dieser Datei (nicht an einer Attrappe, die der
+    Bauer selbst erzeugt). Fehlerbilder: ein fehlender Pflichtknochen (VSeeFace
+    und three-vrm lehnen die Datei ab), Gewichte, die nicht 1 ergeben (die
+    Figur zerreisst beim Bewegen), duenne Morph-Indizes in falscher Reihenfolge
+    (der Mund verschiebt Ecken an einer anderen Stelle), ein Ausdruck, der auf
+    ein Morph-Ziel zeigt, das es nicht gibt (der Mund bleibt zu)."""
+    import copy as _copy
+    import struct as _struct
+    import sys as _sys
+
+    _sys.path.insert(0, "tools")
+    try:
+        import vrm as V
+    finally:
+        _sys.path.remove("tools")
+
+    # ── (1) Rundweg mit dem Bauer: dicht, normiert und duenn
+    b = V.Bauer()
+    pos = [0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]
+    a_pos = b.zugriff(pos, 4, "VEC3", ziel=V.ARRAY_BUFFER, grenzen=((0, 0, 0), (1, 1, 0)))
+    # Drei u16 sind sechs Byte: die NAECHSTE Ansicht muss trotzdem auf vier
+    # Byte beginnen — genau das prueft die Zeile unten.
+    a_idx = b.zugriff([0, 1, 2], 3, "SCALAR", komponente=V.USHORT,
+                      ziel=V.ELEMENT_ARRAY_BUFFER)
+    a_gew = b.zugriff([255, 0, 0, 0] * 3 + [128, 127, 0, 0], 4, "VEC4",
+                      komponente=V.UBYTE, normiert=True)
+    a_duenn = b.zugriff_duenn([1, 3], _struct.pack("<6f", 0, 0, 0.5, 0, 0.25, 0), 4, "VEC3")
+    a_leer = b.zugriff_duenn([], b"", 4, "VEC3")
+    g, binaer = V.lesen(b.glb())
+    assert V.zugriff_lesen(g, binaer, a_pos) == [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0),
+                                                 (0.0, 1.0, 0.0), (1.0, 1.0, 0.0)]
+    assert V.zugriff_lesen(g, binaer, a_idx) == [(0,), (1,), (2,)]
+    assert V.zugriff_lesen(g, binaer, a_gew)[3] == (128, 127, 0, 0)
+    assert V.zugriff_lesen(g, binaer, a_duenn) == [(0.0, 0.0, 0.0), (0.0, 0.0, 0.5),
+                                                   (0.0, 0.0, 0.0), (0.0, 0.25, 0.0)]
+    assert V.zugriff_lesen(g, binaer, a_leer) == [(0.0, 0.0, 0.0)] * 4, \
+        "ein leeres Ziel liest sich als lauter Nullen"
+    # Die Nullen allein beweisen die Zeile nicht: ein sparse.count von 0 liest
+    # sich genauso. Die Mutationsprobe M24 (W6) ist genau daran entwischt —
+    # glTF verlangt count >= 1, und ein strenger Lader lehnt die Datei sonst ab.
+    assert g["accessors"][a_leer]["sparse"]["count"] == 1, \
+        "ein leeres Ziel braucht eine Null-Zeile, glTF verlangt sparse.count >= 1"
+    for falsch in (([3, 1], 6), ([1, 1], 6)):
+        try:
+            b.zugriff_duenn(falsch[0], b"\0" * (falsch[1] * 4), 4, "VEC3")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("duenne Indizes %r ohne strengen Anstieg angenommen" % (falsch[0],))
+    try:
+        b.zugriff([1, 2, 3], 2, "VEC3")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("ein Zugriff mit falscher Laenge wird angenommen")
+    # Jede Ansicht beginnt auf vier Byte (Float32Array in three.js)
+    assert all(a["byteOffset"] % 4 == 0 for a in g["bufferViews"])
+
+    # ── (2) Die ausgelieferte Datei: gueltig, und so, wie die Doku sie nennt
+    with open("assets/azrael3d/azrael.vrm", "rb") as f:
+        echt = f.read()
+    assert V.pruefen(echt) == [], V.pruefen(echt)
+    g, binaer = V.lesen(echt)
+    assert V.packen(_copy.deepcopy(g), binaer) == echt, "packen() ist die Umkehrung von lesen()"
+    vrm = g["extensions"]["VRMC_vrm"]
+    assert vrm["specVersion"] == "1.0" and vrm["meta"]["name"] == "AZRAEL"
+    assert vrm["meta"]["licenseUrl"] == V.LIZENZ_URL
+    knochen = vrm["humanoid"]["humanBones"]
+    assert set(V.PFLICHT_KNOCHEN) <= set(knochen), set(V.PFLICHT_KNOCHEN) - set(knochen)
+    assert set(vrm["expressions"]["preset"]) == set(V.AUSDRUECKE)
+    kurz = V.kurzbefund(echt)
+    assert "VRM 1.0" in kurz and "6 Ausdruecke" in kurz, kurz
+    # Ein Avatar-Programm darf die Figur nicht weitergeben oder umdeuten,
+    # ohne dass die Datei es sagt: die Rechte stehen ausdruecklich drin.
+    for feld in ("avatarPermission", "commercialUsage", "creditNotation",
+                 "allowRedistribution", "modification"):
+        assert feld in vrm["meta"], feld
+
+    def verdorben(aendern):
+        gg, bb = V.lesen(echt)
+        bb = bytearray(bb)
+        aendern(gg, bb)
+        return V.pruefen(V.packen(gg, bytes(bb)))
+
+    # ── (3) Jeder Fehler, den pruefen() kennt, wird an der echten Datei gefunden
+    bef = verdorben(lambda gg, bb: gg["extensions"]["VRMC_vrm"]["humanoid"]["humanBones"].pop("head"))
+    assert any("Pflichtknochen head" in x for x in bef), bef
+    bef = verdorben(lambda gg, bb: gg["extensions"]["VRMC_vrm"]["meta"].pop("licenseUrl"))
+    assert any("licenseUrl" in x for x in bef), bef
+    bef = verdorben(lambda gg, bb: gg["extensionsUsed"].remove("VRMC_vrm"))
+    assert any("extensionsUsed" in x for x in bef), bef
+
+    def knoten_tauschen(gg, bb):
+        hb = gg["extensions"]["VRMC_vrm"]["humanoid"]["humanBones"]
+        hb["neck"], hb["head"] = hb["head"], hb["neck"]
+    bef = verdorben(knoten_tauschen)
+    assert any("haengt an" in x for x in bef), bef
+
+    def gewicht_kaputt(gg, bb):
+        for m in gg["meshes"]:
+            for p in m["primitives"]:
+                a = gg["accessors"][p["attributes"].get("WEIGHTS_0", -1)] \
+                    if "WEIGHTS_0" in p["attributes"] else None
+                if a:
+                    ans = gg["bufferViews"][a["bufferView"]]
+                    o = ans.get("byteOffset", 0) + a.get("byteOffset", 0)
+                    bb[o] = (bb[o] + 60) % 256
+                    return
+    bef = verdorben(gewicht_kaputt)
+    assert any("Gewichtssumme" in x for x in bef), bef
+
+    def duenn_vertauscht(gg, bb):
+        for a in gg["accessors"]:
+            sp = a.get("sparse")
+            if sp and sp["count"] >= 2:
+                ans = gg["bufferViews"][sp["indices"]["bufferView"]]
+                o = ans.get("byteOffset", 0)
+                bb[o:o + 8] = bb[o + 4:o + 8] + bb[o:o + 4]
+                return
+    bef = verdorben(duenn_vertauscht)
+    assert any("streng aufsteigend" in x for x in bef), bef
+
+    def ausdruck_ins_leere(gg, bb):
+        gg["extensions"]["VRMC_vrm"]["expressions"]["preset"]["aa"]["morphTargetBinds"][0]["index"] = 99
+    bef = verdorben(ausdruck_ins_leere)
+    assert any("Morph-Ziel 99" in x for x in bef), bef
+    assert V.pruefen(b"kein glb")[0].startswith("Datei unlesbar"), "Muell ist kein Absturz"
+    ok("v5.18 W6: VRM — Bauer-Rundweg (dicht/normiert/duenn), ausgelieferte Datei gueltig, "
+       "packen() byte-gleich, pruefen() findet Knochen, Lizenz, Gewichte, sparse, Ausdruck")
+
+
+def _test_v518_azrael3d():
+    """v5.18-W6: die 3D-Schleifen passen in den Feeder, den die 2D-Figur
+    benutzt — gleiche Groesse, gleicher Takt, gleiche Bildzahl, nahtlose
+    Schleifen, und ein Mundblatt, das zur 3D-Ruheschleife passt. Fehlerbilder:
+    eine Naht, an der die Figur zuckt; eine Schleife, die mit geschlossenem
+    Auge beginnt (beim Umschalten blinzelt AZRAEL genau im Wechsel); ein
+    Ausdruck, den die Datei nicht kennt (der Renderer bewegte nichts); ein
+    Mundblatt aus einem anderen Lauf."""
+    import json as _json
+    import struct as _struct
+    import sys as _sys
+    from nc import avatarloop as L
+    from nc import avatarfigur as F
+    from nc import mundpegel as M
+
+    _sys.path.insert(0, "tools")
+    try:
+        import azrael3d as A
+        import azrael_frames as AF
+        import vrm as V
+    finally:
+        _sys.path.remove("tools")
+
+    # ── (1) Gleiche Masse wie die 2D-Figur — sonst passt kein Feeder-Puffer
+    breite_2d = int(AF.HOEHE * (AF.ZUSCHNITT[2] - AF.ZUSCHNITT[0])
+                    / (AF.ZUSCHNITT[3] - AF.ZUSCHNITT[1]))
+    assert (A.BREITE, A.HOEHE, A.FPS) == (breite_2d, AF.HOEHE, AF.FPS)
+    assert (A.RUHE_S, A.SPRECH_S, A.AFK_S) == (AF.RUHE_S, AF.SPRECH_S, AF.AFK_S)
+    assert [z for z, _l in A.SCHLEIFEN] == list(L.ZUSTAENDE)
+    assert A.ZIEL.replace("\\", "/") == F.FIGUREN["3d"]
+
+    # ── (2) pose(): naht- und lueckenlos, nur Ausdruecke aus der Datei
+    def flach(p):
+        aus = list(p["kopf"]) + [p[k] for k in ("atmen", "arm", "unterarm", "klinge", "glut", "aura")]
+        return aus + [p["ausdruck"].get(a, 0.0) for a in V.AUSDRUECKE]
+
+    for zust, laenge in A.SCHLEIFEN:
+        n = int(round(laenge * A.FPS))
+        for i in range(n):
+            t = i / A.FPS
+            p = A.pose(t, zust)
+            assert set(p["ausdruck"]) <= set(V.AUSDRUECKE), (zust, p["ausdruck"])
+            assert all(0.0 <= v <= 1.0 for v in p["ausdruck"].values()), (zust, t, p["ausdruck"])
+            q = A.pose(t + laenge, zust)
+            assert all(abs(x - y) < 1e-9 for x, y in zip(flach(p), flach(q))), \
+                "Naht %s bei t=%.2f" % (zust, t)
+    assert A.pose(0.0, L.RUHE)["ausdruck"]["blink"] < 1e-9, "Ruhe beginnt mit offenem Auge"
+    assert max(A.pose(i / A.FPS, L.RUHE)["ausdruck"]["blink"]
+               for i in range(int(A.RUHE_S * A.FPS))) > 0.9, "ein Lidschlag je Ruheschleife"
+    # Sprechen oeffnet den Mund, und zwar mit mehr als einem Vokal
+    vokale = {k for i in range(int(A.SPRECH_S * A.FPS))
+              for k, v in A.pose(i / A.FPS, L.SPRICH)["ausdruck"].items() if v > 0.5}
+    assert vokale <= set(V.VISEME) and len(vokale) >= 2, vokale
+    # AFK ist eine Haltung: Kinn tiefer, Glut schwaecher als in Ruhe
+    assert min(A.pose(i / 10, L.AFK)["kopf"][0] for i in range(60)) > \
+        max(A.pose(i / 10, L.RUHE)["kopf"][0] for i in range(30))
+    assert max(A.pose(i / 10, L.AFK)["glut"] for i in range(60)) < \
+        min(A.pose(i / 10, L.RUHE)["glut"] for i in range(30))
+    # Mundstufen: steigend, die oberste unter ganz offen
+    gew = [A.mund_gewicht(s) for s in range(1, M.STUFEN + 1)]
+    assert gew == sorted(gew) and 0 < gew[0] and gew[-1] < 1.0, gew
+
+    # ── (3) Die ausgelieferten Dateien: vollstaendig und zueinander passend
+    def _ph_vorhanden(pfad):
+        return os.path.isfile(pfad) and os.path.getsize(pfad) > 0
+
+    for datei in F.DATEIEN + ("mund.png", "standbild.png", "azrael.vrm", "LIESMICH.json"):
+        assert _ph_vorhanden(F.FIGUREN["3d"] + "/" + datei), datei
+    with open(F.FIGUREN["3d"] + "/mund.json", encoding="utf-8") as f:
+        m = _json.load(f)
+    bilder = int(round(A.RUHE_S * A.FPS))
+    assert L.mund_pruefen(m, A.BREITE, A.HOEHE, bilder, M.STUFEN) == "", m
+    assert m.get("erzeuger") == "tools/azrael3d.py", m
+    assert m["auf"] == [round(A.mund_gewicht(s), 3) for s in range(1, M.STUFEN + 1)], m
+    # Die Kachel ist der Mund, nicht das Bild: in der ersten Fassung zaehlte
+    # jede Schattenabweichung im ganzen Bild als Mund — Rechteck 350x345,
+    # Blatt 7 MB, im Feeder 43 MB Kacheln. Seither begrenzt _mund_kasten()
+    # auf die projizierten Ecken, die das Morph-Ziel aa bewegt.
+    rx, ry, rw, rh = m["rechteck"]
+    assert rw * rh < 0.15 * A.BREITE * A.HOEHE, m["rechteck"]
+    assert 0.25 * A.HOEHE < ry < 0.75 * A.HOEHE and 0.25 * A.BREITE < rx + rw / 2 < 0.75 * A.BREITE, \
+        "der Mund steht mittig im Gesicht, nicht am Rand: %r" % (m["rechteck"],)
+    assert os.path.getsize(F.FIGUREN["3d"] + "/" + m["blatt"]) < 2 * 1024 * 1024
+    with open(F.FIGUREN["3d"] + "/" + m["blatt"], "rb") as f:
+        kopf = f.read(24)
+    assert kopf[:8] == b"\x89PNG\r\n\x1a\n"
+    assert _struct.unpack(">II", kopf[16:24]) == (bilder * m["rechteck"][2],
+                                                  M.STUFEN * m["rechteck"][3])
+    with open(F.FIGUREN["3d"] + "/alpha.png", "rb") as f:
+        kopf = f.read(24)
+    assert _struct.unpack(">II", kopf[16:24]) == (A.BREITE, A.HOEHE)
+    # ── (4) Durch die ECHTE Kette des Feeders: dekodieren wie im Betrieb,
+    # Mundblatt dagegen pruefen und in Kacheln zerlegen. Erst das beweist,
+    # dass AVATAR_FIGUR=3d im Sendebild einen Mund bewegt.
+    import ast as _ast
+    import subprocess as _sp
+    src = open("bot.py", encoding="utf-8").read()
+    fn = {k.name: k for k in _ast.parse(src).body if isinstance(k, _ast.FunctionDef)}
+    zeilen = []
+
+    class _Log:
+        def __getattr__(self, stufe):
+            return lambda text, *a: zeilen.append((stufe, text % a if a else text))
+
+    ns = {"os": os, "subprocess": _sp, "json": _json, "log": _Log(),
+          "_ff_cmd": lambda c, **k: c, "FFMPEG_THREADS_BG": 1, "FFMPEG_NICE_BG": 0,
+          "_nc_avloop": L, "_nc_mund": M, "_nc_avfigur": F}
+    for name in ("_avatar_frames_laden", "_avatar_mund_laden"):
+        exec(compile(_ast.Module(body=[fn[name]], type_ignores=[]), "bot.py", "exec"), ns)
+    d3 = F.FIGUREN["3d"] + "/"
+    r_bilder, rw_, rh_ = ns["_avatar_frames_laden"](d3 + "ruhe.webm", d3 + "alpha.png")
+    assert (rw_, rh_, len(r_bilder)) == (A.BREITE, A.HOEHE, bilder)
+    for name in ("sprich.webm", "afk.webm"):
+        neben = ns["_avatar_frames_laden"](d3 + name, d3 + "alpha.png")
+        assert neben and (neben[1], neben[2]) == (rw_, rh_), name
+        assert len(neben[0]) == int(round(dict(A.SCHLEIFEN)[name[:-5]] * A.FPS)), name
+    mund = ns["_avatar_mund_laden"](d3 + "mund.json", r_bilder, rw_, rh_, "t")
+    assert mund and sorted(mund["zeilen"]) == list(range(1, M.STUFEN + 1)), zeilen
+    assert not zeilen, zeilen
+    with open(F.FIGUREN["3d"] + "/LIESMICH.json", encoding="utf-8") as f:
+        lies = _json.load(f)
+    assert lies["groesse"] == [A.BREITE, A.HOEHE] and lies["fps"] == A.FPS, lies
+    assert lies["schleifen"] == list(L.ZUSTAENDE) and lies["vrm"] == A.VRM_DATEI, lies
+    ok("v5.18 W6: 3D-Figur — Masse wie 2D, pose() nahtlos mit Lidschlag/Vokalen/AFK-Haltung, "
+       "Ausdruecke aus der Datei, Mundblatt passt zur 3D-Ruheschleife, Dateien vollstaendig")
+
+
+def _test_v518_avatarfigur():
+    """v5.18-W6: AVATAR_FIGUR=2d|3d waehlt das Verzeichnis, ein gesetzter Pfad
+    gewinnt, leer heisst Vorgabe — und ausgefuehrt an der echten Zuweisung in
+    bot.py, nicht am Text gesucht. Fehlerbilder: ein Update tauscht die Figur
+    eines laufenden Senders ungefragt; ein Tippfehler in AVATAR_FIGUR tut
+    nichts und sagt nichts; RESTREAM_AVATAR="" (aus) schaltet nach v5.18 die
+    3D-Figur ein; eine Meldung verweist mit 3D-Figur auf den 2D-Generator."""
+    import ast as _ast
+    from nc import avatarfigur as F
+    from nc import avatarloop as L
+
+    namen = ("AVATAR_FIGUR", "RESTREAM_AVATAR", "RESTREAM_AVATAR_LOOP",
+             "RESTREAM_AVATAR_ALPHA", "RESTREAM_AVATAR_TALK", "RESTREAM_AVATAR_AFK",
+             "RESTREAM_AVATAR_MUND")
+    alt = {n: os.environ.get(n) for n in namen}
+
+    def setzen(**werte):
+        for n in namen:
+            os.environ.pop(n, None)
+        for n, v in werte.items():
+            os.environ[n] = v
+
+    src = open("bot.py", encoding="utf-8").read()
+    baum = _ast.parse(src)
+    zuweisungen = [k for k in baum.body if isinstance(k, _ast.Assign)
+                   and isinstance(k.targets[0], _ast.Name)
+                   and k.targets[0].id in namen[1:]]
+    assert sorted(k.targets[0].id for k in zuweisungen) == sorted(namen[1:]), \
+        [k.targets[0].id for k in zuweisungen]
+    code = compile(_ast.Module(body=zuweisungen, type_ignores=[]), "bot.py", "exec")
+
+    def bot_werte():
+        ns = {"os": os, "_nc_avfigur": F}
+        exec(code, ns)
+        return {n: ns[n] for n in namen[1:]}
+
+    try:
+        # ── (1) Ohne Eintrag: die 2D-Figur, wie vor v5.18
+        setzen()
+        assert F.figur() == "2d" and F.gueltig()
+        w = bot_werte()
+        assert w["RESTREAM_AVATAR"] == "azrael_avatar.png"
+        assert w["RESTREAM_AVATAR_LOOP"] == "assets/azrael/ruhe.webm"
+        assert w["RESTREAM_AVATAR_MUND"] == "assets/azrael/mund.json"
+        # ── (2) 3d schaltet jeden Pfad um, auch das Standbild
+        setzen(AVATAR_FIGUR=" 3D ")
+        assert F.figur() == "3d"
+        w = bot_werte()
+        assert w == {"RESTREAM_AVATAR": "assets/azrael3d/standbild.png",
+                     "RESTREAM_AVATAR_LOOP": "assets/azrael3d/ruhe.webm",
+                     "RESTREAM_AVATAR_ALPHA": "assets/azrael3d/alpha.png",
+                     "RESTREAM_AVATAR_TALK": "assets/azrael3d/sprich.webm",
+                     "RESTREAM_AVATAR_AFK": "assets/azrael3d/afk.webm",
+                     "RESTREAM_AVATAR_MUND": "assets/azrael3d/mund.json"}, w
+        assert all(os.path.isfile(p) for p in w.values()), w
+        # ── (3) Gesetzt gewinnt; leer heisst Vorgabe — ausser beim Standbild
+        setzen(AVATAR_FIGUR="3d", RESTREAM_AVATAR_LOOP="eigen/ruhe.webm",
+               RESTREAM_AVATAR_TALK="", RESTREAM_AVATAR="")
+        w = bot_werte()
+        assert w["RESTREAM_AVATAR_LOOP"] == "eigen/ruhe.webm"
+        assert w["RESTREAM_AVATAR_TALK"] == "assets/azrael3d/sprich.webm"
+        assert w["RESTREAM_AVATAR"] == "", "RESTREAM_AVATAR leer heisst seit jeher: aus"
+        # ── (4) Tippfehler: Vorgabe, aber laut
+        setzen(AVATAR_FIGUR="drei")
+        assert not F.gueltig() and F.figur() == "2d"
+        assert F.pfad("ruhe.webm") == "assets/azrael/ruhe.webm"
+        assert F.pfad("ruhe.webm", "3d") == "assets/azrael3d/ruhe.webm"
+        assert F.pfad("standbild", "kaputt") == "azrael_avatar.png"
+        fn = {n.name: n for n in baum.body if isinstance(n, _ast.FunctionDef)}
+        zeilen = []
+
+        class _Log:
+            def __getattr__(self, stufe):
+                return lambda text, *a: zeilen.append((stufe, text % a))
+
+        class _Takt:
+            def __init__(self):
+                self.gesehen = set()
+
+            def melden(self, schluessel, grund, jetzt, abstand_s=None):
+                neu = (schluessel, grund) not in self.gesehen
+                self.gesehen.add((schluessel, grund))
+                return neu, 0
+
+            @staticmethod
+            def zusatz(weg):
+                return ""
+
+        import time as _time
+        ns = {"_nc_avfigur": F, "_nc_meldetakt": _Takt(), "_time_mod": _time, "log": _Log()}
+        exec(compile(_ast.Module(body=[fn["_avatar_figur_melden"]], type_ignores=[]),
+                     "bot.py", "exec"), ns)
+        ns["_avatar_figur_melden"]()
+        ns["_avatar_figur_melden"]()
+        assert len(zeilen) == 1 and zeilen[0][0] == "warning", zeilen
+        assert "'drei'" in zeilen[0][1] and "2d, 3d" in zeilen[0][1], zeilen
+        setzen(AVATAR_FIGUR="3d")
+        ns["_avatar_figur_melden"]()
+        assert len(zeilen) == 1, "eine gueltige Wahl meldet nichts"
+        # Der Feeder ruft die Meldung bei jedem Start, an dem eine Schleife
+        # liegt — als Anweisung, nicht in einem Kommentar oder einem Zweig.
+        start = fn["_restream_avatar_feeder_start"]
+        aufrufe = [k for k in start.body if isinstance(k, _ast.Expr)
+                   and isinstance(k.value, _ast.Call)
+                   and getattr(k.value.func, "id", "") == "_avatar_figur_melden"]
+        assert len(aufrufe) == 1, "Feeder meldet AVATAR_FIGUR nicht (oder doppelt)"
+        # ── (5) Abhilfen nennen den Generator der Figur
+        assert F.befehl() == "python3 tools/azrael3d.py"
+        assert F.befehl(mund=True) == "python3 tools/azrael3d.py"
+        setzen()
+        assert F.befehl(mund=True) == "python3 tools/azrael_frames.py --mund"
+        meta = {"format": 2}
+        assert "azrael_frames.py --mund" in L.mund_pruefen(meta, 1, 1, 1, 1)
+        assert "azrael3d.py" in L.mund_pruefen(dict(meta, erzeuger="tools/azrael3d.py"), 1, 1, 1, 1)
+        fremd = L.mund_pruefen(dict(meta, erzeuger="; rm -rf /"), 1, 1, 1, 1)
+        assert "rm -rf" not in fremd and "azrael_frames.py --mund" in fremd, fremd
+        for name in ("_avatar_mund_laden", "_restream_avatar_feeder_start"):
+            teil = _ast.get_source_segment(src, fn[name])
+            assert "tools/azrael_frames.py" not in teil, \
+                "%s nennt fest den 2D-Generator — mit 3D-Figur die falsche Abhilfe" % name
+        # ── (6) Die 2D-Figur ist unveraendert ausgeliefert
+        for datei in ("ruhe.webm", "alpha.png", "sprich.webm", "mund.json"):
+            assert os.path.isfile(F.pfad(datei, "2d")), datei
+    finally:
+        for n, v in alt.items():
+            if v is None:
+                os.environ.pop(n, None)
+            else:
+                os.environ[n] = v
+    ok("v5.18 W6: AVATAR_FIGUR — Vorgabe 2d, 3d schaltet alle Pfade samt Standbild, gesetzt "
+       "gewinnt, leer = Vorgabe (Standbild: aus), Tippfehler laut und gedrosselt, Abhilfe je Figur")
 
 
 def main():
@@ -51902,6 +52301,9 @@ def main():
     _test_v517_mundpegel()
     _test_v517_mundblatt()
     _test_v517_bot_einbau()
+    _test_v518_vrm_datei()
+    _test_v518_azrael3d()
+    _test_v518_avatarfigur()
     _test_v5114_tg1_telegram_start_wiederholt()
     _test_v5114_tg2_untrack_wie_stoppknopf()
     _test_v5114_dc5_schleifen_ueberleben_neustartfenster()
