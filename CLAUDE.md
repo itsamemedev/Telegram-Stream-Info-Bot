@@ -26,7 +26,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **28.929 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **28.932 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -1349,6 +1349,19 @@ base" — mit Parakeet hätte es ihn dem Modell zugeschrieben, das gar nicht
 lief. `nc.parakeetdienst.anzeige()` nennt die Engine, die zuletzt gerechnet
 hat.
 
+**Eine Kostenrechnung aus der Referenz ist keine Messung.** v5.16 stellte den
+YouTube-Chat auf `streamList` um, „5 Einheiten je Verbindung, nicht je
+Nachricht“, so steht es in der Referenz. Was dort nicht steht: YouTube schließt
+jede Verbindung nach rund 10 s (Issue Tracker 476293143, von Google bestätigt).
+Die erste Fassung hielt diesen Rhythmus für einen Defekt und fiel nach drei
+ruhigen Verbindungen eine Stunde lang auf die Abfrage, also auf die teurere der
+beiden. Gefunden hat das ein Review, kein Vertrag: der Vertrag rechnete mit 60 s
+als gewöhnlicher Verbindungsdauer. Ungedrosselt sind es rund 1.800 Einheiten je
+Stunde, bei 24/7 nach gut fünf Stunden leer. Seither verteilt `warte_s()` das
+Restkontingent bis Mitternacht Pazifik. **Wer eine fremde Schnittstelle wegen
+ihrer Kosten einbaut, sucht ihr Verhalten im Betrieb (Issue Tracker, Foren),
+nicht nur in der Referenz.**
+
 **Ein Kommentar über die Umgebung ist kein Beweis über die Umgebung.**
 Installer und `update.sh` schrieben, `.venv/bin` stehe im PATH des Dienstes
 vorn. Die Unit setzt keinen PATH, `bot.py` hat ihn nie angefasst, und beim
@@ -1478,7 +1491,7 @@ Ledger-Einträge sind append-only mit Hash-Kette; Korrektur = Gegenbuchung.
 
 ## Sicherheit
 
-`.env` hat rund 655 Variablen und enthält Cookies, OAuth-Tokens und Stream-Keys — sie
+`.env` hat rund 656 Variablen und enthält Cookies, OAuth-Tokens und Stream-Keys — sie
 liegt nie im Archiv und wird nie ausgegeben. Beim Logging von
 `streamlink`/`ffmpeg`-Kommandos werden Cookie-Header redacted (F4); dieser
 Redact-Pfad darf bei Änderungen an der Kommandozeile nicht umgangen werden. Das

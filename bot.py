@@ -25296,7 +25296,10 @@ async def _yt_chat_lesen(sess, tok, lcid, wahl, verarbeiten):
         if erg["grund"] != "http":
             _nc_meldetakt.zuruecksetzen("youtube-chat")
         if folge == _nc_ytstrom.WEITER:
-            await asyncio.sleep(erg.get("poll_s", 5.0) if weg != "strom" else 1.0)
+            # YouTube schliesst den Strom nach ~10 s; ungedrosselt waere das
+            # Kontingent bei 24/7 nach gut fuenf Stunden leer (nc/ytchatstrom).
+            st["takt_s"] = round(_nc_ytstrom.warte_s(weg, erg, _nc_ytstrom.KONTINGENT), 1)
+            await asyncio.sleep(st["takt_s"])
             continue
         if folge == _nc_ytstrom.NEU_OHNE_PAGE:
             wahl.page = ""

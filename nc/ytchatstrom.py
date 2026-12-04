@@ -7,9 +7,17 @@ je Stunde Livechat — nach gut zwei Stunden ist der Tag verbraucht, und ab dann
 endet JEDER YouTube-Aufruf des Bots mit quotaExceeded, auch Titel-Update und
 Moderation. Mit der 24/7-Sendung (v5.13) ist das kein Randfall mehr.
 
-`liveChatMessages.streamList` haelt EINE Verbindung offen und schiebt neue
+`liveChatMessages.streamList` haelt eine Verbindung offen und schiebt neue
 Nachrichten, sobald sie da sind. Kosten: 5 Einheiten je Verbindung, nicht je
-Nachricht. Der Pfad ist nachgesehen, nicht vermutet: das Discovery-Dokument
+Nachricht — aber YouTube schliesst JEDE Verbindung nach rund 10 s mit einem
+sauberen Ende, auch mitten im laufenden Chat (Issue Tracker 476293143, von
+Google am 28.09.2026 bestaetigt; die Referenz nennt es nicht). Ungedrosselt
+sind das sechs Verbindungen je Minute, rund 1.800 Einheiten je Stunde: ein
+Drittel der alten Abfrage, und bei 24/7 trotzdem nach gut fuenf Stunden leer.
+Deshalb `warte_s()`: der Abstand zwischen zwei bezahlten Aufrufen verteilt das
+Restkontingent bis Mitternacht Pazifik, gedeckelt durch YT_CHAT_TAKT_MAX_S.
+Verloren geht dabei nichts — die naechste Verbindung setzt mit dem pageToken
+dort fort, wo die letzte aufgehoert hat. Der Pfad ist nachgesehen, nicht vermutet: das Discovery-Dokument
 der Data API v3 (Revision 20261202) fuehrt `youtube.v3.liveChat.messages.stream`
 als `GET youtube/v3/liveChat/messages/stream` mit denselben Parametern wie
 `list`. Googles Anleitung zeigt den Weg vor allem ueber gRPC; die
@@ -61,6 +69,15 @@ def stille_s() -> float:
     Unsinn meldet zahl_aus_env EINMAL — gelesen wird das je Verbindung, eine
     Warnung je Aufruf waere die Log-Flut aus W97."""
     return zahl_aus_env("YT_CHAT_STROM_STILLE_S", 180, 30, 24 * 3600)
+
+
+def takt_max_s() -> float:
+    """YT_CHAT_TAKT_MAX_S (Vorgabe 60, 0 = kein Takt): hoechstens so lange
+    liegt zwischen zwei bezahlten Chat-Aufrufen. 60 s ist genau der Abstand, den
+    eine 24/7-Sendung mit 75 % von 10.000 Einheiten braucht (86.400 s / 1.500
+    Aufrufe = 58 s) — ein kleinerer Deckel verbraucht das Kontingent vor
+    Mitternacht, und dann ist der Chat bis dahin taub."""
+    return zahl_aus_env("YT_CHAT_TAKT_MAX_S", 60, 0, 900)
 
 
 def tageskontingent() -> int:
@@ -296,7 +313,13 @@ class Wahl:
     Strom-Endpunkt, der heute 404 liefert, kann morgen gehen, und eine
     Abfrage, die fuer immer bleibt, verbraucht das Kontingent fuer immer."""
 
-    KURZ_S = 20.0        # eine Verbindung darunter ohne Nachricht ist „kurz"
+    # YouTube schliesst jede Verbindung nach rund 10 s (s. Modulkopf) — das ist
+    # der Rhythmus, kein Befund. Die erste Fassung stand hier auf 20 s und hielt
+    # ihn fuer einen Defekt: drei ruhige Verbindungen, und der Leser fiel eine
+    # Stunde lang auf die Abfrage, die je Abruf genauso 5 Einheiten kostet, nur
+    # alle 3-5 s. „Kurz" heisst deshalb: deutlich unter dem Rhythmus, also ein
+    # Endpunkt, der gar nicht streamt.
+    KURZ_S = 3.0         # eine Verbindung darunter ohne Nachricht ist „kurz"
     KURZ_MAX = 3         # so viele kurze in Folge -> Abfrage
     RUHE_S = 3600.0      # so lange bleibt die Abfrage, dann neuer Strom-Versuch
 
@@ -380,6 +403,40 @@ def pause_s(erg) -> float:
     if erg.get("reason") == "ratelimitexceeded":
         return 30.0
     return 15.0
+
+
+# Den Rest behalten Titel, Moderation und Senden (nc/titelplan.py). Unter der
+# 80-%-Warnung von Kontingent, damit die ein Befund bleibt: liegt der Verbrauch
+# trotz Takt darueber, hat etwas anderes gezaehlt als geplant (ein Neustart
+# vergisst die Buchungen des Tages).
+PLAN_ANTEIL = 0.75
+
+
+def abstand_s(kontingent, jetzt=None) -> float:
+    """Abstand zwischen den STARTS zweier bezahlter Chat-Aufrufe, damit das
+    Restkontingent bis Mitternacht Pazifik reicht; hoechstens takt_max_s().
+
+    Gleichmaessig verteilt, weil niemand weiss, wie lange heute noch gesendet
+    wird: am Morgen einer 24/7-Sendung rund 58 s, am Abend mit Rest fast
+    nichts. Ein hoeheres Kontingent (YT_KONTINGENT_TAG) verkuerzt ihn von
+    selbst."""
+    deckel = takt_max_s()           # 0 = kein Takt: min() unten liefert dann 0
+    heute = kontingent.einheiten if kontingent.tag == pazifik_tag(jetzt) else 0
+    aufrufe = (PLAN_ANTEIL * tageskontingent() - heute) // EINHEITEN_JE_AUFRUF
+    if aufrufe < 1:
+        return deckel
+    return min(deckel, bis_kontingent_frei(jetzt) / aufrufe)
+
+
+def warte_s(weg, erg, kontingent, jetzt=None) -> float:
+    """Wartezeit nach einer Verbindung oder einem Abruf, der WEITER ergab:
+    der Abstand abzueglich der Zeit, die der Aufruf schon gedauert hat. Der
+    Strom wartet mindestens 1 s, die Abfrage mindestens so lange, wie YouTube
+    es verlangt (pollingIntervalMillis)."""
+    rest = abstand_s(kontingent, jetzt) - float(erg.get("dauer") or 0.0)
+    if weg == "strom":
+        return max(1.0, rest)
+    return max(float(erg.get("poll_s") or 5.0), rest)
 
 
 def dauer_text(sekunden) -> str:

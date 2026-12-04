@@ -30,7 +30,7 @@ CHANGELOG = [
         # Vier Bausteine getauscht, jeder mit Rueckweg: YouTube-Chat als Strom,
         # Parakeet, Kokoro, das MoE-Sprachmodell. Dazu das Messwerkzeug.
         "highlights": [
-            "YouTube-Chat als Strom (liveChatMessages.streamList): eine offene Verbindung statt einer Abfrage alle 3–5 s — 5 Einheiten je Verbindung statt je Abruf, das Tageskontingent reicht wieder ueber den Tag; die Abfrage bleibt als Rueckweg, laut und auf eine Stunde begrenzt",
+            "YouTube-Chat als Strom (liveChatMessages.streamList) statt einer Abfrage alle 3–5 s. YouTube schliesst jede Verbindung nach ~10 s; ein Takt verteilt das Restkontingent bis Mitternacht Pazifik (YT_CHAT_TAKT_MAX_S), der Chat bleibt den ganzen Tag lesbar. Die Abfrage bleibt als Rueckweg, laut und auf eine Stunde begrenzt",
             "Jeder YouTube-Abbruch wartet vor dem Neuaufbau, und die Seite des Chats ueberlebt ihn — bis v5.15 fragte ein Fehler sofort wieder (Kontingent weg), und nach einem Neuaufbau konnte jede Nachricht ein zweites Mal beantwortet werden; /healthz nennt Weg und Kontingentverbrauch des Chats",
             "Transkript ueber Parakeet in einem eigenen Prozess, das Modell bleibt geladen; ohne Paket, beim Start oder bei einem Ausfall uebernimmt Whisper wie bisher — nur ein Zeitlimit verwirft den Abschnitt, statt Whisper zusaetzlich auf die volle Box zu laden",
             "Zweite Stimme Kokoro neben Piper (TTS_ENGINE): gewaehlt nur, wenn die Modelldateien abgelegt sind, Regler und Regie-Faktor wirken auf beide gleich, bei jedem Fehlschlag spricht Piper",

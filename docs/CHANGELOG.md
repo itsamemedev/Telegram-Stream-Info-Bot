@@ -25,11 +25,22 @@ sagt, warum.
   war nach gut zwei Stunden weg, und danach scheiterte **jeder**
   YouTube-Aufruf des Bots, Titel und Moderation eingeschlossen.
   `liveChatMessages.streamList` hält eine Verbindung offen und kostet 5
-  Einheiten je Verbindung. Der Zerleger nimmt beide Formen, die die
+  Einheiten je Verbindung — aber YouTube schließt **jede** Verbindung nach
+  rund 10 s, auch mitten im Chat (Issue Tracker 476293143, von Google
+  bestätigt; die Referenz nennt es nicht). Ungedrosselt sind das rund 1.800
+  Einheiten je Stunde: ein Drittel der alten Abfrage, bei 24/7 trotzdem nach
+  gut fünf Stunden leer. Ein **Takt** (`warte_s`) verteilt deshalb das
+  Restkontingent bis Mitternacht Pazifik — morgens bei 24/7 rund 58 s
+  zwischen zwei Verbindungen, abends mit Rest fast keiner. Verloren geht
+  nichts, die nächste Verbindung setzt mit dem pageToken fort.
+  `YT_CHAT_TAKT_MAX_S` (Vorgabe 60, 0 = aus) deckelt die Wartezeit; ein
+  höheres Kontingent (`YT_KONTINGENT_TAG`) verkürzt den Takt von selbst.
+  Der Zerleger nimmt beide Formen, die die
   REST-Transkodierung liefern kann (Server-Sent Events und das gestreamte
   JSON-Array), auch an jeder Stelle zerschnitten, auch mitten in einem
-  UTF-8-Zeichen. Die Abfrage bleibt als Rückweg: nach drei kurzen, leeren
-  Verbindungen in Folge oder einer 404/405 auf den Strom-Endpunkt — laut,
+  UTF-8-Zeichen. Die Abfrage bleibt als Rückweg: nach drei leeren
+  Verbindungen unter 3 s in Folge (ein Endpunkt, der gar nicht streamt — das
+  normale 10-s-Ende zählt nicht) oder einer 404/405 auf den Strom-Endpunkt — laut,
   mit Grund, und für eine Stunde, dann ein neuer Versuch. Eine Abfrage, die
   für immer bleibt, verbraucht das Kontingent für immer. `YT_CHAT_STROM=0`
   schaltet zurück auf den alten Weg.

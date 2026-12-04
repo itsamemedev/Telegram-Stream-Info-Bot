@@ -50195,6 +50195,17 @@ def _test_v516_ytchatstrom():
     assert w.weg(101) == "abfrage" and w.weg(100 + Y.Wahl.RUHE_S + 1) == "strom", \
         "der Rueckfall muss zeitlich begrenzt sein"
     assert "unter" in w.grund
+    # Der Rhythmus von YouTube: jede Verbindung endet nach ~10 s, auch leer und
+    # mitten im Chat (Issue Tracker 476293143). Kein Befund — die erste Fassung
+    # (Schwelle 20 s) fiel davon nach drei ruhigen Verbindungen auf die Abfrage.
+    # Getrennte Folgen: im Wechsel setzte die eine Art den Zaehler der anderen
+    # zurueck, und die Mutationsprobe (Schwelle wieder 20 s) entwischte.
+    for grund in ("ende", "abriss"):
+        w = Y.Wahl()
+        for _i in range(10):
+            assert w.nach_verbindung(erg(grund=grund, dauer=10.4), 0) == Y.WEITER, \
+                "der normale 10-s-Rhythmus gilt als Defekt (%s)" % grund
+        assert w.weg(1) == "strom" and w.kurz == 0
     w = Y.Wahl()
     for _ in range(5):                         # kurz, aber mit Nachrichten: Alltag
         assert w.nach_verbindung(erg(dauer=1.0, nachrichten=3), 0) == Y.WEITER
@@ -50265,6 +50276,45 @@ def _test_v516_ytchatstrom():
             k.stand()
         assert k.stand()["grenze"] == 10000 and Y.stille_s() == 30.0, k.stand()
     assert warn.call_count == 1, "Unsinn je Abruf gemeldet (Log-Flut) oder gar nicht"
+
+    # ── (3b) Takt: das Restkontingent reicht bis Mitternacht Pazifik. Ohne ihn
+    # sind es bei ~10 s je Verbindung rund 1.800 Einheiten je Stunde — bei 24/7
+    # nach gut fuenf Stunden leer, danach ist der Chat bis Mitternacht taub.
+    with _m.patch.dict(os.environ, {"YT_KONTINGENT_TAG": "10000"}):
+        os.environ.pop("YT_CHAT_TAKT_MAX_S", None)
+        k = Y.Kontingent()
+        assert Y.bis_kontingent_frei(t) == 28800.0          # 16:00 Pazifik
+        # 75 % von 10.000 = 1.500 Aufrufe auf 8 h verteilt
+        assert abs(Y.abstand_s(k, t) - 19.2) < 1e-9, Y.abstand_s(k, t)
+        k.tag, k.einheiten = Y.pazifik_tag(t), 5000
+        assert abs(Y.abstand_s(k, t) - 57.6) < 1e-9, "Verbrauchtes zaehlt nicht"
+        k.einheiten = 7000
+        assert Y.abstand_s(k, t) == 60.0, "der Deckel wirkt nicht (288 s Abstand)"
+        k.einheiten = 9000
+        assert Y.abstand_s(k, t) == 60.0, "ueber dem Plan: der Deckel, nicht null"
+        k.tag = "2025-12-02"
+        assert abs(Y.abstand_s(k, t) - 19.2) < 1e-9, "die Buchungen von gestern zaehlen"
+        # Morgens bei 24/7 knapp unter dem Deckel — sonst ist der Deckel zu klein
+        frisch = Y.Kontingent()
+        morgen = t + 8 * 3600 + 1
+        assert 57.0 < Y.abstand_s(frisch, morgen) < 60.0, Y.abstand_s(frisch, morgen)
+        # Warten = Abstand minus Dauer; der Strom mindestens 1 s, die Abfrage
+        # mindestens das, was YouTube verlangt
+        e = dict(erg(dauer=10.4))
+        assert abs(Y.warte_s("strom", e, Y.Kontingent(), t) - 8.8) < 1e-9
+        assert Y.warte_s("strom", erg(dauer=60.0), Y.Kontingent(), t) == 1.0
+        assert abs(Y.warte_s("abfrage", dict(erg(dauer=0.2), poll_s=5.0),
+                             Y.Kontingent(), t) - 19.0) < 1e-9
+        assert Y.warte_s("abfrage", dict(erg(dauer=0.2), poll_s=25.0), Y.Kontingent(), t) == 25.0
+        with _m.patch.dict(os.environ, {"YT_CHAT_TAKT_MAX_S": "0"}):
+            assert Y.abstand_s(Y.Kontingent(), t) == 0.0
+            assert Y.warte_s("strom", e, Y.Kontingent(), t) == 1.0
+            assert Y.warte_s("abfrage", dict(e, poll_s=4.0), Y.Kontingent(), t) == 4.0
+        with _m.patch.dict(os.environ, {"YT_CHAT_TAKT_MAX_S": "15"}):
+            assert Y.abstand_s(Y.Kontingent(), t) == 15.0
+    with _m.patch.dict(os.environ, {"YT_KONTINGENT_TAG": "100000"}):
+        assert abs(Y.abstand_s(Y.Kontingent(), t) - 1.92) < 1e-9, \
+            "ein hoeheres Kontingent verkuerzt den Takt nicht"
 
     # ── (4) lesen() und abfragen() gegen einen echten Server
     from aiohttp import web as _web
@@ -50572,6 +50622,17 @@ def _test_v516_bot_einbau():
     assert ("youtube-chat", "quotaexceeded") in takt.gemeldet
     assert any(s == "warning" and "naechster Versuch" in t for s, t in log.zeilen), log.zeilen
     assert wahl.page == "p1", "die Seite geht beim Neuaufbau verloren — doppelte Antworten"
+
+    # Der Takt: nach einem normalen Ende wartet die Schleife Abstand minus
+    # Dauer (Kontingent hier verbraucht -> Deckel 60 s, unabhaengig von der Uhr)
+    with _mock.patch.dict(os.environ, {"YT_KONTINGENT_TAG": "10"}):
+        os.environ.pop("YT_CHAT_TAKT_MAX_S", None)
+        ns, wahl, schlaf, *_ = yt_lauf([erg(dauer=10.4), erg(grund="offline")])
+    assert schlaf == [49.6, 30.0], "der Strom verbindet ohne Takt neu: %r" % schlaf
+    assert ns["_WCHAT_STATUS"]["youtube"]["takt_s"] == 49.6, "der Takt steht nicht im Status"
+    with _mock.patch.dict(os.environ, {"YT_KONTINGENT_TAG": "10", "YT_CHAT_TAKT_MAX_S": "0"}):
+        ns, wahl, schlaf, *_ = yt_lauf([erg(dauer=10.4), erg(grund="offline")])
+    assert schlaf == [1.0, 30.0], schlaf
 
     # Chat beendet: Chat-ID neu holen, nicht 5 min lang die alte aus dem Cache
     ns, wahl, schlaf, *_ = yt_lauf([erg(grund="offline", page="p2")])
