@@ -83,7 +83,7 @@
 | **Dashboard** | 395 Flask-Routen · Live-Panels · Gehirn-Visualisierung mit Lernkurve · Overlay für OBS · installierbare PWA (Android) · QR-Login |
 | **Betrieb** | systemd-Dienst · Deploy-Skript mit Vorabprüfung und Auto-Rollback · Selbsttest-Route · Totmann-Meldung bei Prozesstod · CrowdSec-Anbindung · Log-Redaction für Cookies und Stream-Keys |
 | **Datenbank** | SQLite **oder** MariaDB · Umzug per `update.sh --mariadb` mit Nachzählen · zentrales Schema-Modul · Export-Werkzeug · Datenbank-Wächter |
-| **Einstellungen** | Reiter „Einstellungen“ im Deck: alle ~656 Variablen durchsuchbar, gespeichert in der Datenbank, geschützte Schlüssel nur aus der `.env` |
+| **Einstellungen** | Reiter „Einstellungen“ im Deck: alle ~659 Variablen durchsuchbar, gespeichert in der Datenbank, geschützte Schlüssel nur aus der `.env` |
 | **Beobachtung** | `/metrics` für Prometheus · Grafana-Dashboard mit jedem Messwert · 16 Alarmregeln mit Tests · Einrichtung per `tools/observability.sh` |
 
 </details>
@@ -120,8 +120,8 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 Slash-Commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>Live-Erkennung + Chat"]:::ein --> BOT
-    BOT["bot.py<br/>Monolith · 28.932 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
-    BOT -->|configure| NC["nc/ — 236 Fachmodule<br/>41 Blueprints"]:::lib
+    BOT["bot.py<br/>Monolith · 29.055 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
+    BOT -->|configure| NC["nc/ — 237 Fachmodule<br/>41 Blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — eigene brain.db<br/>Regeln · Gedächtnis · Wissensgraph<br/>19 Wächter-Agenten"]:::brain
     BOT --> DB[("SQLite oder MariaDB<br/>+ Einstellungen")]:::db
@@ -204,7 +204,7 @@ löst nichts aus; ein Zeitplan zieht nie still eine Datenbank um.
 
 ## ⚙️ Einstellungen
 
-**Im Deck, Reiter „Einstellungen“.** Alle rund 656 Variablen aus `.env.example`
+**Im Deck, Reiter „Einstellungen“.** Alle rund 659 Variablen aus `.env.example`
 mit Gruppe, Vorgabe und Beschreibung, durchsuchbar. Je Zeile steht, woher der
 Wert kommt — *vom Deck gesetzt*, *aus der .env* oder *Vorgabe*. Gespeichert wird
 in der Datenbank (SQLite oder MariaDB); die Werte gelten beim nächsten Start
@@ -560,8 +560,8 @@ python3 -m pytest -k w145          # eine Welle einzeln
 python3 tools/ncpatch.py find "donations"      # wo steht etwas in bot.py?
 ```
 
-`bot.py` hat 28.932 Zeilen und wird nie ganz gelesen — die Navigationskarte
-`.claude/INDEX.md` kennt 395 Routen und 695 Funktionen mit Zeilennummer. Vor
+`bot.py` hat 29.055 Zeilen und wird nie ganz gelesen — die Navigationskarte
+`.claude/INDEX.md` kennt 395 Routen und 697 Funktionen mit Zeilennummer. Vor
 jedem Pull Request läuft die vollständige Prüfkette aus
 **[`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md)**: Lint, Templates, Doku-Zahlen,
 Sperren gegen stille Fehlerpfade und Riesenfunktionen, Übersetzungskatalog,
@@ -578,7 +578,17 @@ deploy/      Prometheus, Grafana, Alarmregeln      docs/      Anleitungen, Chang
 
 ---
 
-## 🆕 Neu in v5.16
+## 🆕 Neu in v5.17
+
+**„Lippe“ (5.17.0)** — AZRAELs Mund folgt dem, was wirklich zu hören ist.
+Mit Stimme (`RESTREAM_TTS=1`) misst der Bot den Pegel des Tons, der in die
+Sendung geht, und öffnet den Mund in drei Stufen; Pausen zwischen Wörtern
+schließen ihn. Ohne Stimme spricht der Mund die gebrannte Zeile mit: Vokale
+öffnen, m/b/p schließen die Lippen, und er hört auf, wenn die Zeile aus dem
+Bild ist. Der Körper bleibt dabei in der Ruhe-Bewegung, nur der Mund wechselt
+(`assets/azrael/mund.png`, erzeugt aus der gelieferten Ruheschleife). Signal-
+und Testton öffnen den Mund nicht. `AVATAR_MUND=schleife` stellt die alte
+Sprechschleife zurück.
 
 **„Austausch“ (5.16.0)** — vier Bausteine getauscht, jeder mit Rückweg. Der
 YouTube-Chat kommt als **Strom** statt als Abfrage alle paar Sekunden. YouTube
@@ -943,12 +953,12 @@ Alle Wellen einzeln: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Aktuelle Version | **5.16.0** — „Austausch“ (2026.12) |
+| Aktuelle Version | **5.17.0** — „Lippe“ (2026.12) |
 | Flask-Routen | 395 (34 in `bot.py` · 361 in `nc/routes/`) |
 | Discord-Slash-Commands | 67 |
-| Fachmodule | 236 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
+| Fachmodule | 237 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
 | Sentinel-Agenten | 19 |
-| Konfigurationsvariablen | ~656 |
+| Konfigurationsvariablen | ~659 |
 | Sprachen | Deutsch (Quelle), Englisch, Spanisch |
 
 Nächster großer Schritt: `bot.py` weiter zerlegen — **[`docs/ROADMAP.md`](docs/ROADMAP.md)**.

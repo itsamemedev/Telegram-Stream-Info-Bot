@@ -21,6 +21,7 @@ from nc import fehlertext as _nc_fehlertext
 from nc import audiocue as _nc_audiocue
 from nc import cfgstore as _nc_cfgstore
 from nc import channels as _nc_channels
+from nc import mundpegel as _nc_mund
 from nc import i18n as _nc_i18n
 
 bp = Blueprint("audio", __name__)
@@ -97,6 +98,9 @@ def api_audio_testtone():
         return jsonify(ok=False,
                        error=_t("kein laufender Restream mit Stimm-Kanal "
                                 "— Ton kann nur im Live-Mix hoerbar sein")), 200
+    # v5.17: als Signalton markiert — der Testton ist zum Abhoeren da, nicht
+    # zum Sprechen; ohne die Markierung oeffnete AZRAEL dazu den Mund.
+    pcm = _nc_mund.Signalton(pcm)
     for q in queues:
         q.append(pcm)
     return jsonify(ok=True, queues=len(queues), bytes=len(pcm))

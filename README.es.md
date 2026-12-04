@@ -66,7 +66,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 comandos"]:::ein --> BOT
     TT["🎥 TikTok<br/>detección en directo + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolito · 28.932 líneas"]:::core
+    BOT["bot.py<br/>monolito · 29.055 líneas"]:::core
     BOT -->|configure| NC["nc/ — 185 módulos<br/>39 blueprints"]:::lib
     BOT --> BRAIN["brain/ — 19 agentes vigilantes"]:::brain
     BOT --> DB[("SQLite o MariaDB<br/>+ ajustes")]:::db
@@ -323,7 +323,17 @@ Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
 
-## 🆕 Novedades en v5.16
+## 🆕 Novedades en v5.17
+
+**“Labios” (5.17.0)** — la boca de AZRAEL sigue lo que realmente se oye.
+Con voz (`RESTREAM_TTS=1`) el bot mide el nivel del audio que entra en la
+emisión y abre la boca en tres pasos; las pausas entre palabras la cierran.
+Sin voz, la boca pronuncia la línea grabada en la imagen: las vocales la abren,
+m/b/p cierran los labios, y se detiene cuando la línea sale de la imagen. El
+cuerpo mantiene su movimiento de reposo y solo cambia la boca
+(`assets/azrael/mund.png`, generado a partir del bucle de reposo incluido).
+Los tonos de aviso y de prueba ya no abren la boca. `AVATAR_MUND=schleife`
+recupera el antiguo bucle de habla.
 
 **“Intercambio” (5.16.0)** — cuatro piezas sustituidas, cada una con vuelta
 atrás. El chat de YouTube llega como **flujo** en lugar de una consulta cada
@@ -509,11 +519,11 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.16.0** — “Intercambio” (2026.12) |
+| Versión actual | **5.17.0** — “Labios” (2026.12) |
 | Rutas Flask | 395 (34 en `bot.py` · 361 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |
-| Variables de configuración | ~656 |
+| Variables de configuración | ~659 |
 | Idiomas | alemán (origen), inglés, español |
 
 ---

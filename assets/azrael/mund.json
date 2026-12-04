@@ -1,0 +1,23 @@
+{
+ "format": 1,
+ "basis": "ruhe.webm",
+ "blatt": "mund.png",
+ "groesse": [
+  350,
+  360
+ ],
+ "bilder": 30,
+ "stufen": 3,
+ "rechteck": [
+  137,
+  179,
+  73,
+  68
+ ],
+ "fps": 10,
+ "auf": [
+  8.67,
+  17.33,
+  26.0
+ ]
+}

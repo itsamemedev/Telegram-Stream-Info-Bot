@@ -652,6 +652,7 @@ from nc import aufnahmesitzung as _nc_sitzung  # v4.2-W44: die Klammer um die Se
 from nc import chatfolge as _nc_chatfolge  # v4.2-W47: wie oft der TikTok-Chat neu darf
 from nc import memeklip as _nc_memeklip  # v4.2-W24: erkennt meme-wuerdige Chat-Momente
 from nc import avatarloop as _nc_avloop  # v4.2-W62: welche Avatar-Schleife jetzt
+from nc import mundpegel as _nc_mund  # v5.17: der Mund folgt der Stimme, sonst dem Text
 from nc import livefolge as _nc_live  # v4.2-W20: was aus einem Live-Signal folgt
 from nc import livemeldung as _nc_livemeldung   # v4.2-W176: globale Aktionen einmal je Nutzer
 from nc import dbwartung as _nc_dbwartung       # v4.2-W176: VACUUM nach Faelligkeit
@@ -1318,6 +1319,10 @@ RESTREAM_AVATAR_TALK  = os.getenv("RESTREAM_AVATAR_TALK", "assets/azrael/sprich.
 # Ruheschleife zurueck und sagt es im Log — jeder Bestand von vor W62 hat sie
 # noch nicht, sie entsteht erst beim naechsten Lauf von tools/azrael_frames.py.
 RESTREAM_AVATAR_AFK   = os.getenv("RESTREAM_AVATAR_AFK", "assets/azrael/afk.webm").strip()
+# v5.17: die Mundstufen (tools/azrael_frames.py --mund). Fehlt die Datei,
+# bewegt sich der Mund weiter ueber die Sprechschleife — nur eben nicht nach
+# dem Pegel. Gesagt wird das beim Feeder-Start.
+RESTREAM_AVATAR_MUND  = os.getenv("RESTREAM_AVATAR_MUND", "assets/azrael/mund.json").strip()
 # Nach so vielen Sekunden ohne Chat und ohne AZRAEL geht die Figur in die
 # AFK-Haltung; Vorgabe 90 s (nc.avatarloop.AFK_NACH_S — dort steht auch,
 # warum so lang). 0 schaltet den dritten Zustand ab: der Rueckweg auf das
@@ -14033,7 +14038,15 @@ _audio_cfg = _nc_audiocue.config
 def _restream_tts_fifo_path(rid):
     return os.path.join(_RESTREAM_OV_DIR, f"azrael_{rid}.pcm")
 
-def _restream_tts_feeder(fifo_path, stop_evt, pcm_q=None):
+def _restream_tts_feeder(fifo_path, stop_evt, pcm_q=None, pegel=None):
+    """Schreibt AZRAELs Stimme im 0,1-s-Takt in die FIFO, Stille dazwischen.
+
+    v5.17 `pegel` (nc.mundpegel.Pegel): jedes geschriebene Stueck wird dort
+    gemeldet — der Avatar-Feeder liest daraus, ob AZRAEL gerade spricht und
+    wie weit der Mund offen ist. Ein Signalton (nc.mundpegel.Signalton) geht
+    in den Ton, aber als Stille an den Pegel: AZRAEL „sagt" den Piepton nicht.
+    Gemeldet wird NACH dem Schreiben: was nicht im Mix ist, soll auch keinen
+    Mund oeffnen."""
     if pcm_q is None:                     # V37-BH4: Legacy-Fallback
         pcm_q = _tts_pcm_queue
     chunk_s = 0.1
@@ -14043,22 +14056,30 @@ def _restream_tts_feeder(fifo_path, stop_evt, pcm_q=None):
     except Exception:
         return
     buf = b""
+    stimme = False
     try:
         next_t = _time_mod.monotonic()
         while not stop_evt.is_set():
             if not buf and pcm_q:
                 try: buf = pcm_q.popleft()
                 except IndexError: buf = b""
+                # Vor dem ersten Schnitt: buf[:n] ist wieder schlichtes bytes,
+                # die Markierung ginge mit dem ersten Stueck verloren.
+                stimme = bool(buf) and not isinstance(buf, _nc_mund.Signalton)
             if buf:
                 chunk, buf = buf[:len(silence)], buf[len(silence):]
                 if len(chunk) < len(silence):
                     chunk += silence[len(chunk):]
+                laut = stimme
             else:
                 chunk = silence
+                laut = False
             try:
                 f.write(chunk); f.flush()
             except (BrokenPipeError, ValueError, OSError):
                 break                       # ffmpeg weg → sicher raus
+            if pegel is not None:
+                pegel.melden(next_t, chunk if laut else None)
             next_t += chunk_s
             dt = next_t - _time_mod.monotonic()
             if dt > 0:
@@ -14536,6 +14557,66 @@ def _avatar_frames_laden(schleife, maske):
     return [roh[i:i + gross] for i in range(0, len(roh) - gross + 1, gross)], w, h
 
 
+def _avatar_mund_laden(meta_pfad, ruhe_bilder, w, h, rid):
+    """v5.17: die Mundstufen laden und gegen die Ruheschleife pruefen.
+    -> {"rechteck", "zeilen": {stufe: [RGBA-Zeilen je Bild]}} oder None.
+
+    None heisst: der Mund bewegt sich ueber die Sprechschleife wie bis v5.16
+    — die Dauer folgt trotzdem der Stimme bzw. dem Text. Jeder Grund steht im
+    Log, mit dem Befehl, der ihn behebt: ein fehlendes Blatt sieht im
+    Sendebild nicht nach Fehler aus, sondern nach „der Mund passt nicht"."""
+    if not (meta_pfad and os.path.isfile(meta_pfad)):
+        log.info("Avatar-Feeder #%s: Mundstufen %s fehlen — der Mund bewegt sich "
+                 "ueber die Sprechschleife. Erzeugen mit python3 "
+                 "tools/azrael_frames.py --mund", rid, meta_pfad)
+        return None
+    try:
+        with open(meta_pfad, encoding="utf-8") as fh:
+            meta = json.load(fh)
+        grund = _nc_avloop.mund_pruefen(meta, w, h, len(ruhe_bilder), _nc_mund.STUFEN)
+        if grund:
+            log.warning("Avatar-Feeder #%s: Mundstufen %s passen nicht: %s",
+                        rid, meta_pfad, grund)
+            return None
+        # Nur der Dateiname aus der Beschreibung: das Blatt liegt neben ihr,
+        # und ein Pfad darin soll nicht woandershin zeigen koennen.
+        blatt = os.path.join(os.path.dirname(meta_pfad),
+                             os.path.basename(str(meta.get("blatt") or "mund.png")))
+        r = subprocess.run(_ff_cmd(["ffmpeg", "-hide_banner", "-loglevel", "error",
+                                    "-i", blatt, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                                   threads=FFMPEG_THREADS_BG, nice=FFMPEG_NICE_BG),
+                           capture_output=True, timeout=60)
+        teile = _nc_avloop.kacheln(r.stdout or b"", meta)
+        zeilen = {st: [_nc_avloop.zeilen(ruhe_bilder[i], w, meta["rechteck"], k)
+                       for i, k in enumerate(reihe)]
+                  for st, reihe in teile.items()}
+    except Exception as e:
+        log.warning("Avatar-Feeder #%s: Mundstufen %s nicht lesbar (%s) — der Mund "
+                    "bewegt sich ueber die Sprechschleife. Neu erzeugen mit "
+                    "python3 tools/azrael_frames.py --mund", rid, meta_pfad, e)
+        return None
+    return {"rechteck": meta["rechteck"], "zeilen": zeilen}
+
+
+def _avatar_mundlage(rid, breite_s):
+    """v5.17: wer bewegt AZRAELs Mund? -> (quelle, spricht, stufe)
+
+    Die Entscheidung steht in nc.mundpegel.entscheiden; hier werden nur die
+    Eingaben eingesammelt. Der Pegel gehoert zum Restream (`rid`) — der
+    Pausen-Feeder liest denselben, weil der Sender die Stimme auch ueber das
+    Pausenbild mischt. Die Haltezeit-Antwort (_azrael_spricht) wird nur fuer
+    AVATAR_MUND=schleife gefragt; sonst entscheiden Stimme oder Text."""
+    pg = (_restream_tts.get(rid) or {}).get("pegel")
+    lage = (pg.lage(_time_mod.monotonic(), _nc_mund.versatz_s(), breite_s)
+            if pg is not None else None)
+    text, seit = _nc_mund.juengste(_AZRAEL_REACTION,
+                                   getattr(_KICK_MOD, "last_spoken", None),
+                                   _time_mod.time(), _time_mod.monotonic())
+    modus = _nc_mund.modus()
+    return _nc_mund.entscheiden(modus, lage, text, seit, breite_s, RESTREAM_REACT_HOLD,
+                                _azrael_spricht() if modus == "schleife" else False)
+
+
 def _restream_avatar_feeder_start(rid, rolle="sender"):
     """v4.2-W34: schiebt AZRAELs Frames in eine FIFO — Ruhe oder Sprechen, je
        nachdem ob gerade eine Reaktion frisch ist. -> (fifo, w, h, fps) oder None.
@@ -14608,6 +14689,11 @@ def _restream_avatar_feeder_start(rid, rolle="sender"):
         _b = _nebenschleife(_pfad.get(_z), _z)
         if _b:
             vorrat[_z] = _b
+    # v5.17: Mundstufen auf dem Ruhe-Koerper — nur, wenn der Mund nicht
+    # ausdruecklich auf die alte Schleife gestellt ist (dann blieben sie
+    # ungenutzt im Speicher).
+    mund = (None if _nc_mund.modus() == "schleife"
+            else _avatar_mund_laden(RESTREAM_AVATAR_MUND, ruhe_bilder, w, h, schluessel))
     d = os.path.join(RECORDINGS_DIR, "overlay_live")
     os.makedirs(d, exist_ok=True)
     fifo = os.path.join(d, f"avatar_{rid}.fifo" if rolle == "sender"
@@ -14628,32 +14714,62 @@ def _restream_avatar_feeder_start(rid, rolle="sender"):
     # Sendung. Wanduhr, weil die Chat-Stempel dieselbe benutzen.
     begonnen = _time_mod.time()
 
-    zug = {"i": 0, "zust": None}
+    zug = {"i": 0, "zust": None, "koerper": None, "stufe": 0, "quelle": None}
+    breite_s = 1.0 / fps
 
     def _bild():
         """Das naechste Bild: Ruhe, Sprechen oder AFK, am Schleifenanfang
-        gewechselt — sonst springt der Kiefer beim Umschalten."""
+        gewechselt — sonst springt der Kiefer beim Umschalten.
+
+        v5.17: mit Mundstufen spricht AZRAEL auf dem RUHE-Koerper, und nur der
+        Mund folgt dem Pegel (Stimme) bzw. dem Text. Ruhe und Mund teilen sich
+        die Zeitachse: der Zaehler laeuft weiter, sonst zuckte die Figur bei
+        jeder Silbe an den Schleifenanfang zurueck."""
         # ZWEI UHREN, EINE BENUTZT: _RESTREAM_CHAT und _AZRAEL_REACTION
         # stempeln beide mit time(). Das dritte Signal, _KICK_MOD.last_spoken,
         # laeuft auf monotonic() und gehoert deshalb NICHT in dieselbe
-        # Rechnung — es ist ohnehin abgedeckt, weil _azrael_spricht() es liest
+        # Rechnung — es ist ohnehin abgedeckt, weil die Mundlage es liest
         # und Sprechen jeden anderen Zustand schlaegt.
         # BH-10: ueber eine Kopie — zwischen `if ring` und `ring[-1]` kann der
         # Restream-Start den Ring ausduennen.
         letzte = _nc_channels.letzte_zeit()
+        quelle, spricht, stufe = _avatar_mundlage(rid, breite_s)
+        if quelle != zug["quelle"]:
+            # Selten: nur wenn der TTS-Feeder kommt oder geht. Ohne diese Zeile
+            # waere „der Mund passt nicht zum Ton" nicht von „es gibt keinen
+            # Ton" zu unterscheiden.
+            log.info("Avatar #%s: Mund folgt %s", schluessel,
+                     {"stimme": "der Stimme (Pegel)", "text": "dem Text (keine Stimme im Mix)",
+                      "schleife": "der Sprechschleife (AVATAR_MUND=schleife)"}.get(quelle, quelle))
+            zug["quelle"] = quelle
         soll = _nc_avloop.zustand(
-            _azrael_spricht(),
+            spricht,
             _nc_avloop.ruhe_seit(_time_mod.time(), letzte, _AZRAEL_REACTION.get("ts"),
                                  begonnen),
             RESTREAM_AVATAR_AFK_S)
-        bilder, echt = _nc_avloop.schleife(soll, vorrat)
-        if echt != zug["zust"]:
-            if zug["zust"] is not None:
-                log.info("Avatar #%s: %s -> %s", schluessel, zug["zust"], echt)
-            zug["zust"], zug["i"] = echt, 0
-        b = bilder[zug["i"] % len(bilder)]
+        if soll == _nc_avloop.SPRICH and mund is not None and stufe is not None:
+            bilder, echt = ruhe_bilder, _nc_avloop.MUND
+        else:
+            bilder, echt = _nc_avloop.schleife(soll, vorrat)
+        if _nc_avloop.koerper(echt) != zug["koerper"]:
+            # Nur ein neuer KOERPER beginnt am Schleifenanfang und steht im
+            # Log. Ruhe <-> Mund wechselt in jeder Satzpause — das waere eine
+            # Logzeile je Komma.
+            if zug["koerper"] is not None:
+                log.info("Avatar #%s: %s -> %s", schluessel, zug["koerper"],
+                         _nc_avloop.koerper(echt))
+            zug["koerper"], zug["i"] = _nc_avloop.koerper(echt), 0
+        zug["zust"] = echt
+        idx = zug["i"] % len(bilder)
         zug["i"] += 1
-        return b
+        if echt != _nc_avloop.MUND:
+            zug["stufe"] = 0
+            return bilder[idx]
+        zug["stufe"] = _nc_mund.glaetten(zug["stufe"], stufe)
+        if zug["stufe"] <= 0:
+            return bilder[idx]
+        return _nc_avloop.einsetzen(bilder[idx], w, mund["rechteck"],
+                                    mund["zeilen"][zug["stufe"]][idx])
 
     def _writer():
         # v5.13.1: Takt, Wiederoeffnen und der FIFO-Riegel stehen in
@@ -14676,9 +14792,10 @@ def _restream_avatar_feeder_start(rid, rolle="sender"):
     th.start()
     _AVATARFEED[schluessel] = {"fifo": fifo, "stop": stop, "thread": th,
                                "masse": (fifo, w, h, fps)}
-    log.info("Avatar-Feeder #%s: %dx%d @%sfps, %s%s",
+    log.info("Avatar-Feeder #%s: %dx%d @%sfps, %s%s%s",
              schluessel, w, h, fps,
              ", ".join("%d %s" % (len(v), k) for k, v in vorrat.items()),
+             ", %d Mundstufen" % len(mund["zeilen"]) if mund else "",
              "" if _nc_avloop.AFK in vorrat else
              " — AFK-Schleife fehlt, die Figur bleibt in Ruhe")
     return fifo, w, h, fps
@@ -14718,12 +14835,16 @@ def _restream_tts_start(rid):
     # AZRAEL-Äußerung zufällig in einem der beiden Streams gelandet
     # (wer zuerst popleft macht, gewinnt).
     pcm_q = _collections.deque(maxlen=200)
+    # v5.17: der Pegel dieses Restreams — der Avatar-Feeder (Sender UND Pause)
+    # liest ihn ueber _restream_tts[rid]. Die Pause hat keinen eigenen Ton:
+    # die Stimme mischt der Sender ueber das Pausenbild.
+    pegel = _nc_mund.Pegel(_TTS_SR, _TTS_CH)
     th = _threading.Thread(target=_restream_tts_feeder,
-                           args=(fifo, stop_evt, pcm_q),
+                           args=(fifo, stop_evt, pcm_q, pegel),
                            name=f"tts-feeder-{rid}", daemon=True)
     th.start()
     _restream_tts[rid] = {"thread": th, "stop": stop_evt, "fifo": fifo,
-                          "queue": pcm_q}
+                          "queue": pcm_q, "pegel": pegel}
     return fifo
 
 def _restream_tts_stop(rid):
@@ -14806,9 +14927,11 @@ async def _restream_tts_enqueue_wav(wav_path, source_user=None):
             _acfg = _audio_cfg()
             if _acfg["tone"]:
                 try:
-                    _target_q.append(_nc_audio.cue_pcm(
+                    # v5.17: als Signalton markiert — er geht in den Ton,
+                    # oeffnet aber nicht AZRAELs Mund (nc.mundpegel).
+                    _target_q.append(_nc_mund.Signalton(_nc_audio.cue_pcm(
                         freq=_acfg["freq"], ms=_acfg["ms"], volume=_acfg["vol"],
-                        gap_ms=_acfg["gap_ms"], sr=_TTS_SR, ch=_TTS_CH))
+                        gap_ms=_acfg["gap_ms"], sr=_TTS_SR, ch=_TTS_CH)))
                 except Exception as _e:
                     log.debug("azrael-cue-ton: %s", _e)
             _target_q.append(pcm)
