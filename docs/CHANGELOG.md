@@ -9,6 +9,49 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.19.0] — 2026-12-04 · „Wechsel" (AZRAELs Figur per Knopf)
+
+Der Betreiber wollte die 3D-Figur aus v5.18 im Deck ein- und ausschalten,
+nicht in der `.env`. Diese Fassung setzt den Knopf in den Leitstand der
+Übersicht — und sorgt dafür, dass ein Klick weder die Sendung unterbricht
+noch nach dem nächsten Neustart verpufft.
+
+### Neu
+
+- **Knopf im Leitstand** (Kopf von *SENDUNG · LIVE*): „3D-Avatar aktivieren“
+  bzw. „deaktivieren“ — er benennt sein Ergebnis. Der Tooltip nennt die Figur
+  auf Sendung, fehlende Dateien der anderen und eine überstimmende `.env`.
+- **`GET/POST /api/restream/figur`**: Lage beider Figuren; Wechsel mit
+  `{"figur": "2d"|"3d"}`. Gespeichert über `nc/einstellungen.py`
+  (`AVATAR_FIGUR`, Deck > `.env` > Vorgabe), eingesetzt über den Haken
+  `FIGUR_ANWENDEN` (`nc/restreamstate.py`).
+- **Tausch im laufenden Writer** (`bot._avatar_figur_tauschen`): der Bildsatz
+  wird einmal geladen und zwischen zwei Bildern ersetzt; die FIFO zum Sender
+  bleibt offen. Ein anderes Bildmaß wird nicht getauscht (ein abweichendes
+  Bild im rohen RGBA-Strom verschiebt alles danach) und steht als ERROR mit
+  Erzeuger-Befehl im Log.
+- **Alle vier Stellen mit Pfaden** zieht `bot._avatar_figur_anwenden` nach:
+  Modul-Werte (`_avatar_pfade()`, die Regel steht seither einmal), Kommandobauer
+  (`nc.restreamcmd.avatar_setzen`), Pausenbild-Vorgabe und laufende Feeder.
+  Der Füller startet nur dort neu, wo kein getauschter Pausen-Feeder die Figur
+  schon trägt (`fueller_neu(nur=…)`) — ein Neustart ist in der Pause ein Ruck.
+
+### Behoben
+
+- Eine fehlende Ruheschleife beendete den Feeder-Start wortlos; jetzt steht
+  sie gedrosselt mit Abhilfe im Log (`_avatar_satz_fehlt`).
+
+### Gelernt
+
+- Die erste Fassung verlangte für einen Wechsel alle fünf Figurdateien. Die
+  ausgelieferte 2D-Figur hat keine AFK-Schleife (W62: sie entsteht erst beim
+  nächsten Generatorlauf) — der Rückweg von 3D nach 2D wäre gesperrt gewesen.
+  Gefunden hat das der Vertrag gegen den echten Bestand. Pflicht sind seither
+  Ruheschleife, Maske und Standbild (`nc.avatarfigur.PFLICHT`); der Rest hat
+  einen Rückfall und wird nur genannt.
+
+---
+
 ## [5.18.0] — 2026-12-04 · „Gestalt" (AZRAEL als 3D-Figur)
 
 Der Betreiber wollte den Avatar als 3D-Charakter und hatte keine VRM-Datei.

@@ -1778,7 +1778,10 @@ def _test_w22_restream_blueprint():
     # ANKER GEWANDERT (v5.13, nicht der Vertrag): 16 -> 20. Dazu kamen die vier
     # Pausenbild-Regeln (GET, POST, DELETE /api/restream/pausenbild und die
     # Vorschau) — ohne neuen Kontext-Platz, das prueft die Zeile darunter.
-    assert len(regeln) == 20, sorted(str(r.rule) for r in regeln)
+    # ANKER GEWANDERT (v5.19, nicht der Vertrag): 20 -> 22. Dazu kamen GET und
+    # POST /api/restream/figur (Figur-Knopf im Leitstand), ebenfalls ohne
+    # neuen Kontext-Platz — der Haken laeuft ueber nc.restreamstate.
+    assert len(regeln) == 22, sorted(str(r.rule) for r in regeln)
     genutzt = {n.attr for n in _ast.walk(baum)
                if isinstance(n, _ast.Attribute) and isinstance(n.value, _ast.Call)
                and getattr(n.value.func, "id", "") == "_c"}
@@ -8858,7 +8861,10 @@ def _test_v42_w62_avatar_afk_zustand():
     # ANKER GEWANDERT (v5.18): die Vorgabe haengt seither an der Figur
     # (AVATAR_FIGUR), der Pfad bleibt per .env einstellbar — das beweist
     # _test_v518_avatarfigur durch Ausfuehren der Zuweisung; hier nur der Anker.
-    assert 'RESTREAM_AVATAR_AFK = ((os.getenv("RESTREAM_AVATAR_AFK")' in flach, \
+    # ANKER GEWANDERT (v5.19): die Regel steht seither EINMAL in
+    # _avatar_pfade() — der Knopf in der Uebersicht fragt sie zur Laufzeit
+    # erneut. Ausgefuehrt in _test_v518_avatarfigur und _test_v519_figurknopf.
+    assert '"RESTREAM_AVATAR_AFK": ((os.getenv("RESTREAM_AVATAR_AFK")' in flach, \
         "der Pfad zur AFK-Schleife ist nicht einstellbar"
     ok("W62: der Feeder entscheidet ueber nc.avatarloop, mit Startstempel")
 
@@ -51211,7 +51217,9 @@ def _test_v517_bot_einbau():
     mund_laden = {"wert": mund}
     d = _ph.verzeichnis()
     try:
-        ns = ausfuehren(["_avatar_mundlage", "_restream_avatar_feeder_start"], {
+        # v5.19: die Bilder laedt _avatar_satz_laden (der Figurwechsel braucht ihn).
+        ns = ausfuehren(["_avatar_mundlage", "_avatar_satz_laden",
+                         "_restream_avatar_feeder_start"], {
             "_restream_avatar_feeder_stop": lambda r: None,
             "_nc_fifoschreiber": _ty.SimpleNamespace(wieder_oeffnen=lambda r: False,
                                                      schreiben=schreiben),
@@ -51683,12 +51691,21 @@ def _test_v518_avatarfigur():
 
     src = open("bot.py", encoding="utf-8").read()
     baum = _ast.parse(src)
+    # ANKER GEWANDERT (v5.19, nicht der Vertrag): die Regel steht in
+    # _avatar_pfade(), die Modul-Werte lesen _AVATAR_START. Ausgefuehrt wird
+    # deshalb beides mit — sonst prueft der Vertrag eine Zuweisung, deren
+    # rechte Seite er gar nicht kennt.
     zuweisungen = [k for k in baum.body if isinstance(k, _ast.Assign)
                    and isinstance(k.targets[0], _ast.Name)
                    and k.targets[0].id in namen[1:]]
     assert sorted(k.targets[0].id for k in zuweisungen) == sorted(namen[1:]), \
         [k.targets[0].id for k in zuweisungen]
-    code = compile(_ast.Module(body=zuweisungen, type_ignores=[]), "bot.py", "exec")
+    regel = [k for k in baum.body
+             if (isinstance(k, _ast.FunctionDef) and k.name == "_avatar_pfade")
+             or (isinstance(k, _ast.Assign) and isinstance(k.targets[0], _ast.Name)
+                 and k.targets[0].id == "_AVATAR_START")]
+    assert len(regel) == 2, "_avatar_pfade oder _AVATAR_START fehlt"
+    code = compile(_ast.Module(body=regel + zuweisungen, type_ignores=[]), "bot.py", "exec")
 
     def bot_werte():
         ns = {"os": os, "_nc_avfigur": F}
@@ -51775,7 +51792,9 @@ def _test_v518_avatarfigur():
         assert "azrael3d.py" in L.mund_pruefen(dict(meta, erzeuger="tools/azrael3d.py"), 1, 1, 1, 1)
         fremd = L.mund_pruefen(dict(meta, erzeuger="; rm -rf /"), 1, 1, 1, 1)
         assert "rm -rf" not in fremd and "azrael_frames.py --mund" in fremd, fremd
-        for name in ("_avatar_mund_laden", "_restream_avatar_feeder_start"):
+        # v5.19: auch Satz-Lader, Meldung und Tausch nennen die Abhilfe der Figur.
+        for name in ("_avatar_mund_laden", "_restream_avatar_feeder_start",
+                     "_avatar_satz_laden", "_avatar_satz_fehlt", "_avatar_figur_tauschen"):
             teil = _ast.get_source_segment(src, fn[name])
             assert "tools/azrael_frames.py" not in teil, \
                 "%s nennt fest den 2D-Generator — mit 3D-Figur die falsche Abhilfe" % name
@@ -51790,6 +51809,369 @@ def _test_v518_avatarfigur():
                 os.environ[n] = v
     ok("v5.18 W6: AVATAR_FIGUR — Vorgabe 2d, 3d schaltet alle Pfade samt Standbild, gesetzt "
        "gewinnt, leer = Vorgabe (Standbild: aus), Tippfehler laut und gedrosselt, Abhilfe je Figur")
+
+
+def _test_v519_figurknopf():
+    """v5.19-W7: AZRAELs Figur per Knopf in der Uebersicht — sofort, dauerhaft
+    und ohne die Sendung zu unterbrechen. Fehlerbilder: der Wechsel startet den
+    Feeder neu (neue FIFO, der laufende ffmpeg verliert seinen Eingang, die
+    Sendung endet); der Knopf meldet „3D", und die naechste Pause zeigt das
+    2D-Standbild, weil eine der vier Stellen mit Pfaden vergessen wurde; eine
+    unvollstaendige Figur wird gespeichert, und AZRAEL verschwindet aus dem
+    Bild; eine .env-Zeile ueberstimmt die Figur, und niemand sagt es; der
+    Knopf benennt seinen Zustand statt sein Ergebnis."""
+    import ast as _ast
+    import json as _json
+    import sqlite3 as _sql
+    import threading as _th
+    import time as _time
+    import types as _ty
+    from unittest import mock as _mock
+    from flask import Flask
+    from nc import avatarfigur as F
+    from nc import avatarloop as L
+    from nc import ctx as _ncctx
+    from nc import einstellungen as E
+    from nc import mundpegel as M
+    from nc import restreamcmd as RC
+    from nc import restreamstate as RS
+    import nc.routes.restream as RR
+    import pruefhilfen as _ph
+
+    src = open("bot.py", encoding="utf-8").read()
+    baum = _ast.parse(src)
+    fn = {n.name: n for n in baum.body if isinstance(n, _ast.FunctionDef)}
+
+    def ausfuehren(namen, ns):
+        for n in namen:
+            exec(compile(_ast.Module(body=[fn[n]], type_ignores=[]), "bot.py", "exec"), ns)
+        return ns
+
+    zeilen = []
+
+    class _Log:
+        def __getattr__(self, stufe):
+            return lambda text, *a, **k: zeilen.append((stufe, text % a if a else text))
+
+    namen = ("AVATAR_FIGUR", "AVATAR_MUND") + tuple(n for n, _d in F.UEBERSTIMMER)
+    alt_env = {n: os.environ.get(n) for n in namen}
+    for n in namen:
+        os.environ.pop(n, None)
+    try:
+        # ── (1) Lage: Pflicht sperrt, Luecken mit Rueckfall nicht; nach aussen
+        # nur Dateinamen. Die ausgelieferte 2D-Figur hat keine AFK-Schleife
+        # (W62) — die erste Fassung verlangte sie und sperrte den Rueckweg.
+        assert F.fehlend("2d") == [] and F.fehlend("3d") == [], \
+            (F.fehlend("2d"), F.fehlend("3d"))
+        assert set(F.PFLICHT) < set(F.DATEIEN) and "afk.webm" not in F.PFLICHT
+        echt_isfile = os.path.isfile
+        with _mock.patch.object(F.os.path, "isfile",
+                                side_effect=lambda p: p not in ("assets/azrael3d/afk.webm",
+                                                                "assets/azrael3d/alpha.png")
+                                and echt_isfile(p)):
+            assert F.fehlend("3d") == ["assets/azrael3d/alpha.png"], F.fehlend("3d")
+            assert F.luecken("3d") == ["assets/azrael3d/afk.webm"], F.luecken("3d")
+            la = F.lage()
+        assert la["figur"] == "2d" and la["vorgabe"] == "2d" and la["gueltig"], la
+        assert la["figuren"]["3d"]["fehlend"] == ["alpha.png"], "nach aussen nur Dateinamen"
+        assert la["figuren"]["3d"]["luecken"] == ["afk.webm"]
+        assert la["figuren"]["3d"]["erzeuger"] == "python3 tools/azrael3d.py"
+        assert la["figuren"]["2d"]["fehlend"] == [] and la["ueberstimmt"] == []
+        # Das Standbild zaehlt mit: ohne es faellt der Kommandobauer ins Leere.
+        with _mock.patch.object(F.os.path, "isfile",
+                                side_effect=lambda p: p != F.pfad("standbild", "3d") and echt_isfile(p)):
+            assert F.fehlend("3d") == ["assets/azrael3d/standbild.png"], F.fehlend("3d")
+        # Ueberstimmt: gesetzt und nicht leer — RESTREAM_AVATAR auch leer (= aus).
+        assert F.ueberstimmt({}) == []
+        assert F.ueberstimmt({"RESTREAM_AVATAR_LOOP": "  ", "RESTREAM_AVATAR_TALK": ""}) == []
+        assert F.ueberstimmt({"RESTREAM_AVATAR": ""}) == ["RESTREAM_AVATAR"]
+        assert F.ueberstimmt({"RESTREAM_AVATAR_MUND": "x.json", "RESTREAM_AVATAR_AFK": "a"}) == \
+            ["RESTREAM_AVATAR_AFK", "RESTREAM_AVATAR_MUND"]
+
+        # ── (2) Die Deck-Einstellung darf AVATAR_FIGUR setzen
+        assert E.schutzgrund("AVATAR_FIGUR") is None and E.pruefen("AVATAR_FIGUR", "3d") is None
+        assert "AVATAR_FIGUR" in {k["name"] for k in E.katalog(".env.example")}, \
+            "ohne Eintrag in der Vorlage lehnt nc.einstellungen den Namen ab"
+
+        # ── (3) _avatar_pfade: dieselben Namen wie UEBERSTIMMER, zur Aufrufzeit gelesen
+        ns = ausfuehren(["_avatar_pfade"], {"os": os, "_nc_avfigur": F})
+        assert sorted(ns["_avatar_pfade"]()) == sorted(n for n, _d in F.UEBERSTIMMER), \
+            "zwei Listen derselben Namen sind auseinandergelaufen"
+        os.environ["AVATAR_FIGUR"] = "3d"
+        p3 = ns["_avatar_pfade"]()
+        assert all(p3[n] == F.pfad(d, "3d") for n, d in F.UEBERSTIMMER), p3
+        os.environ["RESTREAM_AVATAR_TALK"] = "eigen/sprich.webm"
+        assert ns["_avatar_pfade"]()["RESTREAM_AVATAR_TALK"] == "eigen/sprich.webm"
+        assert F.ueberstimmt() == ["RESTREAM_AVATAR_TALK"]
+        os.environ.pop("RESTREAM_AVATAR_TALK")
+        os.environ.pop("AVATAR_FIGUR")
+
+        # ── (4) Tausch IM laufenden Writer: dieselbe FIFO, ein Stopp, ein Start
+        w, h = 2, 2
+        ruhe1 = [bytes([10 + i]) * (w * h * 4) for i in range(3)]
+        ruhe2 = [bytes([50 + i]) * (w * h * 4) for i in range(2)]
+        gefangen, stopps, mkfifos = {}, [], []
+
+        def schreiben(fifo, stop, takt, bild, **k):
+            gefangen["bild"], gefangen["fifo"] = bild, fifo
+            return "stop"
+
+        d = _ph.verzeichnis()
+        echt_mkfifo = getattr(os, "mkfifo", None)
+        feed = {}
+        ns = ausfuehren(["_avatar_satz_laden", "_restream_avatar_feeder_start"], {
+            "_restream_avatar_feeder_stop": lambda r: stopps.append(r),
+            "_nc_fifoschreiber": _ty.SimpleNamespace(wieder_oeffnen=lambda r: False,
+                                                     schreiben=schreiben),
+            "_avatar_frames_laden": lambda p, m: ((ruhe1, w, h) if p == "R1" else
+                                                  (ruhe2, w, h) if p == "R2" else None),
+            "_avatar_mund_laden": lambda *a: None, "_avatar_figur_melden": lambda: None,
+            "_avatar_satz_fehlt": lambda wer: zeilen.append(("warning", "satz fehlt " + wer)),
+            "_avatar_mundlage": lambda rid, breite: ("text", False, None),
+            "_nc_avfigur": F, "RESTREAM_AVATAR_LOOP": "R1", "RESTREAM_AVATAR_ALPHA": "A",
+            "RESTREAM_AVATAR_TALK": "", "RESTREAM_AVATAR_AFK": "", "RESTREAM_AVATAR_MUND": "",
+            "RESTREAM_AVATAR_FPS": 10, "RESTREAM_AVATAR_AFK_S": 0,
+            "RECORDINGS_DIR": d, "os": _ty.SimpleNamespace(
+                path=os.path, makedirs=os.makedirs, unlink=os.unlink,
+                mkfifo=lambda pf: mkfifos.append(pf) or (echt_mkfifo(pf) if echt_mkfifo else
+                                                         open(pf, "w").close())),
+            "threading": _th, "_time_mod": _time, "_nc_avloop": L, "_nc_mund": M,
+            "log": _Log(), "_loop_fehler": lambda *a: None,
+            "_nc_channels": _ty.SimpleNamespace(letzte_zeit=lambda: None),
+            "_AZRAEL_REACTION": {}, "_AVATARFEED": feed})
+        try:
+            assert ns["_restream_avatar_feeder_start"]("r9") is not None
+            for _ in range(100):
+                if "bild" in gefangen:
+                    break
+                _time.sleep(0.01)
+            bild = gefangen["bild"]
+            # Drei Bilder: der Zaehler steht beim Tausch ungerade — ohne
+            # Neubeginn setzte die neue Figur bei Bild 1 statt 0 ein.
+            assert [bild()[0] for _ in range(3)] == [10, 11, 12]
+            st = feed["r9"]
+            assert st["zug"]["satz"]["ruhe"] is ruhe1, "die Registry traegt den Bildsatz nicht"
+            ns["RESTREAM_AVATAR_LOOP"] = "R2"
+            st["zug"]["neu"] = ns["_avatar_satz_laden"]("Figurwechsel")
+            folge = [bild()[0] for _ in range(3)]
+            assert folge == [50, 51, 50], ("der neue Koerper beginnt am Schleifenanfang", folge)
+            assert "neu" not in st["zug"], "der neue Satz bleibt liegen und wird je Bild neu gesetzt"
+            assert len(mkfifos) == 1 and stopps == ["r9"], \
+                "der Tausch hat den Feeder neu gestartet — die FIFO des Senders waere weg"
+            # Kein Satz -> None und laut (nicht still wie bis v5.18)
+            ns["RESTREAM_AVATAR_LOOP"] = "fehlt"
+            assert ns["_restream_avatar_feeder_start"]("r10") is None
+            assert ("warning", "satz fehlt r10") in zeilen
+        finally:
+            for st in feed.values():
+                st["stop"].set()
+            import shutil as _shutil
+            _shutil.rmtree(d, ignore_errors=True)
+
+        # ── (5) _avatar_figur_tauschen: einmal laden, nur passende Masse, Stopp zaehlt nicht
+        class _Lebt:
+            def __init__(self, lebt):
+                self.lebt = lebt
+
+            def is_alive(self):
+                return self.lebt
+        stopp_an, stopp_aus = _th.Event(), _th.Event()
+        stopp_an.set()
+        geladen = []
+        satz = {"ruhe": ruhe2, "vorrat": {L.RUHE: ruhe2}, "mund": None, "w": 4, "h": 4}
+        feed = {"1": {"zug": {}, "thread": _Lebt(True), "stop": stopp_aus, "masse": ("f", 4, 4, 10)},
+                "pause:1": {"zug": {}, "thread": _Lebt(True), "stop": stopp_aus,
+                            "masse": ("f", 4, 4, 10)},
+                "2": {"zug": {}, "thread": _Lebt(True), "stop": stopp_aus, "masse": ("f", 8, 8, 10)},
+                "3": {"zug": {}, "thread": _Lebt(True), "stop": stopp_an, "masse": ("f", 4, 4, 10)},
+                "4": {"zug": {}, "thread": _Lebt(False), "stop": stopp_aus, "masse": ("f", 4, 4, 10)},
+                "alt": {"thread": _Lebt(True), "stop": stopp_aus, "masse": ("f", 4, 4, 10)}}
+        zeilen.clear()
+        ns = ausfuehren(["_avatar_figur_tauschen"], {
+            "_AVATARFEED": feed, "_nc_avfigur": F, "log": _Log(),
+            "_avatar_satz_laden": lambda wer: geladen.append(wer) or satz,
+            "_avatar_satz_fehlt": lambda wer: zeilen.append(("warning", "fehlt " + wer))})
+        erg = ns["_avatar_figur_tauschen"]()
+        assert erg == {"getauscht": ["1", "pause:1"], "nicht": ["2"]}, erg
+        assert len(geladen) == 1, "je Feeder neu dekodiert — Kernzeit neben der Sendung"
+        assert feed["1"]["zug"]["neu"] is satz and feed["pause:1"]["zug"]["neu"] is satz
+        assert "neu" not in feed["2"]["zug"], "ein anderes Mass im RGBA-Strom zerlegt ffmpeg"
+        assert not feed["3"]["zug"] and not feed["4"]["zug"]
+        fehler = [z for s, z in zeilen if s == "error"]
+        assert len(fehler) == 1 and "8x8" in fehler[0] and F.befehl() in fehler[0], zeilen
+        ns["_avatar_satz_laden"] = lambda wer: geladen.append(wer)
+        zeilen.clear()
+        assert ns["_avatar_figur_tauschen"]() == {"getauscht": [], "nicht": ["1", "pause:1", "2"]}
+        assert ("warning", "fehlt Figurwechsel") in zeilen, "kein Satz: der Tausch schweigt"
+        geladen.clear()
+        ns["_AVATARFEED"] = {}
+        assert ns["_avatar_figur_tauschen"]() == {"getauscht": [], "nicht": []}
+        assert not geladen, "ohne laufenden Feeder wird nichts dekodiert"
+
+        # ── (6) _avatar_figur_anwenden: alle vier Stellen, Fueller nur wo noetig
+        aufrufe = []
+        neu = {n: "neu/" + dt for n, dt in F.UEBERSTIMMER}
+        ns = {n: "alt" for n, _d in F.UEBERSTIMMER}
+        ns.update({
+            "_avatar_pfade": lambda: dict(neu), "_nc_avfigur": F, "log": _Log(),
+            "_nc_rscmd": _ty.SimpleNamespace(avatar_setzen=lambda *a: aufrufe.append(("rscmd",) + a)),
+            "_nc_pausenbild": _ty.SimpleNamespace(
+                ordner=lambda: "/pb", configure=lambda o, vorgabe=None: aufrufe.append(("pb", o, vorgabe))),
+            "_avatar_figur_tauschen": lambda: aufrufe.append(("tausch",)) or
+            {"getauscht": ["5", "pause:5"], "nicht": ["7"]},
+            "_nc_rsstate": _ty.SimpleNamespace(
+                fueller_neu=lambda nur=None: aufrufe.append(("fueller", nur(5), nur(6))) or 1)})
+        ausfuehren(["_avatar_figur_anwenden"], ns)
+        zeilen.clear()
+        r = ns["_avatar_figur_anwenden"]()
+        assert all(ns[n] == neu[n] for n in neu), "ein Modul-Wert blieb alt — der naechste Start nimmt ihn"
+        assert ("rscmd", neu["RESTREAM_AVATAR"], neu["RESTREAM_AVATAR_LOOP"],
+                neu["RESTREAM_AVATAR_ALPHA"]) in aufrufe, "der Kommandobauer behaelt die alte Figur"
+        assert ("pb", "/pb", neu["RESTREAM_AVATAR"]) in aufrufe, "das Pausenbild behaelt das alte Standbild"
+        assert ("fueller", False, True) in aufrufe, \
+            "Fueller-Neustart, wo der Pausen-Feeder schon getauscht hat (Ruck), oder keiner, wo er fehlt"
+        assert aufrufe.index(("tausch",)) > aufrufe.index(("pb", "/pb", neu["RESTREAM_AVATAR"])), \
+            "getauscht vor dem Setzen der Pfade — der Satz wuerde mit den alten geladen"
+        assert r == {"figur": F.figur(), "feeder": 2, "nicht_getauscht": 1, "fueller": 1}, r
+        assert [z for s, z in zeilen if s == "info" and "eingesetzt" in z], zeilen
+        # Und die echten Gegenstuecke: restreamcmd nimmt die Pfade, fueller_neu filtert.
+        alt_rc = (RC.RESTREAM_AVATAR, RC.RESTREAM_AVATAR_LOOP, RC.RESTREAM_AVATAR_ALPHA)
+        try:
+            RC.avatar_setzen("s.png", "r.webm", "a.png")
+            assert (RC.RESTREAM_AVATAR, RC.RESTREAM_AVATAR_LOOP, RC.RESTREAM_AVATAR_ALPHA) == \
+                ("s.png", "r.webm", "a.png")
+        finally:
+            RC.avatar_setzen(*alt_rc)
+
+        class _Br:
+            def __init__(self):
+                self.cmds = []
+
+            def fueller_tauschen(self, cmd):
+                self.cmds.append(cmd)
+                return True
+        b1, b2 = _Br(), _Br()
+        alt_fn, alt_mgr = RS.FUELLER_CMD["fn"], RS.MGR["obj"]
+        try:
+            RS.FUELLER_CMD["fn"] = lambda rid: ["ffmpeg", str(rid)]
+            RS.MGR["obj"] = type("M", (), {"_procs": {1: {"bruecke": b1}, 2: {"bruecke": b2}}})()
+            assert RS.fueller_neu(nur=lambda rid: rid == 2) == 1 and not b1.cmds \
+                and b2.cmds == [["ffmpeg", "2"]]
+            assert RS.fueller_neu() == 2, "ohne Filter wie bisher: jede Bruecke"
+        finally:
+            RS.FUELLER_CMD["fn"], RS.MGR["obj"] = alt_fn, alt_mgr
+        reg = [k for k in baum.body if isinstance(k, _ast.Assign)
+               and _ast.unparse(k) == "_nc_rsstate.FIGUR_ANWENDEN['fn'] = _avatar_figur_anwenden"]
+        assert len(reg) == 1, "der Bot traegt den Haken nicht ein — der Knopf wirkt erst nach Neustart"
+        assert RS.haken("figur_anwenden") is RS.FIGUR_ANWENDEN["fn"]
+
+        # ── (7) Die Route: geprueft VOR dem Speichern, gespeichert VOR dem Einsetzen
+        events, folge = [], []
+        alt_ctx, alt_haken = _ncctx._CTX, RS.FIGUR_ANWENDEN["fn"]
+        _ncctx.configure(log=_Log(), log_event=lambda *a, **k: events.append(a))
+        app = Flask(__name__)
+        app.register_blueprint(RR.bp)
+        cl = app.test_client()
+
+        def setzen_ok(name, wert, von="deck"):
+            folge.append(("setzen", name, wert, von))
+            os.environ[name] = wert
+
+        try:
+            j = cl.get("/api/restream/figur").get_json()
+            assert j["ok"] and j["figur"] == "2d" and set(j["figuren"]) == {"2d", "3d"} \
+                and j["ueberstimmt"] == [], j
+            with _mock.patch.object(RR._nc_einst, "setzen", side_effect=setzen_ok):
+                RS.FIGUR_ANWENDEN["fn"] = lambda: folge.append(("anwenden",)) or \
+                    {"figur": "3d", "feeder": 1, "nicht_getauscht": 0, "fueller": 0}
+                r = cl.post("/api/restream/figur", data="figur=3d",
+                            content_type="application/x-www-form-urlencoded")
+                assert r.status_code == 415, r.status_code
+                r = cl.post("/api/restream/figur", json={"figur": "4d"})
+                assert r.status_code == 400 and "2d, 3d" in r.get_json()["error"], r.get_json()
+                with _mock.patch.object(F.os.path, "isfile",
+                                        side_effect=lambda p: p != "assets/azrael3d/ruhe.webm"
+                                        and echt_isfile(p)):
+                    r = cl.post("/api/restream/figur", json={"figur": "3d"})
+                j = r.get_json()
+                assert r.status_code == 409 and "ruhe.webm" in j["error"] \
+                    and "tools/azrael3d.py" in j["error"] and "assets/" not in j["error"], j
+                assert not folge, "eine unvollstaendige Figur wurde gespeichert oder eingesetzt"
+                # Eine Luecke mit Rueckfall sperrt nicht — sonst kaeme man von 3D
+                # nie zurueck auf die ausgelieferte 2D-Figur (ohne AFK-Schleife).
+                with _mock.patch.object(F.os.path, "isfile",
+                                        side_effect=lambda p: p != "assets/azrael/afk.webm"
+                                        and echt_isfile(p)):
+                    r = cl.post("/api/restream/figur", json={"figur": "2d"})
+                assert r.status_code == 200 and r.get_json()["figur"] == "2d", r.get_json()
+                folge.clear()
+                r = cl.post("/api/restream/figur", json={"figur": " 3D "})
+                j = r.get_json()
+                assert r.status_code == 200 and j["figur"] == "3d" and j["sofort"] is True \
+                    and j["eingesetzt"]["feeder"] == 1, j
+                assert folge == [("setzen", "AVATAR_FIGUR", "3d", "deck"), ("anwenden",)], folge
+                assert events and events[-1][0] == "restream.figur"
+                # Ohne Haken (Bot nicht da) und mit scheiterndem Haken: gespeichert, laut.
+                RS.FIGUR_ANWENDEN["fn"] = None
+                zeilen.clear()
+                j = cl.post("/api/restream/figur", json={"figur": "2d"}).get_json()
+                assert j["ok"] and j["sofort"] is False and j["figur"] == "2d", j
+                assert [z for s, z in zeilen if s == "error" and "FIGUR_ANWENDEN" in z], zeilen
+                RS.FIGUR_ANWENDEN["fn"] = lambda: 1 / 0
+                zeilen.clear()
+                j = cl.post("/api/restream/figur", json={"figur": "3d"}).get_json()
+                assert j["ok"] and j["sofort"] is False, j
+                assert [z for s, z in zeilen if s == "error" and "nicht eingesetzt" in z], zeilen
+            folge.clear()
+            RS.FIGUR_ANWENDEN["fn"] = lambda: folge.append(("anwenden",)) or {}
+            with _mock.patch.object(RR._nc_einst, "setzen",
+                                    side_effect=RR._nc_einst.Abgelehnt("nicht erlaubt")):
+                r = cl.post("/api/restream/figur", json={"figur": "2d"})
+            assert r.status_code == 400 and r.get_json()["error"] == "nicht erlaubt"
+            with _mock.patch.object(RR._nc_einst, "setzen",
+                                    side_effect=_sql.OperationalError("database is locked")):
+                zeilen.clear()
+                r = cl.post("/api/restream/figur", json={"figur": "2d"})
+            assert r.status_code == 503 and not r.get_json()["ok"]
+            assert [z for s, z in zeilen if s == "error" and "nicht gespeichert" in z], zeilen
+            assert not folge, "nicht gespeichert, aber eingesetzt — der naechste Neustart holt die alte Figur"
+        finally:
+            _ncctx._CTX = alt_ctx
+            RS.FIGUR_ANWENDEN["fn"] = alt_haken
+
+        # ── (8) Der Knopf im Leitstand
+        html = open("templates/dashboard.html", encoding="utf-8").read()
+        i = html.index('id="pnl_ls_sendung"')
+        kopf = html[i:html.index('<div class="body"', i)]
+        assert 'id="ls_figur"' in kopf and 'type="button"' in kopf and " hidden" in kopf, \
+            "der Knopf steht nicht im Kopf von SENDUNG · LIVE (oder sichtbar vor der ersten Antwort)"
+        assert "#ls_figur[hidden]{display:none}" in html, \
+            ".btn setzt display:inline-flex und schlaegt das hidden-Attribut"
+        z = html[html.index("function ncFigurZeigen("):html.index("async function loadOverview(")]
+        assert "(ist3d?T('3D-Avatar deaktivieren'):T('3D-Avatar aktivieren'))" in z, \
+            "der Knopf benennt sein Ergebnis: bei 3D heisst er deaktivieren"
+        assert "apiPost('/api/restream/figur',{figur:ziel})" in z and "FormData" not in z
+        assert "var ziel=(l.figur==='3d')?'2d':'3d'" in z, "der Klick schaltet nicht um"
+        assert "ueberstimmt" in z and "r.sofort" in z and "nicht_getauscht" in z, \
+            "der Toast verschweigt, was der Server sagt"
+        lo = html[html.index("async function loadOverview("):]
+        assert "ncFigurLaden()" in lo[:lo.index("\n}")], "die Uebersicht laedt die Figur nicht"
+        import re as _re
+        texte = set(_re.findall(r"T\('([^']+)'\)", z))
+        assert len(texte) >= 12, texte
+        for sp in ("en", "es"):
+            kat = _json.load(open("locales/%s.json" % sp, encoding="utf-8"))["strings"]
+            fehlt = sorted(t for t in texte if t not in kat)
+            assert not fehlt, (sp, fehlt)
+    finally:
+        for n, v in alt_env.items():
+            if v is None:
+                os.environ.pop(n, None)
+            else:
+                os.environ[n] = v
+    ok("v5.19 W7: Figur-Knopf — Tausch im laufenden Writer (eine FIFO), alle vier Stellen "
+       "nachgezogen, Fueller nur wo noetig, Route prueft vor dem Speichern und speichert vor "
+       "dem Einsetzen, Knopf benennt sein Ergebnis")
 
 
 def main():
@@ -52316,6 +52698,7 @@ def main():
     _test_v518_vrm_datei()
     _test_v518_azrael3d()
     _test_v518_avatarfigur()
+    _test_v519_figurknopf()
     _test_v5114_tg1_telegram_start_wiederholt()
     _test_v5114_tg2_untrack_wie_stoppknopf()
     _test_v5114_dc5_schleifen_ueberleben_neustartfenster()

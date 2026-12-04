@@ -59,7 +59,7 @@
 | | | |
 |---|---|---|
 | **🔍 Detectar** — sondeo adaptativo con histéresis anti-parpadeo; cada fila del panel dice cuándo se comprobó por última vez | **⏺️ Grabar** — grabador en tres etapas (ffmpeg → streamlink → yt-dlp) con comprobación previa, control de la pista de audio y detección de bloqueos | **📡 Retransmitir** — Kick, Twitch y YouTube a la vez, verificación de destinos contra las API de las plataformas |
-| **🛡️ Moderar** — SENTINEL-SHIELD contra doxxing y odio, determinista y **antes** de cualquier IA | **🤖 Participar** — AZRAEL responde en tres chats, reacciona a la emisión y aparece en la imagen | **📊 Evaluar** — panel con 395 rutas de API, grafo de conocimiento, diario de ingresos con cadena de hashes, PWA |
+| **🛡️ Moderar** — SENTINEL-SHIELD contra doxxing y odio, determinista y **antes** de cualquier IA | **🤖 Participar** — AZRAEL responde en tres chats, reacciona a la emisión y aparece en la imagen | **📊 Evaluar** — panel con 397 rutas de API, grafo de conocimiento, diario de ingresos con cadena de hashes, PWA |
 
 ```mermaid
 flowchart TB
@@ -323,7 +323,17 @@ Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
 
-## 🆕 Novedades en v5.18
+## 🆕 Novedades en v5.19
+
+**“Cambio” (5.19.0)** — la figura de AZRAEL con un botón. En la vista
+general (centro de control) aparece en la cabecera de *SENDUNG · LIVE* el botón
+«Activar avatar 3D» / «Desactivar avatar 3D». El cambio actúa al instante y no
+interrumpe nada: el nuevo juego de imágenes se cambia dentro del escritor en
+marcha entre dos imágenes, y la FIFO hacia el emisor sigue abierta. La
+elección se guarda en los ajustes del panel (`AVATAR_FIGUR`), así sobrevive a
+cada reinicio. Si a la figura le falta el bucle de reposo, el servidor la
+rechaza y nombra el comando que la genera; una línea `RESTREAM_AVATAR_*` en el
+`.env` que anula la figura la nombra el panel.
 
 **“Forma” (5.18.0)** — AZRAEL como figura 3D, construida en casa. Sin
 plantilla ni modelo ajeno: se genera a partir de código y se entrega en un
@@ -529,8 +539,8 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.18.0** — “Forma” (2026.12) |
-| Rutas Flask | 395 (34 en `bot.py` · 361 en `nc/routes/`) |
+| Versión actual | **5.19.0** — “Cambio” (2026.12) |
+| Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |
 | Variables de configuración | ~659 |

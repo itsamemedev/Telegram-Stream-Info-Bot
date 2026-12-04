@@ -117,6 +117,9 @@ RESOLVE_LIVE = {"fn": None}  # async (username, session, mode=...) -> dict
 # RESTREAM_AVATAR und die Bildmaße des Senders; das Deck ruft nach einem Upload
 # fueller_neu() auf.
 FUELLER_CMD = {"fn": None}   # (rid) -> list — v5.13.1 je Restream (Pausen-AZRAEL)
+# v5.19: die eben im Deck gewaehlte AZRAEL-Figur einsetzen — in laufende
+# Feeder, den Kommandobauer und das Pausenbild. Nur der Bot kennt die Feeder.
+FIGUR_ANWENDEN = {"fn": None}   # () -> {"feeder", "nicht_getauscht", "fueller"}
 
 
 def haken(name):
@@ -125,10 +128,10 @@ def haken(name):
             "testpush_live": TESTPUSH_LIVE, "spawn": SPAWN,
             "redis_get": REDIS_GET, "redis_set": REDIS_SET,
             "live_info": LIVE_INFO, "resolve_live": RESOLVE_LIVE,
-            "fueller_cmd": FUELLER_CMD}[name]["fn"]
+            "fueller_cmd": FUELLER_CMD, "figur_anwenden": FIGUR_ANWENDEN}[name]["fn"]
 
 
-def fueller_neu() -> int:
+def fueller_neu(nur=None) -> int:
     """v5.13: jedem laufenden Restream den Füller mit dem geltenden Pausenbild
     geben — ohne die Sendung zu beenden. -> Zahl der Brücken, die getauscht
     haben.
@@ -137,7 +140,11 @@ def fueller_neu() -> int:
     Sendestart, und in der 24/7-Sendung ist der vielleicht Tage entfernt.
     Getauscht wird auch dort, wo gerade die Quelle läuft: der Füller wartet
     dort im Hintergrund, und die nächste Pause soll schon das neue Bild
-    zeigen."""
+    zeigen.
+
+    v5.19 `nur`: (rid) -> bool, welche Restreams einen neuen Füller brauchen.
+    Der Figurwechsel tauscht den bewegten AZRAEL schon im laufenden Feeder;
+    dort den Füller neu zu starten wäre ein sichtbarer Ruck ohne Nutzen."""
     bauen = FUELLER_CMD["fn"]
     # list(): der Manager legt Einträge auf dem Bot-Loop an und weg, diese
     # Funktion läuft im Thread der Deck-Anfrage. Ohne Manager läuft keine
@@ -146,7 +153,7 @@ def fueller_neu() -> int:
     # v5.13.1: je Restream gebaut — jeder Fueller liest den Feeder SEINES
     # Restreams (der bewegte AZRAEL der Pause, nc/restreamcmd.fueller).
     bruecken = [(rid, b) for rid, b in ((r, (i or {}).get("bruecke")) for r, i in infos)
-                if b is not None]
+                if b is not None and (nur is None or nur(rid))]
     if bruecken and bauen is None:
         # Laufende Sendungen, aber der Bot hat seinen Bauer nicht eingetragen:
         # der Upload meldete Erfolg, und auf Sendung bliebe das alte Bild.
