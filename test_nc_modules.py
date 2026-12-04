@@ -52566,21 +52566,28 @@ def _test_v521_grenze():
     app = Flask(__name__)
     app.url_map.converters["int"] = K.int_konverter()
 
-    # Antwort als JSON, nicht als Text: ein Pfadwert, der roh in eine
-    # text/html-Antwort geht, ist fuer CodeQL reflektiertes XSS — auch im Test.
+    # Der Wert geht in eine Liste, nicht in die Antwort: ein Pfadwert, der in
+    # die Antwort fliesst (Text ODER JSON), ist fuer CodeQL reflektiertes XSS —
+    # auch im Test. Gemessen in PR #244, beide Formen wurden gemeldet.
+    gesehen = []
+
     @app.route("/x/<int:i>")
     def _x(i):
-        return {"i": i}
+        gesehen.append(i)
+        return ""
 
     @app.route("/y/<int(max=99):i>")
     def _y(i):
-        return {"i": i}
+        gesehen.append(i)
+        return ""
     kl = app.test_client()
-    r = kl.get("/x/%d" % E.SQL_GANZ_MAX)
-    assert r.status_code == 200 and r.get_json()["i"] == E.SQL_GANZ_MAX
+    assert kl.get("/x/%d" % E.SQL_GANZ_MAX).status_code == 200
+    assert gesehen == [E.SQL_GANZ_MAX], gesehen
     for pfad in ("/x/%d" % (E.SQL_GANZ_MAX + 1), "/x/" + "9" * 40, "/y/100", "/x/-1"):
         assert kl.get(pfad).status_code == 404, pfad
-    assert kl.get("/y/99").get_json()["i"] == 99, "eigenes max wird durchgereicht"
+    assert gesehen == [E.SQL_GANZ_MAX], "eine abgelehnte Zahl erreichte die View: %r" % gesehen
+    assert kl.get("/y/99").status_code == 200 and gesehen[-1] == 99, \
+        "eigenes max wird durchgereicht"
     b = open("bot.py", encoding="utf-8").read()
     i_konv = b.index('dashboard_app.url_map.converters["int"] = _nc_koerper.int_konverter()')
     i_route = b.index("@dashboard_app.route(")
