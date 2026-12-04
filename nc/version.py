@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.15.0"
-CODENAME = "Signal"
+VERSION = "5.16.0"
+CODENAME = "Austausch"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,22 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.16.0",
+        "date": "2026-12",
+        "title": "Austausch",
+        # Vier Bausteine getauscht, jeder mit Rueckweg: YouTube-Chat als Strom,
+        # Parakeet, Kokoro, das MoE-Sprachmodell. Dazu das Messwerkzeug.
+        "highlights": [
+            "YouTube-Chat als Strom (liveChatMessages.streamList): eine offene Verbindung statt einer Abfrage alle 3–5 s — 5 Einheiten je Verbindung statt je Abruf, das Tageskontingent reicht wieder ueber den Tag; die Abfrage bleibt als Rueckweg, laut und auf eine Stunde begrenzt",
+            "Jeder YouTube-Abbruch wartet vor dem Neuaufbau, und die Seite des Chats ueberlebt ihn — bis v5.15 fragte ein Fehler sofort wieder (Kontingent weg), und nach einem Neuaufbau konnte jede Nachricht ein zweites Mal beantwortet werden; /healthz nennt Weg und Kontingentverbrauch des Chats",
+            "Transkript ueber Parakeet in einem eigenen Prozess, das Modell bleibt geladen; ohne Paket, beim Start oder bei einem Ausfall uebernimmt Whisper wie bisher — nur ein Zeitlimit verwirft den Abschnitt, statt Whisper zusaetzlich auf die volle Box zu laden",
+            "Zweite Stimme Kokoro neben Piper (TTS_ENGINE): gewaehlt nur, wenn die Modelldateien abgelegt sind, Regler und Regie-Faktor wirken auf beide gleich, bei jedem Fehlschlag spricht Piper",
+            "Lokales MoE-Sprachmodell Qwen3.5-35B-A3B im Installer (LLM_MODELL_PROFIL): ab rund 29 GB RAM die Vorgabe, ein schon liegendes Modell gewinnt — ein Update laedt niemandem ungefragt 22 GB nach; die RAM-Rechnung folgt dem Modell, das wirklich geladen wird",
+            "tools/modellmessung.py misst die Tausche auf der eigenen Box (Token/s, Echtzeitfaktor, erkannter Text nebeneinander) — gemessen wird vor dem Umstellen",
+            ".env.example kennt sechs Zahlen, die der Generator hinter einem Alias uebersah (Threads, Zeitlimit und nice von Parakeet und Kokoro), und Unsinn in einer Zahl steht einmal im Log statt je Abruf",
+        ],
+    },
     {
         "version": "5.15.0",
         "date": "2026-12",

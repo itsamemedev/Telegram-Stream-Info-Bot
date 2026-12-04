@@ -26,6 +26,7 @@ from nc import discordlimits as _nc_dclimits
 from nc import fehlertext as _nc_fehlertext
 from nc import kiwahl as _nc_kiwahl  # v4.2-W110
 from nc import i18n as _nc_i18n
+from nc import parakeetdienst as _nc_parakeet  # v5.16-W4
 from nc import piper_voices as _nc_piper
 from nc import proxyutil as _nc_proxyutil
 from nc import tonspur as _nc_tonspur  # v4.2-W114
@@ -200,6 +201,8 @@ def api_check_timing():
         pass
     _mess = c["_CHECK_TIMING"]
     _w = c["_WHISPER_STATE"]
+    # v5.16-W4: die Engine, die zuletzt gerechnet hat — nicht fest Whisper.
+    _anz = _nc_parakeet.anzeige(_w, _nc_whisper.MODELL["name"], c["WHISPER_THREADS"])
     return jsonify(
         ok=True,
         polling={"messungen": _mess["n"], "mittel_ms": round(_mess["avg_ms"]),
@@ -212,8 +215,9 @@ def api_check_timing():
                             _t("Checks überholen sich — Intervall erhöhen")
                             if _mess["over_interval"] > _mess["n"] * 0.2
                             else _t("unauffällig"))},
-        whisper={"modell": _nc_whisper.MODELL["name"], "compute": c["WHISPER_COMPUTE"],
-                 "threads": c["WHISPER_THREADS"], "chunk_s": c["WHISPER_CHUNK_SECS"],
+        whisper={"engine": _anz["engine"], "modell": _anz["modell"],
+                 "compute": c["WHISPER_COMPUTE"],
+                 "threads": _anz["threads"], "chunk_s": c["WHISPER_CHUNK_SECS"],
                  "laeufe": _w.get("runs", 0),
                  "rtf_letzter": _w.get("last_rtf"),
                  "rtf_mittel": _w.get("rtf_avg"),

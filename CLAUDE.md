@@ -26,7 +26,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **28.794 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **28.929 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -42,7 +42,7 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
 `find` antwortet aus `.claude/INDEX.md` — 395 Routen (34 in `bot.py`, 361 in
-`nc/routes/`), 67 Slash-Commands, 690 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`nc/routes/`), 67 Slash-Commands, 695 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -71,7 +71,7 @@ Auf diesem Windows-Rechner heißt der Interpreter **`python`** (3.13.12);
     brain_bridge.py      Adapter Bot ↔ brain/ (M2)
     brain/               KI-Kern: state, rules, router, agents, memory,
                          semantic, knowledge, scheduler, llm, report
-    nc/                  230 Fachmodule: db, scraping, restream, oauth, ledger,
+    nc/                  236 Fachmodule: db, scraping, restream, oauth, ledger,
                          i18n, …
     nc/routes/           41 Flask-Blueprints mit 361 weiteren API-Routen
     locales/             de.json, en.json, es.json — der Übersetzungskatalog
@@ -340,6 +340,13 @@ er auf jeder Installation ohne Twitch dauerrot (W85); `nc.youtube_api._text_von(
 `except` in `nc/lastzuordnung.py`, beide der Zustand, der gemessen wird: ein
 Prozess endet zwischen `listdir` und `open`, und ein Load, den das System
 nicht nennt, heisst „unbekannt".
+Und die zwei stillen `except` aus v5.16 in `nc/ytchatstrom.py` (Grundlinie
+`stillecheck` 1023 → 1025, `blindstellen` unverändert): ein
+`JSONDecodeError` im Zerleger heisst „das nächste Objekt ist erst halb da" —
+der Normalfall eines Stroms; Müll, der nie fertig wird, fängt die
+Puffergrenze laut. Und ein `StromFehler` wird zum Ergebnis „kaputt", das
+`bot._yt_chat_lesen` mitsamt Folge laut nennt — eine zweite Zeile im Modul
+sagte dasselbe ohne Folge.
 
 **ffprobe öffnet jeden Decoder — und gibt auf, wenn einer nicht aufgeht.**
 Am 26./27.11. scheiterten Discord- und Telegram-Uploads in Serie: „Alle Teile
@@ -770,6 +777,14 @@ Fehlalarme ergeben. Es ist der dritte Fall dieser Klasse in derselben Datei;
 die beiden Vorgänger (`_BERECHNET`, `_ohne_kommentar`) haben je den Einzelfall
 behoben. **Beim dritten Mal gehört die Klasse gesperrt, nicht der Fall
 behoben.**
+
+Und eine Lücke in der Sperre selbst, gefunden in v5.16: ein Aufruf, den der
+Generator gar nicht als Aufruf eines Durchleiters **erkennt**, meldet auch
+keine Lücke. `_zahl = arbeiterdienst.zahl_aus_env` auf Modul-Ebene war so
+ein Fall — sechs Variablen fehlten in der Vorlage, nichts wurde rot. Eine
+solche Zuweisung gilt seither wie ein Import (`_importe()`), und ein Vertrag
+hält es fest. **Eine Sperre, die nur meldet, was sie erkennt, ist für das
+Unerkannte keine.**
 
 **Ein leerer Block ist keine Auskunft.** Dieselbe Welle, drei stille Schichten
 übereinander: `except Exception: stats["crypto"] = {"addresses": []}` im
@@ -1314,6 +1329,25 @@ seit v5.3-W193 als eigene Prozesse mit Zeilenprotokoll (`nc/ytdlpdienst.py`,
 bleiben, und einen Thread beendet man nicht. Jeder Arbeiter hat einen
 Einzelaufruf als Rückweg, und der yt-dlp-Arbeiter läuft nur bei gleicher
 Fassung wie das Programm im PATH — sonst hätte `yt-dlp -U` keine Wirkung.
+Seit v5.16 teilen sich neue Arbeiter **eine** Hülle (`nc/arbeiterdienst.py`,
+Parakeet und Kokoro): Start im Hintergrund, der erste Aufruf bekommt den
+alten Weg statt zu warten; nur ein **Zeitlimit** ist kein Ersatz — dann ist
+die Box voll, und den alten Weg zusätzlich zu laden machte es schlimmer.
+
+**Ein Installer, den das Update aufruft, entscheidet bei jedem Update neu.**
+`update.sh` ruft `tools/ikllama.sh` jedes Mal. Die erste Fassung der
+Profilwahl (v5.16) entschied am RAM allein — mit 64 GB und dem 14B auf der
+Platte hätte das nächste Update ungefragt 22 GB nachgeladen und den Dienst
+umgestellt. Seither gewinnt, was schon liegt, vor dem RAM; ausdrücklich
+gewählt gewinnt vor beidem. Und die RAM-Rechnung hängt an der Datei, die
+**wirklich** geladen wird: der Quant-Rückfall tauscht die Datei, und die
+MoE-Rechnung blieb stehen — gefangen hat das der W181-Vertrag (6G statt 7G).
+
+**Eine Anzeige, die eine Messung einem Namen zuschreibt, muss den richtigen
+nennen.** Das Deck zeigte den Echtzeitfaktor fest unter „Whisper · Modell
+base" — mit Parakeet hätte es ihn dem Modell zugeschrieben, das gar nicht
+lief. `nc.parakeetdienst.anzeige()` nennt die Engine, die zuletzt gerechnet
+hat.
 
 **Ein Kommentar über die Umgebung ist kein Beweis über die Umgebung.**
 Installer und `update.sh` schrieben, `.venv/bin` stehe im PATH des Dienstes
@@ -1444,7 +1478,7 @@ Ledger-Einträge sind append-only mit Hash-Kette; Korrektur = Gegenbuchung.
 
 ## Sicherheit
 
-`.env` hat rund 637 Variablen und enthält Cookies, OAuth-Tokens und Stream-Keys — sie
+`.env` hat rund 655 Variablen und enthält Cookies, OAuth-Tokens und Stream-Keys — sie
 liegt nie im Archiv und wird nie ausgegeben. Beim Logging von
 `streamlink`/`ffmpeg`-Kommandos werden Cookie-Header redacted (F4); dieser
 Redact-Pfad darf bei Änderungen an der Kommandozeile nicht umgangen werden. Das

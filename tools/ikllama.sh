@@ -43,12 +43,27 @@
 # die Vorpruefung ab und NENNT die alten Dateien samt --altes-modell-loeschen.
 # Geloescht wird nur, was ausdruecklich verlangt ist.
 #
+# MODELLPROFIL (v5.16-W4). „dicht" ist das Qwen3-14B von oben, „moe"
+# Qwen3.5-35B-A3B: ein Mixture-of-Experts-Modell, das je Token nur rund 3 Mrd.
+# seiner 35 Mrd. Gewichte rechnet. Auf der CPU haengt das Erzeugen am
+# Speicherdurchsatz, und der richtet sich nach den AKTIVEN Gewichten, nicht
+# nach der Dateigroesse — dafuer belegt die Datei rund 21 GB RAM statt 9. Wie
+# viel schneller es auf DIESER Box antwortet, misst tools/modellmessung.py;
+# hier steht keine Zahl, die niemand gemessen hat.
+# „auto" nimmt MoE nur, wenn der RAM reicht UND noch kein dichtes Modell
+# daliegt: update.sh ruft dieses Skript bei jedem Update, und niemand soll
+# beim Update ungefragt 21 GB herunterladen. Wer LLM_MODELL_REPO oder
+# LLM_MODELL_DATEI setzt, hat gewaehlt — das Profil spielt dann keine Rolle.
+#
 # IDEMPOTENT. Ein zweiter Lauf auf fertigem Bestand baut nicht, laedt nicht und
 # startet nichts neu. Neu gebaut wird nur mit --neu-bauen.
 #
 # WERTE (Umgebung > .env > Vorgabe — die .env wird GELESEN, nie geschrieben):
-#   LLM_MODELL_REPO     mradermacher/Qwen3-14B-Uncensored-GGUF
-#   LLM_MODELL_DATEI    Qwen3-14B-Uncensored.Q4_K_M.gguf   (rund 9 GB)
+#   LLM_MODELL_PROFIL   auto    (auto | moe | dicht, v5.16-W4 — siehe oben)
+#   LLM_MODELL_REPO     dicht: mradermacher/Qwen3-14B-Uncensored-GGUF
+#                       moe:   unsloth/Qwen3.5-35B-A3B-GGUF
+#   LLM_MODELL_DATEI    dicht: Qwen3-14B-Uncensored.Q4_K_M.gguf   (rund 9 GB)
+#                       moe:   Qwen3.5-35B-A3B-Q4_K_M.gguf        (rund 22 GB)
 #   LLM_MODELL_QUANT    Q4_K_M  (Rueckfall, falls die Datei anders heisst)
 #   LLM_MODELL_SHA256   leer = von Hugging Face; gesetzt = gegen diesen Wert
 #   LLM_MODELL_VERZ     /opt/models
@@ -160,14 +175,57 @@ wert(){
   [ -n "$_v" ] || _v="$(env_wert "$1")"
   printf '%s' "${_v:-$2}"
 }
-MODELL_REPO="$(wert LLM_MODELL_REPO mradermacher/Qwen3-14B-Uncensored-GGUF)"
-MODELL_DATEI="$(wert LLM_MODELL_DATEI Qwen3-14B-Uncensored.Q4_K_M.gguf)"
-MODELL_QUANT="$(wert LLM_MODELL_QUANT Q4_K_M)"
 # v5.2-W190: klein geschrieben — sha256sum liefert Kleinbuchstaben, und ein
 # gross kopierter Wert aus dem Browser loeschte sonst das fertige Modell als
 # "Pruefsumme stimmt nicht".
 MODELL_SHA="$(wert LLM_MODELL_SHA256 "" | tr 'A-F' 'a-f')"
 MODELL_VERZ_E="$(wert LLM_MODELL_VERZ /opt/models)"
+DICHT_REPO=mradermacher/Qwen3-14B-Uncensored-GGUF
+DICHT_DATEI=Qwen3-14B-Uncensored.Q4_K_M.gguf
+MOE_REPO=unsloth/Qwen3.5-35B-A3B-GGUF
+MOE_DATEI=Qwen3.5-35B-A3B-Q4_K_M.gguf
+# 20,5 GiB Modell + 3 GB wie beim dichten + rund 5 GB, die Aufnahme, Restream,
+# Whisper, Chromium und die Datenbank daneben brauchen.
+MOE_RAM_MIN_MB=29696
+RAM_MB="${NC_IK_RAM_MB:-}"
+[ -n "$RAM_MB" ] || RAM_MB="$(awk '/^MemTotal:/{printf "%d", $2/1024}' /proc/meminfo 2>/dev/null)"
+PROFIL="$(wert LLM_MODELL_PROFIL auto)"
+case "$PROFIL" in auto|moe|dicht) ;; *)
+  fehler "LLM_MODELL_PROFIL muss auto, moe oder dicht sein: %s" "$PROFIL"; exit 2;; esac
+# profil_waehlen — setzt PROFIL_WAHL und PROFIL_GRUND aus PROFIL, RAM_MB,
+# MODELL_VERZ und der Frage, ob Repo/Datei ausdruecklich gesetzt sind (EIGEN).
+# Eine Funktion, damit der Vertrag sie ohne den Rest des Skripts fahren kann.
+# Die Gruende laufen durch t/tf: sie stehen in "Profil: %s (%s)" und waeren
+# sonst in der englischen Ausgabe die einzige deutsche Haelfte der Zeile.
+profil_waehlen(){
+  if [ -n "$EIGEN" ]; then
+    PROFIL_WAHL=eigen; PROFIL_GRUND="$(t "LLM_MODELL_REPO/LLM_MODELL_DATEI gesetzt")"
+  elif [ "$PROFIL" != auto ]; then
+    PROFIL_WAHL="$PROFIL"; PROFIL_GRUND="LLM_MODELL_PROFIL=$PROFIL"
+  elif [ -f "$MODELL_VERZ/$DICHT_DATEI" ]; then
+    PROFIL_WAHL=dicht; PROFIL_GRUND="$(t "das dichte Modell liegt schon da (MoE: LLM_MODELL_PROFIL=moe)")"
+  elif [ -f "$MODELL_VERZ/$MOE_DATEI" ]; then
+    PROFIL_WAHL=moe; PROFIL_GRUND="$(t "das MoE-Modell liegt schon da")"
+  elif [ -n "$RAM_MB" ] && [ "$RAM_MB" -ge "$MOE_RAM_MIN_MB" ]; then
+    PROFIL_WAHL=moe; PROFIL_GRUND="$(tf "%s MB RAM (ab %s MB)" "$RAM_MB" "$MOE_RAM_MIN_MB")"
+  else
+    PROFIL_WAHL=dicht; PROFIL_GRUND="$(tf "%s MB RAM — MoE braucht rund %s MB" "${RAM_MB:-?}" "$MOE_RAM_MIN_MB")"
+  fi
+}
+EIGEN="$(wert LLM_MODELL_REPO "")$(wert LLM_MODELL_DATEI "")"
+MODELL_VERZ="${W:-}$MODELL_VERZ_E"
+profil_waehlen
+case "$PROFIL_WAHL" in moe) _vor_r="$MOE_REPO"; _vor_d="$MOE_DATEI";;
+                       *)   _vor_r="$DICHT_REPO"; _vor_d="$DICHT_DATEI";; esac
+MODELL_REPO="$(wert LLM_MODELL_REPO "$_vor_r")"
+MODELL_DATEI="$(wert LLM_MODELL_DATEI "$_vor_d")"
+MODELL_QUANT="$(wert LLM_MODELL_QUANT Q4_K_M)"
+# MoE erkennt das Skript am Namen — auch bei einer eigenen Datei (A3B = 3 Mrd. aktiv).
+# Eine Funktion, weil der Quantisierungs-Rueckfall weiter unten die Datei
+# tauschen kann: blieb MOE dabei stehen, rechneten RAM-Pruefung und MemoryMax
+# fuer das falsche Modell (der W181-Vertrag hat das gefangen, 6G statt 7G).
+moe_setzen(){ case "$MODELL_DATEI" in *-A3B*|*-a3b*) MOE=1;; *) MOE=0;; esac; }
+moe_setzen
 THREADS="$(wert LLM_THREADS 4)"
 # v5.5-W196: Threads fuers Einlesen getrennt einstellbar. Gemessen beim
 # Betreiber mit -t 4: 7,8 Token/s beim Einlesen, 3,4 beim Erzeugen. Einlesen
@@ -191,9 +249,26 @@ KV_CACHE="$(wert LLM_KV_CACHE q8_0)"
 # KV-Cache je Platz in MB (Qwen3-14B: 160 KiB je Token in f16). Fuer die RAM-
 # Vorpruefung und MemoryMax — ein Platz mehr ohne mehr Speicher endet sonst im
 # OOM-Kill mitten in einer Antwort.
-case "$KV_CACHE" in
-  q8_0) _kv_kib=85;; q5_0|q5_1) _kv_kib=55;; q4_0|q4_1|iq4_nl) _kv_kib=45;; *) _kv_kib=160;;
-esac
+#
+# v5.16-W4: Qwen3.5-35B-A3B rechnet nur in 10 seiner 40 Schichten volle
+# Aufmerksamkeit (2 KV-Koepfe x 256): 20 KiB je Token in f16. Die uebrigen 30
+# (Gated DeltaNet) halten statt eines Caches einen festen Zustand je Platz,
+# rund 64 MB — unabhaengig vom Kontext. Mit der 14B-Rechnung waeren es 160
+# KiB je Token, und die RAM-Pruefung lehnte Plaetze ab, die gut passen.
+kv_rechnen(){
+  if [ "$MOE" = 1 ]; then
+    case "$KV_CACHE" in
+      q8_0) _kv_kib=11;; q5_0|q5_1) _kv_kib=7;; q4_0|q4_1|iq4_nl) _kv_kib=6;; *) _kv_kib=20;;
+    esac
+    _zustand_mb=64
+  else
+    case "$KV_CACHE" in
+      q8_0) _kv_kib=85;; q5_0|q5_1) _kv_kib=55;; q4_0|q4_1|iq4_nl) _kv_kib=45;; *) _kv_kib=160;;
+    esac
+    _zustand_mb=0
+  fi
+  KV_MB_JE_PLATZ=$(( KONTEXT * _kv_kib / 1024 + _zustand_mb ))
+}
 # v5.6-W197: welche Chat-Oberflaeche llama-server auf seinem Port zeigt. Bis
 # v5.0 lief das Mainline-llama.cpp mit seiner neuen Oberflaeche — die hat in den
 # Einstellungen den Reiter „MCP". ik_llama.cpp liefert ohne Angabe (`auto`) die
@@ -229,7 +304,7 @@ if [ "$PLAETZE" -lt 1 ] || [ "$PLAETZE" -gt 16 ]; then
   fehler "LLM_PLAETZE muss zwischen 1 und 16 liegen: %s" "$PLAETZE"; exit 2
 fi
 KONTEXT_GESAMT=$(( KONTEXT * PLAETZE ))
-KV_MB_JE_PLATZ=$(( KONTEXT * _kv_kib / 1024 ))
+kv_rechnen
 [ -z "$THREADS_BATCH" ] || zahl LLM_THREADS_BATCH "$THREADS_BATCH"
 case "$WEBUI" in none|auto|llamacpp) ;; *)
   fehler "LLM_WEBUI muss none, auto oder llamacpp sein: %s" "$WEBUI"; exit 2;; esac
@@ -274,6 +349,14 @@ IK_BIN_E="$IK_DIR_E/build/bin/llama-server"
 IK_BIN="$W$IK_BIN_E"
 STEMPEL="$IK_DIR/.nc_gebaut"
 MODELL_VERZ="$W$MODELL_VERZ_E"
+# v5.16-W4: qwen35moe gibt es in ik_llama.cpp erst seit 2026. Eine aeltere
+# Quelle baut sauber und laedt das Modell dann nicht („unknown model
+# architecture") — der Dienst startete im Kreis. Fehlt der Name in der
+# vorhandenen Quelle, wird neu geholt und gebaut.
+if [ "$MOE" = 1 ] && [ -d "$IK_DIR/src" ] && ! grep -rqs '"qwen35moe"' "$IK_DIR/src"; then
+  MOE_NEU_BAUEN=1
+  NEU_BAUEN=1
+fi
 UNIT_NAME="llama-server.service"
 UNIT="$W/etc/systemd/system/$UNIT_NAME"
 # Alles, was die bisherigen Wege angelegt haben: der Installer bis v5.0
@@ -481,6 +564,8 @@ kopf "Lokales LLM: ik_llama.cpp"
 nc_system_erkennen
 nc_init_erkennen
 info "Modell: %s/%s" "$MODELL_REPO" "$MODELL_DATEI"
+info "Profil: %s (%s)" "$PROFIL_WAHL" "$PROFIL_GRUND"
+[ "${MOE_NEU_BAUEN:-0}" = 1 ] && warn "Die vorhandene ik_llama.cpp-Quelle kennt die Architektur qwen35moe nicht — sie wird neu geholt und gebaut."
 info "Server: %s  (127.0.0.1:%s, %s Threads, %s Plaetze, Kontext %s je Platz)" "$IK_BIN_E" "$PORT" "$THREADS" "$PLAETZE" "$KONTEXT"
 [ "$TROCKEN" = 1 ] && info "Trockenlauf — Befehle werden gezeigt, nicht ausgefuehrt."
 
@@ -565,6 +650,7 @@ if [ -n "$LISTE" ]; then
       warn "%s gibt es in %s nicht — nehme %s (gleiche Quantisierung %s)." "$MODELL_DATEI" "$MODELL_REPO" "$(printf '%s' "$_zeile" | cut -f1)" "$MODELL_QUANT"
       MODELL_DATEI="$(printf '%s' "$_zeile" | cut -f1)"
       MODELL="$MODELL_VERZ/$MODELL_DATEI"; MODELL_OK="$MODELL.sha256"
+      moe_setzen; kv_rechnen
     else
       fehler "%s gibt es in %s nicht." "$MODELL_DATEI" "$MODELL_REPO"
       erklaere "Vorhanden sind (LLM_MODELL_DATEI auf einen davon setzen):"
@@ -577,21 +663,24 @@ if [ -n "$LISTE" ]; then
   [ -n "$HF_GROESSE" ] && info "Modell bei Hugging Face: %s MB, SHA-256 %s" "$(mb "$HF_GROESSE")" "${HF_SHA:-unbekannt}"
 fi
 [ -n "$MODELL_SHA" ] && HF_SHA="$MODELL_SHA"
-# Ohne Angabe gilt eine vorsichtige Schaetzung fuer 14B Q4_K_M (rund 9 GB).
-GROESSE="${HF_GROESSE:-9663676416}"
+# Ohne Angabe gilt eine vorsichtige Schaetzung: 14B Q4_K_M rund 9 GB, MoE rund 22 GB.
+if [ "$MOE" = 1 ]; then GROESSE="${HF_GROESSE:-22016023168}"; else GROESSE="${HF_GROESSE:-9663676416}"; fi
 if [ -f "$MODELL" ] && ! modell_fertig; then GROESSE="$(wc -c < "$MODELL" | tr -d ' ')"; fi
 
 # Arbeitsspeicher: Modell + Kontext + Puffer. Mit -rtr liegt das Modell
 # vollstaendig im RAM, und daneben laufen ffmpeg, Whisper und der Bot.
-RAM_MB="${NC_IK_RAM_MB:-}"
-[ -n "$RAM_MB" ] || RAM_MB="$(awk '/^MemTotal:/{printf "%d", $2/1024}' /proc/meminfo 2>/dev/null)"
+# RAM_MB steht oben — die Profilwahl braucht es schon.
 RAM_NOETIG=$(( $(mb "$GROESSE") + 3072 + KV_MB_JE_PLATZ * (PLAETZE - 1) ))
 if [ -n "$RAM_MB" ] && [ "$RAM_MB" -lt "$RAM_NOETIG" ]; then
   if [ "$TROTZ_RAM" = 1 ]; then
     warn "Arbeitsspeicher knapp: %s MB vorhanden, rund %s MB noetig — auf Wunsch trotzdem (--trotz-ram)." "$RAM_MB" "$RAM_NOETIG"
   else
     fehler "Zu wenig Arbeitsspeicher: %s MB vorhanden, rund %s MB noetig. Nichts veraendert." "$RAM_MB" "$RAM_NOETIG"
-    erklaere "Jeder Platz ueber den ersten kostet rund %s MB: LLM_PLAETZE senken (jetzt %s). Oder ein kleineres Modell: LLM_MODELL_DATEI=Qwen3-14B-Uncensored.Q3_K_M.gguf (rund 7 GB) oder .Q2_K.gguf (rund 6 GB) in die .env, dann erneut. Wer es trotzdem will: --trotz-ram." "$KV_MB_JE_PLATZ" "$PLAETZE"
+    if [ "$MOE" = 1 ]; then
+      erklaere "Jeder Platz ueber den ersten kostet rund %s MB: LLM_PLAETZE senken (jetzt %s). Oder kleiner: LLM_MODELL_DATEI=Qwen3.5-35B-A3B-Q3_K_M.gguf (rund 16 GB), oder das dichte Modell: LLM_MODELL_PROFIL=dicht (rund 9 GB). Wer es trotzdem will: --trotz-ram." "$KV_MB_JE_PLATZ" "$PLAETZE"
+    else
+      erklaere "Jeder Platz ueber den ersten kostet rund %s MB: LLM_PLAETZE senken (jetzt %s). Oder ein kleineres Modell: LLM_MODELL_DATEI=Qwen3-14B-Uncensored.Q3_K_M.gguf (rund 7 GB) oder .Q2_K.gguf (rund 6 GB) in die .env, dann erneut. Wer es trotzdem will: --trotz-ram." "$KV_MB_JE_PLATZ" "$PLAETZE"
+    fi
     exit 1
   fi
 else
@@ -831,7 +920,7 @@ if ! warte_health; then
   if [ "$KV_CACHE" != "f16" ] && grep -q -- ' -ctk ' "$UNIT" 2>/dev/null; then
     warn "%s startet mit quantisiertem KV-Cache nicht (HTTP %s) — schreibe die Unit ohne (LLM_KV_CACHE=f16) und versuche es erneut." "$UNIT_NAME" "${_code:-—}"
     KV_CACHE=f16
-    _kv_kib=160; KV_MB_JE_PLATZ=$(( KONTEXT * _kv_kib / 1024 ))   # f16 braucht doppelt so viel
+    kv_rechnen                      # f16 braucht doppelt so viel
     _neu="$(mktemp)"; unit_text "$_groesse" "$_neu"
     lauf install -m 644 "$_neu" "$UNIT" || { rm -f "$_neu"; fehler "Unit nicht schreibbar: %s" "${UNIT#"$W"}"; exit 1; }
     rm -f "$_neu"
