@@ -52566,18 +52566,21 @@ def _test_v521_grenze():
     app = Flask(__name__)
     app.url_map.converters["int"] = K.int_konverter()
 
+    # Antwort als JSON, nicht als Text: ein Pfadwert, der roh in eine
+    # text/html-Antwort geht, ist fuer CodeQL reflektiertes XSS — auch im Test.
     @app.route("/x/<int:i>")
     def _x(i):
-        return str(i)
+        return {"i": i}
 
     @app.route("/y/<int(max=99):i>")
     def _y(i):
-        return str(i)
+        return {"i": i}
     kl = app.test_client()
-    assert kl.get("/x/%d" % E.SQL_GANZ_MAX).status_code == 200
+    r = kl.get("/x/%d" % E.SQL_GANZ_MAX)
+    assert r.status_code == 200 and r.get_json()["i"] == E.SQL_GANZ_MAX
     for pfad in ("/x/%d" % (E.SQL_GANZ_MAX + 1), "/x/" + "9" * 40, "/y/100", "/x/-1"):
         assert kl.get(pfad).status_code == 404, pfad
-    assert kl.get("/y/99").get_data(as_text=True) == "99", "eigenes max wird durchgereicht"
+    assert kl.get("/y/99").get_json()["i"] == 99, "eigenes max wird durchgereicht"
     b = open("bot.py", encoding="utf-8").read()
     i_konv = b.index('dashboard_app.url_map.converters["int"] = _nc_koerper.int_konverter()')
     i_route = b.index("@dashboard_app.route(")
