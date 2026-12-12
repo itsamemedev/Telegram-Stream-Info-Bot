@@ -399,6 +399,7 @@ fi
 VPY="$NC_VENV/bin/python"
 REQ="$ZIEL/requirements.txt"
 PY_FEHLT=""          # Anforderungen (name+spec), die fehlen oder zu alt sind
+ABGELOEST=""         # installiert, abgeloest, von nichts verlangt (v5.24-W12)
 PY_VENV_NEU=0
 
 finde_python(){
@@ -491,6 +492,16 @@ if [ "$W_PYTHON" = 1 ]; then
     _tab="$("$VPY" "$SKRIPT/anforderungen.py" --datei "$REQ")" || {
       fehler "Abgleich gegen requirements.txt fehlgeschlagen (siehe Meldung oben)."; exit 2; }
     abgleich_lesen <<< "$_tab"
+    # v5.24-W12: abgeloeste Pakete mit bekannter Luecke (Liste:
+    # nc/paketlage.ABGELOEST). `pip install -r` entfernt nie etwas, die
+    # Update-Funktion fuehrt kein pip aus — ohne diesen Schritt blieben sie
+    # fuer immer liegen. Gefragt wird nur lesend; was ein anderes Paket ohne
+    # Extra verlangt, nennt anforderungen.py gar nicht erst.
+    ABGELOEST="$("$VPY" "$SKRIPT/anforderungen.py" --abgeloest | tr '\n' ' ')" || ABGELOEST=""
+    ABGELOEST="${ABGELOEST% }"
+    for _a in $ABGELOEST; do
+      warn "%s ist abgeloest und traegt bekannte Luecken — wird entfernt" "$_a"
+    done
   fi
   [ "$W_OPTIONAL" = 0 ] && info "Optionale Pakete nicht geprueft, ausser per .env eingeschaltete (alle: --optional)."
 fi
@@ -661,6 +672,7 @@ elif [ -n "$PY_FEHLT" ]; then
   PLAN=1; info "Python-Pakete:%s" "$PY_FEHLT"
 fi
 [ -n "$PIP_STATT" ] && { PLAN=1; info "Per pip in .venv:%s" "$PIP_STATT"; }
+[ -n "$ABGELOEST" ] && { PLAN=1; info "Abgeloeste Pakete entfernen: %s" "$ABGELOEST"; }
 [ "$UPGRADE" = 1 ] && [ "$W_PYTHON" = 1 ] && { PLAN=1; info "Python-Pakete auf neueste zulaessige Fassung heben (--upgrade)"; }
 [ "$Z_PROM" = 1 ] && { PLAN=1; if [ "$Z_GRAF" = 1 ]; then info "Prometheus und Grafana einrichten"; else info "Prometheus einrichten"; fi; }
 [ "$Z_MARIA" = 1 ] && { PLAN=1; info "Datenbank umziehen: SQLite -> MariaDB (Server, Nutzer, Umzug, Nachzaehlen, .env)"; }
@@ -732,6 +744,12 @@ if [ "$W_PYTHON" = 1 ] || [ -n "$PIP_STATT" ]; then
     else
       warn "Ohne .venv kein pip-Weg fuer:%s" "$PIP_STATT"; BEFUND=1
     fi
+  fi
+  # v5.24-W12: orjson und Co. — erkannt oben im Abgleich, nur lesend. Hier
+  # erst ausgefuehrt, damit --check und --dry-run nichts anfassen (W123).
+  if [ -n "$ABGELOEST" ]; then
+    # shellcheck disable=SC2086  # Paketnamen aus nc/paketlage, ohne Leerzeichen
+    lauf "$VPY" -m pip uninstall -y $ABGELOEST || BEFUND=1
   fi
 fi
 

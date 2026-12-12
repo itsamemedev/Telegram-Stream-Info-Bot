@@ -917,34 +917,45 @@ def test_ai_timeout_capped():
 
 
 def test_fast_json_safety():
-    """V37-PERF: der orjson-Provider darf Fehler NICHT verschlucken.
+    """V37-PERF: der JSON-Weg des Decks darf Fehler NICHT verschlucken.
 
     Beim Bauen war der erste Entwurf `default=str`. Damit wird eine nicht
     serialisierbare sqlite3.Row still zu "<sqlite3.Row object at 0x...>" — der
     Fehler landet in der API-Antwort statt im Log. Standard-json wirft dort
     einen TypeError. Ein schnellerer Serializer, der Fehler verschluckt, ist
     schlechter als ein langsamer, der sie zeigt.
-    """
-    src = open("bot.py").read()
-    assert "def _install_fast_json(" in src, "_install_fast_json fehlt"
-    i = src.find("def _install_fast_json(")
-    body = src[i:src.find("\n_ORJSON_ON", i)]
-    # Nur CODE pruefen, nicht die Prosa: der Kommentar erklaert ja gerade,
-    # WARUM default=str falsch ist.
-    code = "\n".join(l for l in body.splitlines()
-                     if not l.strip().startswith("#") and '"""' not in l)
-    assert "orjson.dumps(obj, default=str" not in code, \
-        "default=str verschluckt Serialisierungsfehler — muss _default() sein"
-    assert "default=_default" in code, "orjson.dumps muss _default() nutzen"
-    assert "raise TypeError" in body, \
-        "_default muss am Ende laut scheitern statt still zu stringifizieren"
-    for t in ("sqlite3.Row", "Decimal", "frozenset"):
-        assert t in body, f"_default behandelt {t} nicht"
-    ok("orjson-Provider: kein default=str, scheitert laut bei Unbekanntem")
 
-    assert "except ImportError:\n        return False" in body, \
-        "fehlendes orjson muss sauber zum Standard-json zurückfallen"
-    ok("orjson: sauberer Fallback wenn nicht installiert")
+    ANKER GEWANDERT (v5.24-W12, nicht der Vertrag): der Provider steht nicht
+    mehr als _install_fast_json in bot.py, sondern in nc/jsonsicher.py, und
+    orjson ist ganz weg (drei Luecken ohne behobene Fassung). Damit ist auch
+    die Aussage „faellt sauber zurueck, wenn orjson fehlt" gegenstandslos —
+    es gibt nichts mehr, auf das zurueckgefallen wird. Geprueft wird jetzt am
+    Verhalten statt am Quelltext.
+    """
+    import decimal
+    import sqlite3
+    from nc import jsonsicher as J
+    con = sqlite3.connect(":memory:")
+    con.row_factory = sqlite3.Row
+    zeile = con.execute("SELECT 1 AS x").fetchone()
+    con.close()
+    assert J.standard(zeile) == {"x": 1}, "sqlite3.Row wird nicht zum dict"
+    assert J.standard(decimal.Decimal("1.5")) == 1.5, "Decimal wird nicht zur Zahl"
+    assert J.standard(frozenset([3])) == [3], "frozenset wird nicht zur Liste"
+    try:
+        J.dumps({"x": object()})
+        raise AssertionError("ein unbekannter Typ wurde still zu Text — "
+                             "default=str verschluckt Serialisierungsfehler")
+    except TypeError as e:
+        assert "nicht JSON-serialisierbar: object" in str(e), e
+    ok("JSON-Weg des Decks: kein default=str, scheitert laut bei Unbekanntem")
+
+    src = open("bot.py").read()
+    assert "_install_fast_json" not in src and "import orjson" not in src, \
+        "der orjson-Provider steht noch in bot.py"
+    assert "dashboard_app.json = _nc_jsonsicher.flask_provider(dashboard_app)" in src, \
+        "das Deck setzt den Provider aus nc/jsonsicher.py nicht"
+    ok("JSON-Weg: ohne orjson, Provider aus nc/jsonsicher.py")
 
 
 def test_uvloop_optional():
@@ -3086,87 +3097,88 @@ def test_v40_version():
        BUILD_STAMP und nc.version NICHT auseinanderlaufen (schon dreimal
        passiert: Modul auf neu, Footer blieb auf alt)."""
     from nc import version as v
-    # ANKER GEWANDERT (v5.23.0, nicht der Vertrag): 5.22.0 -> 5.23.0. Dieser Test
+    # ANKER GEWANDERT (v5.24.0, nicht der Vertrag): 5.23.0 -> 5.24.0. Dieser Test
     # wandert absichtlich mit jeder Fassung mit — er ist die Stelle, an der
     # ein halber Versionssprung auffliegt (Modul hochgezaehlt, Footer nicht).
-    assert v.VERSION == "5.23.0" and v.current()["version"] == "5.23.0"
-    assert v.summary_line().startswith("NIGHTCRAWLER v5.23.0")
+    assert v.VERSION == "5.24.0" and v.current()["version"] == "5.24.0"
+    assert v.summary_line().startswith("NIGHTCRAWLER v5.24.0")
     top = v.latest()
-    assert top["version"] == "5.23.0" and len(top["highlights"]) >= 3
-    assert [c["version"] for c in v.changelog()][:5] == ["5.23.0", "5.22.0", "5.21.0", "5.20.0", "5.19.0"]
+    assert top["version"] == "5.24.0" and len(top["highlights"]) >= 3
+    assert [c["version"] for c in v.changelog()][:5] == ["5.24.0", "5.23.0", "5.22.0", "5.21.0", "5.20.0"]
     assert v.changelog()[-1]["version"] == "3.7"   # Historie erhalten
     # Der Sprung darf die Vorgaengerfassung nicht ausraeumen. Beim
     # Umhaengen der Highlights ist genau das die Gefahr — man verschiebt
     # versehentlich ALLE statt der neuen, und 4.4 steht danach leer im
     # "Was ist neu"-Panel.
     vor = v.changelog()[1]
-    assert vor["version"] == "5.22.0" and len(vor["highlights"]) >= 5, \
-        f"5.22.0 hat nur noch {len(vor['highlights'])} Highlights — beim Sprung " \
-        f"auf 5.23.0 ist die Vorgaengerfassung ausgeraeumt worden"
-    assert len(v.changelog()[2]["highlights"]) >= 5, "5.21.0 ausgeraeumt"
-    assert len(v.changelog()[3]["highlights"]) >= 5, "5.20.0 ausgeraeumt"
-    assert len(v.changelog()[4]["highlights"]) >= 5, "5.19.0 ausgeraeumt"
-    assert len(v.changelog()[5]["highlights"]) >= 5, "5.18.0 ausgeraeumt"
-    assert len(v.changelog()[6]["highlights"]) >= 5, "5.17.0 ausgeraeumt"
-    assert len(v.changelog()[7]["highlights"]) >= 5, "5.16.0 ausgeraeumt"
-    assert len(v.changelog()[8]["highlights"]) >= 5, "5.15.0 ausgeraeumt"
-    assert len(v.changelog()[9]["highlights"]) >= 5, "5.14.0 ausgeraeumt"
-    assert len(v.changelog()[10]["highlights"]) >= 5, "5.13.1 ausgeraeumt"
-    assert len(v.changelog()[11]["highlights"]) >= 5, "5.13.0 ausgeraeumt"
-    assert len(v.changelog()[12]["highlights"]) >= 5, "5.12.1 ausgeraeumt"
-    assert len(v.changelog()[13]["highlights"]) >= 5, "5.12.0 ausgeraeumt"
-    assert len(v.changelog()[14]["highlights"]) >= 5, "5.11.4 ausgeraeumt"
-    assert len(v.changelog()[15]["highlights"]) >= 5, "5.11.3 ausgeraeumt"
-    assert len(v.changelog()[16]["highlights"]) >= 5, "5.11.2 ausgeraeumt"
-    assert len(v.changelog()[17]["highlights"]) >= 5, "5.11.1 ausgeraeumt"
-    assert len(v.changelog()[18]["highlights"]) >= 5, "5.11.0 ausgeraeumt"
-    assert len(v.changelog()[19]["highlights"]) >= 5, "5.10.0 ausgeraeumt"
-    assert len(v.changelog()[20]["highlights"]) >= 5, "5.9.0 ausgeraeumt"
-    assert len(v.changelog()[21]["highlights"]) >= 5, "5.8.0 ausgeraeumt"
-    assert len(v.changelog()[22]["highlights"]) >= 5, "5.7.0 ausgeraeumt"
-    assert len(v.changelog()[23]["highlights"]) >= 5, "5.6.0 ausgeraeumt"
-    assert len(v.changelog()[24]["highlights"]) >= 5, "5.5.0 ausgeraeumt"
-    assert len(v.changelog()[25]["highlights"]) >= 5, "5.4.0 ausgeraeumt"
-    assert len(v.changelog()[26]["highlights"]) >= 5, "5.3.1 ausgeraeumt"
-    assert len(v.changelog()[27]["highlights"]) >= 5, "5.3.0 ausgeraeumt"
-    assert len(v.changelog()[28]["highlights"]) >= 5, "5.2.1 ausgeraeumt"
-    assert len(v.changelog()[29]["highlights"]) >= 5, "5.2.0 ausgeraeumt"
-    assert len(v.changelog()[30]["highlights"]) >= 5, "5.1.1 ausgeraeumt"
-    assert len(v.changelog()[31]["highlights"]) >= 5, "5.1.0 ausgeraeumt"
-    assert len(v.changelog()[32]["highlights"]) >= 5, "5.0.0 ausgeraeumt"
-    assert len(v.changelog()[33]["highlights"]) >= 5, "4.6.23 ausgeraeumt"
-    assert len(v.changelog()[34]["highlights"]) >= 5, "4.6.22 ausgeraeumt"
-    assert len(v.changelog()[35]["highlights"]) >= 5, "4.6.21 ausgeraeumt"
-    assert len(v.changelog()[36]["highlights"]) >= 4, "4.6.20 ausgeraeumt"
-    assert len(v.changelog()[37]["highlights"]) >= 5, "4.6.19 ausgeraeumt"
-    assert len(v.changelog()[38]["highlights"]) >= 5, "4.6.18 ausgeraeumt"
-    assert len(v.changelog()[39]["highlights"]) >= 5, "4.6.17 ausgeraeumt"
-    assert len(v.changelog()[40]["highlights"]) >= 5, "4.6.16 ausgeraeumt"
-    assert len(v.changelog()[41]["highlights"]) >= 5, "4.6.15 ausgeraeumt"
-    assert len(v.changelog()[42]["highlights"]) >= 5, "4.6.14 ausgeraeumt"
-    assert len(v.changelog()[43]["highlights"]) >= 5, "4.6.13 ausgeraeumt"
-    assert len(v.changelog()[44]["highlights"]) >= 5, "4.6.12 ausgeraeumt"
-    assert len(v.changelog()[45]["highlights"]) >= 5, "4.6.11 ausgeraeumt"
-    assert len(v.changelog()[46]["highlights"]) >= 5, "4.6.10 ausgeraeumt"
-    assert len(v.changelog()[47]["highlights"]) >= 5, "4.6.9 ausgeraeumt"
-    assert len(v.changelog()[48]["highlights"]) >= 5, "4.6.8 ausgeraeumt"
-    assert len(v.changelog()[49]["highlights"]) >= 5, "4.6.7 ausgeraeumt"
-    assert len(v.changelog()[50]["highlights"]) >= 5, "4.6.6 ausgeraeumt"
-    assert len(v.changelog()[51]["highlights"]) >= 5, "4.6.5 ausgeraeumt"
-    assert len(v.changelog()[52]["highlights"]) >= 5, "4.6.4 ausgeraeumt"
-    assert len(v.changelog()[53]["highlights"]) >= 5, "4.6.3 ausgeraeumt"
-    assert len(v.changelog()[54]["highlights"]) >= 5, "4.6.2 ausgeraeumt"
-    assert len(v.changelog()[55]["highlights"]) >= 5, "4.6.1 ausgeraeumt"
-    assert len(v.changelog()[56]["highlights"]) >= 5, "4.6 ausgeraeumt"
-    assert len(v.changelog()[57]["highlights"]) >= 5, "4.5.3 ausgeraeumt"
-    assert len(v.changelog()[58]["highlights"]) >= 5, "4.5.2 ausgeraeumt"
-    assert len(v.changelog()[59]["highlights"]) >= 5, "4.5.1 ausgeraeumt"
-    assert len(v.changelog()[60]["highlights"]) >= 5, "4.5 ausgeraeumt"
-    assert len(v.changelog()[62]["highlights"]) >= 10, "4.4 ausgeraeumt"
+    assert vor["version"] == "5.23.0" and len(vor["highlights"]) >= 5, \
+        f"5.23.0 hat nur noch {len(vor['highlights'])} Highlights — beim Sprung " \
+        f"auf 5.24.0 ist die Vorgaengerfassung ausgeraeumt worden"
+    assert len(v.changelog()[2]["highlights"]) >= 5, "5.22.0 ausgeraeumt"
+    assert len(v.changelog()[3]["highlights"]) >= 5, "5.21.0 ausgeraeumt"
+    assert len(v.changelog()[4]["highlights"]) >= 5, "5.20.0 ausgeraeumt"
+    assert len(v.changelog()[5]["highlights"]) >= 5, "5.19.0 ausgeraeumt"
+    assert len(v.changelog()[6]["highlights"]) >= 5, "5.18.0 ausgeraeumt"
+    assert len(v.changelog()[7]["highlights"]) >= 5, "5.17.0 ausgeraeumt"
+    assert len(v.changelog()[8]["highlights"]) >= 5, "5.16.0 ausgeraeumt"
+    assert len(v.changelog()[9]["highlights"]) >= 5, "5.15.0 ausgeraeumt"
+    assert len(v.changelog()[10]["highlights"]) >= 5, "5.14.0 ausgeraeumt"
+    assert len(v.changelog()[11]["highlights"]) >= 5, "5.13.1 ausgeraeumt"
+    assert len(v.changelog()[12]["highlights"]) >= 5, "5.13.0 ausgeraeumt"
+    assert len(v.changelog()[13]["highlights"]) >= 5, "5.12.1 ausgeraeumt"
+    assert len(v.changelog()[14]["highlights"]) >= 5, "5.12.0 ausgeraeumt"
+    assert len(v.changelog()[15]["highlights"]) >= 5, "5.11.4 ausgeraeumt"
+    assert len(v.changelog()[16]["highlights"]) >= 5, "5.11.3 ausgeraeumt"
+    assert len(v.changelog()[17]["highlights"]) >= 5, "5.11.2 ausgeraeumt"
+    assert len(v.changelog()[18]["highlights"]) >= 5, "5.11.1 ausgeraeumt"
+    assert len(v.changelog()[19]["highlights"]) >= 5, "5.11.0 ausgeraeumt"
+    assert len(v.changelog()[20]["highlights"]) >= 5, "5.10.0 ausgeraeumt"
+    assert len(v.changelog()[21]["highlights"]) >= 5, "5.9.0 ausgeraeumt"
+    assert len(v.changelog()[22]["highlights"]) >= 5, "5.8.0 ausgeraeumt"
+    assert len(v.changelog()[23]["highlights"]) >= 5, "5.7.0 ausgeraeumt"
+    assert len(v.changelog()[24]["highlights"]) >= 5, "5.6.0 ausgeraeumt"
+    assert len(v.changelog()[25]["highlights"]) >= 5, "5.5.0 ausgeraeumt"
+    assert len(v.changelog()[26]["highlights"]) >= 5, "5.4.0 ausgeraeumt"
+    assert len(v.changelog()[27]["highlights"]) >= 5, "5.3.1 ausgeraeumt"
+    assert len(v.changelog()[28]["highlights"]) >= 5, "5.3.0 ausgeraeumt"
+    assert len(v.changelog()[29]["highlights"]) >= 5, "5.2.1 ausgeraeumt"
+    assert len(v.changelog()[30]["highlights"]) >= 5, "5.2.0 ausgeraeumt"
+    assert len(v.changelog()[31]["highlights"]) >= 5, "5.1.1 ausgeraeumt"
+    assert len(v.changelog()[32]["highlights"]) >= 5, "5.1.0 ausgeraeumt"
+    assert len(v.changelog()[33]["highlights"]) >= 5, "5.0.0 ausgeraeumt"
+    assert len(v.changelog()[34]["highlights"]) >= 5, "4.6.23 ausgeraeumt"
+    assert len(v.changelog()[35]["highlights"]) >= 5, "4.6.22 ausgeraeumt"
+    assert len(v.changelog()[36]["highlights"]) >= 5, "4.6.21 ausgeraeumt"
+    assert len(v.changelog()[37]["highlights"]) >= 4, "4.6.20 ausgeraeumt"
+    assert len(v.changelog()[38]["highlights"]) >= 5, "4.6.19 ausgeraeumt"
+    assert len(v.changelog()[39]["highlights"]) >= 5, "4.6.18 ausgeraeumt"
+    assert len(v.changelog()[40]["highlights"]) >= 5, "4.6.17 ausgeraeumt"
+    assert len(v.changelog()[41]["highlights"]) >= 5, "4.6.16 ausgeraeumt"
+    assert len(v.changelog()[42]["highlights"]) >= 5, "4.6.15 ausgeraeumt"
+    assert len(v.changelog()[43]["highlights"]) >= 5, "4.6.14 ausgeraeumt"
+    assert len(v.changelog()[44]["highlights"]) >= 5, "4.6.13 ausgeraeumt"
+    assert len(v.changelog()[45]["highlights"]) >= 5, "4.6.12 ausgeraeumt"
+    assert len(v.changelog()[46]["highlights"]) >= 5, "4.6.11 ausgeraeumt"
+    assert len(v.changelog()[47]["highlights"]) >= 5, "4.6.10 ausgeraeumt"
+    assert len(v.changelog()[48]["highlights"]) >= 5, "4.6.9 ausgeraeumt"
+    assert len(v.changelog()[49]["highlights"]) >= 5, "4.6.8 ausgeraeumt"
+    assert len(v.changelog()[50]["highlights"]) >= 5, "4.6.7 ausgeraeumt"
+    assert len(v.changelog()[51]["highlights"]) >= 5, "4.6.6 ausgeraeumt"
+    assert len(v.changelog()[52]["highlights"]) >= 5, "4.6.5 ausgeraeumt"
+    assert len(v.changelog()[53]["highlights"]) >= 5, "4.6.4 ausgeraeumt"
+    assert len(v.changelog()[54]["highlights"]) >= 5, "4.6.3 ausgeraeumt"
+    assert len(v.changelog()[55]["highlights"]) >= 5, "4.6.2 ausgeraeumt"
+    assert len(v.changelog()[56]["highlights"]) >= 5, "4.6.1 ausgeraeumt"
+    assert len(v.changelog()[57]["highlights"]) >= 5, "4.6 ausgeraeumt"
+    assert len(v.changelog()[58]["highlights"]) >= 5, "4.5.3 ausgeraeumt"
+    assert len(v.changelog()[59]["highlights"]) >= 5, "4.5.2 ausgeraeumt"
+    assert len(v.changelog()[60]["highlights"]) >= 5, "4.5.1 ausgeraeumt"
+    assert len(v.changelog()[61]["highlights"]) >= 5, "4.5 ausgeraeumt"
+    assert len(v.changelog()[63]["highlights"]) >= 10, "4.4 ausgeraeumt"
     # Und keine Zeile darf in ZWEI Fassungen stehen.
     doppelt = set(top["highlights"]) & set(vor["highlights"])
-    assert not doppelt, f"in 5.23.0 und 5.22.0 gleichzeitig: {list(doppelt)[:1]}"
-    ok("v5.23.0: nc.version — 5.23.0 + Changelog mit Historie, 5.22.0 bis 4.5 und 4.4 unversehrt")
+    assert not doppelt, f"in 5.24.0 und 5.23.0 gleichzeitig: {list(doppelt)[:1]}"
+    ok("v5.24.0: nc.version — 5.24.0 + Changelog mit Historie, 5.23.0 bis 4.5 und 4.4 unversehrt")
 
     src = open("bot.py").read()
     assert 'BOT_VERSION = _nc_version.VERSION' in src, "BOT_VERSION nicht zentralisiert"
@@ -3178,7 +3190,7 @@ def test_v40_version():
         "BUILD_STAMP haengt nicht an nc.version"
     # ANKER GEWANDERT (v4.3, nicht der Vertrag): der Stempel folgt RELEASE
     # und VERSION, beide aus nc/version.py.
-    assert v.build_stamp() == "2026.12 · v5.23.0", v.build_stamp()
+    assert v.build_stamp() == "2026.12 · v5.24.0", v.build_stamp()
     # v4.1-W26: Anker mitgewandert. Die Route liegt jetzt in
     # nc/routes/auskunft.py — der VERTRAG ist unveraendert (es gibt sie, und
     # sie meldet die Version), nur ihre Fundstelle nicht.
@@ -5934,17 +5946,14 @@ def test_v40_w46_json_and_telegram_launch():
        (2) Der Telegram-Start war ungekapselt — wirft er, riss er run_bot() (und
        damit auch den Discord-Start davor/danach) mit, ohne klare Meldung. Jetzt
        eigener try mit lauter Diagnose, der Rest läuft weiter."""
-    import orjson
-    # int-Key crasht ohne Flag, wird mit Flag zu String coerct.
-    try:
-        orjson.dumps({64: {"x": 1}})
-        raise AssertionError("orjson hätte ohne Flag werfen müssen")
-    except TypeError:
-        pass
-    assert orjson.dumps({64: {"x": 1}}, option=orjson.OPT_NON_STR_KEYS).decode() == '{"64":{"x":1}}'
+    # ANKER GEWANDERT (v5.24-W12, nicht der Vertrag): orjson ist weg, das
+    # Deck schreibt ueber nc.jsonsicher. Die Aussage bleibt: int- und
+    # None-Keys werden zu Text wie im Standard-json, kein 500.
+    from nc import jsonsicher as _J
+    assert _J.dumps({64: {"x": 1}}) == '{"64":{"x":1}}', _J.dumps({64: {"x": 1}})
+    assert _J.dumps({None: 1, 2.5: 2}) == '{"null":1,"2.5":2}'
 
     src = open("bot.py").read()
-    assert "opt = orjson.OPT_NON_STR_KEYS" in src, "JSON-Provider coerct int-Keys nicht"
     # Telegram-Start gekapselt + laut.
     # ANKER GEWANDERT (v5.11.4 TG-1, nicht der Vertrag): der Start steht in
     # _telegram_starten, gekapselt und laut in nc.telegramfehler.starten —
@@ -5954,7 +5963,7 @@ def test_v40_w46_json_and_telegram_launch():
     assert "except Exception as e:" in tgf[tgf.find("async def starten("):], \
         "Telegram-Start nicht in einem try"
     assert "await _telegram_starten(app)" in src, "run_bot startet Telegram nicht ueber den Helfer"
-    ok("v4.0-w46: orjson int-Keys gefixt, Telegram-Start gekapselt+diagnostizierbar")
+    ok("v4.0-w46: int-Keys im JSON des Decks, Telegram-Start gekapselt+diagnostizierbar")
 
 
 def test_v40_w47_executor_isolation():

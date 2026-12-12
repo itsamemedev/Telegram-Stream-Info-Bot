@@ -60,6 +60,7 @@ from nc import sqldialekt as _nc_sqldialekt   # v4.2-W143: Upsert in beiden Dial
 from nc import modheuristics as _nc_mod
 from nc import trackingdb as _nc_trackingdb
 from nc import textutil as _nc_textutil       # DC-3: dieselbe Namenspruefung wie Telegram
+from nc import jsonsicher as _nc_jsonsicher   # v5.24-W12: discord.py ohne orjson
 from nc.dbwrap import db_async, db_conn
 from nc.logfilters import _DiscordErrorHandler
 from nc.shield import _sentinel_screen
@@ -75,6 +76,11 @@ try:
 except Exception:
     discord = None
     app_commands = None
+# v5.24-W12: ohne orjson, auch wenn es installiert ist (nc/jsonsicher.py).
+# bot.py setzt dasselbe schon beim eigenen Import; hier noch einmal, weil
+# discordbot auch ohne bot.py geladen wird (Vertraege, Werkzeuge).
+if discord is not None:
+    _nc_jsonsicher.discord_absichern(discord.utils)
 # v4.2-W72: app_commands aus demselben Grund wie discord hier oben. Die
 # Befehle stehen jetzt in Registrier-Funktionen auf Modulebene, und deren
 # `@app_commands.describe(...)` wird beim Aufruf im MODUL-Namensraum

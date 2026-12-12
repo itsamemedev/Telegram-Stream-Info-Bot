@@ -66,7 +66,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 comandos"]:::ein --> BOT
     TT["🎥 TikTok<br/>detección en directo + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolito · 29.311 líneas"]:::core
+    BOT["bot.py<br/>monolito · 29.259 líneas"]:::core
     BOT -->|configure| NC["nc/ — 185 módulos<br/>39 blueprints"]:::lib
     BOT --> BRAIN["brain/ — 19 agentes vigilantes"]:::brain
     BOT --> DB[("SQLite o MariaDB<br/>+ ajustes")]:::db
@@ -322,6 +322,19 @@ En Telegram, `/quelle ‹nombre›` mide cada vía hacia la dirección del strea
 Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
+
+## 🆕 Novedades en v5.24
+
+**“Medios propios” (5.24.0)** — seguridad antes que velocidad. Tres fallos en
+orjson (10 de diciembre: use-after-free y caché de claves en `loads()`,
+desbordamiento de búfer en `dumps()`) no tienen versión corregida, así que el
+panel lee y escribe JSON con la biblioteca estándar, y discord.py también,
+aunque orjson siga instalado. Nada se relaja: NaN, 1e400, sustitutos sueltos y
+anidamiento excesivo siguen siendo un 400. filelock pasa a 4.3.0 como mínimo
+(30 fallos en 4.2.5). Nuevo: **estado de paquetes** — la función de
+actualización no ejecuta pip, así que el bot avisa al arrancar y en el
+autodiagnóstico de cada paquete por debajo de su mínimo, con el comando que lo
+arregla.
 
 ## 🆕 Novedades en v5.23
 
@@ -585,7 +598,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.23.0** — “Respuesta” (2026.12) |
+| Versión actual | **5.24.0** — “Medios propios” (2026.12) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |

@@ -120,8 +120,8 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 Slash-Commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>Live-Erkennung + Chat"]:::ein --> BOT
-    BOT["bot.py<br/>Monolith · 29.311 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
-    BOT -->|configure| NC["nc/ — 240 Fachmodule<br/>41 Blueprints"]:::lib
+    BOT["bot.py<br/>Monolith · 29.259 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
+    BOT -->|configure| NC["nc/ — 242 Fachmodule<br/>41 Blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — eigene brain.db<br/>Regeln · Gedächtnis · Wissensgraph<br/>19 Wächter-Agenten"]:::brain
     BOT --> DB[("SQLite oder MariaDB<br/>+ Einstellungen")]:::db
@@ -560,8 +560,8 @@ python3 -m pytest -k w145          # eine Welle einzeln
 python3 tools/ncpatch.py find "donations"      # wo steht etwas in bot.py?
 ```
 
-`bot.py` hat 29.311 Zeilen und wird nie ganz gelesen — die Navigationskarte
-`.claude/INDEX.md` kennt 397 Routen und 711 Funktionen mit Zeilennummer. Vor
+`bot.py` hat 29.259 Zeilen und wird nie ganz gelesen — die Navigationskarte
+`.claude/INDEX.md` kennt 397 Routen und 710 Funktionen mit Zeilennummer. Vor
 jedem Pull Request läuft die vollständige Prüfkette aus
 **[`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md)**: Lint, Templates, Doku-Zahlen,
 Sperren gegen stille Fehlerpfade und Riesenfunktionen, Übersetzungskatalog,
@@ -577,6 +577,18 @@ deploy/      Prometheus, Grafana, Alarmregeln      docs/      Anleitungen, Chang
 ```
 
 ---
+
+## 🆕 Neu in v5.24
+
+**„Bordmittel“ (5.24.0)** — Sicherheit statt Tempo. Für drei Lücken in orjson
+(10.12., Use-after-free und Schlüsselcache in `loads()`, Pufferüberlauf in
+`dumps()`) gibt es keine behobene Fassung; das Deck liest und schreibt JSON
+deshalb mit der Standardbibliothek, und discord.py ebenso, auch wenn orjson noch
+installiert ist. Nichts wird dabei lockerer: NaN, 1e400, einzelne Surrogate und
+zu tiefe Verschachtelung bleiben ein 400. filelock steht auf mindestens 4.3.0
+(30 Lücken in 4.2.5). Neu ist die **Paketlage**: weil die Update-Funktion kein
+pip ausführt, meldet der Bot beim Start und im Selbsttest jedes Paket unter
+seiner Grenze — mit dem Befehl, der es behebt.
 
 ## 🆕 Neu in v5.23
 
@@ -1017,10 +1029,10 @@ Alle Wellen einzeln: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Aktuelle Version | **5.23.0** — „Antwort“ (2026.12) |
+| Aktuelle Version | **5.24.0** — „Bordmittel“ (2026.12) |
 | Flask-Routen | 397 (34 in `bot.py` · 363 in `nc/routes/`) |
 | Discord-Slash-Commands | 67 |
-| Fachmodule | 240 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
+| Fachmodule | 242 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
 | Sentinel-Agenten | 19 |
 | Konfigurationsvariablen | ~660 |
 | Sprachen | Deutsch (Quelle), Englisch, Spanisch |

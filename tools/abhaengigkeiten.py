@@ -151,8 +151,36 @@ def _gelistet(datei="requirements.txt"):
     return aus
 
 
+def _transitiv(datei="requirements.txt", lock="requirements.lock.txt"):
+    """-> Namen der Zeilen mit `[transitiv]`, die im Lockfile stehen.
+
+    v5.24-W12: eine Sicherheitsgrenze fuer ein Paket, das der Bot nicht selbst
+    importiert (filelock kommt mit huggingface_hub). Ohne die Zeile hebt
+    `pip install -r` es nie an — es ist ja schon installiert, und nichts
+    verlangt mehr. Die Tot-Pruefung saehe aber nur „nirgends importiert".
+
+    Ausgenommen wird nur, was das Lockfile kennt: steht es dort nicht, ist es
+    nicht installiert, also schuetzt die Grenze nichts, und die Zeile ist so
+    tot wie jede andere."""
+    pfad = os.path.join(WURZEL, lock)
+    im_lock = set()
+    if os.path.isfile(pfad):
+        im_lock = {_norm(n) for n in _gelistet(lock)}
+    aus = set()
+    for zeile in io.open(os.path.join(WURZEL, datei), encoding="utf-8").read().splitlines():
+        roh, _, rest = zeile.partition("#")
+        if "[transitiv]" not in rest or not roh.strip():
+            continue
+        name = roh.split(";")[0]
+        for trenn in (">=", "==", "<=", "~=", "!=", ">", "<"):
+            name = name.split(trenn)[0]
+        if _norm(name.strip()) in im_lock:
+            aus.add(name.strip().lower())
+    return aus
+
+
 def bericht():
-    """-> (unerklaert, ohne_grenze, tot)."""
+    """-> (unerklaert, ohne_grenze, tot, uneins)."""
     gelistet = _gelistet()
     gebraucht, unerklaert = set(), []
     for d in _dateien():
@@ -172,7 +200,7 @@ def bericht():
     # als AttributeError irgendwo tief im Code an, nicht als klare Ansage.
     ohne = sorted(n for n, roh in gelistet.items()
                   if not any(t in roh for t in (">=", "==", "~=")))
-    tot = sorted(set(gelistet) - gebraucht)
+    tot = sorted(set(gelistet) - gebraucht - _transitiv())
     # Und die Untergrenzen der beiden Dateien muessen uebereinstimmen. Sonst
     # installiert die CI eine andere Fassungsreihe, als requirements.txt fuer
     # Produktion zusagt — ein gruener Rauchtest waere dann eine Aussage ueber

@@ -73,8 +73,8 @@ def api_cohost_config():
 
 
 # Obergrenzen weit über den Reglern des Decks (20–180 s, 1–20 je 15 min). Sie
-# sind kein Geschmack, sondern der Riegel gegen eine Zahl, die SQLite oder
-# orjson nicht mehr halten — und gegen „1e300 Sekunden Abstand", also aus.
+# sind kein Geschmack, sondern der Riegel gegen eine Zahl, die SQLite nicht
+# mehr haelt — und gegen „1e300 Sekunden Abstand", also aus.
 _GAP_MAX_S = 86400.0
 _JE_15MIN_MAX = 1000
 _ABKLING_MAX_S = 86400.0

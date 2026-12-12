@@ -3,6 +3,7 @@
 
     .venv/bin/python tools/anforderungen.py                  Bericht, Tabulator-getrennt
     .venv/bin/python tools/anforderungen.py --datei X.txt    andere Liste
+    .venv/bin/python tools/anforderungen.py --abgeloest      was update.sh entfernt
 
 Wird mit DEM Interpreter aufgerufen, dessen Umgebung geprueft werden soll —
 tools/update.sh ruft es mit .venv/bin/python auf. Eine Zeile je Anforderung:
@@ -119,7 +120,20 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--datei", default=os.path.join(ROOT, "requirements.txt"))
+    ap.add_argument("--abgeloest", action="store_true",
+                    help="nur die abgeloesten Pakete nennen, die update.sh entfernt "
+                         "(je Zeile ein Name; Liste: nc/paketlage.ABGELOEST)")
     a = ap.parse_args(argv)
+    if a.abgeloest:
+        # v5.24-W12: dieselbe Liste wie die Meldung des Bots — zwei Listen fuer
+        # denselben Zweck laufen auseinander (W100). nc/paketlage braucht nur
+        # die Standardbibliothek, laeuft also auch im venv ohne packaging.
+        if ROOT not in sys.path:
+            sys.path.insert(0, ROOT)
+        from nc import paketlage
+        for name in paketlage.entfernbar():
+            print(name)
+        return 0
     try:
         for zeile in abgleich(a.datei):
             print("\t".join(zeile))

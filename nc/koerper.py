@@ -99,8 +99,10 @@ def kein_objekt(methode, ist_json, lesen, roh=None):
     Vorgaben — ein abgeschnittener Körper schaltete die Ruhezeit still ab.
     Dieselbe Klasse wie W199: „nicht lesbar" darf nie „Vorgabe speichern"
     heissen. `roh` ist `lambda: request.get_data(cache=True)`; das Deck
-    liest JSON per orjson, und orjson verwirft auch NaN und Infinity — die
-    landen also hier und nicht bei "nicht_endlich"."""
+    liest JSON ueber nc.jsonsicher (bis v5.24 orjson), und das verwirft auch
+    NaN, Infinity und einzelne Surrogate — die landen also hier und nicht bei
+    "nicht_endlich". Der Zweig darunter bleibt die zweite Linie fuer jeden
+    anderen Leser."""
     if methode not in SCHREIBEND or not ist_json:
         return OBJEKT
     wert = lesen()
@@ -214,7 +216,8 @@ def ganzzahl(d, feld, vorgabe=None, unten=None, oben=None):
         raise FeldFalsch(feld, "bereich", min=unten, max=oben)
     # v5.21: ohne eigene Grenze steht dieselbe, die SQLite hat. 2**64 als id
     # lief sonst bis in die Abfrage und starb dort mit OverflowError (500);
-    # orjson liest so eine Zahl im Koerper als int, nicht als Kommazahl.
+    # die Standardbibliothek liest so eine Zahl im Koerper als int (orjson
+    # machte ab 2**64 eine Kommazahl daraus).
     if not SQL_GANZ_MIN <= zahl <= SQL_GANZ_MAX:
         raise FeldFalsch(feld, "bereich",
                          min=SQL_GANZ_MIN if unten is None else unten,

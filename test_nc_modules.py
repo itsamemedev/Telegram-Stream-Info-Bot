@@ -556,12 +556,14 @@ def _test_routes_alle_blueprints():
             "%s: roher Query-Parser (Flask-500-Risiko)" % name
         # (7) Auf Modulebene nur stdlib, flask und nc. v4.1-W23: ein
         # `import aiohttp` ganz oben in nc/routes/beobachtung.py hat genau
-        # diesen Job in CI gekippt — dort werden absichtlich nur orjson und
-        # flask installiert, damit nc/* isoliert testbar bleibt (CLAUDE.md).
+        # diesen Job in CI gekippt — dort werden absichtlich nur wenige
+        # Pakete installiert (flask, waitress, …), damit nc/* isoliert
+        # testbar bleibt (CLAUDE.md). v5.24-W12: orjson ist dort und hier
+        # gestrichen — der Bot benutzt es nicht mehr (nc/jsonsicher.py).
         # Lokal fiel es nicht auf, weil der volle Laufzeitstack da liegt.
         # Wer aiohttp, telegram, discord, streamlink, yt_dlp oder psutil
         # braucht, importiert IN der Funktion.
-        ERLAUBT = {"flask", "orjson", "nc"}
+        ERLAUBT = {"flask", "nc"}
         for _n in _ast.parse(quelle).body:      # nur body: verschachtelte
             wurzeln = []                        # Importe sind ausdruecklich ok
             if isinstance(_n, _ast.Import):
@@ -11143,7 +11145,7 @@ def _test_v42_w68_abhaengigkeiten_haben_untergrenzen():
             A.bericht = lambda: ([("nc/x.py", "stripe", "stripe")], [], [], [])
             assert A.main(["--sperre"]) == 1, \
                 "die Sperre laesst ein undeklariertes Paket durch"
-            A.bericht = lambda: ([], ["orjson"], [], [])
+            A.bericht = lambda: ([], ["httpx"], [], [])
             assert A.main(["--sperre"]) == 1, \
                 "die Sperre laesst einen Eintrag ohne Untergrenze durch"
             A.bericht = lambda: ([], [], [], [("aiohttp", "3.9", "3.8")])
@@ -22982,9 +22984,19 @@ def _w123_sandbox(fehlt=("ffmpeg",), mit_listen=True):
         open(os.path.join(site, paket, "__init__.py"), "w").close()
     with open(os.path.join(site, "yt_dlp", "version.py"), "w") as f:
         f.write("__version__ = %r\n" % _dtm.date.today().strftime("%Y.%m.%d"))
+    # ANKER GEWANDERT (v5.24-W12): update.sh fragt seither
+    # `anforderungen.py --abgeloest`, ob orjson & Co. zu entfernen sind. Die
+    # Antwort haengt am Interpreter der pruefenden Maschine (lokal liegt orjson,
+    # in der CI nicht) — also beantwortet die Attrappe die Frage selbst, aus
+    # `abgeloest.txt` (Vorgabe: leer). Dieselbe Begruendung wie bei pymysql
+    # im W143-Vertrag. Was anforderungen.py dabei wirklich rechnet, pruefen
+    # die Einzelvertraege in _test_v524_jsonsicher.
+    abgeloest = os.path.join(d, "abgeloest.txt")
+    open(abgeloest, "w").close()
     _attrappe(os.path.join("..", "ziel", ".venv", "bin", "python"),
               'if [ "$1" = "-m" ] && [ "$2" = "pip" ]; then echo "pip $*" >> "%s"; exit 0; fi\n'
-              'export PYTHONPATH="%s"\nexec "%s" "$@"' % (proto, site, sys.executable))
+              'case "$*" in *"anforderungen.py --abgeloest"*) cat "%s"; exit 0;; esac\n'
+              'export PYTHONPATH="%s"\nexec "%s" "$@"' % (proto, abgeloest, site, sys.executable))
     umg = {"PATH": binv, "NC_OS_RELEASE": osr, "NC_APT_LISTEN": listen,
            "NC_UNAME": "Linux", "NC_LANG": "de", "HOME": d}
     return d, ziel, proto, umg
@@ -53544,6 +53556,319 @@ def _test_v520_aufraeumen_ausweich():
        "fuehrt die Datenbank absolut")
 
 
+def _test_v524_jsonsicher():
+    """v5.24-W12: JSON ohne orjson — und ohne dabei einen Riegel zu lockern.
+
+    orjson lief seit V37-PERF im Deck und automatisch in discord.py. Fuer die
+    drei Luecken vom 10.12.2026 (PYSEC-2026-4403/-4405/-4406) gibt es keine
+    behobene Fassung. Der Tausch auf die Standardbibliothek ist nur dann eine
+    Verbesserung, wenn er nichts annimmt, was orjson abgelehnt hat (W8: NaN,
+    W9: Zahlen) — sonst tauscht er eine Luecke gegen eine andere."""
+    import ast as _ast
+    import dataclasses as _dc
+    import datetime as _dt
+    import decimal as _decimal
+    import enum as _enum
+    import json as _json
+    import logging as _logging
+    import sqlite3 as _sqlite3
+    import types as _types
+    import uuid as _uuid
+    from nc import jsonsicher as J
+    from nc import paketlage as P
+
+    # (1) Lesen: was orjson ablehnte, lehnt loads() ab — und zwar als
+    # ValueError, denn nur den faengt get_json(silent=True).
+    boese = {
+        "NaN": b'{"a":NaN}', "Infinity": b'{"a":Infinity}', "-Infinity": b'{"a":[-Infinity]}',
+        "1e400": b'{"a":1e400}', "-1e400": b'{"a":-1e400}',
+        "Surrogat hoch": b'{"a":"\\ud800"}', "Surrogat tief": b'{"a":"x\\uDC00"}',
+        "Surrogat im Schluessel": b'{"\\udbff":1}', "Surrogat als str": '{"a":["\\ud800"]}',
+        "zu tief": b'{"a":' + b"[" * 30000 + b"]" * 30000 + b"}",
+        "BOM": b'\xef\xbb\xbf{"a":1}', "UTF-16": '{"a":"\\ud800"}'.encode("utf-16"),
+        "kaputtes UTF-8": b'{"a":"\xff"}', "Nachlauf": b'{"a":1} x', "leer": b"",
+    }
+    for name, roh in boese.items():
+        try:
+            J.loads(roh)
+        except ValueError:
+            continue
+        except RecursionError:
+            raise AssertionError("%s: RecursionError statt ValueError — get_json(silent=True) "
+                                 "faengt ihn nicht, aus 400 wird 500" % name) from None
+        raise AssertionError("%s angenommen — orjson hat das abgelehnt" % name)
+    gut = J.loads(b'{"a":"\\ud83d\\ude00","b":[1,2.5,{"c":null}],"g":18446744073709551616,'
+                  b'"x":"\\\\ud800","t":"\xc3\xa4"}')
+    assert gut == {"a": "\U0001F600", "b": [1, 2.5, {"c": None}], "g": 2 ** 64,
+                   "x": "\\ud800", "t": "ä"}, gut
+    assert J.loads(bytearray(b'{"a":1}')) == {"a": 1} == J.loads(memoryview(b'{"a":1}'))
+    assert J.loads("[" * 500 + "]" * 500), "normale Tiefe abgelehnt"
+    # Die Tiefe haengt an einer festen Zahl, nicht am Rekursionslimit: ab
+    # Python 3.14 bricht json.loads bei 30000 Ebenen nicht mehr ab (die CI fand
+    # das, nicht der Lauf unter 3.13). Mit hochgesetztem Limit verhaelt sich
+    # 3.12/3.13 hier wie 3.14 — der Vertrag prueft damit unter jeder Fassung
+    # den eigenen Riegel und nicht den des Interpreters.
+    _grenze = sys.getrecursionlimit()
+    try:
+        sys.setrecursionlimit(max(_grenze, 20000))
+        for tiefe, soll in ((2000, False), (J.TIEFE_MAX + 1, False)):
+            try:
+                J.loads("[" * tiefe + "]" * tiefe)
+                angenommen = True
+            except ValueError:
+                angenommen = False
+            assert angenommen == soll, "%d Ebenen angenommen — orjson lehnte ab 1025 ab" % tiefe
+    finally:
+        sys.setrecursionlimit(_grenze)
+    tief = []
+    for _ in range(J.TIEFE_MAX - 1):
+        tief = [tief]
+    J._tiefe_pruefen(tief)                            # genau TIEFE_MAX Ebenen: gut
+    try:
+        J._tiefe_pruefen([tief])
+        raise AssertionError("TIEFE_MAX + 1 Ebenen nicht abgelehnt")
+    except ValueError:
+        pass
+    breit = "[" + ",".join(["[{}]"] * 3000) + "]"     # 6001 Klammern, aber flach
+    assert len(J.loads(breit)) == 3000, "viele Klammern sind keine Tiefe"
+
+    # (2) Schreiben: wie orjson — kompakt, UTF-8, Reihenfolge wie eingefuegt,
+    # NaN/Infinity als null, datetime als ISO 8601.
+    class _Farbe(_enum.Enum):
+        ROT = "rot"
+
+    @_dc.dataclass
+    class _Punkt:
+        x: int
+        y: float
+
+    con = _sqlite3.connect(":memory:")
+    con.row_factory = _sqlite3.Row
+    zeile = con.execute("SELECT 1 AS a, 'ä' AS b").fetchone()
+    con.close()
+    t = _dt.datetime(2026, 12, 12, 10, 0, 0, tzinfo=_dt.timezone.utc)
+    roh = J.dumps({"z": 1, "a": 2, "r": zeile, "d": _decimal.Decimal("1.5"),
+                   "s": frozenset([7]), "t": t, "tag": _dt.date(2026, 1, 2),
+                   "zeit": _dt.time(3, 4, 5), "u": _uuid.UUID(int=1), "e": _Farbe.ROT,
+                   "p": _Punkt(1, float("nan")), "b": b"\xffx", "nan": float("nan"),
+                   "inf": [float("-inf"), {"tief": float("inf")}],
+                   "dn": _decimal.Decimal("NaN"), 64: "int", None: "none",
+                   _dt.date(2026, 3, 4): "datum"})
+    assert roh.startswith('{"z":1,"a":2,'), "Reihenfolge nicht wie eingefuegt: " + roh[:30]
+    assert "NaN" not in roh and "Infinity" not in roh, "NaN/Infinity im JSON: " + roh
+    zurueck = _json.loads(roh)
+    assert zurueck["r"] == {"a": 1, "b": "ä"} and '"ä"' in roh, "Row/UTF-8"
+    assert zurueck["t"] == "2026-12-12T10:00:00+00:00" and zurueck["tag"] == "2026-01-02"
+    assert zurueck["zeit"] == "03:04:05" and zurueck["u"].endswith("0001")
+    assert zurueck["e"] == "rot" and zurueck["p"] == {"x": 1, "y": None}
+    assert zurueck["nan"] is None and zurueck["inf"] == [None, {"tief": None}]
+    assert zurueck["dn"] is None and zurueck["d"] == 1.5 and zurueck["s"] == [7]
+    assert zurueck["64"] == "int" and zurueck["null"] == "none" and zurueck["2026-03-04"] == "datum"
+    assert zurueck["b"] == "�x"
+    assert J.dumps({"b": 1, "a": 2}, sort_keys=True) == '{"a":2,"b":1}'
+    assert J.dumps({"a": [1]}, indent=2) == '{\n  "a": [\n    1\n  ]\n}'
+    try:
+        J.dumps({"x": object()})
+        raise AssertionError("unbekannter Typ still geschrieben")
+    except TypeError as e:
+        assert "nicht JSON-serialisierbar" in str(e)
+    zirkel = []
+    zirkel.append(zirkel)
+    try:
+        J.dumps(zirkel)
+        raise AssertionError("Zirkelbezug geschrieben")
+    except ValueError as e:
+        assert "Circular" in str(e), "die erste Meldung muss gelten, nicht die Folge: %s" % e
+
+    # (3) Der Flask-Provider: get_json(silent=True) gibt fuer jeden bösen
+    # Koerper None (-> 400 kein_json im Riegel), nie einen 500.
+    from flask import Flask, jsonify, request
+    app = Flask("w12")
+    app.json = J.flask_provider(app)
+    gesehen = []
+
+    @app.route("/k", methods=["POST"])
+    def _k():
+        gesehen.append(request.get_json(silent=True))
+        return jsonify(wert=float("nan"), zeit=t, liste=[1, "ä"])
+    cl = app.test_client()
+    for name, roh in boese.items():
+        if name in ("leer",):
+            continue
+        a = cl.post("/k", data=roh, content_type="application/json")
+        assert a.status_code == 200 and gesehen[-1] is None, (name, a.status_code, gesehen[-1:])
+    a = cl.post("/k", json={"a": 1})
+    assert gesehen[-1] == {"a": 1}
+    assert a.get_data(as_text=True) == ('{"wert":null,"zeit":"2026-12-12T10:00:00+00:00",'
+                                        '"liste":[1,"ä"]}'), a.get_data(as_text=True)
+
+    # (4) discord.py: auch mit installiertem orjson ueber die Standardbibliothek.
+    attrappe = _types.SimpleNamespace(HAS_ORJSON=True, _from_json=lambda s: "orjson",
+                                      _to_json=lambda o: "orjson")
+    assert J.discord_absichern(attrappe) is True
+    assert attrappe.HAS_ORJSON is False and attrappe._from_json is _json.loads
+    assert attrappe._to_json({"a": "ä", "b": [1]}) == '{"a":"\\u00e4","b":[1]}'
+    assert J.discord_absichern(attrappe) is False, "zweiter Aufruf meldet orjson als aktiv"
+    try:
+        import discord as _discord
+    except Exception:
+        _discord = None
+    if _discord is not None:
+        __import__("discordbot")     # setzt beim Import um
+        assert _discord.utils._from_json is _json.loads and not _discord.utils.HAS_ORJSON, \
+            "discord.py liest Gateway-Nachrichten noch ueber orjson"
+    for datei in ("bot.py", "discordbot.py"):
+        baum = _ast.parse(open(datei, encoding="utf-8").read())
+        oben = [_ast.unparse(n) for n in baum.body if isinstance(n, _ast.If)]
+        assert any("discord_absichern(discord.utils)" in x for x in oben), \
+            "%s stellt discord.py nicht auf Modul-Ebene um" % datei
+
+    # (5) Sperre: kein orjson im Produktionscode, in requirements oder im Lockfile.
+    # Gemessen im Syntaxbaum — die Kommentare, die erklaeren, WARUM es weg ist,
+    # nennen den Namen (W102-W104).
+    import pathlib as _pl
+    dateien = ["bot.py", "discordbot.py", "telegramversand.py", "brain_bridge.py"]
+    dateien += [str(p) for p in sorted(_pl.Path("nc").rglob("*.py")) if "_vendor" not in str(p)]
+    dateien += [str(p) for p in sorted(_pl.Path("brain").rglob("*.py"))]
+    for datei in dateien:
+        for n in _ast.walk(_ast.parse(open(datei, encoding="utf-8").read())):
+            namen = []
+            if isinstance(n, _ast.Import):
+                namen = [al.name for al in n.names]
+            elif isinstance(n, _ast.ImportFrom):
+                namen = [n.module or ""]
+            assert not any(x.split(".")[0] == "orjson" for x in namen), \
+                "%s:%d importiert orjson" % (datei, n.lineno)
+    for datei in ("requirements.txt", "requirements-smoke.txt", "requirements.lock.txt"):
+        for z in open(datei, encoding="utf-8"):
+            assert not z.split("#")[0].strip().lower().startswith("orjson"), \
+                "%s fuehrt orjson: %s" % (datei, z.strip())
+    lock = {z.split("==")[0].lower(): z.split("==")[1].strip()
+            for z in open("requirements.lock.txt", encoding="utf-8") if "==" in z}
+    assert not P._kleiner(P.fassung(lock["filelock"]), P.fassung("4.3.0")), \
+        "filelock im Lockfile unter 4.3.0 (30 Luecken): " + lock["filelock"]
+
+    # (6) Paketlage: die Update-Funktion fuehrt kein pip aus, also sagt der Bot
+    # selbst, wenn eine angehobene Grenze den Server nicht erreicht hat.
+    g = P.grenzen()
+    assert g["filelock"] == ("filelock", "4.3.0", True), g.get("filelock")
+    assert g["flask"][2] is True and g["httpx"][2] is False, "Sicherheitsgrenze falsch zugeordnet"
+    assert "orjson" not in g
+    unter = P.befunde(vorhanden={"filelock": "4.2.5", "flask": "9.0", "httpx": "0.26.9",
+                                 "pymysql": "1.1.1"})
+    assert [(f["paket"], f["sicherheit"]) for f in unter] == [("filelock", True), ("httpx", False)], unter
+    assert "Sicherheitsgrenze" in unter[0]["text"] and "pip install 'filelock>=4.3.0'" in unter[0]["fix"]
+    assert "Sicherheitsgrenze" not in unter[1]["text"]
+    assert P.befunde(vorhanden={"filelock": "4.3"}) == [], "4.3 ist nicht kleiner als 4.3.0"
+    assert P.befunde(vorhanden={}) == [], "fehlendes Paket ist kein Befund (optional)"
+    alt = P.abgeloest(vorhanden={"orjson": "3.11.9"}, dists=[])
+    assert len(alt) == 1 and "pip uninstall -y orjson" in alt[0]["fix"], alt
+    assert P.abgeloest(vorhanden={}, dists=[]) == []
+
+    # „Required-by" wie pip: hinter `extra ==` zaehlt nicht, sonst liesse
+    # discord.py (`orjson; extra == "speed"`) orjson nie entfernen. Ohne Extra
+    # verlangt -> nicht entfernbar, und der Befund nennt, wer es verlangt.
+    class _Dist:
+        def __init__(self, name, *req):
+            self.metadata, self.requires = {"Name": name}, list(req)
+    nur_extra = [_Dist("discord.py", 'orjson>=3.5.4; extra == "speed"', "aiohttp<4"),
+                 _Dist("orjson"), _Dist("leer")]
+    mit_pflicht = nur_extra + [_Dist("Fremd_Paket", "ORJSON (>=3) ; python_version >= '3.8'")]
+    assert P.verlangt_von("orjson", nur_extra) == []
+    assert P.verlangt_von("orjson", mit_pflicht) == ["Fremd_Paket"], P.verlangt_von("orjson", mit_pflicht)
+    assert P.verlangt_von("orjson", [_Dist("orjsonx", "orjsonx-teil")]) == [], "Praefix ist kein Treffer"
+    da = {"orjson": "3.11.9"}
+    assert P.entfernbar(vorhanden=da, dists=nur_extra) == ["orjson"]
+    assert P.entfernbar(vorhanden=da, dists=mit_pflicht) == []
+    assert P.entfernbar(vorhanden={}, dists=nur_extra) == []
+    alt2 = P.abgeloest(vorhanden=da, dists=mit_pflicht)
+    assert "verlangt von Fremd_Paket" in alt2[0]["text"] and alt2[0]["fix"].startswith("erst Fremd_Paket"), alt2
+    assert P.fassung("2.9.0.post0") == (2, 9, 0) and P.fassung("2.0.0b7") == (2, 0, 0)
+    assert not P._kleiner(P.fassung("2.0.0b7"), P.fassung("2.0"))
+
+    class _Fang(_logging.Handler):
+        def __init__(self):
+            super().__init__()
+            self.z = []
+
+        def emit(self, r):
+            self.z.append((r.levelname, r.getMessage()))
+    fang = _Fang()
+    lg = _logging.getLogger("w12-paketlage")
+    lg.addHandler(fang)
+    lg.setLevel(_logging.DEBUG)
+    lg.propagate = False
+    _b, _a = P.befunde, P.abgeloest
+    try:
+        P.befunde = lambda: unter
+        P.abgeloest = lambda: alt
+        P.melden(lg)
+        P.befunde = lambda: []
+        P.abgeloest = lambda: []
+        P.melden(lg)
+    finally:
+        P.befunde, P.abgeloest = _b, _a
+        lg.removeHandler(fang)
+    stufen = [s for s, _ in fang.z]
+    assert stufen == ["ERROR", "ERROR", "INFO"], fang.z
+    assert "kein pip" in fang.z[0][1] and "pip install" in fang.z[0][1]
+    sb = open("nc/routes/selbsttest.py", encoding="utf-8").read()
+    assert "_nc_paketlage.befunde() + _nc_paketlage.abgeloest()" in sb and \
+        '_st_befund(b, "gelb", "Pakete"' in sb, "der Selbsttest nennt die Paketlage nicht"
+    assert "_nc_paketlage.melden(log)" in open("bot.py", encoding="utf-8").read()
+
+    # (7) Der Pruefer nimmt eine `[transitiv]`-Zeile nur aus, wenn das
+    # Lockfile sie kennt — sonst schuetzt sie nichts und ist tot.
+    _werkzeuge = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools")
+    if _werkzeuge not in sys.path:
+        sys.path.insert(0, _werkzeuge)
+    import abhaengigkeiten as A
+    assert "filelock" in A._transitiv()
+    d = _ph.verzeichnis()
+    rq, lk = os.path.join(d, "r.txt"), os.path.join(d, "l.txt")
+    with open(rq, "w", encoding="utf-8") as f:
+        f.write("filelock >= 4.3.0   # [transitiv] x\nfoo >= 1   # [transitiv] y\nbar >= 2  # z\n")
+    with open(lk, "w", encoding="utf-8") as f:
+        f.write("filelock==4.3.3\nbar==2\n")
+    assert A._transitiv(rq, lk) == {"filelock"}, A._transitiv(rq, lk)
+
+    # (8) update.sh entfernt Abgeloestes — dieselbe Liste wie die Meldung,
+    # erkannt lesend, ausgefuehrt erst nach dem Plan. Die erste Fassung fragte
+    # `pip show` mitten in der Ausfuehrung: der Trockenlauf fuehrte damit pip
+    # aus (W123 fiel), und auf einem vollstaendigen Bestand endete das Skript
+    # bei „Nichts zu tun", bevor es die Zeile je erreichte.
+    import anforderungen as _anf
+    _e = P.entfernbar
+    try:
+        P.entfernbar = lambda: ["orjson", "nc-zwei"]
+        _alt_out, sys.stdout = sys.stdout, io.StringIO()
+        try:
+            rc_a = _anf.main(["--abgeloest"])
+            raus = sys.stdout.getvalue()
+        finally:
+            sys.stdout = _alt_out
+    finally:
+        P.entfernbar = _e
+    assert rc_a == 0 and raus == "orjson\nnc-zwei\n", (rc_a, raus)
+
+    d, ziel, proto, umg = _w123_sandbox(fehlt=())
+    rc, aus = _w123_update(ziel, umg, "--dry-run", "--python-deps")
+    assert rc == 0 and "Abgeloeste" not in aus and "uninstall" not in aus, (rc, aus)
+    with open(os.path.join(d, "abgeloest.txt"), "w") as f:
+        f.write("orjson\n")
+    rc, aus = _w123_update(ziel, umg, "--check", "--python-deps")
+    assert rc == 1 and "orjson ist abgeloest" in aus, (rc, aus)
+    rc, aus = _w123_update(ziel, umg, "--dry-run", "--python-deps")
+    assert rc == 0 and "Abgeloeste Pakete entfernen: orjson" in aus and \
+        "-m pip uninstall -y orjson" in aus, (rc, aus)
+    assert open(proto).read() == "", "Trockenlauf hat etwas ausgefuehrt: %r" % open(proto).read()
+    rc, aus = _w123_update(ziel, umg, "-y", "--python-deps")
+    assert rc == 0, (rc, aus)
+    assert open(proto).read().splitlines() == ["pip -m pip uninstall -y orjson"], open(proto).read()
+    ok("v5.24-W12: JSON ohne orjson (Deck + discord.py), so streng wie vorher; "
+       "filelock >= 4.3.0; Paketlage meldet, was den Server nicht erreicht hat")
+
+
 def main():
     tmp, rid = richte_testdatenbank_ein()
     ok("db_conn aus nc.dbwrap: echtes Schema angelegt, Commit durchgelaufen")
@@ -54076,6 +54401,7 @@ def main():
     _test_v522_befehle()
     _test_v523_discordeingabe()
     _test_v523_discord_antworten()
+    _test_v524_jsonsicher()
     _test_v5114_tg1_telegram_start_wiederholt()
     _test_v5114_tg2_untrack_wie_stoppknopf()
     _test_v5114_dc5_schleifen_ueberleben_neustartfenster()

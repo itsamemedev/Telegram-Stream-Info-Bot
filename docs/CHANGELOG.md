@@ -9,6 +9,75 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.24.0] — 2026-12-12 · „Bordmittel" (JSON ohne orjson, filelock angehoben, Paketlage)
+
+Der CI-Job „Produktionsstand" fiel seit dem 10.12. am Sicherheitsabgleich:
+pip-audit fand 33 bekannte Lücken in zwei Paketen des Lockfiles — 30 in
+filelock 4.2.5, drei in orjson 3.11.9.
+
+### Sicherheit
+
+- **orjson raus — im Deck und in discord.py.** PYSEC-2026-4405
+  (Use-after-free in `loads()` auf einem freigegebenen memoryview),
+  PYSEC-2026-4403 (Kollisionen im 64-Bit-Schlüsselcache von `loads()`, der
+  über Anfragen hinweg im Prozess lebt) und PYSEC-2026-4406 (Pufferüberlauf in
+  `dumps()`, Codeausführung vorgeführt) betreffen jede Fassung bis 3.13.0; es
+  gibt keinen Fix. Das Deck las mit orjson jeden fremden Körper einer
+  schreibenden Route, und discord.py nahm es von selbst, sobald es installiert
+  war (`HAS_ORJSON`). Neues Modul `nc/jsonsicher.py`: Flask-Provider für das
+  Deck und `discord_absichern()`, das discord.py auf die Standardbibliothek
+  stellt, auch wenn orjson installiert bleibt.
+- **Ohne Lockerung.** `loads()` lehnt ab, was orjson ablehnte: `NaN`,
+  `Infinity`, `1e400`, einzelne Surrogate, UTF-16/BOM und mehr als 1024
+  Ebenen Verschachtelung — jeweils als `ValueError`, also 400 „kein_json" im
+  Körper-Riegel statt eines 500 in der Datenbank oder eines `RecursionError`.
+  Die Tiefengrenze ist eine feste Zahl: ab Python 3.14 bricht `json.loads`
+  bei 30 000 Ebenen nicht mehr von selbst ab.
+  `dumps()` schreibt wie orjson: Reihenfolge wie eingefügt, UTF-8, `NaN` →
+  `null`, `datetime`/`date`/`time` als ISO 8601, UUID, Enum, dataclass.
+  Gemessen: rund dreimal langsamer (480 KB: 3,7 statt 1,1 ms).
+- **filelock >= 4.3.0** (30 Kennungen in 4.2.5, behoben in 4.3.0) als
+  `[transitiv]`-Grenze in `requirements.txt` — es kommt mit huggingface_hub, und
+  ohne eigene Zeile hebt `pip install -r` es nie an. Lockfile: 4.3.3.
+  `tools/abhaengigkeiten.py` nimmt `[transitiv]`-Zeilen von der Tot-Prüfung
+  aus, aber nur, wenn das Lockfile sie kennt.
+
+### Neu
+
+- **Paketlage** (`nc/paketlage.py`). Die Update-Funktion führt kein pip aus;
+  eine angehobene Grenze erreichte den Server bisher nie, und nichts sagte es.
+  Jetzt beim Start ein ERROR je Paket unter seiner Grenze (mit „Sicherheits-
+  grenze", wenn unter der Zeile eine steht) und ein gelber Befund im
+  Selbsttest, jeweils mit dem pip-Befehl; ein noch installiertes orjson als
+  INFO mit `pip uninstall`.
+- `update.sh` entfernt orjson, wenn kein anderes Paket es verlangt.
+
+### Für den Betrieb
+
+Nach dem Update über das Deck einmal auf dem Server:
+
+    .venv/bin/python -m pip install 'filelock>=4.3.0'
+    .venv/bin/python -m pip uninstall -y orjson
+    sudo systemctl restart tiktok-bot
+
+Der Selbsttest und die Startzeile nennen dieselben Befehle mit dem richtigen
+Pfad.
+
+### Prüfung
+
+- Neuer Vertrag `_test_v524_jsonsicher` (Lesen, Schreiben, Flask-Provider,
+  discord.py, Sperre gegen jeden orjson-Import im Produktionscode und in den
+  requirements, Paketlage, `[transitiv]`, update.sh); der W8-Rauchtest schickt
+  zusätzlich ein einzelnes Surrogat und 30000-fach verschachteltes JSON an jede
+  schreibende Route und prüft, dass das Deck den Provider benutzt.
+- `test_fast_json_safety` und `test_v40_w46` sind auf `nc/jsonsicher.py`
+  umgezogen (Anker gewandert, Aussage gleich); orjson ist aus den CI-Jobs
+  gestrichen.
+- `stillecheck` 1017 → 1016 und `blindstellen` 531 → 530: der orjson-Rückfall
+  (`except ImportError: return False`) ist weg.
+
+---
+
 ## [5.23.0] — 2026-12-12 · „Antwort" (Discord-Befehle prüfen vor der ersten Wirkung)
 
 Die Discord-Hälfte der Fehlersuche aus 5.22. Ein Durchlauf rief alle 41
