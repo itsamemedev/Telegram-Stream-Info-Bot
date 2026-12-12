@@ -10,7 +10,7 @@
     "brain/rules.py": 3,
     "brain/state.py": 1,
     "brain_bridge.py": 13,
-    "discordbot.py": 34,
+    "discordbot.py": 31,
     "nc/_vendor/segno/__init__.py": 2,
     "nc/_vendor/segno/encoder.py": 8,
     "nc/_vendor/segno/helpers.py": 4,
@@ -143,5 +143,5 @@
     "nc/ytoauth.py": 4,
     "telegramversand.py": 11
   },
-  "summe": 1020
+  "summe": 1017
 }

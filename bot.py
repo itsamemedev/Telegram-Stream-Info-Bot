@@ -564,6 +564,7 @@ from typing import Optional, List, Tuple
 # schon bei den Modul-Konstanten (ab ~Z. 631) gebraucht, also VOR dem großen
 # nc-Importblock weiter unten. Beide hängen nur an stdlib (kein Bot-Import).
 from nc import envnum as _nc_envnum          # env/Zahl-Parser (gebündelt)
+from nc import discordeingabe as _nc_eingabe  # v5.23-W11: Clip-Dateiname an EINER Stelle (/clips liest ihn)
 from nc import clientip as _nc_clientip     # v4.2-W149: echte Client-IP, lokal vs. Proxy
 from nc import herkunft as _nc_herkunft     # v4.2-W178: schreibende Anfragen nur von der eigenen Seite
 from nc import koerper as _nc_koerper       # v5.20: Koerper und Felder pruefen, 400 statt 500
@@ -6098,7 +6099,14 @@ async def untrack(update: Update, context: ContextTypes.DEFAULT_TYPE):
         erlaubt, grund = _can_stop_tracking(update, chat_id, username)
         if not erlaubt:
             await update.message.reply_text(_nc_i18n.t(grund)); return
-    _nc_trackingdb.remove_tracking(chat_id, username)
+    if not _nc_trackingdb.remove_tracking(chat_id, username):
+        # v5.23-W11: „TRACKING BEENDET“ stand auch fuer Namen, die hier nie
+        # getrackt wurden — der Discord-Fuzz fand es, Telegram hatte dasselbe.
+        await update.message.reply_text(
+            "ℹ <code>" + safe(username[:40]) + "</code>\n"
+            + _nc_i18n.t("Dieser Name wird hier nicht getrackt — nichts beendet."),
+            parse_mode=ParseMode.HTML)
+        return
     await update.message.reply_text(
         f"🗑 <b>TRACKING BEENDET · @{safe(username)}</b>\n"
         f"<i>Keine Benachrichtigungen mehr für diesen Nutzer.</i>",
@@ -20534,7 +20542,7 @@ async def _meme_zusammenschnitt(username, output_file):
     _nc_aufnahmechat.halten(pfade)
     try:
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-        ziel = os.path.join(CLIP_DIR, f"memes_{re.sub(r'[^A-Za-z0-9_]', '_', username)}_{ts}.mp4")
+        ziel = os.path.join(CLIP_DIR, f"memes_{_nc_eingabe.clip_stamm(username)}_{ts}.mp4")
         liste = ziel + ".txt"
         gruende = ", ".join(dict.fromkeys(g for _c, g in clips if g))[:300]
         try:
@@ -24394,7 +24402,7 @@ async def _clip_schneiden(username, reason, caption, recfile):
     # v5.13.1: im Thread — makedirs stand unter Plattenlast Sekunden auf dem Loop.
     await asyncio.to_thread(os.makedirs, CLIP_DIR, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    out = os.path.join(CLIP_DIR, f"clip_{re.sub(r'[^A-Za-z0-9_]', '_', username)}_{ts}.mp4")
+    out = os.path.join(CLIP_DIR, f"clip_{_nc_eingabe.clip_stamm(username)}_{ts}.mp4")
     cap = _clip_caption_escape(caption or reason or f"@{username} LIVE")
     vf = []
     if CLIP_VERTICAL:

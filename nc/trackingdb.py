@@ -432,7 +432,7 @@ def resolve_tracked_user(name: str) -> str:
     return name
 
 
-def remove_tracking(group_id: int, username: str):
+def remove_tracking(group_id: int, username: str) -> int:
     """Tracking loeschen — und den Laufzeitzustand des Workers mitloeschen.
 
     F51-Bug-Fix B6: ohne das Aufraeumen sammelt sich Orphan-State in den
@@ -456,3 +456,6 @@ def remove_tracking(group_id: int, username: str):
         conn.commit()
     for r in rows:
         _on_remove(r["id"])
+    # v5.23-W11: die Zahl der entfernten Trackings. /untrack meldete auf
+    # Telegram und Discord „beendet“ — auch fuer Namen, die es nie gab.
+    return len(rows)

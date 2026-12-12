@@ -42,6 +42,7 @@ from nc import badwords as _nc_badwords
 from nc import brainstate as _nc_brainstate
 from nc import channels as _nc_channels
 from nc import discordrang as _nc_rang
+from nc import discordeingabe as _nc_eingabe   # v5.23-W11: pruefen, bevor gehandelt wird
 from nc import discordlimits as _nc_dclimits  # v4.2-W169: Upload-Limit je Guild
 from nc import linkvideo as _nc_linkvideo     # v4.2-W169: Link gepostet -> Video als Antwort
 from nc import discordziele as _nc_ziele      # v4.2-W153: User-Bereiche abgleichen
@@ -982,6 +983,12 @@ def _rang_satz(grund):
         return _nc_i18n.t("⛔ Rollen mit Verwaltungs-, Kick- oder Bann-Rechten vergibt nur ein Administrator.")
     if grund == "ziel_hoeher":
         return _nc_i18n.t("⛔ Dieses Mitglied steht nicht unter deiner höchsten Rolle.")
+    if grund == "rolle_jeder":
+        return _nc_i18n.t("⛔ @everyone trägt jedes Mitglied — diese Rolle lässt sich weder geben noch nehmen.")
+    if grund == "rolle_integration":
+        return _nc_i18n.t("⛔ Diese Rolle gehört einer Integration (Bot, Booster, Abo) — Discord lässt sie nicht von Hand vergeben.")
+    if grund == "rolle_ueber_bot":
+        return _nc_i18n.t("⛔ Diese Rolle steht nicht unter der Rolle des Bots — zieh die Bot-Rolle in den Servereinstellungen darüber.")
     return _nc_i18n.t("⛔ Diesen Kanal darfst du selbst nicht sehen.")
 
 
@@ -1006,6 +1013,33 @@ async def _rang_pruefen(inter, rolle=None, ziel=None, kanal=None, selbst_ok=Fals
                 "name", "?"), getattr(inter.user, "id", "?"), grund)
     await inter.response.send_message(_rang_satz(grund), ephemeral=True)
     return False
+
+
+async def _vergabe_pruefen(inter, rolle) -> bool:
+    """v5.23-W11: laesst Discord den BOT diese Rolle vergeben? Erst nach
+    _rang_pruefen — wer gar nicht darf, bekommt dessen Antwort. Kein Warnlog:
+    das ist kein Griff nach fremden Rechten, sondern eine Rolle, die niemand
+    von Hand vergibt."""
+    grund = _nc_rang.vergabe_einwand(rolle, inter.guild)
+    if grund == "frei":
+        return True
+    await inter.response.send_message(_rang_satz(grund), ephemeral=True)
+    return False
+
+
+def _eingabe_satz(grund):
+    """Satz zu einem nc.discordeingabe.Ungueltig-Grund."""
+    if grund in ("leer", "lang"):
+        return _nc_i18n.t("⚠️ Namen für Kanäle, Kategorien und Rollen haben 1–100 Zeichen.")
+    if grund == "farbe":
+        return _nc_i18n.t("⚠️ Farbe als Hex angeben, z. B. 00ff9c oder #f0a — die Rolle wurde nicht angelegt.")
+    if grund == "titel":
+        return _nc_i18n.t("⚠️ Das Event braucht einen Titel.")
+    if grund == "vergangen":
+        return _nc_i18n.t("⚠️ Dieser Zeitpunkt liegt nicht in der Zukunft (Zeiten gelten in UTC).")
+    if grund == "weit":
+        return _nc_i18n.t("⚠️ Events lassen sich höchstens 366 Tage im Voraus ankündigen.")
+    return _nc_i18n.t("⚠ Zeit nicht verstanden. Formate: `2026-07-10 20:00`, `+2h`, `+30m`, `+1d`.")
 
 
 async def _on_level_up(message, newlvl):
@@ -1206,7 +1240,10 @@ def _reg_tracking(tree):
     @app_commands.describe(username="TikTok-Username (ohne @)")
     async def _c_untrack(inter, username: str):
         gid = DISCORD_TRACK_GROUP_ID or (inter.guild_id or 0)   # B63: Schalter wurde ignoriert
-        u = username.strip().lstrip("@")
+        # v5.23-W11: clean_username wie /track — eine eingefuegte Profil-URL
+        # traf vorher nie. Bewusst OHNE Gueltigkeitspruefung: ein Altbestand
+        # von vor DC-3 muss sich weiter entfernen lassen.
+        u = _nc_textutil.clean_username(username)
         try:
             # v4.2-W109: stand jedem Servermitglied offen und loeschte das
             # Tracking der ganzen Gruppe, gleich wer es angelegt hatte. Auf
@@ -1214,15 +1251,21 @@ def _reg_tracking(tree):
             # Admin, oder wer es angelegt hat (trackings.added_by) — /track
             # ist auf Discord fuer jeden offen, also gehoert dem Anleger auch
             # das Zuruecknehmen.
-            if not _is_admin(inter):
-                row = await db_async(lambda c: c.execute(
-                    "SELECT added_by FROM trackings WHERE group_id=? AND username=?",
-                    (gid, u)).fetchone())
-                if row is None or row["added_by"] != inter.user.id:
-                    await inter.response.send_message(_nc_i18n.t(
-                        "⛔ Nur Admins oder wer das Tracking angelegt hat."),
-                        ephemeral=True)
-                    return
+            row = await db_async(lambda c: c.execute(
+                "SELECT added_by FROM trackings WHERE group_id=? AND username=?",
+                (gid, u)).fetchone())
+            if row is None:
+                # v5.23-W11: hier stand „🗑 @x wird nicht mehr getrackt“ —
+                # auch fuer einen Namen, den es nie gab.
+                await inter.response.send_message(_nc_i18n.t(
+                    "ℹ @{u} wird hier nicht getrackt — nichts beendet.").format(
+                        u=_nc_eingabe.kuerzen(u, _nc_eingabe.NAME_ECHO)), ephemeral=True)
+                return
+            if not _is_admin(inter) and row["added_by"] != inter.user.id:
+                await inter.response.send_message(_nc_i18n.t(
+                    "⛔ Nur Admins oder wer das Tracking angelegt hat."),
+                    ephemeral=True)
+                return
             await asyncio.to_thread(_nc_trackingdb.remove_tracking, gid, u)
             await inter.response.send_message(_nc_i18n.t(f"🗑 @{u} wird nicht mehr getrackt"))
         except Exception as e:
@@ -1301,6 +1344,15 @@ def _reg_server(tree):
         if not await _guard(inter):
             return
         try:
+            # v5.23-W11: beide Namen VOR dem ersten Anlegen pruefen. Vorher
+            # entstand die Kategorie, dann scheiterte der Kanal an Discords
+            # 100-Zeichen-Grenze — „Fehler: 400“ und eine leere Kategorie.
+            name = _nc_eingabe.name(name)
+            category = _nc_eingabe.name(category) if (category or "").strip() else None
+        except _nc_eingabe.Ungueltig as e:
+            await inter.response.send_message(_eingabe_satz(e.grund), ephemeral=True)
+            return
+        try:
             cat = None
             if category:
                 cat = discord.utils.get(inter.guild.categories, name=category) or \
@@ -1314,6 +1366,15 @@ def _reg_server(tree):
     @app_commands.describe(name="Name", category="optional: Kategorie")
     async def _c_create_voice(inter, name: str, category: str = None):
         if not await _guard(inter):
+            return
+        try:
+            # v5.23-W11: beide Namen VOR dem ersten Anlegen pruefen. Vorher
+            # entstand die Kategorie, dann scheiterte der Kanal an Discords
+            # 100-Zeichen-Grenze — „Fehler: 400“ und eine leere Kategorie.
+            name = _nc_eingabe.name(name)
+            category = _nc_eingabe.name(category) if (category or "").strip() else None
+        except _nc_eingabe.Ungueltig as e:
+            await inter.response.send_message(_eingabe_satz(e.grund), ephemeral=True)
             return
         try:
             cat = None
@@ -1330,6 +1391,11 @@ def _reg_server(tree):
         if not await _guard(inter):
             return
         try:
+            name = _nc_eingabe.name(name)            # v5.23-W11
+        except _nc_eingabe.Ungueltig as e:
+            await inter.response.send_message(_eingabe_satz(e.grund), ephemeral=True)
+            return
+        try:
             cat = await inter.guild.create_category(name)
             await inter.response.send_message(_nc_i18n.t(f"✅ Kategorie **{cat.name}** angelegt"))
         except Exception as e:
@@ -1340,12 +1406,16 @@ def _reg_server(tree):
         if not await _guard(inter):
             return
         try:
-            kwargs = {"name": name, "mentionable": mentionable}
-            if color:
-                try:
-                    kwargs["colour"] = discord.Colour(int(color.lstrip("#"), 16))
-                except Exception:
-                    pass
+            # v5.23-W11: eine unlesbare Farbe wurde still verworfen, und die
+            # Rolle entstand ohne Farbe mit „✅ angelegt“.
+            kwargs = {"name": _nc_eingabe.name(name), "mentionable": mentionable}
+            farbe = _nc_eingabe.farbe(color)
+        except _nc_eingabe.Ungueltig as e:
+            await inter.response.send_message(_eingabe_satz(e.grund), ephemeral=True)
+            return
+        try:
+            if farbe is not None:
+                kwargs["colour"] = discord.Colour(farbe)
             role = await inter.guild.create_role(**kwargs)
             await inter.response.send_message(_nc_i18n.t(f"✅ Rolle {role.mention} angelegt"))
         except Exception as e:
@@ -1365,6 +1435,11 @@ def _reg_rollen(tree):
         if not await _guard(inter):
             return
         try:
+            name = _nc_eingabe.name(name)            # v5.23-W11
+        except _nc_eingabe.Ungueltig as e:
+            await inter.response.send_message(_eingabe_satz(e.grund), ephemeral=True)
+            return
+        try:
             role = await inter.guild.create_role(name=name, mentionable=True)
             await inter.response.send_message(_nc_i18n.t(f"✅ Gruppe {role.mention} angelegt"))
         except Exception as e:
@@ -1377,6 +1452,8 @@ def _reg_rollen(tree):
         try:
             if not await _rang_pruefen(inter, rolle=role, ziel=member, selbst_ok=True):
                 return
+            if not await _vergabe_pruefen(inter, role):     # v5.23-W11
+                return
             await member.add_roles(role)
             await inter.response.send_message(_nc_i18n.t(f"✅ {member.mention} → {role.mention}"))
         except Exception as e:
@@ -1388,6 +1465,8 @@ def _reg_rollen(tree):
             return
         try:
             if not await _rang_pruefen(inter, rolle=role, ziel=member, selbst_ok=True):
+                return
+            if not await _vergabe_pruefen(inter, role):     # v5.23-W11
                 return
             await member.remove_roles(role)
             await inter.response.send_message(_nc_i18n.t(f"✅ {role.mention} von {member.mention} entfernt"))
@@ -1423,8 +1502,13 @@ def _reg_moderation(tree):
         try:
             if not await _rang_pruefen(inter, ziel=member):
                 return
+            # v5.23-W11: ein Grund ueber ~1990 Zeichen machte die Bestaetigung
+            # laenger als Discords 2000 — der Kick war da schon geschehen, und
+            # der Moderator las „Fehler: 400“. Das Audit-Log nimmt 512.
+            reason = _nc_eingabe.grund(reason) or None
             await member.kick(reason=reason)
-            await inter.response.send_message(_nc_i18n.t(f"👢 {member} gekickt" + (f" — {reason}" if reason else "")))
+            await inter.response.send_message(_nc_i18n.t(f"👢 {member} gekickt") + (
+                " — " + reason if reason else ""))
         except Exception as e:
             await inter.response.send_message(_nc_i18n.t(f"Fehler: {e}"), ephemeral=True)
     @tree.command(name="ban", description=_nc_i18n.t("Mitglied bannen"))
@@ -1435,8 +1519,10 @@ def _reg_moderation(tree):
         try:
             if not await _rang_pruefen(inter, ziel=member):
                 return
+            reason = _nc_eingabe.grund(reason) or None    # v5.23-W11, s. /kick
             await member.ban(reason=reason, delete_message_days=0)
-            await inter.response.send_message(_nc_i18n.t(f"🔨 {member} gebannt" + (f" — {reason}" if reason else "")))
+            await inter.response.send_message(_nc_i18n.t(f"🔨 {member} gebannt") + (
+                " — " + reason if reason else ""))
         except Exception as e:
             await inter.response.send_message(_nc_i18n.t(f"Fehler: {e}"), ephemeral=True)
     @tree.command(name="timeout", description=_nc_i18n.t("Mitglied stummschalten (Minuten)"))
@@ -1456,7 +1542,7 @@ def _reg_moderation(tree):
             import datetime as _dt
             minutes = max(1, min(TIMEOUT_MAX_MIN, minutes))
             until = _dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(minutes=minutes)
-            await member.timeout(until, reason=reason)
+            await member.timeout(until, reason=_nc_eingabe.grund(reason) or None)   # v5.23-W11
             await inter.response.send_message(_nc_i18n.t(f"🔇 {member} für {minutes} min stummgeschaltet"))
         except Exception as e:
             await inter.response.send_message(_nc_i18n.t(f"Fehler: {e}"), ephemeral=True)
@@ -1703,7 +1789,10 @@ def _reg_profil(tree):
             bar = "█" * (pct // 10) + "░" * (10 - pct // 10)
             emb = discord.Embed(title=f"🦇 {target.display_name}", color=0x00ff9c)
             emb.add_field(name="Level", value=f"**{lvl}** · {_nc_rang.rang_fuer_level(lvl) or 'GHOST'}", inline=True)
-            emb.add_field(name="Rang-Platz", value=f"#{place} / {total_members}", inline=True)
+            # v5.23-W11: ohne XP-Zeile stand hier „#3 / 2“ — ein Platz hinter
+            # der Zahl aller Plaetze.
+            emb.add_field(name="Rang-Platz", value=(f"#{place} / {total_members}" if xr
+                                                    else "— " + _nc_i18n.t("Noch keine XP")), inline=True)
             emb.add_field(name="XP", value=f"{xp}", inline=True)
             emb.add_field(name="Fortschritt", value=f"`{bar}` {pct}%  ({xp}/{need})", inline=False)
             if dr:
@@ -1715,8 +1804,8 @@ def _reg_profil(tree):
             await inter.response.send_message(_nc_i18n.t(f"Fehler: {e}"), ephemeral=True)
 
 
-def _reg_frage_events(tree):
-    """AZRAEL-Fragen und Termine.
+def _reg_frage(tree):
+    """AZRAEL-Fragen.
 
     v4.2-W72: aus _discord_run_once herausgeloest. Diese Befehle brauchen
     von dort nichts ausser `tree` — gemessen, nicht angenommen.
@@ -1750,35 +1839,35 @@ def _reg_frage_events(tree):
             await inter.followup.send(embed=emb)
         except Exception as e:
             await inter.followup.send(_nc_i18n.t(f"Fehler: {e}"))
+
+
+def _reg_events(tree):
+    """Community-Termine ankuendigen und auflisten.
+
+    v5.23-W11: abgeteilt von `_reg_frage_events` — mit den Pruefungen dieser Welle
+    lag die Sammelfunktion ueber 100 Zeilen, und sie darf nicht der
+    naechste Riese werden (W72). Braucht nichts ausser `tree`.
+    """
     @tree.command(name="event", description=_nc_i18n.t("Community-Event ankündigen (Admin) — mit Countdown"))
     async def _c_event(inter, titel: str, wann: str, beschreibung: str = ""):
         if not await _guard(inter):
             return
         try:
-            # 'wann' flexibel parsen: ISO, 'YYYY-MM-DD HH:MM' oder '+2h' / '+30m'
-            when = None
-            w = wann.strip()
-            mrel = re.match(r"^\+(\d+)\s*([mhd])$", w, re.I)
-            if mrel:
-                n = int(mrel.group(1)); unit = mrel.group(2).lower()
-                delta = timedelta(minutes=n) if unit == "m" else (
-                    timedelta(hours=n) if unit == "h" else timedelta(days=n))
-                when = datetime.now(timezone.utc) + delta
-            else:
-                for fmt in ("%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S"):
-                    try:
-                        when = datetime.strptime(w, fmt).replace(tzinfo=timezone.utc); break
-                    except ValueError:
-                        continue
-            if when is None:
-                await inter.response.send_message(
-                    _nc_i18n.t("⚠ Zeit nicht verstanden. Formate: `2026-07-10 20:00`, `+2h`, `+30m`, `+1d`."),
-                    ephemeral=True)
+            # v5.23-W11: Zeit UND Text pruefen, bevor gespeichert wird. Vorher
+            # stand ein Event von gestern fuer immer unter „Kommende Events“,
+            # „+99999999999d“ kam als OverflowError zurueck, und ein Titel
+            # ueber 256 Zeichen scheiterte erst NACH dem INSERT — der Admin las
+            # „Fehler“ und legte das Event ein zweites Mal an.
+            try:
+                when = _nc_eingabe.event_zeit(wann)
+                titel, beschreibung = _nc_eingabe.event_text(titel, beschreibung)
+            except _nc_eingabe.Ungueltig as e:
+                await inter.response.send_message(_eingabe_satz(e.grund), ephemeral=True)
                 return
             with db_conn() as conn:
                 conn.execute("INSERT INTO community_events (guild_id,title,description,starts_at,"
                              "created_by,created_at) VALUES (?,?,?,?,?,?)",
-                             (inter.guild_id, titel[:120], beschreibung[:500], when.isoformat(),
+                             (inter.guild_id, titel, beschreibung, when.isoformat(),
                               inter.user.id, datetime.now(timezone.utc).isoformat()))
             ts = int(when.timestamp())
             emb = discord.Embed(title=f"📅 {titel}", description=beschreibung or None, color=0xffb000)
@@ -1786,7 +1875,15 @@ def _reg_frage_events(tree):
             emb.set_footer(text=f"angekündigt von {inter.user.display_name}")
             ev_ch = discord.utils.get(inter.guild.text_channels, name=DISCORD_EVENTS_CHANNEL)
             if ev_ch:
-                await ev_ch.send(content="@here 📢 Neues Event!", embed=emb, allowed_mentions=discord.AllowedMentions(everyone=True))   # DC-2: gewollt
+                try:
+                    await ev_ch.send(content="@here 📢 Neues Event!", embed=emb, allowed_mentions=discord.AllowedMentions(everyone=True))   # DC-2: gewollt
+                except Exception as e:
+                    # v5.23-W11: das Event ist gespeichert — ein „Fehler“ hier
+                    # liess es wie nicht angelegt aussehen. Hier zeigen statt dort.
+                    await inter.response.send_message(_nc_i18n.t(
+                        "✅ Event gespeichert — in #{k} ließ es sich nicht posten ({e}), deshalb hier:").format(
+                            k=DISCORD_EVENTS_CHANNEL, e=_nc_eingabe.kuerzen(e, 120)), embed=emb)
+                    return
                 await inter.response.send_message(_nc_i18n.t(f"✅ Event in #{DISCORD_EVENTS_CHANNEL} angekündigt."), ephemeral=True)
             else:
                 await inter.response.send_message(embed=emb)
@@ -1809,7 +1906,11 @@ def _reg_frage_events(tree):
                     when = f"<t:{ts}:R> · <t:{ts}:f>"
                 except Exception:
                     when = r["starts_at"]
-                emb.add_field(name=r["title"], value=(r["description"] or "") + f"\n{when}", inline=False)
+                # v5.23-W11: ein leerer Titel (Altbestand) und zehn lange
+                # Beschreibungen (10 x 620 > 6000) brachen /events fuer alle.
+                emb.add_field(name=_nc_eingabe.kuerzen(r["title"] or "—", _nc_eingabe.EVENT_TITEL_MAX),
+                              value=_nc_eingabe.kuerzen(r["description"] or "", _nc_eingabe.EVENT_FELD_TEXT)
+                              + f"\n{when}", inline=False)
             await inter.response.send_message(embed=emb)
         except Exception as e:
             await inter.response.send_message(_nc_i18n.t(f"Fehler: {e}"), ephemeral=True)
@@ -1826,7 +1927,7 @@ def _reg_spenden(tree):
 
 
 def _reg_betrieb(tree):
-    """Betriebsauskunft und Benachrichtigungen.
+    """Betriebsauskunft, Clips und Hilfe.
 
     v4.2-W72: aus _discord_run_once herausgeloest. Diese Befehle brauchen
     von dort nichts ausser `tree` — gemessen, nicht angenommen.
@@ -1859,16 +1960,24 @@ def _reg_betrieb(tree):
     @tree.command(name="clips", description=_nc_i18n.t("Letzte Highlight-Clips eines Users"))
     @app_commands.describe(username="TikTok-Username")
     async def _c_clips(inter, username: str):
+        # v5.23-W11: hier stand `slug(username) in name`. Der Slug macht aus
+        # „.“ und „_“ einen Bindestrich, der Clip-Dateiname einen Unterstrich
+        # — fuer jeden Namen mit Punkt oder Unterstrich fand /clips nie etwas,
+        # und „/clips max“ zeigte die Clips von „maxi“. Jetzt dieselbe Regel,
+        # mit der clip_moment die Datei benennt (nc.discordeingabe).
+        u = _nc_textutil.clean_username(username)
+        if not _nc_textutil.is_valid_tiktok_username(u):
+            await inter.response.send_message(_name_ungueltig(), ephemeral=True)
+            return
         try:
-            slug = _nc_rang.slug(username)
             if not os.path.isdir(CLIP_DIR):
                 await inter.response.send_message(_nc_i18n.t("Keine Clips vorhanden."), ephemeral=True); return
-            files = [f for f in os.listdir(CLIP_DIR) if f.endswith(".mp4") and slug in f.lower()]
+            files = [f for f in os.listdir(CLIP_DIR) if _nc_eingabe.clip_gehoert(f, u)]
             files.sort(key=lambda f: os.path.getmtime(os.path.join(CLIP_DIR, f)), reverse=True)
             if not files:
-                await inter.response.send_message(_nc_i18n.t(f"Keine Clips für @{username.lstrip('@')}."), ephemeral=True); return
+                await inter.response.send_message(_nc_i18n.t(f"Keine Clips für @{u}."), ephemeral=True); return
             lines = [f"• `{f}` ({os.path.getsize(os.path.join(CLIP_DIR, f)) // 1048576} MB)" for f in files[:10]]
-            await inter.response.send_message(_nc_i18n.t(f"**Clips @{username.lstrip('@')} ({len(files)})**\n" + "\n".join(lines)))
+            await inter.response.send_message(_nc_i18n.t(f"**Clips @{u} ({len(files)})**\n" + "\n".join(lines)))
         except Exception as e:
             await inter.response.send_message(_nc_i18n.t(f"Fehler: {e}"), ephemeral=True)
     @tree.command(name="post_test", description=_nc_i18n.t("Test: Nachricht in den Channel eines getrackten Users posten"))
@@ -1876,14 +1985,26 @@ def _reg_betrieb(tree):
     async def _c_post_test(inter, username: str):
         if not await _guard(inter):
             return
+        u = _nc_textutil.clean_username(username)
+        if not _nc_textutil.is_valid_tiktok_username(u):
+            await inter.response.send_message(_name_ungueltig(), ephemeral=True)
+            return
+        # v5.23-W11: die Antwort lautete „gesendet (falls der Kanal existiert)“
+        # — der Bot wusste es nicht und sagte trotzdem „gesendet“. Ob es
+        # #live-feed hier gibt, laesst sich vorher nachsehen.
+        if discord.utils.get(inter.guild.text_channels, name="live-feed") is None:
+            # Markup ausserhalb von t(): ein Literal mit Backticks nimmt der
+            # Extraktor nicht in den Katalog, der Satz bliebe englisch deutsch.
+            await inter.response.send_message("ℹ " + _nc_i18n.t(
+                "Auf diesem Server gibt es keinen Kanal {k} — {c} legt ihn an.").format(
+                    k="`#live-feed`", c="`/setup_community`"), ephemeral=True)
+            return
         await inter.response.defer(ephemeral=True)
         try:
-            u = username.lstrip("@")
             # v4.2-W168: es gibt keinen #{slug}-clips mehr — der Test geht in #live-feed.
             await _discord_post_user(u, f"✅ Test-Post für **@{u}** — der Feed funktioniert.", feed="live-feed")
-            await inter.followup.send(
-                _nc_i18n.t("Test-Nachricht an `#live-feed` gesendet (falls der Kanal existiert — sonst erst `/setup_community`)."),
-                ephemeral=True)
+            await inter.followup.send(_nc_i18n.t("Test-Nachricht geschickt an {k}.").format(
+                k="`#live-feed`"), ephemeral=True)
         except Exception as e:
             await inter.followup.send(_nc_i18n.t(f"Fehler: {e}"), ephemeral=True)
     @tree.command(name="help", description=_nc_i18n.t("Alle Bot-Befehle anzeigen"))
@@ -1896,6 +2017,15 @@ def _reg_betrieb(tree):
             _nc_befehle.hilfe_text(_nc_befehle.DC, _nc_i18n.t,
                                    ist_betreiber=_is_admin(inter)),
             ephemeral=True)
+
+
+def _reg_folgen(tree):
+    """Live-Pings abonnieren und abbestellen.
+
+    v5.23-W11: abgeteilt von `_reg_betrieb` — mit den Pruefungen dieser Welle
+    lag die Sammelfunktion ueber 100 Zeilen, und sie darf nicht der
+    naechste Riese werden (W72). Braucht nichts ausser `tree`.
+    """
     @tree.command(name="follow", description=_nc_i18n.t("Bei Live-Gang eines Streamers gepingt werden"))
     @app_commands.describe(username="TikTok-Username")
     async def _c_follow(inter, username: str):
@@ -1915,17 +2045,24 @@ def _reg_betrieb(tree):
     @tree.command(name="unfollow", description=_nc_i18n.t("Live-Pings für einen Streamer abbestellen"))
     @app_commands.describe(username="TikTok-Username")
     async def _c_unfollow(inter, username: str):
+        u = _nc_textutil.clean_username(username)
+        zeig = _nc_eingabe.kuerzen(u, _nc_eingabe.NAME_ECHO)
         try:
-            role = discord.utils.get(inter.guild.roles, name=f"🔔 {_nc_rang.slug(username.lstrip('@'))}")
-            if role and role in inter.user.roles:
-                await inter.user.remove_roles(role, reason="unfollow")
-            await inter.response.send_message(_nc_i18n.t(f"🔕 Keine Live-Pings mehr für **@{username.lstrip('@')}**."), ephemeral=True)
+            role = discord.utils.get(inter.guild.roles, name=f"🔔 {_nc_rang.slug(u)}")
+            if not (role and role in inter.user.roles):
+                # v5.23-W11: „Keine Live-Pings mehr“ auch dann, wenn nie welche kamen.
+                await inter.response.send_message(_nc_i18n.t(
+                    "ℹ Du folgst @{u} nicht — es gibt nichts abzubestellen.").format(u=zeig),
+                    ephemeral=True)
+                return
+            await inter.user.remove_roles(role, reason="unfollow")
+            await inter.response.send_message(_nc_i18n.t(f"🔕 Keine Live-Pings mehr für **@{zeig}**."), ephemeral=True)
         except Exception as e:
             await inter.response.send_message(_nc_i18n.t(f"Fehler: {e}"), ephemeral=True)
 
 
 def _reg_streamer(tree):
-    """Streamer-Zahlen und Verwarnungen.
+    """Streamer-Zahlen und Rangliste.
 
     v4.2-W72: aus _discord_run_once herausgeloest. Diese Befehle brauchen
     von dort nichts ausser `tree` — gemessen, nicht angenommen.
@@ -1933,8 +2070,13 @@ def _reg_streamer(tree):
     @tree.command(name="stats", description=_nc_i18n.t("Statistik zu einem getrackten Streamer"))
     @app_commands.describe(username="TikTok-Username")
     async def _c_stats(inter, username: str):
+        # v5.23-W11: dieselbe Pruefung wie /track. Vorher nahm /stats jeden
+        # Text — „@everyone“ bekam eine Statistik, 2000 Zeichen ein „Fehler: 400“.
+        u = _nc_textutil.clean_username(username)
+        if not _nc_textutil.is_valid_tiktok_username(u):
+            await inter.response.send_message(_name_ungueltig(), ephemeral=True)
+            return
         try:
-            u = username.lstrip("@")
             with db_conn() as conn:
                 rc = conn.execute("SELECT COUNT(*) AS n, MAX(created_at) AS last FROM recordings WHERE username=?", (u,)).fetchone()
                 snap = conn.execute("SELECT follower_count, heart_count, video_count FROM profile_snapshots "
@@ -1951,6 +2093,28 @@ def _reg_streamer(tree):
             await inter.response.send_message(_nc_i18n.t("\n".join(lines)))
         except Exception as e:
             await inter.response.send_message(_nc_i18n.t(f"Fehler: {e}"), ephemeral=True)
+    @tree.command(name="topstreamers", description=_nc_i18n.t("Rangliste der Streamer nach Aufnahmen"))
+    async def _c_topstreamers(inter):
+        try:
+            with db_conn() as conn:
+                rows = conn.execute("SELECT username, COUNT(*) AS n FROM recordings "
+                                    "GROUP BY username ORDER BY n DESC LIMIT 10").fetchall()
+            if not rows:
+                await inter.response.send_message(_nc_i18n.t("Noch keine Aufnahmen."), ephemeral=True); return
+            medals = ["🥇", "🥈", "🥉"] + ["🔹"] * 7
+            lines = [f"{medals[i]} **@{r['username']}** — {r['n']} Aufnahmen" for i, r in enumerate(rows)]
+            await inter.response.send_message(_nc_i18n.t("🏆 **Top-Streamer**\n" + "\n".join(lines)))
+        except Exception as e:
+            await inter.response.send_message(_nc_i18n.t(f"Fehler: {e}"), ephemeral=True)
+
+
+def _reg_verwarnungen(tree):
+    """Verwarnungen: warn, warnings, clearwarns.
+
+    v5.23-W11: abgeteilt von `_reg_streamer` — mit den Pruefungen dieser Welle
+    lag die Sammelfunktion ueber 100 Zeilen, und sie darf nicht der
+    naechste Riese werden (W72). Braucht nichts ausser `tree`.
+    """
     @tree.command(name="warn", description=_nc_i18n.t("Mitglied verwarnen (eskaliert ab 3 Verwarnungen zu Timeout)"))
     @app_commands.describe(member="Mitglied", reason="Grund")
     async def _c_warn(inter, member: discord.Member, reason: str = "kein Grund"):
@@ -1960,20 +2124,27 @@ def _reg_streamer(tree):
             # DC-1: ab der 3. Verwarnung folgt ein Timeout mit Bot-Rechten.
             if not await _rang_pruefen(inter, ziel=member):
                 return
+            # v5.23-W11: gekuerzt GESPEICHERT. Ein Grund mit 5000 Zeichen machte
+            # /warnings fuer dieses Mitglied dauerhaft unbrauchbar — die Liste
+            # lag ueber Discords 2000 Zeichen, bis jemand /clearwarns rief.
+            reason = _nc_eingabe.grund(reason, "kein Grund")
             with db_conn() as conn:
                 conn.execute("INSERT INTO discord_warns (guild_id, user_id, moderator, reason, created_at) "
                              "VALUES (?,?,?,?,?)",
                              (inter.guild_id, member.id, str(inter.user), reason, datetime.now(timezone.utc).isoformat()))
                 n = conn.execute("SELECT COUNT(*) AS c FROM discord_warns WHERE guild_id=? AND user_id=?",
                                  (inter.guild_id, member.id)).fetchone()["c"]
-            msg = f"⚠️ {member.mention} verwarnt ({n}. Verwarnung) — {reason}"
+            msg = f"⚠️ {member.mention} verwarnt ({n}. Verwarnung) — " + reason
             if n >= 3:
                 try:
                     until = datetime.now(timezone.utc) + timedelta(minutes=DISCORD_WARN_TIMEOUT_MIN)
                     await member.timeout(until, reason=f"{n} Verwarnungen")
                     msg += f"\n⏳ Timeout {DISCORD_WARN_TIMEOUT_MIN}min (ab 3. Verwarnung)."
-                except Exception:
-                    pass
+                except Exception as e:
+                    # v5.23-W11: stand auf `pass` — ohne „Mitglieder moderieren“
+                    # blieb die Eskalation aus, und die Antwort schwieg darueber.
+                    msg += "\n" + _nc_i18n.t("⚠ Timeout nicht möglich ({e}) — braucht der Bot „Mitglieder moderieren“?").format(
+                        e=_nc_eingabe.kuerzen(e, 120))
             # DC-2: der Verwarnte soll es sehen — nur er, nicht was im Grund steht.
             await inter.response.send_message(_nc_i18n.t(msg),
                                               allowed_mentions=discord.AllowedMentions(users=[member]))
@@ -1989,8 +2160,14 @@ def _reg_streamer(tree):
                                     (inter.guild_id, member.id)).fetchall()
             if not rows:
                 await inter.response.send_message(_nc_i18n.t(f"{member.display_name} hat keine Verwarnungen."), ephemeral=True); return
-            lines = [f"• {(r['created_at'] or '')[:10]} — {r['reason']} _(von {r['moderator']})_" for r in rows]
-            await inter.response.send_message(_nc_i18n.t(f"⚠️ **{member.display_name}** ({len(rows)})\n" + "\n".join(lines)), ephemeral=True)
+            # v5.23-W11: Altbestand kann Gruende mit tausenden Zeichen tragen —
+            # gekuerzt und begrenzt, sonst lehnt Discord die ganze Liste ab.
+            lines = [f"• {(r['created_at'] or '')[:10]} — "
+                     f"{_nc_eingabe.kuerzen(r['reason'], _nc_eingabe.GRUND_ECHO)} "
+                     f"_(von {_nc_eingabe.kuerzen(r['moderator'], 60)})_" for r in rows]
+            await inter.response.send_message(_nc_eingabe.zeilen(
+                f"⚠️ **{member.display_name}** ({len(rows)})", lines,
+                _nc_i18n.t("… und {n} weitere")), ephemeral=True)
         except Exception as e:
             await inter.response.send_message(_nc_i18n.t(f"Fehler: {e}"), ephemeral=True)
     @tree.command(name="clearwarns", description=_nc_i18n.t("Alle Verwarnungen eines Mitglieds löschen"))
@@ -2000,21 +2177,14 @@ def _reg_streamer(tree):
             return
         try:
             with db_conn() as conn:
-                conn.execute("DELETE FROM discord_warns WHERE guild_id=? AND user_id=?", (inter.guild_id, member.id))
-            await inter.response.send_message(_nc_i18n.t(f"🧹 Verwarnungen von {member.mention} gelöscht."))
-        except Exception as e:
-            await inter.response.send_message(_nc_i18n.t(f"Fehler: {e}"), ephemeral=True)
-    @tree.command(name="topstreamers", description=_nc_i18n.t("Rangliste der Streamer nach Aufnahmen"))
-    async def _c_topstreamers(inter):
-        try:
-            with db_conn() as conn:
-                rows = conn.execute("SELECT username, COUNT(*) AS n FROM recordings "
-                                    "GROUP BY username ORDER BY n DESC LIMIT 10").fetchall()
-            if not rows:
-                await inter.response.send_message(_nc_i18n.t("Noch keine Aufnahmen."), ephemeral=True); return
-            medals = ["🥇", "🥈", "🥉"] + ["🔹"] * 7
-            lines = [f"{medals[i]} **@{r['username']}** — {r['n']} Aufnahmen" for i, r in enumerate(rows)]
-            await inter.response.send_message(_nc_i18n.t("🏆 **Top-Streamer**\n" + "\n".join(lines)))
+                weg = conn.execute("DELETE FROM discord_warns WHERE guild_id=? AND user_id=?",
+                                   (inter.guild_id, member.id)).rowcount
+            if not weg:     # v5.23-W11: „gelöscht“ auch dann, wenn es nichts gab
+                await inter.response.send_message(_nc_i18n.t("ℹ {m} hatte keine Verwarnungen.").format(
+                    m=member.mention), ephemeral=True)
+                return
+            await inter.response.send_message(_nc_i18n.t("🧹 {n} Verwarnung(en) von {m} gelöscht.").format(
+                n=weg, m=member.mention))
         except Exception as e:
             await inter.response.send_message(_nc_i18n.t(f"Fehler: {e}"), ephemeral=True)
 
@@ -2034,7 +2204,12 @@ def _reg_system(tree):
     @tree.command(name="streaminfo", description=_nc_i18n.t("Kompakt-Karte eines Streamers: Aktivität, Aufnahmen, Follower-Trend"))
     @app_commands.describe(username="TikTok-Username")
     async def _c_streaminfo(inter, username: str):
-        u = username.strip().lstrip("@")
+        # v5.23-W11: ein Name mit Leerzeichen ergab eine Embed-Adresse, die
+        # Discord ablehnt, ein langer einen Titel ueber 256 Zeichen.
+        u = _nc_textutil.clean_username(username)
+        if not _nc_textutil.is_valid_tiktok_username(u):
+            await inter.response.send_message(_name_ungueltig(), ephemeral=True)
+            return
         try:
             with db_conn() as conn:
                 agg = conn.execute("SELECT COUNT(*) AS n, MAX(created_at) AS last, "
@@ -2633,10 +2808,13 @@ async def _discord_run_once():
     _reg_community_setup(tree)
     _reg_daily_profil(tree)
     _reg_profil(tree)
-    _reg_frage_events(tree)
+    _reg_frage(tree)
+    _reg_events(tree)
     _reg_betrieb(tree)
+    _reg_folgen(tree)
     _reg_spenden(tree)
     _reg_streamer(tree)
+    _reg_verwarnungen(tree)
     _reg_system(tree)
 
 
@@ -2662,7 +2840,13 @@ async def _discord_run_once():
         if wait > 0:
             await inter.response.send_message(_nc_i18n.t(f"⏳ Cooldown — versuch's in {int(wait)}s nochmal."), ephemeral=True)
             return
-        u = username.strip().lstrip("@")
+        u = _nc_textutil.clean_username(username)
+        # v5.23-W11: ein ungueltiger Name lief bis clip_moment, verbrauchte die
+        # Abklingzeit des Aufrufers und kam bei langer Eingabe als „Fehler:
+        # 400“ zurueck (die Absage lag ueber 2000 Zeichen).
+        if u and not _nc_textutil.is_valid_tiktok_username(u):
+            await inter.response.send_message(_name_ungueltig(), ephemeral=True)
+            return
         try:
             if not u:
                 with db_conn() as conn:
