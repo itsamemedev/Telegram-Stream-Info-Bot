@@ -53603,6 +53603,34 @@ def _test_v524_jsonsicher():
                    "x": "\\ud800", "t": "ä"}, gut
     assert J.loads(bytearray(b'{"a":1}')) == {"a": 1} == J.loads(memoryview(b'{"a":1}'))
     assert J.loads("[" * 500 + "]" * 500), "normale Tiefe abgelehnt"
+    # Die Tiefe haengt an einer festen Zahl, nicht am Rekursionslimit: ab
+    # Python 3.14 bricht json.loads bei 30000 Ebenen nicht mehr ab (die CI fand
+    # das, nicht der Lauf unter 3.13). Mit hochgesetztem Limit verhaelt sich
+    # 3.12/3.13 hier wie 3.14 — der Vertrag prueft damit unter jeder Fassung
+    # den eigenen Riegel und nicht den des Interpreters.
+    _grenze = sys.getrecursionlimit()
+    try:
+        sys.setrecursionlimit(max(_grenze, 20000))
+        for tiefe, soll in ((2000, False), (J.TIEFE_MAX + 1, False)):
+            try:
+                J.loads("[" * tiefe + "]" * tiefe)
+                angenommen = True
+            except ValueError:
+                angenommen = False
+            assert angenommen == soll, "%d Ebenen angenommen — orjson lehnte ab 1025 ab" % tiefe
+    finally:
+        sys.setrecursionlimit(_grenze)
+    tief = []
+    for _ in range(J.TIEFE_MAX - 1):
+        tief = [tief]
+    J._tiefe_pruefen(tief)                            # genau TIEFE_MAX Ebenen: gut
+    try:
+        J._tiefe_pruefen([tief])
+        raise AssertionError("TIEFE_MAX + 1 Ebenen nicht abgelehnt")
+    except ValueError:
+        pass
+    breit = "[" + ",".join(["[{}]"] * 3000) + "]"     # 6001 Klammern, aber flach
+    assert len(J.loads(breit)) == 3000, "viele Klammern sind keine Tiefe"
 
     # (2) Schreiben: wie orjson — kompakt, UTF-8, Reihenfolge wie eingefuegt,
     # NaN/Infinity als null, datetime als ISO 8601.

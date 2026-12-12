@@ -1704,8 +1704,14 @@ abgelehnt als `json`, und W8 und W9 haben sich darauf verlassen. Gemessen,
 nicht vermutet: `json.loads` nimmt `NaN`, `1e400` (als `inf`), einzelne
 Surrogate (`"\ud800"` — Text, der sich nicht als UTF-8 schreiben lässt, der 500
 käme erst in der Datenbank) und an Bytes sogar UTF-16; zu tiefe Verschachtelung
-ist ein `RecursionError`, den `get_json(silent=True)` nicht fängt. Jede dieser
-Ablehnungen steht jetzt in `loads()` und ist ein `ValueError`. Und in der
+ist bis 3.13 ein `RecursionError`, den `get_json(silent=True)` nicht fängt — und
+**ab 3.14 gar kein Fehler mehr**: die Grenze hängt dort am C-Stack, nicht am
+Rekursionslimit, und 30 000 Ebenen gehen durch. Gefunden hat das die CI unter
+3.14, nicht der Lauf unter 3.13; seither gilt eine feste Grenze von 1024 Ebenen
+wie bei orjson (`TIEFE_MAX`). Jede dieser
+Ablehnungen steht jetzt in `loads()` und ist ein `ValueError`. **Wer eine
+Grenze dem Interpreter überlässt, prüft sie unter jeder Fassung, die die CI
+fährt.** Und in der
 Gegenrichtung schrieb orjson `NaN` als `null` und `datetime` als ISO 8601 —
 `json` schreibt `NaN` (kein JSON, der Browser bricht ab) und kennt `datetime`
 gar nicht. Kosten: rund dreimal langsamer, eine Antwort mit 480 KB 3,7 statt

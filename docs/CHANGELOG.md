@@ -28,9 +28,11 @@ filelock 4.2.5, drei in orjson 3.11.9.
   Deck und `discord_absichern()`, das discord.py auf die Standardbibliothek
   stellt, auch wenn orjson installiert bleibt.
 - **Ohne Lockerung.** `loads()` lehnt ab, was orjson ablehnte: `NaN`,
-  `Infinity`, `1e400`, einzelne Surrogate, UTF-16/BOM und zu tiefe
-  Verschachtelung — jeweils als `ValueError`, also 400 „kein_json" im
+  `Infinity`, `1e400`, einzelne Surrogate, UTF-16/BOM und mehr als 1024
+  Ebenen Verschachtelung — jeweils als `ValueError`, also 400 „kein_json" im
   Körper-Riegel statt eines 500 in der Datenbank oder eines `RecursionError`.
+  Die Tiefengrenze ist eine feste Zahl: ab Python 3.14 bricht `json.loads`
+  bei 30 000 Ebenen nicht mehr von selbst ab.
   `dumps()` schreibt wie orjson: Reihenfolge wie eingefügt, UTF-8, `NaN` →
   `null`, `datetime`/`date`/`time` als ISO 8601, UUID, Enum, dataclass.
   Gemessen: rund dreimal langsamer (480 KB: 3,7 statt 1,1 ms).

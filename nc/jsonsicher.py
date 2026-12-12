@@ -34,9 +34,15 @@ die Standardbibliothek, und der Bestand hat sich darauf verlassen (W8, W9).
                          der Fehler kaeme erst beim Schreiben in die Datenbank,
                          als 500 statt als 400.
   zu tiefe Verschachtelung
-                         RecursionError ist kein ValueError, und
-                         `get_json(silent=True)` faengt nur ValueError — aus
-                         einem kaputten Koerper wuerde ein 500.
+                         ueber 1024 Ebenen, wie orjson. Bis Python 3.13 bricht
+                         json.loads selbst ab, aber mit RecursionError — kein
+                         ValueError, und `get_json(silent=True)` faengt nur
+                         ValueError: aus einem kaputten Koerper wuerde ein 500.
+                         Ab Python 3.14 bricht es gar nicht mehr ab (die Grenze
+                         haengt am C-Stack, nicht am Rekursionslimit): die
+                         erste Fassung nahm 30000 Ebenen dort an, und der
+                         Koerper erreichte die Route. Gefunden hat das die
+                         CI unter 3.14, nicht der lokale Lauf unter 3.13.
 
 Jede Ablehnung ist ein ValueError: `get_json(silent=True)` macht daraus None,
 und der Koerper-Riegel antwortet 400 „kein_json".
@@ -68,6 +74,11 @@ _SURROGAT = re.compile("[\ud800-\udfff]")
 
 _UNBEKANNT = object()
 
+# Wie orjson. Eine feste Zahl statt des Rekursionslimits: das wirkt ab 3.14
+# nicht mehr auf den C-Parser (s. Modulkopf).
+TIEFE_MAX = 1024
+_BEHAELTER = (dict, list)        # json.loads baut genau diese, keine Unterklassen
+
 
 def _kein_wert(name):
     """parse_constant: NaN, Infinity und -Infinity."""
@@ -98,6 +109,22 @@ def _surrogate_pruefen(wert):
             offen.extend(w)
 
 
+def _tiefe_pruefen(wert):
+    """Mehr als TIEFE_MAX Ebenen? Dann ValueError. Ebenenweise und ohne
+       Rekursion — genau die Tiefe, die hier geprueft wird, saehe sonst Python
+       selbst. Gemessen an 360 KB mit 16000 Klammern: 3,2 ms (die erste
+       Fassung mit einem Tupel je Knoten 8,3 ms, bei 4,1 ms fuers Parsen)."""
+    ebene, tiefe = [wert], 1
+    while ebene:
+        if tiefe > TIEFE_MAX:
+            raise ValueError(f"JSON zu tief verschachtelt (mehr als {TIEFE_MAX} Ebenen)")
+        naechste = []
+        for w in ebene:
+            naechste.extend([k for k in (w.values() if type(w) is dict else w)
+                             if type(k) in _BEHAELTER])
+        ebene, tiefe = naechste, tiefe + 1
+
+
 def loads(s):
     """Wie json.loads, aber so streng wie orjson (s. Modulkopf)."""
     if isinstance(s, (bytes, bytearray, memoryview)):
@@ -111,6 +138,10 @@ def loads(s):
         wert = json.loads(s, parse_constant=_kein_wert, parse_float=_endliche_zahl)
     except RecursionError:
         raise ValueError("JSON zu tief verschachtelt") from None
+    # Vorfilter in C: wer hoechstens TIEFE_MAX Klammern hat, kann nicht tiefer
+    # sein — der Gang durch den Wert faellt fuer fast jeden Koerper weg.
+    if s.count("[") + s.count("{") > TIEFE_MAX and isinstance(wert, (dict, list)):
+        _tiefe_pruefen(wert)
     if _SURROGAT_FOLGE.search(s):
         _surrogate_pruefen(wert)
     return wert
