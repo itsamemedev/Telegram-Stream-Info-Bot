@@ -54000,8 +54000,11 @@ def _test_v5241_venv_besitz():
         P._fremd = lambda namen, dists=None: os.path.join(os.sep, "usr", "lib", "python3")
         fix = P.abgeloest(vorhanden={"orjson": "3.13.0"}, dists=[])[0]["fix"]
         assert "chown" not in fix, "chown ausserhalb der venv vorgeschlagen: " + fix
+        # Der fremde Ordner liegt UNTER sys.prefix — sonst haelt schon der
+        # Pfadvergleich den chown auf, und die venv-Frage bleibt ungeprueft
+        # (eine Mutationsprobe auf `sys.prefix != sys.base_prefix` entwischte so).
         sys.prefix = sys.base_prefix
-        P._fremd = lambda namen, dists=None: os.path.join(stamm, "lib")
+        P._fremd = lambda namen, dists=None: sys.base_prefix
         fix = P.abgeloest(vorhanden={"orjson": "3.13.0"}, dists=[])[0]["fix"]
         assert "chown" not in fix, "ohne venv: chown auf sys.prefix vorgeschlagen: " + fix
     finally:
