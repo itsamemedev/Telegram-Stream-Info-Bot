@@ -9,6 +9,80 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.23.0] — 2026-12-12 · „Antwort" (Discord-Befehle prüfen vor der ersten Wirkung)
+
+Die Discord-Hälfte der Fehlersuche aus 5.22. Ein Durchlauf rief alle 41
+eigenen Slash-Befehle mit bösen Argumenten auf (leer, 5000 Zeichen, Markup,
+`@everyone`, nicht-ASCII-Ziffern, Zeitpunkte in der Vergangenheit …), gegen
+Attrappen, die ablehnen wie Discord: Nachricht über 2000 Zeichen, Embed-Titel
+über 256, Feld über 1024, Embed über 6000, Kanal-/Rollenname außerhalb 1–100,
+Audit-Grund über 512, `@everyone` und Integrationsrollen nicht vergebbar.
+1196 Aufrufe, keine Ausnahme, kein stummer Befehl — und siebzehn Antworten,
+die nicht stimmten.
+
+### Behoben
+
+- **`/kick`, `/ban`, `/warn`: Tat, dann „Fehler“.** Ein Grund über ~1990
+  Zeichen machte die Bestätigung länger als Discords 2000 — der Kick war da
+  schon geschehen. Der Grund wird jetzt auf 400 Zeichen gekappt, bevor
+  gehandelt wird (Audit-Log nimmt 512).
+- **Ein langer `/warn`-Grund machte `/warnings` dauerhaft kaputt.** Er wurde
+  ungekürzt gespeichert, die Liste lag danach über 2000 Zeichen, bis jemand
+  `/clearwarns` rief. Jetzt gekürzt gespeichert, und `/warnings` kürzt je
+  Zeile und nennt den Rest („… und 3 weitere“) — auch für Altbestand.
+- **`/warn` verschwieg einen verweigerten Timeout.** Ohne „Mitglieder
+  moderieren“ blieb die Eskalation ab der dritten Verwarnung aus, und die
+  Antwort schwieg (`except: pass`). Jetzt steht es in der Antwort.
+- **`/clearwarns` meldete „gelöscht“ ohne Verwarnungen.** Jetzt mit Anzahl,
+  oder „hatte keine Verwarnungen“.
+- **`/create_channel` und `/create_voice` ließen eine leere Kategorie
+  zurück**, wenn der Kanalname ungültig war — die Kategorie wurde zuerst
+  angelegt. Beide Namen werden jetzt vorher geprüft (1–100 Zeichen), ebenso
+  in `/create_category`, `/create_role` und `/create_group`.
+- **`/create_role` legte die Rolle bei falscher Farbe still ohne Farbe an.**
+  Jetzt Ablehnung mit Beispiel (`00ff9c`, `#f0a`); `int(…, 16)` nahm vorher
+  auch `-1` und Werte über `0xFFFFFF`.
+- **`/assign_role` und `/remove_role` antworteten „Fehler: 403“.** Jetzt
+  vorher und mit Grund: `@everyone` trägt jeder, Integrationsrollen vergibt
+  nur Discord, und eine Rolle über der Bot-Rolle lässt sich nicht vergeben
+  (mit Handgriff).
+- **`/untrack` (Discord und Telegram) und `/unfollow` meldeten Erfolg für
+  etwas, das es nicht gab.** Jetzt „wird hier nicht getrackt — nichts
+  beendet“ bzw. „du folgst … nicht“. `remove_tracking` liefert dafür die Zahl
+  der gelöschten Zeilen.
+- **`/stats` und `/streaminfo` nahmen jeden Text.** `@everyone` bekam eine
+  Statistik, 2000 Zeichen ein „Fehler: 400“. Jetzt dieselbe Handle-Regel wie
+  `/track`.
+- **`/clips` fand die Clips vieler Namen nie.** Gesucht wurde nach dem
+  Rollen-Slug, gespeichert unter einem anderen Stamm — Namen mit Punkt oder
+  Unterstrich trafen nie, und zu „max“ kamen die Clips von „maxi“ mit. Jetzt
+  dieselbe Regel für Speichern und Suchen (`clip_stamm`, ganzer Dateiname).
+- **`/event` speicherte erst und scheiterte dann.** Vergangene Zeitpunkte
+  standen für immer unter „Kommende Events“, `+99999999999d` warf einen
+  `OverflowError`, ein Titel über 256 Zeichen scheiterte am Embed nach dem
+  INSERT, ein leerer Titel machte `/events` kaputt. Jetzt geprüft vor dem
+  Speichern; scheitert nur der Post im Event-Kanal, kommt das Event in der
+  Antwort.
+- **`/post_test` meldete „gesendet“, ohne es zu wissen**, und `/clip`
+  verbrauchte die Abklingzeit auch bei ungültigem Namen.
+- **`/profile` zeigte „#3 / 2“** für ein Mitglied ohne XP.
+
+### Prüfung
+
+- Neues Modul `nc/discordeingabe.py` (bot-frei, stdlib) mit Vertrag
+  `_test_v523_discordeingabe`; `nc.discordrang.vergabe_einwand()` für die
+  Rollenvergabe.
+- Neuer Vertrag `_test_v523_discord_antworten`: alle Befunde gegen
+  ablehnende Attrappen, mit und ohne installiertes discord.py, dazu
+  Telegram-`/untrack` aus dem Syntaxbaum.
+- 30 Mutationsproben, alle gefangen. Zwei entwischten im ersten Durchgang: die
+  Echo-Kürzung in `/kick` war ein zweiter Riegel hinter `grund()` (entfernt),
+  und der Vertrag kannte den Fall „viele Verwarnungen“ nicht (ergänzt).
+- Drei Registrierfunktionen geteilt (`_reg_verwarnungen`, `_reg_folgen`,
+  `_reg_events`), damit keine über 100 Zeilen liegt.
+
+---
+
 ## [5.22.0] — 2026-12-04 · „Befehle" (nur echte TikTok-Handles, Discord-Grenzen, atomares JSON)
 
 Die Fehlersuche aus 5.20/5.21 auf der anderen Oberfläche: den Befehlen. Ein

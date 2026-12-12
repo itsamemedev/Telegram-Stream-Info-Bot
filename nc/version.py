@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.22.0"
-CODENAME = "Befehle"
+VERSION = "5.23.0"
+CODENAME = "Antwort"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,20 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.23.0",
+        "date": "2026-12",
+        "title": "Antwort",
+        # Die Discord-Haelfte der Befehls-Fehlersuche: jeder eigene Slash-Befehl
+        # gegen Attrappen, die so ablehnen wie Discord.
+        "highlights": [
+            "Ein Fuzz ueber alle 41 eigenen Discord-Befehle (1196 Aufrufe) fand keine Ausnahme und keinen stummen Befehl — aber siebzehn Antworten, die nicht stimmten; die Attrappen lehnen jetzt ab wie Discord (2000 Zeichen, Embed-Grenzen, Namen bis 100, Audit-Grund bis 512, @everyone und Integrationsrollen)",
+            "/kick, /ban und /warn kappen den Grund auf 400 Zeichen: vorher geschah die Tat, und die Bestaetigung scheiterte an Discords 2000 Zeichen — der Moderator las „Fehler“; ein langer /warn-Grund machte /warnings fuer dieses Mitglied dauerhaft unbrauchbar",
+            "/create_channel, /create_voice, /create_category, /create_role und /create_group pruefen Namen (1–100) und Farbe vorher: eine falsche Farbe legte die Rolle still ohne Farbe an, ein zu langer Kanalname hinterliess eine leere Kategorie",
+            "/assign_role und /remove_role sagen vorher, warum es nicht geht (@everyone, Integrationsrolle, Rolle ueber dem Bot) statt „Fehler: 403“; /untrack, /unfollow und /clearwarns melden nur noch Erfolg, wenn es etwas zu beenden gab — auch Telegram-/untrack",
+            "/clips fand Clips von Namen mit Punkt oder Unterstrich nie und zeigte zu „max“ auch die von „maxi“; /event lehnt vergangene, zu ferne und titellose Termine ab, bevor etwas gespeichert ist",
+        ],
+    },
     {
         "version": "5.22.0",
         "date": "2026-12",

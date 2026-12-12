@@ -20862,8 +20862,12 @@ def _test_v42_w109_ein_befehlsverzeichnis():
     unt = [fn for fn in _ast.walk(db) if isinstance(fn, _ast.AsyncFunctionDef)
            and fn.name == "_c_untrack"][0]
     ut = _ast.unparse(unt)
+    # ANKER GEWANDERT (v5.23-W11, nicht der Vertrag): die Bestandspruefung
+    # kam davor, der Riegel ist seither EIN `if not _is_admin(inter) and
+    # row["added_by"] != inter.user.id:` statt eines verschachtelten. Gesucht
+    # wird deshalb ein If, dessen Bedingung mit der Admin-Pruefung BEGINNT.
     riegel = [x for x in _ast.walk(unt) if isinstance(x, _ast.If)
-              and _ast.unparse(x.test) == "not _is_admin(inter)"]
+              and _ast.unparse(x.test).startswith("not _is_admin(inter)")]
     assert riegel and "added_by" in _ast.unparse(riegel[0]) \
         and "inter.user.id" in _ast.unparse(riegel[0]) \
         and any(isinstance(x, _ast.Return) for x in _ast.walk(riegel[0])), \
@@ -46625,6 +46629,29 @@ class _DcBibliothek:
             def __class_getitem__(cls, args):
                 return args[0] if isinstance(args, tuple) else args
 
+        class Embed:
+            """v5.23-W11: /event, /events und /profile senden Embeds. Nur was
+            die Befehle setzen und was die W11-Vertraege per to_dict lesen."""
+
+            def __init__(self, title=None, description=None, url=None, **_kw):
+                self.d = {"title": title, "description": description, "url": url, "fields": []}
+
+            def add_field(self, name=None, value=None, inline=True):
+                self.d["fields"].append({"name": str(name), "value": str(value), "inline": inline})
+
+            def set_footer(self, text=None, **_kw):
+                self.d["footer"] = {"text": str(text)}
+
+            def set_author(self, name=None, **_kw):
+                self.d["author"] = {"name": str(name)}
+
+            def set_thumbnail(self, url=None):
+                self.d["thumbnail"] = {"url": url}
+
+            def to_dict(self):
+                return {k: v for k, v in self.d.items() if v is not None}
+
+        dc.Embed = Embed
         ac = _ty.SimpleNamespace(describe=lambda **_kw: (lambda fn: fn), Range=Range)
         self.DB.discord, self.DB.app_commands = dc, ac
         return dc
@@ -46832,6 +46859,7 @@ def _dc1_ablauf():
     DB._reg_rollen(baum)
     DB._reg_moderation(baum)
     DB._reg_streamer(baum)
+    DB._reg_verwarnungen(baum)    # v5.23-W11 aus _reg_streamer geteilt
     f = baum.f
     alt = {k: getattr(DB, k) for k in ("log", "DISCORD_ADMIN_ROLE")}
     DB.log = _lg.getLogger("test.dc1")
@@ -46963,6 +46991,7 @@ def _dc3_ablauf():
     baum = A.Baum()
     DB._reg_tracking(baum)
     DB._reg_betrieb(baum)
+    DB._reg_folgen(baum)
     f = baum.f
     GID = 7310001
     keys = ("log", "DISCORD_ADMIN_ROLE", "DISCORD_TRACK_GROUP_ID", "add_tracking")
@@ -52770,6 +52799,506 @@ def _test_v522_befehle():
        "Discord-/timeout und /purge haben Grenzen, evolution schreibt JSON atomar")
 
 
+def _test_v523_discordeingabe():
+    """v5.23-W11: nc.discordeingabe — Discords Grenzen VOR dem Handeln.
+
+    Ein Fuzz ueber alle 44 eigenen Slash-Befehle fand keine Ausnahme und
+    keinen stummen Aufruf. Discord lehnte aber Antworten, Namen und Embeds
+    ab, die der Bot erzeugte, und der fing das als „Fehler: 400“ — bei /kick,
+    /ban und /warn erst nach der Tat. Hier die Regeln selbst, ohne discord.py.
+    """
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+    from nc import discordeingabe as E
+
+    # (1) Namen: 1–100 nach strip, sonst Ungueltig mit Grund.
+    assert E.name("  kanal  ") == "kanal"
+    assert E.name("x" * 100) == "x" * 100, "genau 100 ist erlaubt"
+    for boese, grund in (("", "leer"), ("   ", "leer"), (None, "leer"), ("x" * 101, "lang")):
+        try:
+            E.name(boese)
+        except E.Ungueltig as e:
+            assert e.grund == grund, (boese, e.grund)
+        else:
+            raise AssertionError("Name %r angenommen" % (boese,))
+
+    # (2) Farbe: 6 oder 3 Hexziffern, mit oder ohne #; leer = Vorgabe.
+    assert E.farbe("00ff9c") == 0x00FF9C and E.farbe("#00FF9C") == 0x00FF9C
+    assert E.farbe("#f0a") == 0xFF00AA, "CSS-Kurzform"
+    assert E.farbe("") is None and E.farbe(None) is None and E.farbe("  ") is None
+    for boese in ("rot", "-1", "1234567", "ffff", "#", "٣٣٣", "²²²", "0x00ff9c", "00ff9g"):
+        try:
+            E.farbe(boese)
+        except E.Ungueltig as e:
+            assert e.grund == "farbe"
+        else:
+            raise AssertionError("Farbe %r angenommen — vorher still verworfen" % boese)
+
+    # (3) Grund und Kuerzung.
+    assert E.grund("a" * 5000) == "a" * (E.GRUND_MAX - 1) + "…"
+    assert len(E.grund("a" * 5000)) == E.GRUND_MAX <= 512, "Audit-Log nimmt 512"
+    assert E.grund("  ", "kein Grund") == "kein Grund" and E.grund(None) == ""
+    assert E.kuerzen("abc", 3) == "abc" and E.kuerzen("abcd", 3) == "ab…"
+    assert E.kuerzen(None, 5) == "" and E.kuerzen(ValueError("x" * 50), 10) == "x" * 9 + "…"
+
+    # (4) Zeilen: nie ueber die Grenze, und der Rest wird genannt.
+    viele = ["• " + "z" * 300 for _ in range(15)]
+    t = E.zeilen("Kopf", viele, "… und {n} weitere")
+    assert len(t) <= E.INHALT_MAX < 2000, len(t)
+    assert t.startswith("Kopf\n") and t.rstrip().endswith("weitere"), t[-40:]
+    n_gezeigt = t.count("• ")
+    assert ("… und %d weitere" % (15 - n_gezeigt)) in t, (n_gezeigt, t[-30:])
+    assert E.zeilen("K", ["a", "b"], "… und {n} weitere") == "K\na\nb", "kurze Liste ohne Rest"
+
+    # (5) Clips: dieselbe Regel wie der Dateiname, kein Teilwort-Treffer.
+    assert E.clip_stamm("max.muster") == "max_muster" and E.clip_stamm("@ab") == "ab"
+    ts = "20261212_101010"
+    assert E.clip_gehoert("clip_max_muster_%s.mp4" % ts, "max.muster"), "Punkt im Namen fand nie"
+    assert E.clip_gehoert("clip_kaja_77_%s.mp4" % ts, "kaja_77"), "Unterstrich im Namen fand nie"
+    assert E.clip_gehoert("memes_Anna_%s.mp4" % ts, "anna"), "Gross/klein im Dateinamen"
+    assert not E.clip_gehoert("clip_maxi_%s.mp4" % ts, "max"), "„max“ traf die Clips von „maxi“"
+    assert not E.clip_gehoert("clip_a_b_%s.mp4" % ts, "a"), "„a“ traf die Clips von „a_b“"
+    assert not E.clip_gehoert("clip_max_%s.mp4.txt" % ts, "max"), "Begleitdatei ist kein Clip"
+    assert not E.clip_gehoert("clip_max_%s.mp4" % ts, ""), "leerer Name traf alles"
+    # Der Bot benennt die Datei ueber dieselbe Funktion — eine Regel, zwei Leser.
+    bot_src = open("bot.py", encoding="utf-8").read()
+    assert 'f"clip_{_nc_eingabe.clip_stamm(username)}_{ts}.mp4"' in bot_src
+    assert 'f"memes_{_nc_eingabe.clip_stamm(username)}_{ts}.mp4"' in bot_src
+    assert "re.sub(r'[^A-Za-z0-9_]', '_', username)" not in bot_src, "zweite Namensregel"
+
+    # (6) Event-Zeit: Zukunft, hoechstens 366 Tage, kein Overflow.
+    jetzt = _dt(2026, 12, 12, 10, 0, tzinfo=_tz.utc)
+    assert E.event_zeit("+2h", jetzt) == jetzt + _td(hours=2)
+    assert E.event_zeit("+30M", jetzt) == jetzt + _td(minutes=30)
+    assert E.event_zeit("+1d", jetzt) == jetzt + _td(days=1)
+    assert E.event_zeit("2026-12-24 20:00", jetzt) == _dt(2026, 12, 24, 20, 0, tzinfo=_tz.utc)
+    for boese, grund in (("+0m", "vergangen"), ("2020-01-01 10:00", "vergangen"),
+                         ("2026-12-12 10:00", "vergangen"), ("+367d", "weit"),
+                         ("+99999999999d", "weit"), ("2099-01-01 10:00", "weit"),
+                         ("morgen", "format"), ("", "format"), ("+٣h", "format"),
+                         ("+2x", "format"), ("+-2h", "format")):
+        try:
+            E.event_zeit(boese, jetzt)
+        except E.Ungueltig as e:
+            assert e.grund == grund, (boese, e.grund)
+        else:
+            raise AssertionError("Zeit %r angenommen" % boese)
+    assert E.event_zeit("+366d", jetzt) == jetzt + _td(days=366), "Grenze selbst gilt"
+
+    # (7) Event-Text: so gekuerzt, wie gespeichert UND gezeigt.
+    t, b = E.event_text("  " + "T" * 300 + " ", "B" * 900)
+    assert len(t) == E.EVENT_TITEL_MAX and len(b) == E.EVENT_TEXT_MAX
+    assert E.event_text("Abend", None) == ("Abend", "")
+    try:
+        E.event_text("   ", "x")
+    except E.Ungueltig as e:
+        assert e.grund == "titel"
+    else:
+        raise AssertionError("Event ohne Titel angenommen — brach /events fuer alle")
+    ok("v5.23-W11: Discord-Eingaben — Namen, Farbe, Grund, Liste, Clip, Event-Zeit")
+
+
+def _test_v523_discord_antworten():
+    """v5.23-W11 mit discord.py-Attrappe, wo die Bibliothek fehlt (_DcBibliothek)."""
+    import discordbot as DB
+    with _DcBibliothek(DB):
+        _v523_ablauf()
+
+
+def _v523_ablauf():
+    """v5.23-W11: was die Befehle Discord schicken, nimmt Discord auch an —
+    und eine Antwort sagt, was geschehen ist.
+
+    Die Attrappen lehnen ab wie Discord (2000 Zeichen, Embed-Grenzen, Namen
+    ueber 100, @everyone und Integrationsrollen). Eine Attrappe, die alles
+    annimmt, haette jeden dieser Befunde gruen gelassen — der erste Fuzz-Lauf
+    mit einer solchen meldete keinen einzigen.
+    """
+    import asyncio as _aio
+    import logging as _lg
+    import types as _ty
+    import discordbot as DB
+    import nc.dbwrap as W
+    from nc import discordeingabe as E
+    from nc import trackingdb as TDB
+
+    class Abgelehnt(Exception):
+        pass
+
+    def _embed(e):
+        d = e.to_dict()
+        if len(d.get("title") or "") > 256 or len(d.get("description") or "") > 4096:
+            raise Abgelehnt("400 Embed-Titel/Text")
+        fs = d.get("fields") or []
+        summe = len(d.get("title") or "") + len(d.get("description") or "")
+        for f in fs:
+            if not str(f.get("name") or "").strip() or not str(f.get("value") or "").strip():
+                raise Abgelehnt("400 leeres Embed-Feld")
+            if len(f["name"]) > 256 or len(f["value"]) > 1024:
+                raise Abgelehnt("400 Embed-Feld zu lang")
+            summe += len(f["name"]) + len(f["value"])
+        if summe > 6000:
+            raise Abgelehnt("400 Embed ueber 6000")
+
+    class Antwort:
+        def __init__(self):
+            self.texte = []
+            self.fertig = False
+
+        async def send_message(self, content=None, *, embed=None, **kw):
+            if self.fertig:
+                raise Abgelehnt("InteractionResponded")
+            if content is not None and len(str(content)) > 2000:
+                raise Abgelehnt("400 Bad Request: content ueber 2000")
+            if embed is not None:
+                _embed(embed)
+            self.fertig = True
+            self.texte.append((content, embed, kw))
+
+        async def defer(self, **_kw):
+            self.fertig = True
+
+    taten = []
+
+    class Rolle:
+        def __init__(self, rid, name, pos, managed=False, admin=False):
+            self.id, self.name, self.position, self.managed = rid, name, pos, managed
+            self.mention = "<@&%d>" % rid
+            self.permissions = _ty.SimpleNamespace(administrator=admin, manage_guild=False,
+                                                   manage_roles=False, manage_channels=False,
+                                                   ban_members=False, kick_members=False)
+
+        def __eq__(self, o):
+            return isinstance(o, Rolle) and o.id == self.id
+
+        __hash__ = object.__hash__
+
+    class Mitglied:
+        def __init__(self, mid, name, top, admin=False):
+            self.id, self.name, self.display_name = mid, name, name
+            self.top_role, self.roles = top, [top]
+            self.mention = "<@%d>" % mid
+            self.guild_permissions = _ty.SimpleNamespace(administrator=admin, manage_guild=admin)
+            self.display_avatar = None
+
+        def __str__(self):
+            return self.name
+
+        async def add_roles(self, *r, **_kw):
+            for x in r:
+                if x.id == 1 or x.managed:
+                    raise Abgelehnt("403 Forbidden (50013)")
+            taten.append(("add", [x.name for x in r]))
+
+        async def remove_roles(self, *r, **_kw):
+            for x in r:
+                if x.id == 1 or x.managed:
+                    raise Abgelehnt("403 Forbidden (50013)")
+            taten.append(("remove", [x.name for x in r]))
+
+        async def kick(self, reason=None, **_kw):
+            if reason and len(reason) > 512:
+                raise Abgelehnt("400 Audit-Log-Grund ueber 512")
+            taten.append(("kick", self.name))
+
+        async def ban(self, reason=None, **_kw):
+            if reason and len(reason) > 512:
+                raise Abgelehnt("400 Audit-Log-Grund ueber 512")
+            taten.append(("ban", self.name))
+
+        async def timeout(self, until, reason=None):
+            taten.append(("timeout", self.name))
+
+    class Gilde:
+        id = 1
+        owner_id = 7
+
+        def __init__(self):
+            self.r_jeder = Rolle(1, "@everyone", 0)
+            self.r_fan = Rolle(11, "Fan", 10)
+            self.r_boost = Rolle(16, "Booster", 8, managed=True)
+            self.r_hoch = Rolle(14, "Mod", 60)
+            self.r_admin = Rolle(13, "Admin", 50, admin=True)
+            self.r_bot = Rolle(15, "BotRolle", 90, managed=True)
+            self.roles = [self.r_jeder, self.r_fan, self.r_boost, self.r_hoch,
+                          self.r_admin, self.r_bot]
+            self.me = Mitglied(9, "bot", self.r_bot)
+            self.categories, self.text_channels = [], []
+
+        async def _anlegen(self, art, name):
+            if not name or len(name) > 100:
+                raise Abgelehnt("400 %s-Name" % art)
+            taten.append((art, name))
+            return _ty.SimpleNamespace(name=name, mention="#" + name, id=len(taten))
+
+        async def create_category(self, name, **_kw):
+            return await self._anlegen("kategorie", name)
+
+        async def create_text_channel(self, name, **_kw):
+            return await self._anlegen("kanal", name)
+
+        async def create_role(self, name=None, **kw):
+            k = await self._anlegen("rolle", name)
+            k.farbe = kw.get("colour")
+            return k
+
+    def inter(wer, g):
+        a = Antwort()
+        return _ty.SimpleNamespace(user=wer, guild=g, guild_id=g.id, response=a,
+                                   command=_ty.SimpleNamespace(name="probe"), locale="de")
+
+    def antwort(i):
+        assert i.response.texte, "keine Antwort"
+        return i.response.texte[-1]
+
+    def text(i):
+        t = antwort(i)[0]
+        assert not str(t or "").startswith("Fehler"), t[:200]
+        return t
+
+    baum = _dc_attrappen().Baum()
+    for reg in ("_reg_tracking", "_reg_server", "_reg_rollen", "_reg_moderation",
+                "_reg_profil", "_reg_frage", "_reg_events", "_reg_betrieb", "_reg_folgen",
+                "_reg_streamer", "_reg_verwarnungen", "_reg_system"):
+        getattr(DB, reg)(baum)
+    f = baum.f
+    keys = ("log", "DISCORD_ADMIN_ROLE", "DISCORD_TRACK_GROUP_ID", "CLIP_DIR",
+            "DISCORD_EVENTS_CHANNEL", "DISCORD_WARN_TIMEOUT_MIN")
+    alt = {k: getattr(DB, k) for k in keys}
+    alt_db = (W.DB_PATH, W.DB_BACKEND)
+    W.configure_db(db_path=os.path.join(_ph.verzeichnis(), "v523.db"), backend="sqlite")
+    with db_conn() as c:
+        c.execute("CREATE TABLE trackings (id INTEGER PRIMARY KEY AUTOINCREMENT, group_id INTEGER, "
+                  "username TEXT, added_by INTEGER, created_at TEXT, last_live INTEGER DEFAULT 0, "
+                  "recording INTEGER DEFAULT 0, UNIQUE(group_id, username))")
+        c.execute("CREATE TABLE discord_warns (id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id INT, "
+                  "user_id INT, moderator TEXT, reason TEXT, created_at TEXT)")
+        c.execute("CREATE TABLE community_events (id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id INT, "
+                  "title TEXT, description TEXT, starts_at TEXT, created_by INT, created_at TEXT, "
+                  "announced INT DEFAULT 0, done INT DEFAULT 0)")
+        c.execute("CREATE TABLE discord_xp (guild_id INT, user_id INT, xp INT DEFAULT 0, "
+                  "level INT DEFAULT 0, last_ts TEXT, PRIMARY KEY (guild_id, user_id))")
+        c.execute("CREATE TABLE discord_daily (guild_id INT, user_id INT, last_claim TEXT, "
+                  "streak INT DEFAULT 0, best_streak INT DEFAULT 0, total_claims INT DEFAULT 0, "
+                  "PRIMARY KEY (guild_id, user_id))")
+        c.execute("CREATE TABLE recordings (id INTEGER PRIMARY KEY, username TEXT, created_at TEXT, "
+                  "duration_secs INT, deleted_at TEXT)")
+        c.execute("CREATE TABLE profile_snapshots (username TEXT, follower_count INT, "
+                  "heart_count INT, video_count INT, captured_at TEXT)")
+        c.commit()
+    clips = os.path.join(_ph.verzeichnis(), "v523clips")
+    os.makedirs(clips, exist_ok=True)
+    DB.log = _lg.getLogger("test.v523")
+    DB.DISCORD_ADMIN_ROLE = None
+    DB.DISCORD_TRACK_GROUP_ID = 0
+    DB.CLIP_DIR = clips
+    DB.DISCORD_EVENTS_CHANNEL = "events"
+    DB.DISCORD_WARN_TIMEOUT_MIN = 10
+    try:
+        g = Gilde()
+        admin = Mitglied(2, "admin", g.r_admin, admin=True)
+        opfer = Mitglied(3, "opfer", g.r_fan)
+        nutzer = Mitglied(5, "nutzer", g.r_jeder)
+
+        # (1) Kick/Bann mit langem Grund: Tat UND zutreffende Bestaetigung.
+        for cmd, tat in (("kick", "kick"), ("ban", "ban")):
+            taten.clear()
+            i = inter(admin, g)
+            _aio.run(f[cmd](i, opfer, "g" * 5000))
+            t = text(i)
+            assert taten == [(tat, "opfer")], (cmd, taten)
+            assert len(t) <= 2000 and t.endswith("…"), (cmd, len(t))
+
+        # (2) /warn speichert gekuerzt; /warnings bleibt unter 2000 — auch mit
+        #     Altbestand, der vor W11 ungekuerzt geschrieben wurde.
+        for _ in range(3):
+            i = inter(admin, g)
+            _aio.run(f["warn"](i, opfer, "w" * 5000))
+            assert len(text(i)) <= 2000
+        with db_conn() as c:
+            laengen = [r[0] for r in c.execute("SELECT LENGTH(reason) FROM discord_warns").fetchall()]
+            c.execute("INSERT INTO discord_warns (guild_id,user_id,moderator,reason,created_at) "
+                      "VALUES (1,3,'alt',?,'2026-01-01')", ("x" * 5000,))
+            c.commit()
+        assert max(laengen) == E.GRUND_MAX, laengen
+        assert ("timeout", "opfer") in taten, "dritte Verwarnung ohne Timeout"
+        i = inter(nutzer, g)
+        _aio.run(f["warnings"](i, opfer))
+        t = text(i)
+        assert len(t) <= 2000 and "(4)" in t, (len(t), t[:80])
+        # Der Altbestand steht oben (juengster Eintrag) und bleibt LESBAR —
+        # ungekuerzt passte er nicht in die Liste und verschwand ganz.
+        assert "x" * 100 in t, t[:200]
+        # Viele Verwarnungen: 15 Zeilen zu je ~200 Zeichen liegen ueber 2000;
+        # die Liste nennt den Rest, statt an Discord zu scheitern.
+        with db_conn() as c:
+            for k in range(16):
+                c.execute("INSERT INTO discord_warns (guild_id,user_id,moderator,reason,created_at) "
+                          "VALUES (1,7,'mod',?,'2026-01-02')", ("v%02d" % k + "v" * 396,))
+            c.commit()
+        viel = Mitglied(7, "viel", g.r_fan)
+        i = inter(nutzer, g)
+        _aio.run(f["warnings"](i, viel))
+        t = text(i)
+        assert len(t) <= 2000 and "(15)" in t and "weitere" in t, (len(t), t[-80:])
+        # Ein Timeout, den Discord verweigert, wird genannt statt verschwiegen.
+        async def _nein(*_a, **_kw):
+            raise Abgelehnt("403 Missing Permissions")
+        opfer.timeout = _nein
+        i = inter(admin, g)
+        _aio.run(f["warn"](i, opfer, "nochmal"))
+        assert "Timeout nicht möglich" in text(i), text(i)
+        del opfer.timeout
+
+        # (3) /clearwarns: „gelöscht“ nur, wenn es etwas gab.
+        i = inter(admin, g)
+        _aio.run(f["clearwarns"](i, opfer))
+        assert "5" in text(i) and "gelöscht" in text(i), text(i)
+        i = inter(admin, g)
+        _aio.run(f["clearwarns"](i, opfer))
+        assert "keine Verwarnungen" in text(i), text(i)
+
+        # (4) Namen VOR dem Anlegen pruefen — keine leere Kategorie zurueck.
+        taten.clear()
+        i = inter(admin, g)
+        _aio.run(f["create_channel"](i, "k" * 101, "neue-kategorie"))
+        assert taten == [] and "1–100" in text(i), taten
+        i = inter(admin, g)
+        _aio.run(f["create_channel"](i, "kanal", "c" * 101))
+        assert taten == [], taten
+        for cmd in ("create_category", "create_group"):
+            i = inter(admin, g)
+            _aio.run(f[cmd](i, "   "))
+            assert taten == [] and "1–100" in text(i), (cmd, taten)
+        i = inter(admin, g)
+        _aio.run(f["create_channel"](i, "kanal", "kat"))
+        assert taten == [("kategorie", "kat"), ("kanal", "kanal")], taten
+
+        # (5) /create_role: unlesbare Farbe legt NICHTS an (vorher: ohne Farbe, „✅“).
+        taten.clear()
+        i = inter(admin, g)
+        _aio.run(f["create_role"](i, "Neu", "rot"))
+        assert taten == [] and "Hex" in text(i), taten
+        i = inter(admin, g)
+        _aio.run(f["create_role"](i, "Neu", "#00ff9c"))
+        assert taten == [("rolle", "Neu")], taten
+
+        # (6) Rollenvergabe: was Discord nicht zulaesst, sagt der Bot vorher.
+        for rolle, wort in ((g.r_jeder, "@everyone"), (g.r_boost, "Integration")):
+            for cmd in ("assign_role", "remove_role"):
+                taten.clear()
+                i = inter(admin, g)
+                _aio.run(f[cmd](i, opfer, rolle))
+                assert taten == [] and wort in text(i), (cmd, rolle.name, text(i))
+        # Ueber der Bot-Rolle: der Eigentuemer darf alles, Discord laesst den Bot nicht.
+        eigner = Mitglied(7, "eigner", g.r_fan, admin=True)
+        g.r_hoch.position = 95
+        i = inter(eigner, g)
+        _aio.run(f["assign_role"](i, opfer, g.r_hoch))
+        assert "Rolle des Bots" in text(i), text(i)
+        g.r_hoch.position = 60
+        i = inter(admin, g)
+        _aio.run(f["assign_role"](i, opfer, g.r_fan))
+        assert text(i).startswith("✅"), text(i)
+
+        # (7) /untrack: „beendet“ nur, wenn es das Tracking gab; URL wie /track.
+        with db_conn() as c:
+            c.execute("INSERT INTO trackings (group_id, username, added_by) VALUES (1,'lena_99',5)")
+            c.commit()
+        i = inter(admin, g)
+        _aio.run(f["untrack"](i, "gibtsnicht"))
+        assert "nicht getrackt" in text(i), text(i)
+        i = inter(nutzer, g)
+        _aio.run(f["untrack"](i, "https://www.tiktok.com/@lena_99/live"))
+        assert "nicht mehr getrackt" in text(i), text(i)
+        assert TDB.remove_tracking(1, "lena_99") == 0, "Anzahl statt None"
+
+        # (8) Namen pruefen, wo bisher jeder Text durchging.
+        for cmd in ("stats", "streaminfo", "clips"):
+            i = inter(nutzer, g)
+            _aio.run(f[cmd](i, "a" * 1990))
+            t = text(i)
+            assert "TikTok-Name" in t and len(t) < 300, (cmd, t[:80])
+        i = inter(nutzer, g)
+        _aio.run(f["unfollow"](i, "x" * 5000))
+        t = text(i)
+        assert "nicht" in t and len(t) < 200, t[:80]
+
+        # (9) /clips findet Namen mit Punkt und trifft keine Teilwoerter.
+        for name in ("clip_max_muster_20261212_101010.mp4", "clip_maxi_20261212_101010.mp4"):
+            open(os.path.join(clips, name), "wb").close()
+        i = inter(nutzer, g)
+        _aio.run(f["clips"](i, "max.muster"))
+        assert "(1)" in text(i) and "max_muster" in text(i), text(i)
+        i = inter(nutzer, g)
+        _aio.run(f["clips"](i, "max"))
+        assert "Keine Clips" in text(i), text(i)
+
+        # (10) /event: Vergangenheit und Ueberlauf abgelehnt, nichts gespeichert;
+        #      ein langer Titel gespeichert UND gezeigt wie gekuerzt.
+        def _events():
+            with db_conn() as c:
+                return c.execute("SELECT title, description FROM community_events").fetchall()
+        for wann in ("2020-01-01 10:00", "+99999999999d", "+0m"):
+            i = inter(admin, g)
+            _aio.run(f["event"](i, "Abend", wann, ""))
+            assert _events() == [], wann
+            assert "⚠" in text(i), text(i)
+        i = inter(admin, g)
+        _aio.run(f["event"](i, "T" * 300, "+2h", "B" * 5000))
+        _c, emb, _kw = antwort(i)
+        assert emb is not None and len(_events()) == 1, "Event nicht gezeigt oder doppelt"
+        assert len(_events()[0]["title"]) == E.EVENT_TITEL_MAX
+        # /events mit Altbestand: leerer Titel, zehn lange Beschreibungen.
+        with db_conn() as c:
+            for _ in range(10):
+                c.execute("INSERT INTO community_events (guild_id,title,description,starts_at) "
+                          "VALUES (1,'',?,'2099-01-01T10:00:00+00:00')", ("d" * 500,))
+            c.commit()
+        i = inter(nutzer, g)
+        _aio.run(f["events"](i))
+        assert antwort(i)[1] is not None, text(i)
+
+        # (11) /profile ohne XP: kein Platz hinter allen anderen.
+        with db_conn() as c:
+            c.execute("INSERT INTO discord_xp (guild_id, user_id, xp) VALUES (1, 2, 100)")
+            c.commit()
+        i = inter(nutzer, g)
+        _aio.run(f["profile"](i, opfer))
+        felder = {x["name"]: x["value"] for x in antwort(i)[1].to_dict()["fields"]}
+        assert felder["Rang-Platz"].startswith("—"), felder
+        i = inter(nutzer, g)
+        _aio.run(f["profile"](i, admin))
+        felder = {x["name"]: x["value"] for x in antwort(i)[1].to_dict()["fields"]}
+        assert felder["Rang-Platz"] == "#1 / 1", felder
+    finally:
+        for k, v in alt.items():
+            setattr(DB, k, v)
+        W.configure_db(db_path=alt_db[0], backend=alt_db[1])
+
+    # (12) Telegram hatte dieselbe Luege: „TRACKING BEENDET“ fuer jeden Namen.
+    import ast as _ast
+    quelle = _ast.unparse(_w4_fns("bot.py")["untrack"])
+    antworten, weg = [], {"n": 0}
+
+    async def _sag(t, **_k):
+        antworten.append(t)
+
+    ns = {"Update": object, "ContextTypes": _ty.SimpleNamespace(DEFAULT_TYPE=object),
+          "_is_authorized": lambda u: True, "clean_username": lambda s: s.lstrip("@").lower(),
+          "_nc_trackingdb": _ty.SimpleNamespace(remove_tracking=lambda c, u: weg["n"]),
+          "_nc_i18n": _ty.SimpleNamespace(t=lambda s: s), "safe": str,
+          "ParseMode": _ty.SimpleNamespace(HTML="HTML")}
+    exec(compile(quelle, "bot.py:untrack", "exec"), ns)
+    upd = _ty.SimpleNamespace(effective_chat=_ty.SimpleNamespace(id=-100),
+                              message=_ty.SimpleNamespace(reply_text=_sag), nc_discord_admin=True)
+    _aio.run(ns["untrack"](upd, _ty.SimpleNamespace(args=["x" * 5000])))
+    assert "nicht getrackt" in antworten[-1] and len(antworten[-1]) < 200, antworten[-1][:80]
+    weg["n"] = 1
+    _aio.run(ns["untrack"](upd, _ty.SimpleNamespace(args=["@peter"])))
+    assert "BEENDET" in antworten[-1], antworten[-1]
+    ok("v5.23-W11: Discord-Befehle — Antworten, die Discord annimmt und die stimmen")
+
+
 def _test_v521_vorschau_bindet():
     """v5.21-W9: Geloescht wird nur, was die Vorschau gezeigt hat — in allen
     drei Loesch-Ablaeufen des Decks, und ueber EINE Loeschschleife.
@@ -53545,6 +54074,8 @@ def main():
     _test_v521_grenze()
     _test_v521_vorschau_bindet()
     _test_v522_befehle()
+    _test_v523_discordeingabe()
+    _test_v523_discord_antworten()
     _test_v5114_tg1_telegram_start_wiederholt()
     _test_v5114_tg2_untrack_wie_stoppknopf()
     _test_v5114_dc5_schleifen_ueberleben_neustartfenster()

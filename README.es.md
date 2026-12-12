@@ -66,7 +66,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 comandos"]:::ein --> BOT
     TT["🎥 TikTok<br/>detección en directo + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolito · 29.303 líneas"]:::core
+    BOT["bot.py<br/>monolito · 29.311 líneas"]:::core
     BOT -->|configure| NC["nc/ — 185 módulos<br/>39 blueprints"]:::lib
     BOT --> BRAIN["brain/ — 19 agentes vigilantes"]:::brain
     BOT --> DB[("SQLite o MariaDB<br/>+ ajustes")]:::db
@@ -323,6 +323,18 @@ Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
 
+## 🆕 Novedades en v5.23
+
+**“Respuesta” (5.23.0)** — la mitad de Discord de la búsqueda de errores en los
+comandos. Los 41 comandos propios corrieron contra simulaciones que rechazan
+como Discord, y diecisiete decían algo falso: `/kick` y `/ban` con un motivo
+largo actuaban y luego decían “error”, un motivo largo en `/warn` rompía
+`/warnings` para siempre, un color erróneo creaba el rol sin color en
+silencio, `/clips` nunca encontraba clips de nombres con punto, y `/untrack`,
+`/unfollow` y `/clearwarns` anunciaban éxito sin nada que terminar. Ahora se
+comprueba antes del primer efecto, la asignación de roles dice antes por qué no
+funciona, y `/event` rechaza fechas pasadas, demasiado lejanas o sin título.
+
 ## 🆕 Novedades en v5.22
 
 **“Comandos” (5.22.0)** — la búsqueda de errores de las dos últimas versiones,
@@ -573,7 +585,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.22.0** — “Comandos” (2026.12) |
+| Versión actual | **5.23.0** — “Respuesta” (2026.12) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |

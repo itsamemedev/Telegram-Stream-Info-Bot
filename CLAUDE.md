@@ -26,7 +26,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **29.303 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **29.311 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -42,7 +42,7 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
 `find` antwortet aus `.claude/INDEX.md` — 397 Routen (34 in `bot.py`, 363 in
-`nc/routes/`), 67 Slash-Commands, 706 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`nc/routes/`), 67 Slash-Commands, 711 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -71,7 +71,7 @@ Auf diesem Windows-Rechner heißt der Interpreter **`python`** (3.13.12);
     brain_bridge.py      Adapter Bot ↔ brain/ (M2)
     brain/               KI-Kern: state, rules, router, agents, memory,
                          semantic, knowledge, scheduler, llm, report
-    nc/                  239 Fachmodule: db, scraping, restream, oauth, ledger,
+    nc/                  240 Fachmodule: db, scraping, restream, oauth, ledger,
                          i18n, …
     nc/routes/           41 Flask-Blueprints mit 363 weiteren API-Routen
     locales/             de.json, en.json, es.json — der Übersetzungskatalog
@@ -276,11 +276,11 @@ es gibt keinen stillen `except`, sondern ein **stilles `return`**.
 und drei ganz ohne Zeile; `_whisper_transcribe` verschluckte jeden Fehler auf
 `debug`. Ein `log.debug` erscheint in einem INFO- oder ERROR-Log **nie** —
 für den Betreiber ist ein Fehlerpfad auf `debug` dasselbe wie `pass`.
-`tools/blindstellen.py` misst diese Klasse, Bestand **529** (v5.6-W197: drei
+`tools/blindstellen.py` misst diese Klasse, Bestand **531** (v5.6-W197: drei
 verschwanden mit totem Code; v5.8-W200: sechs begründet dazu; v5.9-W202: vier;
 v5.11-W209: eine, s. u.; v5.11.4: eine weniger — die Upload-Schlange liest
 streng statt still `[]` zu liefern; v5.12.1: zwei, s. u.; v5.14: zwölf, s. u.;
-v5.17: zehn, s. u.; v5.20: vier, s. u.), und wie bei
+v5.17: zehn, s. u.; v5.20: vier, s. u.; v5.23: zwei, s. u.), und wie bei
 W65/W66 wird nur das Wachstum gesperrt. Die zehn aus v4.2-W130 sind keine
 Fehlerpfade, sondern der TS-Paketleser der Sendebrücke: `None` heißt dort
 „dieses Paket trägt keinen Zeitstempel", rund 4000-mal je Sekunde. Eine
@@ -368,6 +368,14 @@ und eine Regel, die mit `0` ganz ohne Filter dastünde, lehnt
 `retention_regel()` ab. Dieselbe Welle senkte `stillecheck` 1025 → 1023: es
 entfielen genau die zwei stillen Fänge in `nc/archive.py`, die „abc" zu
 0 Tagen machten (s. „Kein Wert ist kein 0" unten).
+Und die zwei aus v5.23 in `nc/discordeingabe.py`: `farbe("")` → `None` heißt
+„keine Farbe angegeben, Discord-Vorgabe“ — eine *falsche* Farbe wirft
+`Ungueltig`, und `/create_role` sagt das, statt die Rolle anzulegen; und
+`clip_gehoert()` → `False` bei leerem Namen heißt „kein Name, kein Clip“ (der
+einzige Aufrufer, `/clips`, prüft den Namen vorher laut). Dieselbe Welle
+senkte `stillecheck` 1020 → 1017: das stille `pass` in `/create_role` (falsche
+Farbe), das in `/warn` (Timeout ohne Recht) und eine Formatschleife, die je
+Fehlversuch still fing — jetzt ein strenges Muster.
 
 **ffprobe öffnet jeden Decoder — und gibt auf, wenn einer nicht aufgeht.**
 Am 26./27.11. scheiterten Discord- und Telegram-Uploads in Serie: „Alle Teile
@@ -1659,6 +1667,28 @@ Discord-Client schon bei der Eingabe prüfen; die Klemme im Rumpf bleibt als
 zweite Linie. Und Text mit Markup gehört **außerhalb** von `t()` — der
 Extraktor nimmt kein Literal mit `<code>` in den Katalog, der Satz bliebe in
 der englischen Oberfläche still deutsch.
+
+**Eine Attrappe, die alles annimmt, findet nichts.** Der erste Discord-Fuzz
+(v5.23, 41 eigene Befehle, 1196 Aufrufe) war auf Attrappen gebaut, die jede
+Nachricht, jeden Namen und jede Rolle nahmen — und meldete keine Ausnahme und
+keinen stummen Befehl. Erst Attrappen, die ablehnen wie Discord (2000 Zeichen
+je Nachricht, Embed-Titel 256, Feld 1024, gesamt 6000, Kanal- und Rollennamen
+1–100, Audit-Grund 512, @everyone und Integrationsrollen nicht vergebbar),
+zeigten siebzehn Befehle, die etwas Falsches sagten. Die teuerste Klasse war
+**Tat vor Antwort**: `/kick`, `/ban` und `/warn` handelten, und erst die
+Bestätigung scheiterte an den 2000 Zeichen — der Moderator las „Fehler“ und
+hatte gerade jemanden gebannt. Die zweite war **Speichern vor Prüfen**: ein
+langer `/warn`-Grund lag danach in der Datenbank, und `/warnings` war für
+dieses Mitglied dauerhaft kaputt; `/event` schrieb erst, dann scheiterte der
+Embed. Geprüft wird deshalb **vor** der ersten Wirkung
+(`nc/discordeingabe.py`), und ein Vertrag hält jede dieser Grenzen gegen die
+ablehnenden Attrappen. **Wer eine Gegenseite nachbaut, baut ihre Ablehnungen
+mit — sonst prüft der Vertrag nur, dass Python läuft.**
+
+Dieselbe Welle: drei Registrierfunktionen in `discordbot.py` rutschten mit den
+Prüfungen über die 100er-Stufe (W72-Vertrag und Monolith-Sperre fielen zu
+Recht).
+Geteilt statt gehoben: `_reg_verwarnungen`, `_reg_folgen`, `_reg_events`.
 
 **Einmal-`await` ohne Supervisor.** Jeder Long-Running-Client braucht Reconnect
 mit Backoff **und** ein Abbruchkriterium für deterministische Fehler.

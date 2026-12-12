@@ -161,6 +161,29 @@ def rang_einwand(aufrufer, guild, rolle=None, ziel=None, selbst_ok=False) -> str
     return "frei"
 
 
+def vergabe_einwand(rolle, guild) -> str:
+    """'frei' = Discord laesst den Bot diese Rolle vergeben, sonst der Grund.
+
+    v5.23-W11: rang_einwand fragt, ob der AUFRUFER das darf — nicht, ob
+    Discord es ueberhaupt zulaesst. /assign_role mit @everyone, einer
+    Integrationsrolle (Booster, Abo, Bot) oder einer Rolle ueber der des Bots
+    kam als „Fehler: 403 Forbidden (error code: 50013)“ zurueck, ohne Hinweis,
+    woran es liegt. Dieselben drei Regeln wie discord.py `Role.is_assignable`.
+    Fuer Kanalrechte gilt das NICHT: @everyone und Integrationsrollen sind
+    dort gewoehnliche Ziele — deshalb eine eigene Pruefung, nicht Teil von
+    rang_einwand.
+    """
+    if getattr(rolle, "id", None) is not None and getattr(rolle, "id", None) == getattr(guild, "id", None):
+        return "rolle_jeder"           # @everyone hat dieselbe id wie die Gilde
+    if getattr(rolle, "managed", False) is True:
+        return "rolle_integration"
+    ich = getattr(guild, "me", None)
+    if ich is not None and not ist_eigentuemer(ich, guild):
+        if _position(rolle) >= _position(getattr(ich, "top_role", None)):
+            return "rolle_ueber_bot"
+    return "frei"
+
+
 def kanal_einwand(kanal, aufrufer, guild) -> str:
     """'frei' = erlaubt, 'kanal_unsichtbar' sonst. Rechte eines Kanals setzt nur,
     wer ihn selbst sehen darf — sonst oeffnet „Server verwalten" #mod-log."""

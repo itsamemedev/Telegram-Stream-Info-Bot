@@ -121,7 +121,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 slash commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>live detection + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolith · 29,303 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
+    BOT["bot.py<br/>monolith · 29,311 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
     BOT -->|configure| NC["nc/ — 185 domain modules<br/>39 blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — own brain.db<br/>rules · memory · knowledge graph<br/>19 watchdog agents"]:::brain
@@ -557,8 +557,8 @@ python3 -m pytest -k w145          # one wave on its own
 python3 tools/ncpatch.py find "donations"      # where is something in bot.py?
 ```
 
-`bot.py` has 29,303 lines and is never read in full — the navigation map
-`.claude/INDEX.md` knows 397 routes and 706 functions with line numbers. Before
+`bot.py` has 29,311 lines and is never read in full — the navigation map
+`.claude/INDEX.md` knows 397 routes and 711 functions with line numbers. Before
 every pull request the full verification chain from
 **[`docs/en/CONTRIBUTING.md`](docs/en/CONTRIBUTING.md)** runs: lint, templates,
 documentation figures, locks against silent failure paths and giant functions,
@@ -575,6 +575,18 @@ deploy/      Prometheus, Grafana, alert rules      docs/      guides, changelog
 ```
 
 ---
+
+## 🆕 New in v5.23
+
+**“Answer” (5.23.0)** — the Discord half of the command bug hunt. All 41 own
+slash commands ran against mocks that reject like Discord does, and seventeen
+said something wrong: `/kick` and `/ban` with a long reason acted and then
+reported “error”, a long `/warn` reason broke `/warnings` for good, a wrong
+colour silently created the role without colour, `/clips` never found clips of
+names with a dot, and `/untrack`, `/unfollow` and `/clearwarns` reported
+success where there was nothing to end. Input is now checked before the first
+effect, role assignment says up front why it can't work, and `/event` rejects
+past, too distant and untitled dates.
 
 ## 🆕 New in v5.22
 
@@ -958,7 +970,7 @@ Every wave on its own: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Current version | **5.22.0** — “Commands” (2026.12) |
+| Current version | **5.23.0** — “Answer” (2026.12) |
 | Flask routes | 397 (34 in `bot.py` · 363 in `nc/routes/`) |
 | Discord slash commands | 67 |
 | Domain modules | 237 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
