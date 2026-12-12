@@ -27,8 +27,8 @@ import os
 # SQLite speichert INTEGER mit Vorzeichen in 64 Bit, MariaDB BIGINT ebenso. Eine
 # groessere Python-Zahl als Parameter ist kein Treffer-oder-nicht, sondern
 # `OverflowError: Python int too large to convert to SQLite INTEGER` — gemessen
-# in v5.21 an 33 Routen, je ein 500 mit ERROR-Zeile. orjson schreibt sie in einer
-# Antwort ebenso wenig („Integer exceeds 64-bit range“).
+# in v5.21 an 33 Routen, je ein 500 mit ERROR-Zeile. orjson schrieb sie in einer
+# Antwort ebenso wenig („Integer exceeds 64-bit range“; bis v5.24 das Deck).
 SQL_GANZ_MIN = -(2 ** 63)
 SQL_GANZ_MAX = 2 ** 63 - 1
 

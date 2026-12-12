@@ -1134,3 +1134,5 @@ das MoE-Modell liegt schon da	the MoE model is already there
 %s MB RAM — MoE braucht rund %s MB	%s MB RAM — MoE needs about %s MB
 Die vorhandene ik_llama.cpp-Quelle kennt die Architektur qwen35moe nicht — sie wird neu geholt und gebaut.	The existing ik_llama.cpp source does not know the qwen35moe architecture — it will be fetched and built again.
 Jeder Platz ueber den ersten kostet rund %s MB: LLM_PLAETZE senken (jetzt %s). Oder kleiner: LLM_MODELL_DATEI=Qwen3.5-35B-A3B-Q3_K_M.gguf (rund 16 GB), oder das dichte Modell: LLM_MODELL_PROFIL=dicht (rund 9 GB). Wer es trotzdem will: --trotz-ram.	Every slot beyond the first costs about %s MB: lower LLM_PLAETZE (now %s). Or smaller: LLM_MODELL_DATEI=Qwen3.5-35B-A3B-Q3_K_M.gguf (about 16 GB), or the dense model: LLM_MODELL_PROFIL=dicht (about 9 GB). To do it anyway: --trotz-ram.
+%s ist abgeloest und traegt bekannte Luecken — wird entfernt	%s is superseded and has known vulnerabilities — will be removed
+Abgeloeste Pakete entfernen: %s	Remove superseded packages: %s

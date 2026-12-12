@@ -121,7 +121,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 slash commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>live detection + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolith · 29,311 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
+    BOT["bot.py<br/>monolith · 29,259 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
     BOT -->|configure| NC["nc/ — 185 domain modules<br/>39 blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — own brain.db<br/>rules · memory · knowledge graph<br/>19 watchdog agents"]:::brain
@@ -557,8 +557,8 @@ python3 -m pytest -k w145          # one wave on its own
 python3 tools/ncpatch.py find "donations"      # where is something in bot.py?
 ```
 
-`bot.py` has 29,311 lines and is never read in full — the navigation map
-`.claude/INDEX.md` knows 397 routes and 711 functions with line numbers. Before
+`bot.py` has 29,259 lines and is never read in full — the navigation map
+`.claude/INDEX.md` knows 397 routes and 710 functions with line numbers. Before
 every pull request the full verification chain from
 **[`docs/en/CONTRIBUTING.md`](docs/en/CONTRIBUTING.md)** runs: lint, templates,
 documentation figures, locks against silent failure paths and giant functions,
@@ -575,6 +575,17 @@ deploy/      Prometheus, Grafana, alert rules      docs/      guides, changelog
 ```
 
 ---
+
+## 🆕 New in v5.24
+
+**“On board” (5.24.0)** — security over speed. Three holes in orjson (Dec 10,
+use-after-free and key cache in `loads()`, buffer overflow in `dumps()`) have
+no fixed release, so the deck now reads and writes JSON with the standard
+library, and so does discord.py, even while orjson is still installed. Nothing
+gets looser: NaN, 1e400, lone surrogates and too-deep nesting stay a 400.
+filelock is now at least 4.3.0 (30 holes in 4.2.5). New: **package status** —
+the update function runs no pip, so the bot reports every package below its
+floor at start-up and in the self-test, with the command that fixes it.
 
 ## 🆕 New in v5.23
 
@@ -970,7 +981,7 @@ Every wave on its own: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Current version | **5.23.0** — “Answer” (2026.12) |
+| Current version | **5.24.0** — “On board” (2026.12) |
 | Flask routes | 397 (34 in `bot.py` · 363 in `nc/routes/`) |
 | Discord slash commands | 67 |
 | Domain modules | 237 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |

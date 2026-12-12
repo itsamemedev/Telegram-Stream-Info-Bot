@@ -28,6 +28,7 @@ from flask import Blueprint, jsonify
 from nc import ctx as _ctx
 from nc import fehlertext as _nc_fehlertext
 from nc import kiwahl as _nc_kiwahl
+from nc import paketlage as _nc_paketlage
 from nc import restream_targets as _nc_rst
 from nc import restreamstate as _nc_rsstate
 from nc import schleifenlage as _nc_schleifenlage
@@ -298,6 +299,16 @@ def api_selftest():
             _st_befund(b, "gelb", "Abwehr",
                        f"Abwehr-Pruefung selbst gescheitert: "
                        f"{_fehler_text(e, 'api_selftest')}")
+
+        # ── v5.24-W12: Pakete unter ihrer Grenze ────────────────────────
+        # Die Update-Funktion fuehrt kein pip aus: eine angehobene Grenze in
+        # requirements.txt (filelock wegen 30 Luecken) erreicht den Server
+        # sonst nie, und nichts sagt es.
+        try:
+            for _pk in _nc_paketlage.befunde() + _nc_paketlage.abgeloest():
+                _st_befund(b, "gelb", "Pakete", _pk["text"], _pk["fix"])
+        except OSError as e:
+            _c().log.info("api_selftest: Paketlage nicht pruefbar (%s)", e)
 
         # ── Herzschlaege: schweigt ein Kern-Loop? ───────────────────────
         now = time.monotonic()

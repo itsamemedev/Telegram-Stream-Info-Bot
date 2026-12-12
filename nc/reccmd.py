@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING, List, Optional
 
 if TYPE_CHECKING:            # nur fuer die Signatur-Annotation
     # NICHT zur Laufzeit importieren: der Vertrags-Job der CI installiert nur
-    # orjson und flask. Ein echter Import haette den Job an einem nackten
+    # wenige Pakete (flask, waitress, …). Ein echter Import haette den Job an einem nackten
     # ImportError sterben lassen, ohne dass ein einziger Vertrag laeuft.
     import aiohttp
 

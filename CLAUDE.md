@@ -26,7 +26,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **29.311 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **29.259 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -42,7 +42,7 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
 `find` antwortet aus `.claude/INDEX.md` — 397 Routen (34 in `bot.py`, 363 in
-`nc/routes/`), 67 Slash-Commands, 711 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`nc/routes/`), 67 Slash-Commands, 710 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -71,7 +71,7 @@ Auf diesem Windows-Rechner heißt der Interpreter **`python`** (3.13.12);
     brain_bridge.py      Adapter Bot ↔ brain/ (M2)
     brain/               KI-Kern: state, rules, router, agents, memory,
                          semantic, knowledge, scheduler, llm, report
-    nc/                  240 Fachmodule: db, scraping, restream, oauth, ledger,
+    nc/                  242 Fachmodule: db, scraping, restream, oauth, ledger,
                          i18n, …
     nc/routes/           41 Flask-Blueprints mit 363 weiteren API-Routen
     locales/             de.json, en.json, es.json — der Übersetzungskatalog
@@ -276,11 +276,12 @@ es gibt keinen stillen `except`, sondern ein **stilles `return`**.
 und drei ganz ohne Zeile; `_whisper_transcribe` verschluckte jeden Fehler auf
 `debug`. Ein `log.debug` erscheint in einem INFO- oder ERROR-Log **nie** —
 für den Betreiber ist ein Fehlerpfad auf `debug` dasselbe wie `pass`.
-`tools/blindstellen.py` misst diese Klasse, Bestand **531** (v5.6-W197: drei
+`tools/blindstellen.py` misst diese Klasse, Bestand **530** (v5.6-W197: drei
 verschwanden mit totem Code; v5.8-W200: sechs begründet dazu; v5.9-W202: vier;
 v5.11-W209: eine, s. u.; v5.11.4: eine weniger — die Upload-Schlange liest
 streng statt still `[]` zu liefern; v5.12.1: zwei, s. u.; v5.14: zwölf, s. u.;
-v5.17: zehn, s. u.; v5.20: vier, s. u.; v5.23: zwei, s. u.), und wie bei
+v5.17: zehn, s. u.; v5.20: vier, s. u.; v5.23: zwei, s. u.; v5.24: eine
+weniger — der orjson-Provider mit seinem `return False` ist weg), und wie bei
 W65/W66 wird nur das Wachstum gesperrt. Die zehn aus v4.2-W130 sind keine
 Fehlerpfade, sondern der TS-Paketleser der Sendebrücke: `None` heißt dort
 „dieses Paket trägt keinen Zeitstempel", rund 4000-mal je Sekunde. Eine
@@ -1544,8 +1545,8 @@ Pausen-Feeder die Figur schon trägt.
 **`get_json(silent=True) or {}` lässt eine Liste durch.** Eine Liste ist wahr,
 also bleibt sie stehen, und die Route stirbt an `.get`. Ein Fuzzer über alle
 schreibenden Routen fand in v5.20 74 solche Fälle, je 500 mit ERROR-Zeile.
-Dazu die leisere Hälfte: der schnelle JSON-Leser des Decks (orjson,
-`_install_fast_json`) verwirft `NaN`, `Infinity` und `1e400`;
+Dazu die leisere Hälfte: der schnelle JSON-Leser des Decks (bis v5.24 orjson,
+seither `nc/jsonsicher.py`) verwirft `NaN`, `Infinity` und `1e400`;
 `get_json(silent=True)` liefert dann `None`, `or {}` macht daraus `{}`, und die
 Route läuft mit **leerem Körper** weiter — die Ruhezeiten speicherten so still
 ihre Vorgaben. Seither steht ein Riegel vor jeder schreibenden Route
@@ -1632,8 +1633,8 @@ Grenzen. Am teuersten war der Co-Host: `per_15min: 2**64` stand danach in
 `app_config`, und jede Antwort der Route starb an orjson („Integer exceeds
 64-bit range“), bis jemand die Zeile von Hand löschte. **Wer eine Zahl
 speichert, prüft sie vor dem Schreiben, nicht beim nächsten Lesen.** Zum
-Testen: der Testklient schreibt `json=` per orjson und kann 2⁶⁴ gar nicht
-verschicken — roh senden (`data=json.dumps(...)`). Dieselbe Welle senkte
+Testen: roh senden (`data=json.dumps(...)`) — der Testklient schrieb `json=` bis
+v5.24 per orjson und konnte 2⁶⁴ gar nicht verschicken. Dieselbe Welle senkte
 `stillecheck` 1023 → 1020: die drei stillen Fänge im Co-Host, die „abc“
 übergingen.
 
@@ -1689,6 +1690,36 @@ Dieselbe Welle: drei Registrierfunktionen in `discordbot.py` rutschten mit den
 Prüfungen über die 100er-Stufe (W72-Vertrag und Monolith-Sperre fielen zu
 Recht).
 Geteilt statt gehoben: `_reg_verwarnungen`, `_reg_folgen`, `_reg_events`.
+
+**Wer einen strengeren Leser zurücknimmt, muss seine Strenge mitnehmen.** Am
+10.12.2026 wurden drei Lücken in orjson öffentlich (PYSEC-2026-4403/-4405/-4406:
+Use-after-free und ein prozessweiter Schlüsselcache in `loads()`, ein
+Pufferüberlauf in `dumps()`), alle Fassungen bis 3.13.0, kein Fix. Das Deck las
+damit jeden fremden Körper, und discord.py nahm orjson **von selbst**, sobald es
+installiert war — jede Gateway-Nachricht. Seit v5.24 läuft beides über die
+Standardbibliothek (`nc/jsonsicher.py`), auch wenn orjson installiert ist.
+
+Der Tausch allein wäre eine stille Lockerung gewesen: orjson hat beim Lesen mehr
+abgelehnt als `json`, und W8 und W9 haben sich darauf verlassen. Gemessen,
+nicht vermutet: `json.loads` nimmt `NaN`, `1e400` (als `inf`), einzelne
+Surrogate (`"\ud800"` — Text, der sich nicht als UTF-8 schreiben lässt, der 500
+käme erst in der Datenbank) und an Bytes sogar UTF-16; zu tiefe Verschachtelung
+ist ein `RecursionError`, den `get_json(silent=True)` nicht fängt. Jede dieser
+Ablehnungen steht jetzt in `loads()` und ist ein `ValueError`. Und in der
+Gegenrichtung schrieb orjson `NaN` als `null` und `datetime` als ISO 8601 —
+`json` schreibt `NaN` (kein JSON, der Browser bricht ab) und kennt `datetime`
+gar nicht. Kosten: rund dreimal langsamer, eine Antwort mit 480 KB 3,7 statt
+1,1 ms.
+
+**Und die Update-Funktion führt kein pip aus.** Eine angehobene Grenze in
+`requirements.txt` erreicht den Server damit nie — filelock 4.2.5 (30 Lücken)
+wäre dort für immer liegen geblieben, und orjson ebenso, denn `pip install -r`
+entfernt nichts. Seither meldet `nc/paketlage.py` beim Start (ERROR) und im
+Selbsttest jedes installierte Paket unter seiner Grenze, mit Befehl, und
+`update.sh` entfernt orjson, wenn nichts es verlangt. Eine Sicherheitsgrenze für
+ein mitgezogenes Paket steht als `[transitiv]` in `requirements.txt` — ohne
+diese Zeile hebt `pip install -r` es nie an. **Wer eine Grenze hebt, prüft, auf
+welchem Weg sie den Server erreicht.**
 
 **Einmal-`await` ohne Supervisor.** Jeder Long-Running-Client braucht Reconnect
 mit Backoff **und** ein Abbruchkriterium für deterministische Fehler.

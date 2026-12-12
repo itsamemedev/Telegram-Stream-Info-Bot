@@ -568,6 +568,8 @@ from nc import discordeingabe as _nc_eingabe  # v5.23-W11: Clip-Dateiname an EIN
 from nc import clientip as _nc_clientip     # v4.2-W149: echte Client-IP, lokal vs. Proxy
 from nc import herkunft as _nc_herkunft     # v4.2-W178: schreibende Anfragen nur von der eigenen Seite
 from nc import koerper as _nc_koerper       # v5.20: Koerper und Felder pruefen, 400 statt 500
+from nc import jsonsicher as _nc_jsonsicher   # v5.24-W12: JSON ohne orjson (Deck, discord.py)
+from nc import paketlage as _nc_paketlage     # v5.24-W12: installierte Fassungen gegen requirements.txt
 from nc import geschuetzt as _nc_geschuetzt  # v4.2-W154: live, aber verschlossen (Abo/18+)
 from nc import aufnahmechat as _nc_aufnahmechat  # v4.2-W158: Chat in die Aufnahme
 from nc import chatnachtrag as _nc_chatnachtrag  # v4.2-W163: Chat aus dem Stopp nachtragen
@@ -750,7 +752,6 @@ from flask import Flask, render_template, jsonify, send_from_directory, abort, r
 from werkzeug.utils import safe_join  # v4.1-W11: der gebaute Pfadschutz von Flask selbst
 
 import sqlite3
-import decimal as _decimal   # V37-PERF: orjson-Provider braucht Decimal
 
 # -----------------------------
 # Konfiguration
@@ -10906,74 +10907,15 @@ dashboard_app = Flask(__name__)
 dashboard_app.url_map.converters["int"] = _nc_koerper.int_konverter()
 
 
-# ---- V37-PERF: orjson als JSON-Serializer (optional) ------------------------
-# Das Dashboard pollt im 20s-Takt ueber viele Endpunkte; einige liefern grosse
-# Listen (Archiv, Trackings, Event-Log). orjson ist in C geschrieben und typisch
-# 3-10x schneller als der Standard-json — spuerbar bei den grossen Antworten.
-#
-# EHRLICHE EINORDNUNG: das entlastet den Flask-Thread, nicht die Encoder. Auf
-# einem Server, dessen Last von x264 kommt, ist das Feinschliff.
-#
-# Fehlt orjson, bleibt alles beim Standard (kein harter Fehler).
-# Installation: pip install orjson
-def _install_fast_json(app):
-    try:
-        import orjson
-    except ImportError:
-        return False
-    try:
-        from flask.json.provider import JSONProvider
-
-        def _default(o):
-            """Typen, die orjson nativ nicht kennt.
-
-            WICHTIG: am Ende TypeError werfen — NICHT str(o) zurueckgeben.
-            Ein pauschales default=str macht aus einer nicht serialisierbaren
-            sqlite3.Row still den Text "<sqlite3.Row object at 0x...>" und
-            schmuggelt den Fehler in die API-Antwort. Der Standard-json wirft
-            dort einen TypeError. Ein schnellerer Serializer, der Fehler
-            verschluckt, ist schlechter als ein langsamer, der sie zeigt.
-            """
-            if isinstance(o, (set, frozenset)):
-                return list(o)
-            if isinstance(o, (bytes, bytearray)):
-                return bytes(o).decode("utf-8", "replace")
-            if isinstance(o, _decimal.Decimal):
-                return float(o)
-            if isinstance(o, sqlite3.Row):
-                return dict(o)
-            if hasattr(o, "keys") and hasattr(o, "__getitem__"):
-                return dict(o)              # Row-Proxies aus nc.dbwrap
-            raise TypeError(f"nicht JSON-serialisierbar: {type(o).__name__}")
-
-        class _OrJSONProvider(JSONProvider):
-            """orjson kennt kein sort_keys/indent wie json — die Flask-Optionen
-               werden auf orjson-Flags abgebildet."""
-
-            def dumps(self, obj, **kw):
-                # v4.0-W46: OPT_NON_STR_KEYS — orjson lehnt Nicht-String-Keys sonst
-                # hart ab (TypeError → HTTP 500). Das Standard-json coerct int/None-
-                # Keys stillschweigend zu Strings; der Code wurde so geschrieben und
-                # gibt z. B. {rid(int): …} zurück (/api/restream/verify, check_timing).
-                # Dieses Flag stellt exakt das json-Verhalten wieder her.
-                opt = orjson.OPT_NON_STR_KEYS
-                if kw.get("indent"):
-                    opt |= orjson.OPT_INDENT_2
-                if kw.get("sort_keys"):
-                    opt |= orjson.OPT_SORT_KEYS
-                return orjson.dumps(obj, default=_default, option=opt).decode()
-
-            def loads(self, s, **kw):
-                return orjson.loads(s)
-
-        app.json = _OrJSONProvider(app)
-        return True
-    except Exception as e:
-        log.warning("orjson-Provider nicht aktiviert: %s — Standard-json", e)
-        return False
-
-
-_install_fast_json(dashboard_app)
+# ---- JSON des Decks: Standardbibliothek, nicht orjson (v5.24-W12) -----------
+# Seit V37-PERF lief hier orjson. Fuer die drei Luecken vom 10.12.2026
+# (PYSEC-2026-4403/-4405/-4406, Use-after-free und Schluesselcache in loads(),
+# Pufferueberlauf in dumps()) gibt es keine behobene Fassung, und loads() liest
+# hier jeden fremden Koerper. nc/jsonsicher.py schreibt wie orjson und lehnt
+# beim Lesen ab, was orjson ablehnte (NaN, 1e400, einzelne Surrogate) — sonst
+# waere der Tausch eine stille Lockerung der Riegel aus W8 und W9. Gemessen:
+# rund dreimal langsamer, 480 KB Antwort 3,7 statt 1,1 ms.
+dashboard_app.json = _nc_jsonsicher.flask_provider(dashboard_app)
 # F21: Upload-Limit muss > ARCHIVE_MAX_UPLOAD_MB sein (multipart-Overhead).
 # Wenn das Archiv aus ist (ARCHIVE_DIR leer) bleibt's beim Default — wir setzen
 # trotzdem ein vernünftiges Limit damit keine Riesenrequests durchgehen.
@@ -23040,6 +22982,11 @@ try:
     import discord as discord   # noqa: F401 — modulweite Sichtbarkeit für Annotationen
 except Exception:
     discord = None
+# v5.24-W12: discord.py nimmt orjson von selbst, sobald es installiert ist —
+# und auf dem Server liegt es (die Update-Funktion fuehrt kein pip aus). Gateway
+# und HTTP lesen damit jede Discord-Nachricht ueber die Luecken vom 10.12.
+if discord is not None:
+    _nc_jsonsicher.discord_absichern(discord.utils)
 _LIVE_SESSION_START = _nc_rsstate.SESSION_START   # F84 (v4.1-W22: geteilt)
 _ACTIVE_TIER = {}           # v37 W3: username -> aktiver Recorder-Tier (native/yt-dlp) — nur Sichtbarkeit
 _OPS_ALERT_LAST = {}        # F84: alert-key -> monotonic (Rate-Limit gegen Alert-Spam bei Streaks)
@@ -26412,6 +26359,7 @@ async def run_bot():
     # behoben hatte.
     log.info("%s", _nc_auslieferung.text())
     _einstellungen_startzeile()     # v4.2-W145
+    _nc_paketlage.melden(log)       # v5.24-W12: Pakete unter ihrer Grenze (kein pip im Update)
     # v4.2-W104: und gleich dazu, ob der Code von der Platte auch LAEUFT. Beim
     # Start ist das per Definition so; die Zeile nennt den Stand, gegen den
     # spaeter verglichen wird, damit im Log nachlesbar ist, wovon der

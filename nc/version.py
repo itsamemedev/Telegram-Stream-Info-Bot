@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.23.0"
-CODENAME = "Antwort"
+VERSION = "5.24.0"
+CODENAME = "Bordmittel"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,20 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.24.0",
+        "date": "2026-12",
+        "title": "Bordmittel",
+        # orjson raus (drei Luecken ohne Fix), filelock angehoben (30 Luecken),
+        # und der Bot sagt selbst, wenn eine Grenze den Server nicht erreicht.
+        "highlights": [
+            "Das Deck liest und schreibt JSON mit der Standardbibliothek statt mit orjson: fuer die drei Luecken vom 10.12. (Use-after-free und Schluesselcache in loads(), Pufferueberlauf in dumps()) gibt es keine behobene Fassung, und loads() las jeden fremden Koerper",
+            "discord.py laeuft ebenfalls ohne orjson, auch wenn es installiert ist — es nahm orjson bisher von selbst und las damit jede Gateway-Nachricht",
+            "Der Tausch lockert nichts: NaN, Infinity, 1e400, einzelne Surrogate und zu tiefe Verschachtelung bleiben 400 statt Datenbank- oder Rekursionsfehler (500); NaN in Antworten wird wie bisher null, datetime ISO 8601; gemessen rund dreimal langsamer, 480 KB in 3,7 statt 1,1 ms",
+            "filelock >= 4.3.0 (30 bekannte Luecken in 4.2.5) als Sicherheitsgrenze fuer ein mitgezogenes Paket; update.sh hebt es an und entfernt das abgeloeste orjson, wenn nichts es verlangt",
+            "Neu: Paketlage — die Update-Funktion fuehrt kein pip aus, also meldet der Bot beim Start (ERROR) und im Selbsttest, wenn ein installiertes Paket unter seiner Grenze aus requirements.txt liegt, jeweils mit dem Befehl",
+        ],
+    },
     {
         "version": "5.23.0",
         "date": "2026-12",

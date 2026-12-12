@@ -784,9 +784,21 @@ def main():
     _schlecht = ((("liste",), "[1]"), (("text",), '"x"'), (("zahl",), "7"),
                  (("wahrheitswert",), "true"), (("kein_json",), "{"),
                  (("kein_json",), '{"a": 1'),
-                 # NaN/Infinity: orjson (Deck) verwirft sie -> kein_json,
+                 # NaN/Infinity: nc.jsonsicher (Deck) verwirft sie -> kein_json,
                  # der Standard-Leser liest sie -> nicht_endlich. Beides haelt.
-                 (_ende[1:], '{"a": [1, NaN]}'), (_ende[1:], '{"a": 1e400}'))
+                 (_ende[1:], '{"a": [1, NaN]}'), (_ende[1:], '{"a": 1e400}'),
+                 # v5.24-W12: was orjson ablehnte, lehnt nc.jsonsicher ab — ein
+                 # einzelnes Surrogat kaeme sonst als Text an, der sich nicht
+                 # als UTF-8 schreiben laesst (500 in der Datenbank), und zu
+                 # tiefe Verschachtelung waere ein RecursionError (500), weil
+                 # get_json(silent=True) nur ValueError faengt.
+                 (("kein_json",), '{"a": "\\ud800"}'),
+                 (("kein_json",), '{"a": ' + "[" * 30000 + "]" * 30000 + "}"))
+    # v5.24-W12: das Deck liest und schreibt ueber nc.jsonsicher, nicht ueber
+    # orjson (drei Luecken ohne Fix) und nicht ueber Flasks Vorgabe (die nimmt
+    # NaN und einzelne Surrogate an und schreibt NaN, das kein Browser liest).
+    assert type(m.dashboard_app.json).__name__ == "SichererJSONProvider", \
+        "das Deck benutzt nicht den JSON-Weg aus nc/jsonsicher.py: %r" % type(m.dashboard_app.json)
     _erreicht = []
     _echte_views = dict(m.dashboard_app.view_functions)
 

@@ -8,7 +8,7 @@ komplette Weg von der Datei zum Abonnenten.
 **Warum bot-seitig und nicht unter nc/** — dieselbe Grenze wie bei
 discordbot.py (W15): die Datei faengt `telegram.error`-Ausnahmen ab und
 braucht die echten Klassen zur Laufzeit. `nc/*` bleibt bot-frei, und der
-Vertrags-Job der CI installiert dort nur orjson und flask; ein
+Vertrags-Job der CI installiert dort nur wenige Pakete; ein
 `from telegram.error import …` unter nc/ haette ihn an einem nackten
 ImportError sterben lassen, ohne dass ein einziger Vertrag laeuft.
 Die Grenze in die andere Richtung gilt auch hier: **kein `from bot import`.**

@@ -151,7 +151,7 @@ async def inspect_stream_url(username: str, session=None) -> dict:
        Liefert: ttfb, headers, resolved-format etc."""
     # Erst hier importiert, nicht auf Modulebene: nc/* muss ohne den vollen
     # Laufzeitstack importierbar bleiben — der CI-Job "Verträge & Module"
-    # installiert nur orjson und flask und ist an genau diesem Import
+    # installiert nur wenige Pakete und ist an genau diesem Import
     # gescheitert (W23). Lokal fiel es nicht auf, weil aiohttp hier liegt.
     import aiohttp
 
