@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.24.0"
-CODENAME = "Bordmittel"
+VERSION = "5.24.1"
+CODENAME = "Eigner"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,19 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.24.1",
+        "date": "2026-12",
+        "title": "Eigner",
+        # Der Befehl aus der 5.24.0-Abhilfe scheiterte beim Betreiber an
+        # „Permission denied": Pakete, die als root in die venv gekommen waren.
+        "highlights": [
+            "Die Abhilfe der Paketlage laeuft als Dienstnutzer (sudo -H -u …): der nackte pip-Befehl scheiterte beim Betreiber mit „Permission denied“ auf filelock und orjson, weil irgendwann als root in die venv des Dienstes installiert worden war",
+            "Gehoert ein Ordner eines betroffenen Pakets nicht dem Dienst, nennt der Befund ihn samt Eigner, und der Befehl gibt die venv vorher per chown -hR zurueck — nur die venv, nie sys.prefix eines System-Pythons",
+            "update.sh ruft pip als Eigner der venv, nicht als der Nutzer, der es startet: `sudo bash tools/update.sh` legte bisher root-eigene Pakete hinein, die der Dienst danach nie wieder aendern konnte",
+            "update.sh erkennt Fremdes in der venv beim Abgleich (nur lesend) und plant den chown als eigenen Schritt vor jedem pip; ohne sudo und runuser laeuft pip lieber gar nicht als unter dem falschen Nutzer",
+        ],
+    },
     {
         "version": "5.24.0",
         "date": "2026-12",

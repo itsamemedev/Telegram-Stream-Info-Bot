@@ -590,6 +590,13 @@ zu tiefe Verschachtelung bleiben ein 400. filelock steht auf mindestens 4.3.0
 pip ausführt, meldet der Bot beim Start und im Selbsttest jedes Paket unter
 seiner Grenze — mit dem Befehl, der es behebt.
 
+**„Eigner“ (5.24.1)** — dieser Befehl scheiterte beim Betreiber mit „Permission
+denied“: in seiner venv lagen Pakete, die irgendwann als root installiert worden
+waren. Die Abhilfe läuft jetzt als Dienstnutzer und gibt die venv vorher per
+`chown` zurück, wenn dort Fremdes liegt. `update.sh` ruft pip als Eigner der
+venv statt als der, der es startet — `sudo bash tools/update.sh` hatte genau
+diese root-eigenen Pakete erzeugt.
+
 ## 🆕 Neu in v5.23
 
 **„Antwort“ (5.23.0)** — die Discord-Hälfte der Befehls-Fehlersuche. Alle 41
@@ -1029,7 +1036,7 @@ Alle Wellen einzeln: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Aktuelle Version | **5.24.0** — „Bordmittel“ (2026.12) |
+| Aktuelle Version | **5.24.1** — „Eigner“ (2026.12) |
 | Flask-Routen | 397 (34 in `bot.py` · 363 in `nc/routes/`) |
 | Discord-Slash-Commands | 67 |
 | Fachmodule | 242 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |

@@ -587,6 +587,13 @@ filelock is now at least 4.3.0 (30 holes in 4.2.5). New: **package status** —
 the update function runs no pip, so the bot reports every package below its
 floor at start-up and in the self-test, with the command that fixes it.
 
+**“Owner” (5.24.1)** — that command failed for the operator with “Permission
+denied”: their venv held packages that had once been installed as root. The fix
+now runs as the service user and hands the venv back with `chown` first when
+something foreign is in it. `update.sh` runs pip as the venv's owner instead of
+whoever starts it — `sudo bash tools/update.sh` had created exactly those
+root-owned packages.
+
 ## 🆕 New in v5.23
 
 **“Answer” (5.23.0)** — the Discord half of the command bug hunt. All 41 own
@@ -981,7 +988,7 @@ Every wave on its own: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Current version | **5.24.0** — “On board” (2026.12) |
+| Current version | **5.24.1** — “Owner” (2026.12) |
 | Flask routes | 397 (34 in `bot.py` · 363 in `nc/routes/`) |
 | Discord slash commands | 67 |
 | Domain modules | 237 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |

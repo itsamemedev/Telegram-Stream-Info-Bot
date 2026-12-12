@@ -22921,12 +22921,17 @@ def _test_v42_w123_werkzeuge_sprechen_englisch():
     ok("W123: installer/update/motd laufen auf Englisch ohne deutschen Rest; tf/tz wirken")
 
 
-def _w123_sandbox(fehlt=("ffmpeg",), mit_listen=True):
+def _w123_sandbox(fehlt=("ffmpeg",), mit_listen=True, besitz=None, mit_sudo=True):
     """Eine Maschine im Kleinen: Debian, apt als Attrappe, eigener PATH.
 
     Kein Test-Haken im Skript: gemessen wird update.sh, wie es ausgeliefert
     wird. Der PATH enthaelt die Grundwerkzeuge (Verweise) und Attrappen fuer
     alles, was installiert — sie protokollieren nur.
+
+    v5.24.1: `besitz="nutzer:gruppe"` laesst stat diesen Eigner fuer die venv
+    nennen (find laeuft echt und findet dann jede Datei als fremd); chown und
+    `sudo -u` protokollieren. Ohne `besitz` laufen stat und find echt — alles
+    gehoert dem pruefenden Nutzer, und update.sh darf nichts davon anfassen.
     """
     import shutil as _sh
     import stat as _st
@@ -22935,7 +22940,8 @@ def _w123_sandbox(fehlt=("ffmpeg",), mit_listen=True):
     os.makedirs(binv)
     for w in ("sh", "bash", "sed", "awk", "tr", "grep", "cut", "head", "tail", "cat",
               "mkdir", "rm", "cp", "id", "uname", "sort", "wc", "env", "date", "tee",
-              "mktemp", "dirname", "basename", "fold", "printf", "ls", "chmod", "mv"):
+              "mktemp", "dirname", "basename", "fold", "printf", "ls", "chmod", "mv",
+              "find", "stat"):
         q = _sh.which(w)
         if q:
             os.symlink(q, os.path.join(binv, w))
@@ -22958,7 +22964,14 @@ def _w123_sandbox(fehlt=("ffmpeg",), mit_listen=True):
               '  for p in "$@"; do printf "#!/bin/sh\\nexit 0\\n" > "%s/$p"; chmod +x "%s/$p"; done\nfi'
               % (proto, binv, binv))
     _attrappe("apt-cache", "exit 0")
-    _attrappe("sudo", 'exec "$@"')
+    if mit_sudo:
+        _attrappe("sudo", 'while [ "$#" -gt 0 ]; do case "$1" in\n'
+                  '  -H) shift;;\n  -u) echo "sudo -u $2" >> "%s"; shift 2;;\n'
+                  '  *) break;;\nesac; done\nexec "$@"' % proto)
+    _attrappe("chown", 'echo "chown $*" >> "%s"' % proto)
+    if besitz:
+        os.remove(os.path.join(binv, "stat"))
+        _attrappe("stat", 'echo "%s"' % besitz)
     osr = os.path.join(d, "os-release")
     with open(osr, "w") as f:
         f.write('ID=debian\nPRETTY_NAME="Debian GNU/Linux 13"\n')
@@ -53768,9 +53781,18 @@ def _test_v524_jsonsicher():
     # „Required-by" wie pip: hinter `extra ==` zaehlt nicht, sonst liesse
     # discord.py (`orjson; extra == "speed"`) orjson nie entfernen. Ohne Extra
     # verlangt -> nicht entfernbar, und der Befund nennt, wer es verlangt.
+    # ANKER GEWANDERT (v5.24.1): abgeloest() fragt seither auch, ob die
+    # Ordner der Verteilung dem Dienst gehoeren (`_fremd`), und braucht dafuer
+    # files/locate_file wie eine echte Distribution. Hier ohne Dateien: der
+    # Besitz hat seinen eigenen Vertrag (_test_v5241_venv_besitz).
     class _Dist:
+        files = ()
+
         def __init__(self, name, *req):
             self.metadata, self.requires = {"Name": name}, list(req)
+
+        def locate_file(self, f):
+            return os.path.join(os.sep, "nc-gibt-es-nicht", str(f))
     nur_extra = [_Dist("discord.py", 'orjson>=3.5.4; extra == "speed"', "aiohttp<4"),
                  _Dist("orjson"), _Dist("leer")]
     mit_pflicht = nur_extra + [_Dist("Fremd_Paket", "ORJSON (>=3) ; python_version >= '3.8'")]
@@ -53867,6 +53889,156 @@ def _test_v524_jsonsicher():
     assert open(proto).read().splitlines() == ["pip -m pip uninstall -y orjson"], open(proto).read()
     ok("v5.24-W12: JSON ohne orjson (Deck + discord.py), so streng wie vorher; "
        "filelock >= 4.3.0; Paketlage meldet, was den Server nicht erreicht hat")
+
+
+def _test_v5241_venv_besitz():
+    """v5.24.1: pip laeuft als Eigner der venv, Fremdes wird vorher zurueckgegeben.
+
+    Der Betreiber am 12.12.: der Befehl aus der W12-Abhilfe scheiterte mit
+    „Permission denied" auf filelock-4.2.4.dist-info und orjson-3.13.0.dist-info.
+    Irgendwann hatte jemand als root in die venv des Dienstnutzers installiert
+    (`sudo bash tools/update.sh` stand so im CHANGELOG, und update.sh rief pip
+    als der Nutzer, der es startet). Lesen geht danach weiter, aendern nur
+    noch als root — der Bot und update.sh rieten trotzdem den nackten Befehl."""
+    import pwd as _pwd
+    import grp as _grp
+    import subprocess as _sp
+    from nc import paketlage as P
+    ich = _pwd.getpwuid(os.geteuid()).pw_name
+    meine = _grp.getgrgid(os.getegid()).gr_name
+    # Der andere Nutzer: nobody, ausser der Pruefer IST nobody (Probelauf
+    # ohne root, so wie die CI) — dann root.
+    fremder, fgruppe = ("nobody", "nogroup") if ich != "nobody" else ("root", "root")
+
+    # (1) Die Shell-Helfer, echt (stat, find): Eigner des Ordners, erster
+    # fremder Pfad. Ohne Attrappe, damit eine falsche Option hier faellt.
+    d = _ph.verzeichnis()
+    venv = os.path.join(d, "v")
+    os.makedirs(os.path.join(venv, "lib"))
+    open(os.path.join(venv, "lib", "x.py"), "w").close()
+
+    def _sh(befehl):
+        return _sp.run(["/bin/bash", "-c", ". tools/lib/system.sh; " + befehl],
+                       capture_output=True, text=True, timeout=30).stdout.strip()
+    assert _sh("nc_venv_besitz %s" % venv) == "%s:%s" % (ich, meine)
+    assert _sh("nc_venv_fremd %s %s" % (venv, ich)) == "", "eigene Dateien als fremd gemeldet"
+    assert _sh("nc_venv_fremd %s %s" % (venv, fremder)).startswith(venv), \
+        "Dateien eines anderen Nutzers nicht erkannt"
+
+    # (2) update.sh, wenn die venv einem anderen gehoert und Fremdes darin
+    # liegt: der chown ist ein Planschritt (--check faellt, Trockenlauf fuehrt
+    # nichts aus), er laeuft VOR jedem pip, und pip laeuft als Eigner.
+    d, ziel, proto, umg = _w123_sandbox(fehlt=(), besitz="%s:%s" % (fremder, fgruppe))
+    with open(os.path.join(d, "abgeloest.txt"), "w") as f:
+        f.write("orjson\n")
+    venv = os.path.join(ziel, ".venv")
+    rc, aus = _w123_update(ziel, umg, "--check", "--python-deps")
+    assert rc == 1 and "In der venv liegt Fremdes" in aus and \
+        "chown -hR %s:%s %s" % (fremder, fgruppe, venv) in aus, (rc, aus)
+    assert "pip laeuft als %s" % fremder in aus, aus
+    rc, aus = _w123_update(ziel, umg, "--dry-run", "--python-deps")
+    assert rc == 0 and "Besitz der venv zuruecksetzen" in aus, (rc, aus)
+    assert "sudo -H -u %s %s/bin/python -m pip uninstall -y orjson" % (fremder, venv) in aus, aus
+    assert open(proto).read() == "", "Trockenlauf hat etwas ausgefuehrt: %r" % open(proto).read()
+    rc, aus = _w123_update(ziel, umg, "-y", "--python-deps")
+    assert rc == 0, (rc, aus)
+    assert open(proto).read().splitlines() == [
+        "chown -hR %s:%s %s" % (fremder, fgruppe, venv), "sudo -u " + fremder,
+        "pip -m pip uninstall -y orjson"], open(proto).read()
+
+    # Nur der Besitz ist offen — nichts Abgeloestes, kein Paket zu alt: auch
+    # dann ein Planschritt. Sonst endete das Skript bei „Nichts zu tun", und
+    # der naechste pip-Schritt scheiterte wieder an denselben Dateien.
+    d, ziel, proto, umg = _w123_sandbox(fehlt=(), besitz="%s:%s" % (fremder, fgruppe))
+    rc, aus = _w123_update(ziel, umg, "--check", "--python-deps")
+    assert rc == 1 and "Besitz der venv zuruecksetzen" in aus and "Nichts zu tun" not in aus, (rc, aus)
+    rc, aus = _w123_update(ziel, umg, "-y", "--python-deps")
+    assert rc == 0 and open(proto).read().splitlines() == [
+        "chown -hR %s:%s %s" % (fremder, fgruppe, os.path.join(ziel, ".venv"))], (rc, open(proto).read())
+
+    # Gehoert die venv dem Nutzer, der update.sh startet, bleibt alles wie
+    # vor v5.24.1: kein chown, kein sudo — sonst stuende auf jeder gesunden
+    # Installation ein Planschritt, und --check waere immer rot.
+    d, ziel, proto, umg = _w123_sandbox(fehlt=())
+    rc, aus = _w123_update(ziel, umg, "--check", "--python-deps")
+    assert rc == 0 and "Besitz" not in aus and "laeuft als" not in aus, (rc, aus)
+    with open(os.path.join(d, "abgeloest.txt"), "w") as f:
+        f.write("orjson\n")
+    rc, aus = _w123_update(ziel, umg, "-y", "--python-deps")
+    assert open(proto).read().splitlines() == ["pip -m pip uninstall -y orjson"], open(proto).read()
+
+    # Weder sudo noch runuser: pip darf dann NICHT als der falsche Nutzer
+    # laufen — genau so sind die root-eigenen Pakete entstanden.
+    d, ziel, proto, umg = _w123_sandbox(fehlt=(), besitz="%s:%s" % (fremder, fgruppe), mit_sudo=False)
+    with open(os.path.join(d, "abgeloest.txt"), "w") as f:
+        f.write("orjson\n")
+    rc, aus = _w123_update(ziel, umg, "-y", "--python-deps")
+    assert rc != 0 and "pip muesste als %s laufen" % fremder in aus, (rc, aus)
+    assert not [z for z in open(proto).read().splitlines() if z.startswith("pip")], \
+        "pip lief als falscher Nutzer: %r" % open(proto).read()
+
+    # (3) Paketlage: der Befehl laeuft als Dienstnutzer, und der chown steht
+    # davor, wenn ein Ordner der Verteilung einem anderen gehoert — aber nur
+    # in einer venv. Ohne venv waere sys.prefix /usr.
+    _dienst, _fremd, _prefix = P._dienst, P._fremd, sys.prefix
+    stamm = os.path.join(_ph.verzeichnis(), "venv")
+    os.makedirs(os.path.join(stamm, "lib", "orjson-3.13.0.dist-info"))
+    try:
+        P._dienst = lambda: ("svc", "svcgrp")
+        P._fremd = lambda namen, dists=None: None
+        fix = P.befunde(vorhanden={"filelock": "4.2.4"})[0]["fix"]
+        assert fix.startswith("sudo -H -u svc ") and "-m pip install 'filelock>=4.3.0'" in fix \
+            and "chown" not in fix, fix
+        sys.prefix = stamm
+        assert sys.prefix != sys.base_prefix
+        P._fremd = lambda namen, dists=None: os.path.join(stamm, "lib", "orjson-3.13.0.dist-info")
+        alt = P.abgeloest(vorhanden={"orjson": "3.13.0"}, dists=[])
+        assert alt[0]["fix"].startswith("sudo chown -hR svc:svcgrp %s && sudo -H -u svc " % stamm), alt
+        assert "pip scheitert dort" in alt[0]["text"], alt
+        assert P._in_venv(os.path.join(stamm, "lib")) and not P._in_venv(stamm + "-nachbar") \
+            and not P._in_venv(os.sep + "usr"), "Praefix-Nachbar oder /usr gilt als venv"
+        P._fremd = lambda namen, dists=None: os.path.join(os.sep, "usr", "lib", "python3")
+        fix = P.abgeloest(vorhanden={"orjson": "3.13.0"}, dists=[])[0]["fix"]
+        assert "chown" not in fix, "chown ausserhalb der venv vorgeschlagen: " + fix
+        sys.prefix = sys.base_prefix
+        P._fremd = lambda namen, dists=None: os.path.join(stamm, "lib")
+        fix = P.abgeloest(vorhanden={"orjson": "3.13.0"}, dists=[])[0]["fix"]
+        assert "chown" not in fix, "ohne venv: chown auf sys.prefix vorgeschlagen: " + fix
+    finally:
+        P._dienst, P._fremd, sys.prefix = _dienst, _fremd, _prefix
+    assert P._dienst() == (ich, meine), P._dienst()
+
+    # (4) `_fremd` echt, an einer Attrappe einer Verteilung: als root wird der
+    # Ordner einem anderen gegeben, sonst schreibgeschuetzt — beides ist der
+    # Fall vom 12.12. aus Sicht des Dienstes, und beides laeuft wirklich.
+    site = os.path.join(_ph.verzeichnis(), "site")
+    info = os.path.join(site, "nc_probe-1.dist-info")
+    os.makedirs(info)
+    os.makedirs(os.path.join(site, "nc_probe"))
+    open(os.path.join(info, "RECORD"), "w").close()
+    open(os.path.join(site, "nc_probe", "__init__.py"), "w").close()
+
+    class _Dist:
+        metadata = {"Name": "NC_Probe"}
+        files = ("nc_probe/__init__.py", "nc_probe-1.dist-info/RECORD")
+
+        def locate_file(self, f):
+            return os.path.join(site, str(f))
+    assert P._fremd(["nc-probe"], [_Dist()]) is None, "eigene, schreibbare Ordner als fremd gemeldet"
+    assert P._fremd(["anderes"], [_Dist()]) is None
+    try:
+        if os.geteuid() == 0:
+            os.chown(info, 65534, 65534)
+        else:
+            os.chmod(info, 0o555)
+        assert P._fremd(["nc-probe"], [_Dist()]) == info, P._fremd(["nc-probe"], [_Dist()])
+        assert "gehoert" in P._fremd_text(info) and "Permission denied" in P._fremd_text(info)
+    finally:
+        os.chmod(info, 0o755)
+        if os.geteuid() == 0:
+            os.chown(info, 0, 0)
+    ok("v5.24.1: pip laeuft als Eigner der venv; Fremdes wird vorher zurueckgegeben, "
+       "und die Abhilfe nennt Dienstnutzer und chown")
 
 
 def main():
@@ -54402,6 +54574,7 @@ def main():
     _test_v523_discordeingabe()
     _test_v523_discord_antworten()
     _test_v524_jsonsicher()
+    _test_v5241_venv_besitz()
     _test_v5114_tg1_telegram_start_wiederholt()
     _test_v5114_tg2_untrack_wie_stoppknopf()
     _test_v5114_dc5_schleifen_ueberleben_neustartfenster()
