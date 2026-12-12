@@ -170,6 +170,17 @@ lauf(){
 
 BEFUND=0     # 1, sobald nach allem noch etwas fehlt
 
+# v5.24.1: pip laeuft als Eigner der venv (PIP_ALS, gesetzt in der
+# Erkennung) — nie als der, der dieses Skript startet. Ein Weg fuer jeden
+# pip-Aufruf, sonst bleibt beim naechsten Zusatz einer als root stehen.
+pip_lauf(){
+  if [ "$PIP_OHNE" = 1 ]; then
+    warn "pip uebersprungen — es muesste als %s laufen, dem Eigner der venv." "$VENV_EIGNER"
+    return 1
+  fi
+  lauf ${PIP_ALS[@]+"${PIP_ALS[@]}"} "$VPY" -m pip "$@"
+}
+
 # mariadb_umzug -> 0 umgezogen; sonst 1 und der Bot laeuft weiter auf SQLite.
 #
 # v4.2-W143. Die Reihenfolge ist die Sicherung: erst Server, Datenbank und
@@ -191,7 +202,7 @@ mysqlclient_einrichten(){
   else
     info "Fuer %s sind die Bau-Pakete nicht hinterlegt — falls pip scheitert: MariaDB-C-Header und Compiler von Hand." "${NC_PKG:-?}"
   fi
-  lauf "$VPY" -m pip install "mysqlclient>=2.2" \
+  pip_lauf install "mysqlclient>=2.2" \
     || { warn "mysqlclient liess sich nicht bauen — PyMySQL bleibt (laeuft unveraendert)."; return 1; }
   gut "mysqlclient eingerichtet — wirkt nach dem naechsten Neustart des Bots (MARIADB_TREIBER=auto)."
 }
@@ -259,9 +270,9 @@ mariadb_umzug(){
   # PyMySQL VOR dem Stopp: scheitert es, laeuft der Bot unveraendert weiter.
   if [ "$TROCKEN" = 1 ]; then
     { [ -x "$VPY" ] && "$VPY" -c 'import pymysql' 2>/dev/null; } \
-      || printf '    %s$%s %s -m pip install PyMySQL>=1.1.1\n' "$FNT" "$R" "$VPY"
+      || pip_lauf install "PyMySQL>=1.1.1"
   elif ! "$VPY" -c 'import pymysql' 2>/dev/null; then
-    lauf "$VPY" -m pip install "PyMySQL>=1.1.1" \
+    pip_lauf install "PyMySQL>=1.1.1" \
       || { warn "PyMySQL liess sich nicht installieren — Umzug abgebrochen, nichts veraendert."; return 1; }
   fi
   nc_dienst_finden
@@ -327,6 +338,28 @@ NC_VENV="$ZIEL/.venv"
 for _v in "$ZIEL/.venv" "$ZIEL/venv"; do
   [ -x "$_v/bin/python" ] && { NC_VENV="$_v"; break; }
 done
+
+# v5.24.1: Wem gehoert die venv? pip laeuft als dieser Nutzer, nicht als der,
+# der das Skript startet. Mit `sudo bash tools/update.sh` legte pip sonst
+# root-eigene Pakete in die venv des Dienstnutzers — lesbar, aber fuer ihn nie
+# wieder aenderbar (beim Betreiber am 12.12.: filelock und orjson, „Permission
+# denied"). Hier nur lesend; der chown ist ein Planschritt und laeuft unten.
+VENV_BESITZ=""; VENV_EIGNER=""; VENV_FREMD=""; PIP_ALS=(); PIP_OHNE=0; CHOWN_ALS="-"
+[ -d "$NC_VENV" ] && VENV_BESITZ="$(nc_venv_besitz "$NC_VENV" || true)"
+VENV_EIGNER="${VENV_BESITZ%%:*}"
+case "$VENV_BESITZ" in *:UNKNOWN) VENV_BESITZ="$VENV_EIGNER";; esac
+if [ -n "$VENV_EIGNER" ] && [ "$VENV_EIGNER" != "UNKNOWN" ]; then
+  VENV_FREMD="$(nc_venv_fremd "$NC_VENV" "$VENV_EIGNER" || true)"
+  if [ "$VENV_EIGNER" != "$(id -un)" ]; then
+    if have sudo; then PIP_ALS=(sudo -H -u "$VENV_EIGNER")
+    elif [ "$(id -u)" -eq 0 ] && have runuser; then PIP_ALS=(runuser -u "$VENV_EIGNER" --)
+    else PIP_OHNE=1; fi
+  fi
+  if [ "$(id -u)" -eq 0 ]; then CHOWN_ALS=""
+  elif have sudo; then CHOWN_ALS="sudo"; fi
+else
+  VENV_EIGNER=""
+fi
 
 # ═══════════════════════════════════════════════════════════════════════════
 # Systemwerkzeuge
@@ -502,6 +535,16 @@ if [ "$W_PYTHON" = 1 ]; then
     for _a in $ABGELOEST; do
       warn "%s ist abgeloest und traegt bekannte Luecken — wird entfernt" "$_a"
     done
+    [ -n "$VENV_FREMD" ] && \
+      warn "In der venv liegt Fremdes: %s gehoert nicht %s — pip scheitert dort an fehlenden Rechten." "$VENV_FREMD" "$VENV_EIGNER"
+    if [ -n "$VENV_EIGNER" ] && [ "$VENV_EIGNER" != "$(id -un)" ]; then
+      if [ "$PIP_OHNE" = 1 ]; then
+        warn "pip muesste als %s laufen, dem Eigner der venv — dafuer fehlen sudo und runuser." "$VENV_EIGNER"
+        BEFUND=1
+      else
+        info "pip laeuft als %s, dem Eigner der venv." "$VENV_EIGNER"
+      fi
+    fi
   fi
   [ "$W_OPTIONAL" = 0 ] && info "Optionale Pakete nicht geprueft, ausser per .env eingeschaltete (alle: --optional)."
 fi
@@ -665,6 +708,18 @@ if [ -n "$SYS_PAKETE" ]; then
   fi
 fi
 [ -n "$SYS_OHNE" ] && { warn "Selbst bereitstellen:%s" "$SYS_OHNE"; BEFUND=1; }
+# v5.24.1: Fremdes in der venv zaehlt nur, wenn pip ueberhaupt laeuft.
+_pip_kommt=0
+{ [ "$W_PYTHON" = 1 ] || [ -n "$PIP_STATT" ] || [ "$Z_TT" = 1 ] || [ "$Z_MYSQLC" = 1 ] || [ "$Z_MARIA" = 1 ]; } && _pip_kommt=1
+if [ -n "$VENV_FREMD" ] && [ "$_pip_kommt" = 1 ]; then
+  PLAN=1
+  if [ "$CHOWN_ALS" = "-" ]; then
+    warn "Weder root noch sudo — der Besitz der venv laesst sich nicht zuruecksetzen."
+    BEFUND=1
+  else
+    info "Besitz der venv zuruecksetzen: %s" "${CHOWN_ALS:+$CHOWN_ALS }chown -hR $VENV_BESITZ $NC_VENV"
+  fi
+fi
 [ "$PY_VENV_NEU" = 1 ] && { PLAN=1; info "Virtuelle Umgebung anlegen: %s" "$NC_VENV"; }
 if [ "$PY_VENV_NEU" = 1 ]; then
   info "Danach: alle Pflichtpakete aus requirements.txt"
@@ -713,11 +768,20 @@ if [ -n "$SYS_PAKETE" ] && [ "$SUDO" != "-" ]; then
   fi
 fi
 
+# v5.24.1: zuerst den Besitz richten — sonst scheitert jeder pip-Schritt
+# danach an genau den Dateien, die als root hineingekommen sind.
+if [ -n "$VENV_FREMD" ] && [ "$_pip_kommt" = 1 ] && [ "$CHOWN_ALS" != "-" ]; then
+  if [ "$NC_MODUS" != "gefuehrt" ] || [ "$TROCKEN" = 1 ] || frage_ja "Besitz der venv jetzt zuruecksetzen?" J; then
+    _c=(); [ -n "$CHOWN_ALS" ] && _c=("$CHOWN_ALS")
+    lauf ${_c[@]+"${_c[@]}"} chown -hR "$VENV_BESITZ" "$NC_VENV" || BEFUND=1
+  fi
+fi
+
 if [ "$W_PYTHON" = 1 ] || [ -n "$PIP_STATT" ]; then
   if [ "$PY_VENV_NEU" = 1 ]; then
     if [ "$NC_MODUS" != "gefuehrt" ] || [ "$TROCKEN" = 1 ] || frage_ja "Virtuelle Umgebung anlegen und Pakete installieren?" J; then
       lauf "$BASIS_PY" -m venv "$NC_VENV" || { fehler "venv liess sich nicht anlegen."; exit 1; }
-      lauf "$VPY" -m pip install -r "$REQ" || BEFUND=1
+      pip_lauf install -r "$REQ" || BEFUND=1
     fi
   elif [ -n "$PY_FEHLT" ] || [ "$UPGRADE" = 1 ]; then
     if [ "$NC_MODUS" != "gefuehrt" ] || [ "$TROCKEN" = 1 ] || frage_ja "Python-Pakete jetzt installieren?" J; then
@@ -729,18 +793,22 @@ if [ "$W_PYTHON" = 1 ] || [ -n "$PIP_STATT" ]; then
         _rq="$(mktemp)"
         if [ "$W_OPTIONAL" = 1 ]; then cp "$REQ" "$_rq"
         else grep -v '\[optional\]' "$REQ" > "$_rq" || true; fi
-        lauf "$VPY" -m pip install --upgrade -r "$_rq" || BEFUND=1
+        # v5.24.1: mktemp legt 0600 an — laeuft pip als Eigner der venv
+        # (pip_lauf), koennte er die Liste sonst nicht lesen. Sie traegt nur
+        # Paketnamen und Grenzen.
+        chmod 644 "$_rq"
+        pip_lauf install --upgrade -r "$_rq" || BEFUND=1
         rm -f "$_rq"
       else
         # shellcheck disable=SC2086  # PY_FEHLT: Anforderungen ohne Leerzeichen
-        lauf "$VPY" -m pip install $PY_FEHLT || BEFUND=1
+        pip_lauf install $PY_FEHLT || BEFUND=1
       fi
     fi
   fi
   if [ -n "$PIP_STATT" ]; then
     if [ -x "$VPY" ] || [ "$TROCKEN" = 1 ]; then
       # shellcheck disable=SC2086
-      lauf "$VPY" -m pip install $PIP_STATT || BEFUND=1
+      pip_lauf install $PIP_STATT || BEFUND=1
     else
       warn "Ohne .venv kein pip-Weg fuer:%s" "$PIP_STATT"; BEFUND=1
     fi
@@ -749,7 +817,7 @@ if [ "$W_PYTHON" = 1 ] || [ -n "$PIP_STATT" ]; then
   # erst ausgefuehrt, damit --check und --dry-run nichts anfassen (W123).
   if [ -n "$ABGELOEST" ]; then
     # shellcheck disable=SC2086  # Paketnamen aus nc/paketlage, ohne Leerzeichen
-    lauf "$VPY" -m pip uninstall -y $ABGELOEST || BEFUND=1
+    pip_lauf uninstall -y $ABGELOEST || BEFUND=1
   fi
 fi
 
@@ -763,7 +831,7 @@ if [ "$Z_TT" = 1 ]; then
   kopf "TikTok-Werkzeuge"
   erklaere "yt-dlp und streamlink werden in der virtuellen Umgebung auf den neuesten Stand gebracht. Der Bot benutzt diese Fassungen vor denen des Systems."
   if [ "$NC_MODUS" != "gefuehrt" ] || [ "$TROCKEN" = 1 ] || frage_ja "yt-dlp und streamlink jetzt aktualisieren?" J; then
-    lauf "$VPY" -m pip install --upgrade "yt-dlp[default,pin-curl-cffi]" streamlink || BEFUND=1
+    pip_lauf install --upgrade "yt-dlp[default,pin-curl-cffi]" streamlink || BEFUND=1
   fi
 fi
 

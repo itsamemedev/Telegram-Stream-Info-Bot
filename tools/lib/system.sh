@@ -392,6 +392,23 @@ nc_dienst_finden(){
   return 0
 }
 
+# v5.24.1: Wem gehoert die venv, und liegt darin etwas, das ihm nicht gehoert?
+# Beim Betreiber am 12.12. scheiterte pip mit „Permission denied" auf
+# filelock-…dist-info: Pakete, die irgendwann jemand als root in die venv des
+# Dienstnutzers installiert hatte — `sudo bash tools/update.sh` empfahl der
+# CHANGELOG zu 4.6.1 (v4.2-W149), und update.sh rief pip als der Nutzer, der es
+# startet. Lesen geht danach weiter, aendern nur noch als root.
+#   nc_venv_besitz <venv>          -> "nutzer:gruppe" des venv-Ordners selbst
+#   nc_venv_fremd  <venv> <nutzer> -> erster Pfad darin, der <nutzer> nicht gehoert
+# Der Ordner selbst zaehlt als Eigner: ihn legt der Installer als
+# Dienstnutzer an (die Unit traegt User=$(id -un)), sudo-pip legt nur darin an.
+nc_venv_besitz(){
+  stat -c '%U:%G' "$1" 2>/dev/null || stat -f '%Su:%Sg' "$1" 2>/dev/null
+}
+nc_venv_fremd(){
+  find "$1" ! -user "$2" -print -quit 2>/dev/null
+}
+
 # v5.4-W195: Warum die TikTok-Werkzeuge in der venv erneuert werden muessen —
 # leer, wenn nichts zu tun ist. EINE Regel fuer Installer und update.sh: der
 # Installer rief pip bei jedem Lauf (nicht idempotent), update.sh nur mit

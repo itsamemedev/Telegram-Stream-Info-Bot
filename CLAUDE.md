@@ -1727,6 +1727,20 @@ ein mitgezogenes Paket steht als `[transitiv]` in `requirements.txt` — ohne
 diese Zeile hebt `pip install -r` es nie an. **Wer eine Grenze hebt, prüft, auf
 welchem Weg sie den Server erreicht.**
 
+**Und der Befehl dazu muss als der richtige Nutzer laufen.** Der Betreiber hat
+die Abhilfe aus v5.24.0 wörtlich ausgeführt: „Permission denied" auf
+`filelock-4.2.4.dist-info/` und `orjson-3.13.0.dist-info/`. In der venv des
+Dienstnutzers lagen Pakete, die irgendwann als root installiert worden waren —
+`update.sh` rief pip als der, der es startet, und `sudo bash tools/update.sh`
+stand als Rat im CHANGELOG zu 4.6.1. Lesen geht danach weiter, ändern nur noch
+als root, und kein Vertrag merkt es: in der CI gehört alles dem Prüfer. Seit
+v5.24.1 läuft jeder pip-Aufruf in `update.sh` über `pip_lauf()` als Eigner des
+venv-Ordners, Fremdes darin ist ein eigener Planschritt (`chown -hR`, vor jedem
+pip), und die Abhilfe der Paketlage nennt `sudo -H -u <Dienstnutzer>` und den
+chown — diesen nur für die venv, nie für `sys.prefix` eines System-Pythons
+(`/usr`). **Wer einen Befehl als Abhilfe ausgibt, prüft, als welcher Nutzer er
+laufen muss und wem die Dateien gehören, die er ändert.**
+
 **Einmal-`await` ohne Supervisor.** Jeder Long-Running-Client braucht Reconnect
 mit Backoff **und** ein Abbruchkriterium für deterministische Fehler.
 

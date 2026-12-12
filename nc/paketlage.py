@@ -19,6 +19,7 @@ import importlib.metadata as _md
 import logging
 import os
 import re
+import shlex
 import sys
 
 log = logging.getLogger("nc.paketlage")
@@ -93,7 +94,82 @@ def installiert():
     return aus
 
 
-def befunde(pfad=None, vorhanden=None):
+def _nutzername(uid):
+    """-> Name zu `uid`, ohne Eintrag in passwd die Zahl (Container)."""
+    import pwd
+    return next((p.pw_name for p in pwd.getpwall() if p.pw_uid == uid), str(uid))
+
+
+def _dienst():
+    """-> (nutzer, gruppe) des laufenden Prozesses, also des Dienstes. Nur
+       POSIX — `_pip_befehl` fragt vorher nach `os.name`."""
+    import grp
+    gid = os.getegid()
+    gruppe = next((g.gr_name for g in grp.getgrall() if g.gr_gid == gid), str(gid))
+    return _nutzername(os.geteuid()), gruppe
+
+
+def _in_venv(pfad):
+    """Liegt `pfad` in der venv, in der der Bot laeuft? Ohne venv nie — ein
+       `chown -R` auf sys.prefix waere dort ein chown auf /usr."""
+    wurzel = os.path.realpath(sys.prefix)
+    return sys.prefix != sys.base_prefix and \
+        os.path.commonpath([wurzel, os.path.realpath(pfad)]) == wurzel
+
+
+def _fremd(namen, dists=None):
+    """-> erster Ordner der Verteilungen `namen`, den der Dienst nicht
+       schreiben darf oder der einem anderen Nutzer gehoert; sonst None.
+
+    v5.24.1. Beim Betreiber am 12.12. scheiterte der Befehl aus der Abhilfe
+    mit „Permission denied" auf filelock-4.2.4.dist-info: irgendwann hatte
+    jemand als root in die venv des Dienstnutzers installiert. Lesen geht
+    dann weiter, aendern nur noch als root — und der Bot riet trotzdem den
+    nackten pip-Befehl. Gezaehlt werden Ordner, weil pip beim Entfernen in
+    ihnen loescht und umbenennt; dazu das site-packages selbst. Nur POSIX,
+    wie `_dienst`."""
+    ziele = {_norm(n) for n in namen}
+    dists = _md.distributions() if dists is None else dists
+    ordner = set()
+    for d in dists:
+        wer = d.metadata.get("Name") if d.metadata else None
+        if not wer or _norm(wer) not in ziele:
+            continue
+        ordner.add(os.path.abspath(str(d.locate_file(""))))
+        for f in (d.files or ()):
+            ordner.add(os.path.dirname(os.path.abspath(str(d.locate_file(f)))))
+    ich = os.geteuid()
+    return next((o for o in sorted(ordner) if os.path.isdir(o) and
+                 (os.stat(o).st_uid != ich or not os.access(o, os.W_OK))), None)
+
+
+def _pip_befehl(rest, namen, dists=None):
+    """-> (Befehlszeile, fremder Ordner oder None).
+
+    Der Befehl laeuft als Dienstnutzer (`sudo -H -u`): wer ihn als anderer
+    Nutzer absetzt — der Betreiber meldet sich als ubuntu an —, scheitert
+    sonst an fremden Dateien oder, schlimmer, legt als root neue hinein, und
+    beim naechsten Mal scheitert der Dienstnutzer. Gehoert schon etwas einem
+    anderen, steht der chown davor, aber nur auf die venv (`_in_venv`)."""
+    befehl = f"{shlex.quote(sys.executable)} -m pip {rest}"
+    if os.name != "posix":     # Windows: kein sudo, kein Dienstnutzer
+        return befehl, None
+    nutzer, gruppe = _dienst()
+    fremd = _fremd(namen, dists)
+    befehl = f"sudo -H -u {shlex.quote(nutzer)} {befehl}"
+    if fremd and _in_venv(fremd):
+        befehl = (f"sudo chown -hR {shlex.quote(nutzer + ':' + gruppe)} "
+                  f"{shlex.quote(sys.prefix)} && {befehl}")
+    return befehl, fremd
+
+
+def _fremd_text(fremd):
+    """Satzteil fuer den Befund, wenn `_fremd` etwas gefunden hat."""
+    return (f" — {fremd} gehoert {_nutzername(os.stat(fremd).st_uid)}, der Dienst "
+            f"laeuft als {_dienst()[0]}: pip scheitert dort mit „Permission denied“")
+
+
+def befunde(pfad=None, vorhanden=None, dists=None):
     """-> Liste {paket, ist, soll, sicherheit, text, fix} fuer jedes
        installierte Paket unter seiner Grenze."""
     vorhanden = installiert() if vorhanden is None else vorhanden
@@ -105,10 +181,12 @@ def befunde(pfad=None, vorhanden=None):
         text = f"{name} {ist} liegt unter der Grenze {grenze} aus requirements.txt"
         if sicherheit:
             text += " — Sicherheitsgrenze: in dieser Fassung stehen bekannte Luecken"
+        fix, fremd = _pip_befehl(f"install {shlex.quote(f'{name}>={grenze}')}", [name], dists)
+        if fremd:
+            text += _fremd_text(fremd)
         aus.append({"paket": name, "ist": ist, "soll": grenze,
                     "sicherheit": sicherheit, "text": text,
-                    "fix": f"{sys.executable} -m pip install '{name}>={grenze}' "
-                           f"&& sudo systemctl restart tiktok-bot"})
+                    "fix": f"{fix} && sudo systemctl restart tiktok-bot"})
     return aus
 
 
@@ -161,7 +239,9 @@ def abgeloest(vorhanden=None, dists=None):
         if ist is None:
             continue
         text = f"{name} {ist} ist noch installiert — {grund}"
-        fix = f"{sys.executable} -m pip uninstall -y {name}"
+        fix, fremd = _pip_befehl(f"uninstall -y {shlex.quote(name)}", [name], dists)
+        if fremd:
+            text += _fremd_text(fremd)
         wer = verlangt_von(name, dists)
         if wer:
             text += f"; verlangt von {', '.join(wer)}"

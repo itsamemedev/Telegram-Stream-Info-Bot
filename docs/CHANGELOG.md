@@ -9,6 +9,37 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.24.1] — 2026-12-12 · „Eigner" (pip als Eigner der venv)
+
+Der Betreiber hat die Befehle aus der 5.24.0-Meldung auf dem Server
+ausgeführt: `pip install 'filelock>=4.3.0'` endete mit „Permission denied" auf
+`filelock-4.2.4.dist-info/`, `pip uninstall -y orjson` ebenso auf
+`orjson-3.13.0.dist-info/` (das „Invalid cross-device link" davor ist pips
+Rückfall von rename auf copy, kein Fehler). In der venv des Dienstnutzers
+lagen Pakete, die irgendwann als root installiert worden waren — lesbar, aber
+für den Dienst nie wieder änderbar.
+
+### Behoben
+
+- **Die Abhilfe der Paketlage nannte einen Befehl, der so nicht laufen
+  kann.** Sie lautet jetzt `sudo -H -u <Dienstnutzer> <python> -m pip …`:
+  wer sie als anderer Nutzer absetzt, scheitert sonst an fremden Dateien oder
+  legt als root neue hinein. Gehört ein Ordner des betroffenen Pakets nicht dem
+  Dienst oder darf er ihn nicht schreiben, nennt der Befund den Ordner samt
+  Eigner, und der Befehl gibt die venv vorher per `chown -hR` zurück — nur die
+  venv: läuft der Bot ohne venv, wäre `sys.prefix` `/usr`, und dort steht kein
+  chown im Befehl.
+- **`update.sh` rief pip als der Nutzer, der es startet.** Mit `sudo bash
+  tools/update.sh` — so empfahl es dieser CHANGELOG zu 4.6.1 (v4.2-W149) —
+  landeten die Pakete als root in der venv des Dienstes. Seither läuft jeder pip-Aufruf
+  über `pip_lauf()` als Eigner des venv-Ordners (`sudo -H -u`, als root ohne
+  sudo `runuser`). Fehlt beides, läuft pip gar nicht: als der falsche Nutzer
+  zu installieren, ist genau der Fehler, der behoben wird.
+- **Fremdes in der venv ist ein Planschritt.** Der Abgleich sucht nur lesend
+  nach Dateien, die nicht dem Eigner gehören (`nc_venv_fremd` in
+  `tools/lib/system.sh`), `--check` fällt dann, der Trockenlauf zeigt den
+  `chown -hR`, und ausgeführt wird er vor jedem pip.
+
 ## [5.24.0] — 2026-12-12 · „Bordmittel" (JSON ohne orjson, filelock angehoben, Paketlage)
 
 Der CI-Job „Produktionsstand" fiel seit dem 10.12. am Sicherheitsabgleich:

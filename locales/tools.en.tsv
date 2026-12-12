@@ -1136,3 +1136,10 @@ Die vorhandene ik_llama.cpp-Quelle kennt die Architektur qwen35moe nicht — sie
 Jeder Platz ueber den ersten kostet rund %s MB: LLM_PLAETZE senken (jetzt %s). Oder kleiner: LLM_MODELL_DATEI=Qwen3.5-35B-A3B-Q3_K_M.gguf (rund 16 GB), oder das dichte Modell: LLM_MODELL_PROFIL=dicht (rund 9 GB). Wer es trotzdem will: --trotz-ram.	Every slot beyond the first costs about %s MB: lower LLM_PLAETZE (now %s). Or smaller: LLM_MODELL_DATEI=Qwen3.5-35B-A3B-Q3_K_M.gguf (about 16 GB), or the dense model: LLM_MODELL_PROFIL=dicht (about 9 GB). To do it anyway: --trotz-ram.
 %s ist abgeloest und traegt bekannte Luecken — wird entfernt	%s is superseded and has known vulnerabilities — will be removed
 Abgeloeste Pakete entfernen: %s	Remove superseded packages: %s
+Besitz der venv jetzt zuruecksetzen?	Reset ownership of the venv now?
+Besitz der venv zuruecksetzen: %s	Reset ownership of the venv: %s
+In der venv liegt Fremdes: %s gehoert nicht %s — pip scheitert dort an fehlenden Rechten.	The venv contains foreign files: %s does not belong to %s — pip fails there for lack of permission.
+Weder root noch sudo — der Besitz der venv laesst sich nicht zuruecksetzen.	Neither root nor sudo — the venv's ownership cannot be reset.
+pip laeuft als %s, dem Eigner der venv.	pip runs as %s, the owner of the venv.
+pip muesste als %s laufen, dem Eigner der venv — dafuer fehlen sudo und runuser.	pip would have to run as %s, the owner of the venv — sudo and runuser are both missing.
+pip uebersprungen — es muesste als %s laufen, dem Eigner der venv.	pip skipped — it would have to run as %s, the owner of the venv.

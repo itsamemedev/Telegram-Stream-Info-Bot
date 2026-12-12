@@ -336,6 +336,13 @@ actualización no ejecuta pip, así que el bot avisa al arrancar y en el
 autodiagnóstico de cada paquete por debajo de su mínimo, con el comando que lo
 arregla.
 
+**“Propietario” (5.24.1)** — ese comando falló al operador con “Permission
+denied”: en su venv había paquetes instalados en su día como root. El arreglo
+se ejecuta ahora como el usuario del servicio y, si hay algo ajeno en la venv,
+se la devuelve antes con `chown`. `update.sh` ejecuta pip como propietario de la
+venv y no como quien lo lanza — `sudo bash tools/update.sh` había creado
+justamente esos paquetes de root.
+
 ## 🆕 Novedades en v5.23
 
 **“Respuesta” (5.23.0)** — la mitad de Discord de la búsqueda de errores en los
@@ -598,7 +605,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.24.0** — “Medios propios” (2026.12) |
+| Versión actual | **5.24.1** — “Propietario” (2026.12) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |
