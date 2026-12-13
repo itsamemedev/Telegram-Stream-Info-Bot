@@ -234,10 +234,23 @@ reject every image as “no file”. Uploads use `fetch(…, {body: fd})`. And
 working directory — `RECORDINGS_DIR` is relative. Both are pinned by
 `_test_v513_pausenbild_deck`.
 
-**The translation extractor reads template literals only on one line.** Deck
-views are built as multi-line `` root.innerHTML=`…` ``; their static text never
-reaches the catalog and stays German in the English UI. Until that is fixed,
-new text in such views goes in as `${T('…')}`, which the extractor finds.
+**What the extractor does not find, `--check` does not report as missing.**
+Deck views are built as multi-line `` root.innerHTML=`…` ``, and until v5.25
+the extractor read template literals only on one line: 675 texts stayed German
+in the English UI while `--check` said “missing: 0”. `template_literale()` now
+splits them completely (nested `${…}`, regex, comments, escapes); static text
+around a placeholder becomes a pattern with `{0}`. Two rules remain: a text
+node built at runtime from value and word (`${n} Läufe · ${m} Befunde`) is
+**one** node for the browser translator and needs `${T('…')}` per word. And
+deliberate English (panel tags, names, commands) goes into `_KEIN_TEXT` — the
+W6 contract rejects a translation identical to its key.
+
+**Measured, not claimed (v5.25):** `/api/live/detail/`, which yt-dlp calls
+when the main endpoint carries no mp4 URL, answers HTTP 400 with
+`statusCode 10201` “live detail API is deprecated” (13 Dec 2026,
+`tools/livedetail_mess.py`). The remaining candidate for “live, but no
+address” is `webcast/room/info`; run
+`venv/bin/python tools/livedetail_mess.py --trackings` on the server.
 
 **A one-shot `await` without a supervisor.** Every long-running client needs
 reconnect with backoff **and** an abort criterion for deterministic errors.

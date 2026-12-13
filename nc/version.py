@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.24.1"
-CODENAME = "Eigner"
+VERSION = "5.25.0"
+CODENAME = "Klartext"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,22 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.25.0",
+        "date": "2026-12",
+        "title": "Klartext",
+        # Die Ansichten des Decks entstehen als mehrzeilige Template-Literale,
+        # und der Extraktor las sie nur einzeilig: ihr Text blieb englisch
+        # gelesen deutsch. Dazu die Messung, die CLAUDE.md seit W105 verlangt.
+        "highlights": [
+            "Das Deck ist vollstaendig uebersetzbar: der Extraktor zerlegt jetzt mehrzeilige Template-Literale (72 Stueck in Deck und Brain-Seite) und findet 675 Texte mehr — 2817 statt 2142 Eintraege je Sprache, Englisch und Spanisch ohne Luecke",
+            "Ein eigener Zerleger kennt verschachtelte ${…}, Regex-Literale, Kommentare und Escapes; statischer Text mit Platzhaltern wird zum Muster mit {0}, und Werte wie Umgebungsnamen, OAuth-Scopes und Hosts bleiben draussen",
+            "Drei Statuszeilen standen in der deutschen Oberflaeche englisch (Wellenform, Cookie-Alter, fehlende cookies.txt) — jetzt deutsch an der Quelle und damit in jeder Sprache richtig; DB-Import und Agentenzeile der Brain-Seite laufen ueber T()",
+            "Neues Messwerkzeug tools/livedetail_mess.py: fragt fuer jedes Tracking Hauptweg, webcast/room/info und /api/live/detail ab, prueft gefundene Adressen per ffprobe und nennt je Nutzer, welcher Weg eine spielbare Adresse liefert",
+            "Gemessen am 13.12.: /api/live/detail/ antwortet mit HTTP 400 und statusCode 10201 „live detail API is deprecated“ — der Einbau ist damit vom Tisch, der verbleibende Kandidat fuer „live, aber keine Adresse“ ist webcast/room/info",
+            "Das Werkzeug liest die SQLite-Datenbank, ohne -wal und -shm daneben liegen zu lassen (immutable=1, wenn kein Journal existiert), und nimmt ohne --proxy keinen Proxy aus der Umgebung — gemessen wird der Weg des Bots",
+        ],
+    },
     {
         "version": "5.24.1",
         "date": "2026-12",

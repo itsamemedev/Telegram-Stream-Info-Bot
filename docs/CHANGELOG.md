@@ -9,6 +9,57 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.25.0] — 2026-12-13 · „Klartext" (Deck vollständig übersetzbar, Messung live/detail)
+
+Die Ansichten des Decks entstehen als mehrzeilige Template-Literale
+(`` root.innerHTML=`…` ``), und `tools/i18n_extract.py` las nur einzeilige.
+Ihr statischer Text landete nie im Katalog und blieb in der englischen und
+spanischen Oberfläche deutsch — ohne dass `--check` etwas meldete, denn was
+nicht gefunden wird, fehlt auch nicht. Dazu die Messung, die CLAUDE.md seit
+v4.2-W105 verlangt: „erst gegen den Server messen, dann einbauen".
+
+### Behoben
+
+- **Der Extraktor zerlegt Template-Literale jetzt vollständig.** Ein eigener
+  Zerleger (`template_literale()`) kennt verschachtelte `${…}`, Regex-Literale
+  (mit der Unterscheidung zur Division), Kommentare, Zeichenketten in
+  Platzhaltern und Escapes (`\uXXXX`, `\u{…}`, `\xHH`, Zeilenfortsetzung).
+  72 mehrzeilige Literale in Deck und Brain-Seite, 675 Textstücke mehr:
+  2817 statt 2142 Einträge je Sprache, `--check en` und `--check es` ohne
+  Lücke.
+- **Statischer Text mit Platzhaltern wird zum Muster.** Steht zwischen zwei
+  Textstücken ein `${…}`, entsteht ein Musterschlüssel mit `{0}`, den der
+  Übersetzer im Browser schon kennt; ein Schlüssel mit rohem Platzhalter
+  (`\x00`) wird abgelehnt. Inhalt von `<code>`, `<pre>`, `<kbd>` und Co. bleibt
+  draußen, ebenso Umgebungsnamen, OAuth-Scopes und Hosts zwischen zwei Tags.
+- **Drei Statuszeilen standen in der deutschen Oberfläche englisch** —
+  „computing waveform", „cookies aging" und „no cookies.txt found". Jetzt
+  deutsch an der Quelle und damit in jeder Sprache richtig. Der DB-Import und
+  die Agentenzeile der Brain-Seite setzen ihre Zeilen aus Werten zusammen und
+  laufen deshalb über `T()`.
+- **Englisches mit Absicht** (Panel-Kennungen wie „TIMELINE & LABELS",
+  Namen wie „Cookie-Editor", Befehle) steht in `_KEIN_TEXT` und damit
+  ausdrücklich nicht im Katalog — der Vertrag aus v4.1-W6 verbietet
+  Übersetzungen, die wörtlich dem Schlüssel gleichen.
+
+### Neu
+
+- **`tools/livedetail_mess.py`** misst je Tracking (oder je genanntem Namen)
+  drei Wege: den Hauptendpunkt des Bots (`api-live/user/room`),
+  `webcast/room/info` und `api/live/detail` — die beiden letzten nur, wenn der
+  Hauptweg „live" ohne Adresse meldet, mit `--immer` stets. Gefundene Adressen
+  prüft es per ffprobe. Ausgabe je Nutzer eine Zeile, am Ende eine Empfehlung;
+  `--json` für die Weitergabe. Ohne `--proxy` nimmt es keinen Proxy aus der
+  Umgebung: gemessen wird der Weg, den der Bot geht.
+- **Gemessen am 13.12.2026:** `/api/live/detail/` antwortet mit HTTP 400 und
+  `{"statusCode":10201,"statusMsg":"live detail API is deprecated"}`. Der
+  Einbau, den yt-dlp für den Fall „Hauptweg ohne mp4" vorsieht, ist damit vom
+  Tisch. Der verbleibende Kandidat ist `webcast/room/info` — bei einem
+  gemessenen Live trug er eine HLS-Adresse, wo der Hauptweg FLV lieferte.
+- Das Werkzeug liest die SQLite-Datenbank, ohne `-wal` und `-shm` daneben
+  liegen zu lassen: `mode=ro` legt sie bei einer WAL-Datenbank an, wenn sie
+  fehlen. Ohne Journal öffnet es mit `immutable=1`.
+
 ## [5.24.1] — 2026-12-12 · „Eigner" (pip als Eigner der venv)
 
 Der Betreiber hat die Befehle aus der 5.24.0-Meldung auf dem Server

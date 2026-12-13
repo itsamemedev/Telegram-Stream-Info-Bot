@@ -576,6 +576,19 @@ deploy/      Prometheus, Grafana, alert rules      docs/      guides, changelog
 
 ---
 
+## 🆕 New in v5.25
+
+**“Plain text” (5.25.0)** — the deck is complete in English and Spanish. Its
+views are built as multi-line template literals, and the translation extractor
+read them only on one line: buttons, headings and hints stayed German in the
+English UI. A dedicated tokenizer now finds 675 more texts (2817 entries per
+language). Plus a measurement tool for the case “live, but no stream address”:
+`tools/livedetail_mess.py` queries three TikTok paths per tracking and checks
+any address it finds with ffprobe. First result: `/api/live/detail/`, which
+yt-dlp calls in exactly this case, has been switched off by TikTok (HTTP 400,
+“live detail API is deprecated”). On the server:
+`venv/bin/python tools/livedetail_mess.py --trackings`.
+
 ## 🆕 New in v5.24
 
 **“On board” (5.24.0)** — security over speed. Three holes in orjson (Dec 10,
@@ -988,7 +1001,7 @@ Every wave on its own: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Current version | **5.24.1** — “Owner” (2026.12) |
+| Current version | **5.25.0** — “Plain text” (2026.12) |
 | Flask routes | 397 (34 in `bot.py` · 363 in `nc/routes/`) |
 | Discord slash commands | 67 |
 | Domain modules | 237 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
