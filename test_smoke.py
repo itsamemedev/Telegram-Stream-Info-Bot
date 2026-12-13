@@ -24,6 +24,11 @@ import types
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 EXPECT_TRANSIENT = {"/api/channels/status", "/api/kick/channel"}
+# v5.26: die GET-Routen MIT Parametern — bis dahin uebersprungen. Ohne
+# laufenden Loop antworten diese beiden mit 503 transient; jede andere 5xx ist
+# ein Befund.
+EXPECT_TRANSIENT_PARAM = {"/api/stream/inspect/<username>",
+                          "/api/streamer/exists/<username>"}
 PASS = 0
 
 
@@ -183,10 +188,89 @@ def main():
         raise AssertionError("%d Route(n) mit 5xx" % len(crashes))
 
     ok("Route-Smoke: %d GET-Routen aufgerufen, 0 unerwartete 5xx "
-       "(%d mit Parametern uebersprungen)" % (called, skipped))
+       "(%d mit Parametern folgen unten)" % (called, skipped))
     assert set(transient) == EXPECT_TRANSIENT, \
         "erwartete transient-503er: %s, bekommen: %s" % (EXPECT_TRANSIENT, transient)
     ok("die 2 erwarteten 503er liefern korrekt transient=true (kein Event-Loop)")
+
+    # v5.26: die GET-Routen MIT Parametern. Bis dahin hiess es hier „%d mit
+    # Parametern uebersprungen" — 36 Routen, die nie ein Vertrag aufrief. Ein
+    # Lauf mit boesen Werten fand dort zwei 503 ohne transient (das Deck
+    # meldete beim Start „Server-Fehler 503") und eine Route, die JEDE
+    # Ausnahme zu 503 machte. Werte: Zahlen an der SQLite-Grenze (W9), Namen,
+    # die keine sind (W10), Unicode jenseits der BMP und Ueberlaenge.
+    from urllib.parse import quote
+    werte = {"zahl": ("1", "9223372036854775807"),
+             "text": ("nichtda", "..", "\u00e4\u20ac\U0001F600", "x" * 300)}
+    p_crashes, p_called, p_transient, p_routen = [], 0, set(), 0
+    for r in sorted(rules, key=lambda x: str(x.rule)):
+        if "GET" not in r.methods or not r.arguments or str(r.rule).startswith("/static"):
+            continue
+        p_routen += 1
+        for arg in sorted(r.arguments):
+            art = "zahl" if "Ganzzahl" in type(r._converters[arg]).__name__ else "text"
+            for w in werte[art]:
+                pfad = str(r.rule)
+                for b in r.arguments:
+                    b_art = "zahl" if "Ganzzahl" in type(r._converters[b]).__name__ else "text"
+                    ein = w if b == arg else werte[b_art][0]
+                    pfad = pfad.replace("<int:%s>" % b, quote(ein, safe="")).replace(
+                        "<%s>" % b, quote(ein, safe=""))
+                p_called += 1
+                try:
+                    resp = client.get(pfad)
+                except Exception as e:
+                    p_crashes.append((pfad[:90], "EXC", "%s: %s" % (type(e).__name__, e)))
+                    continue
+                if resp.status_code < 500:
+                    continue
+                j = resp.get_json(silent=True) or {}
+                if resp.status_code == 503 and j.get("transient") is True:
+                    p_transient.add(str(r.rule))
+                    continue
+                p_crashes.append((pfad[:90], resp.status_code,
+                                  resp.get_data(as_text=True)[:140].replace("\n", " ")))
+    if p_crashes:
+        print("\n  HTTP 5xx / Exception (Routen mit Parametern):")
+        for p_, c_, b_ in p_crashes:
+            print("    [%s] %s\n        %s" % (c_, p_, b_))
+        raise AssertionError("%d Aufruf(e) mit 5xx" % len(p_crashes))
+    assert p_called > 100, "nur %d Aufrufe — sind die Routen weg?" % p_called
+    assert p_transient == EXPECT_TRANSIENT_PARAM, \
+        "erwartete transient-503er: %s, bekommen: %s" % (EXPECT_TRANSIENT_PARAM, p_transient)
+    ok("Route-Smoke mit Parametern: %d Aufrufe ueber %d Routen, 0 unerwartete 5xx"
+       % (p_called, p_routen))
+
+    # v5.26: die transiente 503 des Startfensters auf INFO, jede andere 5xx
+    # weiter auf ERROR. Bis dahin stand nach jedem Neustart eine Reihe
+    # „HTTP 503 auf GET …" im ERROR-Log — ein Log, das bei jedem Start rot
+    # ist, erzieht zum Wegsehen (W85).
+    import json as _json
+    import logging as _lg
+    from flask import Response as _Resp
+
+    class _Fang(_lg.Handler):
+        def __init__(self):
+            super().__init__()
+            self.zeilen = []
+
+        def emit(self, rec):
+            self.zeilen.append((rec.levelno, rec.getMessage()))
+
+    fang = _Fang()
+    m.log.addHandler(fang)
+    try:
+        for code, koerper in ((503, {"ok": False, "error": "x", "transient": True}),
+                              (503, {"ok": False, "error": "x"}),
+                              (500, {"ok": False, "error": "x", "transient": True})):
+            with m.dashboard_app.test_request_context("/api/probe"):
+                m._log_5xx(_Resp(_json.dumps(koerper), status=code,
+                                 mimetype="application/json"))
+    finally:
+        m.log.removeHandler(fang)
+    stufen = [lv for lv, t in fang.zeilen if "auf GET /api/probe" in t]
+    assert stufen == [_lg.INFO, _lg.ERROR, _lg.ERROR], (stufen, fang.zeilen)
+    ok("_log_5xx: transiente 503 auf INFO, jede andere 5xx auf ERROR")
 
     # Die in dieser Session gebauten Routen muessen da sein
     paths = {str(r.rule) for r in rules}

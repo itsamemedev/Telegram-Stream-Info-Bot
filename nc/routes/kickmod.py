@@ -226,8 +226,12 @@ def api_kickmod_start():
     try:
         res = _c().run_async(mod.start(), timeout=15)
         return jsonify(res), (200 if res.get("ok") else 502)
-    except RuntimeError:
-        return jsonify(ok=False, error=_t("Event-Loop nicht bereit")), 503
+    except RuntimeError as e:
+        # v5.26: wie stop() unten — ein RuntimeError aus start() selbst ist
+        # kein hochfahrender Loop (bis dahin: „Event-Loop nicht bereit").
+        if _loop_not_ready(e):
+            return jsonify(ok=False, error=_t("Bot-Loop startet noch"), transient=True), 503
+        return jsonify(ok=False, error=_fehler_text(e, "api_kickmod_start")), 500
     except Exception as e:
         return jsonify(ok=False, error=_fehler_text(e, "api_kickmod_start")), 500
 

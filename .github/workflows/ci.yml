@@ -332,10 +332,15 @@ jobs:
       - name: brain/ ↔ Bot — Brücke
         run: python test_m2_bridge.py
 
-      # M6 (LLM-Runtime) und test_bughunt sind hier bewusst außen vor: M6
-      # erwartet ein NICHT erreichbares Backend und schlägt fehl, sobald der
-      # Runner ins Netz darf; test_bughunt braucht Flask.
-      - name: brain/ — Module M1, M3, M4, M5, M7
+      # v5.26: M6 und test_bughunt laufen mit. Bis dahin standen sie hier
+      # „bewusst außen vor": M6 erwartete, dass die Cloud-Reserve NICHT
+      # antwortet, und fiel, sobald der Runner ins Netz durfte — dabei faellt
+      # die Vorgabekette seit B120 absichtlich auf freeai zurueck. Jetzt ist
+      # freeai im Test eine Attrappe, und M6 prueft die Kette in beide
+      # Richtungen, mit und ohne Netz gleich. test_bughunt „braucht Flask" —
+      # das installiert dieser Job oben ohnehin. Ein Test, den die CI nicht
+      # faehrt, prueft nichts.
+      - name: brain/ — Module M1, M3, M4, M5, M6, M7, Bughunt
         env:
           PYTHONPATH: ${{ github.workspace }}
         run: |
@@ -343,7 +348,9 @@ jobs:
           python brain/test_m3.py
           python brain/test_m4.py
           python brain/test_m5.py
+          python brain/test_m6.py
           python brain/test_m7.py
+          python brain/test_bughunt.py
 
       - name: nc/intel — Transkripte, Stream-Archiv
         env:

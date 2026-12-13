@@ -66,7 +66,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 comandos"]:::ein --> BOT
     TT["🎥 TikTok<br/>detección en directo + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolito · 29.259 líneas"]:::core
+    BOT["bot.py<br/>monolito · 29.272 líneas"]:::core
     BOT -->|configure| NC["nc/ — 185 módulos<br/>39 blueprints"]:::lib
     BOT --> BRAIN["brain/ — 19 agentes vigilantes"]:::brain
     BOT --> DB[("SQLite o MariaDB<br/>+ ajustes")]:::db
@@ -322,6 +322,20 @@ En Telegram, `/quelle ‹nombre›` mide cada vía hacia la dirección del strea
 Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
+
+## 🆕 Novedades en v5.26
+
+**“Contraprueba” (5.26.0)** — dos sitios que decían lo contrario de lo que hace
+el código. Desde B120, `brain/test_m6.py` esperaba que la reserva en la nube no
+respondiera; solo pasaba sin red y por eso no corría en ninguna CI. Ahora
+comprueba la cadena de IA con un simulacro en ambos sentidos, y la CI lo ejecuta
+junto con `test_bughunt`. Y las respuestas 503 marcadas como “temporales”
+también cubrían errores reales: el inicio del restream y de Kick llamaba a
+**cualquier** `RuntimeError` “bucle de eventos no listo”, el panel se tragaba el
+mensaje y aconsejaba esperar. Ahora solo el bucle que arranca se llama así; la
+comprobación del stream y la consulta de perfil separan 503 (arranque), 504
+(plazo), 502 (contraparte) y 500 (error del programa), y los 503 transitorios
+quedan en INFO tras un reinicio en vez de en el registro de errores.
 
 ## 🆕 Novedades en v5.25
 
@@ -618,7 +632,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.25.0** — “Claridad” (2026.12) |
+| Versión actual | **5.26.0** — “Contraprueba” (2026.12) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |

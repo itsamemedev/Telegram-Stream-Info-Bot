@@ -10933,14 +10933,23 @@ def _log_5xx(response):
     try:
         if response.status_code >= 500:
             detail = ""
+            _transient = False
             try:
                 if (response.content_type or "").startswith("application/json"):
                     _d = response.get_json(silent=True) or {}
                     detail = str(_d.get("error") or _d.get("message") or "")[:300]
+                    _transient = response.status_code == 503 and _d.get("transient") is True
             except Exception:
                 pass
-            log.error("HTTP %s auf %s %s%s", response.status_code, request.method, request.path,
-                      (" — " + detail) if detail else " (kein Detail — vermutlich still gefangene Exception)")
+            # v5.26: 503 transient ist das Startfenster (B86) — das Deck toastet es
+            # nicht, und das ERROR-Log soll es auch nicht: bis dahin stand nach
+            # JEDEM Neustart eine Reihe „HTTP 503 auf GET …" auf error, und ein Log,
+            # das bei jedem Start rot ist, erzieht zum Wegsehen (W85). Geloggt
+            # bleibt es (B85: die Ursache steht immer im Log), nur auf INFO.
+            (log.info if _transient else log.error)(
+                "HTTP %s auf %s %s%s", response.status_code, request.method, request.path,
+                ((" — " + detail) if detail else " (kein Detail — vermutlich still gefangene Exception)")
+                + (" (voruebergehend, Startfenster)" if _transient else ""))
     except Exception:
         pass
     return response
@@ -22220,9 +22229,13 @@ def api_channels_status():
         out = {"ok": True, "platforms": data}
         _CHST_CACHE.update(ts=now, data=out)
         return jsonify(out)
-    except RuntimeError as e:
-        return jsonify(ok=False, error=_fehler_text(e, "api_channels_status"), transient=True), 503
     except Exception as e:
+        # v5.26: hier stand `except RuntimeError` → 503 transient, fuer JEDEN
+        # RuntimeError. transient heisst fuers Deck „nicht melden" (B86) — ein
+        # echter Fehler in der Statusabfrage blieb damit unsichtbar. Nur der
+        # hochfahrende Loop ist voruebergehend.
+        if _loop_not_ready(e):
+            return jsonify(ok=False, error=_fehler_text(e, "api_channels_status"), transient=True), 503
         log.warning("api_channels_status: %s", e)
         return jsonify(ok=False, error=_fehler_text(e, "api_channels_status")), 500
 

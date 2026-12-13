@@ -266,7 +266,8 @@ def api_testpush_run():
                                     timeout=cfg.duration_s + 25)
     except Exception as e:
         if _loop_not_ready(e):
-            return jsonify(ok=False, error=_t("Event-Loop startet noch — kurz erneut versuchen.")), 503
+            return jsonify(ok=False, error=_t("Event-Loop startet noch — kurz erneut versuchen."),
+                           transient=True), 503
         return jsonify(ok=False, error=f"Test-Push-Ausführung: {_fehler_text(e, 'api_testpush_run')}"), 500
     result = _nc_testpush.classify_result(res.get("rc"), res.get("stderr", ""))
     return jsonify(ok=(result["state"] == "ok"), allowed=True,
@@ -568,8 +569,14 @@ def api_restream_start(rid):
             conn.commit()
         res = _c().run_async(_nc_rsstate.mgr().start(rid), timeout=40)
         return jsonify(res), (200 if res.get("ok") else 502)
-    except RuntimeError:
-        return jsonify(ok=False, error=_t("Event-Loop nicht bereit")), 503
+    except RuntimeError as e:
+        # v5.26: bis dahin hiess JEDER RuntimeError „Event-Loop nicht bereit" —
+        # auch einer aus dem Start selbst. Das Deck riet dann zum Warten, und
+        # jeder weitere Klick endete gleich. Wie stop() daneben: nur das
+        # Signal des hochfahrenden Loops ist voruebergehend.
+        if _loop_not_ready(e):
+            return jsonify(ok=False, error=_t("Bot-Loop startet noch"), transient=True), 503
+        return jsonify(ok=False, error=_fehler_text(e, "api_restream_start")), 500
     except Exception as e:
         return jsonify(ok=False, error=_fehler_text(e, "api_restream_start")), 500
 

@@ -230,15 +230,16 @@ def api_kick_channel():
         if err:
             return jsonify(ok=False, error=err), 502
         return jsonify(ok=True, channel=info)
-    except RuntimeError as e:
-        # B86-Fix: 'event loop not ready' ist KEIN Serverfehler — es ist das
-        # normale Startup-Fenster (Dashboard lädt, asyncio-Loop fährt noch hoch)
-        # ODER Kick ist nicht konfiguriert. Vorher fiel das in den generischen
-        # 500-Zweig → Dashboard zeigte "Server-Fehler 500" als Push, aber nichts
-        # stand im Log (still gefangen). Jetzt 503 (transient) — das Frontend
-        # toastet 503 NICHT als Serverfehler.
-        return jsonify(ok=False, error=_fehler_text(e, "api_kick_channel"), transient=True), 503
     except Exception as e:
+        # B86-Fix: 'event loop not ready' ist KEIN Serverfehler — es ist das
+        # normale Startup-Fenster (Dashboard lädt, asyncio-Loop fährt noch hoch).
+        # Jetzt 503 (transient) — das Frontend toastet 503 NICHT als Serverfehler.
+        # v5.26: aber NUR dieses Signal. Bis dahin galt jeder RuntimeError als
+        # transient (der Kommentar nannte „Kick nicht konfiguriert" — channel_info
+        # liefert dafuer (None, Grund), es wirft nicht), und ein echter Fehler
+        # wurde im Deck verschluckt.
+        if _loop_not_ready(e):
+            return jsonify(ok=False, error=_fehler_text(e, "api_kick_channel"), transient=True), 503
         log.warning("api_kick_channel: %s", e)   # B85: jetzt auch geloggt
         return jsonify(ok=False, error=_fehler_text(e, "api_kick_channel")), 500
 

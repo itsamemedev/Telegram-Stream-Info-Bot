@@ -1,8 +1,18 @@
 # brain/test_m6.py — M6-Integrationstest
 # Mock-HTTP-Server simuliert llama-server (OpenAI-API). V37: ollama-frei.
-# Prüft: Backend-Wahl, Fehlerpfad bei llamacpp-down, Stundenbudget,
-# Concurrency-1-Slot, Router-Tier llm inkl. Unhandled bei Budget-Ende.
+# Prüft: Backend-Wahl, Kette llamacpp → freeai (B120) und ihre
+# Einschränkung (W177), Stundenbudget, Router-Tier llm inkl. Unhandled bei
+# Budget-Ende.
 # Ausführung: python3 -m brain.test_m6
+#
+# v5.26: die Cloud-Reserve (nc.freeai) ist eine Attrappe. Bis dahin fragte
+# der Test die echten Basen und erwartete, dass sie NICHT antworten — „kein
+# stiller Zweit-Backend-Sprung mehr". Das war seit B120 falsch: die Vorgabe
+# `auto` faellt absichtlich auf freeai zurueck, wenn lokal nichts antwortet.
+# Gruen war der Test nur ohne Netz; die CI nahm ihn deshalb aus („schlaegt
+# fehl, sobald der Runner ins Netz darf"). Ein Vertrag, der uebersprungen
+# wird, prueft nichts — und dieser hatte die Kette nie geprueft, nur ihr
+# Gegenteil behauptet.
 
 import json
 import os
@@ -49,11 +59,31 @@ class LlamaCppMock(BaseHTTPRequestHandler):
         pass
 
 
+class FreeaiMock:
+    """Attrappe der Cloud-Reserve: zaehlt jeden Aufruf. Kein Netz — sonst
+    haengt das Ergebnis davon ab, ob der Rechner gerade ins Internet darf."""
+    up = True
+    calls = 0
+
+
+def _freeai_attrappe():
+    from nc import freeai
+
+    def chat_sync(messages, model=None, timeout=None):
+        FreeaiMock.calls += 1
+        if not FreeaiMock.up:
+            return (None, "net")
+        return ("[freeai] " + messages[-1]["content"][:40], None)
+
+    freeai.chat_sync = chat_sync
+    freeai.alive_sync = lambda timeout=3.0: FreeaiMock.up
+    freeai.bases_status = lambda: []
 
 
 def main():
     _, llama_url = _mk_server(LlamaCppMock)
     os.environ["BRAIN_LLAMACPP_URL"] = llama_url
+    _freeai_attrappe()
 
     # Import NACH dem Env-Setzen (Modul-Konstanten)
     from brain import get_brain
@@ -64,14 +94,42 @@ def main():
     # --- Primär-Backend antwortet ---------------------------------------
     r = b.llm.chat([{"role": "user", "content": "status?"}])
     assert r["ok"] and r["backend"] == "llamacpp" and "[llamacpp]" in r["text"]
+    assert FreeaiMock.calls == 0, "lokal antwortet — die Cloud bleibt ungefragt"
     h = b.llm.health()
     assert h["llamacpp"]["up"] and "ollama" not in h   # V37: ollama-frei
+    assert h["freeai"]["up"], h          # B120: die Reserve steht im Health
 
-    # --- llamacpp down → sauberer Fehler (Cloud-Fallback macht der Bot) ----
+    # --- llamacpp down, Vorgabe auto → die Reserve antwortet (B120) ------
     LlamaCppMock.up = False
     b.llm._health_cache = None          # Cache invalidieren für frischen Probe
     r = b.llm.chat([{"role": "user", "content": "x"}])
-    assert not r["ok"], r               # kein stiller Zweit-Backend-Sprung mehr
+    assert r["ok"] and r["backend"] == "freeai" and r["text"] == "[freeai] x", r
+    assert FreeaiMock.calls == 1
+    # W177: die Cloud kostet die Box nichts und zaehlt nicht ins Budget
+    assert b.llm.budget()["used_h"] == 1, b.llm.budget()
+
+    # --- eingeschraenkte Kette (so ruft bot.py) → KEIN Sprung in die Cloud.
+    # bot.py hat fuer Chat, AZRAEL und Reaktionen einen eigenen Rueckfall;
+    # spraenge chat() hier weiter, fragte der Aufrufer die Cloud zweimal.
+    r = b.llm.chat([{"role": "user", "content": "x"}], backends=["llamacpp"])
+    assert not r["ok"] and r["backend"] is None, r
+    assert FreeaiMock.calls == 1, "backends=['llamacpp'] hat die Cloud gefragt"
+
+    # --- beide tot → ok=False, und der Fehler nennt BEIDE Gruende ---------
+    FreeaiMock.up = False
+    r = b.llm.chat([{"role": "user", "content": "x"}])
+    assert not r["ok"] and "llamacpp" in r["error"] and "freeai" in r["error"], r
+    assert FreeaiMock.calls == 2
+
+    # --- BRAIN_LLM_BACKEND=llamacpp erzwingt rein lokal -------------------
+    os.environ["BRAIN_LLM_BACKEND"] = "llamacpp"
+    FreeaiMock.up = True
+    try:
+        r = b.llm.chat([{"role": "user", "content": "x"}])
+        assert not r["ok"], r
+        assert FreeaiMock.calls == 2, "BRAIN_LLM_BACKEND=llamacpp fragte die Cloud"
+    finally:
+        os.environ["BRAIN_LLM_BACKEND"] = "auto"
     LlamaCppMock.up = True
 
     # --- Budget: Fehl-Calls zählen NICHT (V37); 2 weitere ok-Calls füllen
@@ -88,6 +146,12 @@ def main():
     except BudgetExhausted:
         pass
     assert b.llm.stats()["budget_denied"] == 1
+    # Mit der vollen Kette faellt nur der llamacpp-Schritt aus — die Reserve
+    # antwortet, statt dass „Budget verbraucht" ohne eine Cloud-Frage kommt.
+    vorher = FreeaiMock.calls
+    r = b.llm.chat([{"role": "user", "content": "z"}])
+    assert r["ok"] and r["backend"] == "freeai", r
+    assert FreeaiMock.calls == vorher + 1 and b.llm.budget()["remaining"] == 0
 
     # --- Router-Tier llm: Budget-Ende → sauberes Unhandled im Trace --------
     import contextlib
@@ -120,7 +184,11 @@ def main():
 
     brain_bridge.init_bridge(db_conn=db_conn, start_tick=False)
 
+    # Reserve aus: sonst antwortet sie (s. o.), und der Router-Pfad fuer
+    # „Budget verbraucht" waere gar nicht erreicht.
+    FreeaiMock.up = False
     res = b.router.route("ask", {"prompt": "hi"})
+    FreeaiMock.up = True
     assert not res["ok"], res                      # Budget ist verbraucht
     assert any("budget" in str(t.get("skip", "")).lower()
                for t in res["trace"]), res["trace"]
