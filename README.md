@@ -120,8 +120,8 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 Slash-Commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>Live-Erkennung + Chat"]:::ein --> BOT
-    BOT["bot.py<br/>Monolith · 29.272 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
-    BOT -->|configure| NC["nc/ — 242 Fachmodule<br/>41 Blueprints"]:::lib
+    BOT["bot.py<br/>Monolith · 29.346 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
+    BOT -->|configure| NC["nc/ — 243 Fachmodule<br/>41 Blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — eigene brain.db<br/>Regeln · Gedächtnis · Wissensgraph<br/>19 Wächter-Agenten"]:::brain
     BOT --> DB[("SQLite oder MariaDB<br/>+ Einstellungen")]:::db
@@ -560,8 +560,8 @@ python3 -m pytest -k w145          # eine Welle einzeln
 python3 tools/ncpatch.py find "donations"      # wo steht etwas in bot.py?
 ```
 
-`bot.py` hat 29.272 Zeilen und wird nie ganz gelesen — die Navigationskarte
-`.claude/INDEX.md` kennt 397 Routen und 710 Funktionen mit Zeilennummer. Vor
+`bot.py` hat 29.346 Zeilen und wird nie ganz gelesen — die Navigationskarte
+`.claude/INDEX.md` kennt 397 Routen und 713 Funktionen mit Zeilennummer. Vor
 jedem Pull Request läuft die vollständige Prüfkette aus
 **[`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md)**: Lint, Templates, Doku-Zahlen,
 Sperren gegen stille Fehlerpfade und Riesenfunktionen, Übersetzungskatalog,
@@ -577,6 +577,19 @@ deploy/      Prometheus, Grafana, Alarmregeln      docs/      Anleitungen, Chang
 ```
 
 ---
+
+## 🆕 Neu in v5.27
+
+**„Gegenstelle“ (5.27.0)** — Telegram verwirft eine HTML-Nachricht mit einem
+einzigen losen `<` oder über 4096 Zeichen **ganz**, und der Bot schickt fast
+alles als HTML. Der Befehls-Fuzz aus 5.22 konnte das nie finden: seine
+Attrappe nahm jede Nachricht an. `nc/tghtml.py` baut Telegrams Prüfung jetzt
+nach (tdlib `parse_html`: erlaubte Tags, Verschachtelung, Entities, Länge nach
+dem Parsen), und `_safe_send` prüft vorher. Was Telegram ablehnen würde, geht
+als Klartext raus, zu lang wird geteilt, und die Quelle steht auf ERROR — bis
+dahin endete ein Live-Hinweis mit „<3“ im Titel auf einer Warnzeile, und es kam
+nichts an. Dazu zwei Quellen: `/diag` setzte Fehlertexte und Pfade ungeprüft
+in die Tabelle, und `/logs` maß den Text vor dem Maskieren.
 
 ## 🆕 Neu in v5.26
 
@@ -1063,10 +1076,10 @@ Alle Wellen einzeln: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Aktuelle Version | **5.26.0** — „Gegenprobe“ (2026.12) |
+| Aktuelle Version | **5.27.0** — „Gegenstelle“ (2026.12) |
 | Flask-Routen | 397 (34 in `bot.py` · 363 in `nc/routes/`) |
 | Discord-Slash-Commands | 67 |
-| Fachmodule | 242 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
+| Fachmodule | 243 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
 | Sentinel-Agenten | 19 |
 | Konfigurationsvariablen | ~660 |
 | Sprachen | Deutsch (Quelle), Englisch, Spanisch |

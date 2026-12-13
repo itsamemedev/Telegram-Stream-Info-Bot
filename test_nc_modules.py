@@ -34173,8 +34173,16 @@ def _test_v42_w175_chat_migriert():
             gesendet.append((chat_id, kw.get("message_thread_id")))
             if chat_id == -5:
                 raise _CM(-1009)
-    nss = _exec(baum, ["_safe_send"], dict(
+    # v5.27-W15: _safe_send prueft vorher (nc/tghtml) und sendet ueber
+    # _safe_send_eins — die Helfer gehoeren mit in den Ausschnitt.
+    from nc import tghtml as _TGH
+    _abgelehnt = next(n for n in baum.body if isinstance(n, _ast.Assign)
+                      and getattr(n.targets[0], "id", "") == "_TG_TEXT_ABGELEHNT")
+    nss = _exec(baum, ["_safe_send", "_safe_send_eins", "_tg_html_modus",
+                       "_tg_abgelehnt_melden"], dict(
         fehler_ns, ChatMigrated=_CM, TelegramError=_TE, _TG_MIGRIERT={},
+        _nc_tghtml=_TGH, _TG_TEXT_ABGELEHNT=_ast.literal_eval(_abgelehnt.value),
+        _nc_meldetakt=M, _time_mod=_tm,
         _is_dead=lambda c: False, _nc_i18n=_ty.SimpleNamespace(t=lambda t, l=None: t),
         _chat_migriert=lambda a, n: umgeschrieben.append((a, n)), asyncio=_aio, log=lg,
         _mark_dead=lambda c: None))
@@ -54526,6 +54534,112 @@ def _test_v526_transient_ehrlich():
     ok("v5.26: transient nur fuer den hochfahrenden Loop (%d 503-Antworten geprueft)" % gezaehlt)
 
 
+def _test_v527_tghtml():
+    """v5.27-W15: was Telegram an HTML ablehnt — nachgebaut, nicht geraten.
+
+    Fast jede Antwort geht mit parse_mode=HTML raus, und Telegram verwirft
+    eine Nachricht mit EINEM losen „<“ oder ueber 4096 Zeichen ganz. Der
+    Befehls-Fuzz aus W10 hat das nie gesehen, weil seine Attrappe alles
+    annahm (W11: „Eine Attrappe, die alles annimmt, findet nichts").
+    `nc/tghtml.parsen` ist ein Nachbau von tdlib `parse_html`
+    (td/telegram/MessageEntity.cpp) — die Faelle unten stammen von dort.
+    Dazu die beiden Quellen, die der Nachbau fand: `pre_table` maskierte
+    nichts (in /diag stehen Fehlertexte und Pfade), und `nc/scoring`
+    maskierte VOR pre_table (also danach doppelt)."""
+    from nc import tghtml as TG
+    from nc import fmt as FMT
+    from nc import scoring as SC
+
+    # ── (1) was tdlib annimmt ───────────────────────────────────────────
+    gut = ["<b>x</b>", "a &lt; b", "a & b", "Tom & Jerry &copy;", "a > b",
+           '<a href="https://example.org/?a=1&amp;b=2">l</a>',
+           '<span class="tg-spoiler">s</span>', "<tg-spoiler>s</tg-spoiler>",
+           '<pre><code class="language-python">x &lt; 1</code></pre>',
+           "<b>x</>", "<B>x</B>", "&#60;3 &#x3C;3", "<blockquote expandable>x</blockquote>",
+           "<b><i>x</i></b>", "<code>&lt;module&gt;</code>",
+           '<tg-emoji emoji-id="5368324170671202286">x</tg-emoji>',
+           '<tg-emoji emoji-id="abc"></tg-emoji>x',   # leer: tdlib prueft nicht
+           "<a href=x y>l</a>", "<a href='x'>l</a>", '<a  href = "x" >l</a>']
+    for t in gut:
+        assert TG.pruefen(t) == "", (t, TG.pruefen(t))
+
+    # ── (2) was tdlib ablehnt — mit seinem Grund ────────────────────────
+    schlecht = {
+        # tdlib liest bis Leerzeichen oder „>“ — am Textende ist das „Unclosed“.
+        "<3": "Unclosed start tag", "Ich <3 dich": "Unsupported start tag",
+        "a < b": "Unsupported start tag",
+        "<class 'ValueError'>": "Unsupported start tag",
+        "Zeile<br>Zeile": "Unsupported start tag",
+        "<b>x": "Can't find end tag", "x</b>": "Unexpected end tag",
+        "<b><i>x</b></i>": "Unmatched end tag", "<span>x</span>": "tg-spoiler",
+        "<b>x</ b>": "Unclosed end tag", "<b": "Unclosed start tag",
+        "<urlopen error <kein Netz>>": "Unsupported start tag",
+        # to_integer_safe<int64>: rundgeschrieben gleich, nicht 0, kein Ueberlauf
+        '<tg-emoji emoji-id="007">x</tg-emoji>': "Invalid custom emoji",
+        '<tg-emoji emoji-id="+5">x</tg-emoji>': "Invalid custom emoji",
+        '<tg-emoji emoji-id="0">x</tg-emoji>': "Invalid custom emoji",
+        '<tg-emoji emoji-id="9223372036854775808">x</tg-emoji>': "Invalid custom emoji",
+        '<a href=">l</a>': "Unclosed start tag", '<a href=x/>l</a>': "end of name token",
+        '<b =x>y</b>': "Empty attribute name", '<a href': 'Unclosed start tag "a"',
+        '<a href=': 'Unclosed start tag "a"',
+    }
+    for t, wort in schlecht.items():
+        g = TG.pruefen(t)
+        assert g.startswith("can't parse entities") and wort in g, (t, g)
+
+    # ── (3) Laenge zaehlt NACH dem Parsen, in Zeichen ───────────────────
+    assert TG.pruefen("x" * 4096) == ""
+    assert "too long" in TG.pruefen("x" * 4097)
+    assert TG.pruefen("<b>" + "x" * 4096 + "</b>") == "", "Tags zaehlen nicht mit"
+    assert TG.pruefen("&amp;" * 4096) == "", "eine Entity ist EIN Zeichen"
+    assert "too long" in TG.pruefen("&amp;" * 4097)
+    assert TG.pruefen("ä" * 4096) == "", "Zeichen, nicht Bytes"
+    assert TG.pruefen("x" * 1024, grenze=TG.CAPTION_MAX) == ""
+    assert "caption is too long" in TG.pruefen("x" * 1025, grenze=TG.CAPTION_MAX)
+    for leer in ("", "   ", "<b> </b>", "\n\n"):
+        assert "empty" in TG.pruefen(leer), leer
+    assert TG.pruefen("x <3", html_modus=False) == "", "ohne HTML gilt nur die Laenge"
+    assert TG.pruefen(None).startswith("kein Text")
+
+    # ── (4) der Rueckweg: Klartext wie Telegram ihn zeigen wuerde ───────
+    assert TG.klartext("<b>Hi</b> &lt;3 &copy; <3 &amp;") == "Hi <3 &copy; <3 &"
+    assert TG.klartext('<a href="x">l</a> <i>k</i>') == "l k"
+    t, html_bleibt, grund = TG.vorbereiten("<b>Titel</b> <3 & Co")
+    assert t == ["Titel <3 & Co"] and html_bleibt is False and "Unsupported" in grund, (t, grund)
+    t, html_bleibt, grund = TG.vorbereiten("<b>ok</b> &lt;3")
+    assert t == ["<b>ok</b> &lt;3"] and html_bleibt is True and grund == ""
+    assert TG.vorbereiten("<b> </b>")[0] == [], "leer bleibt leer — nichts senden"
+    lang = "<pre>" + "zeile &amp; x\n" * 700 + "</pre>"
+    t, html_bleibt, grund = TG.vorbereiten(lang)
+    assert len(t) >= 2 and all(len(x) <= TG.TEXT_MAX for x in t) and "too long" in grund
+    assert "".join(t).count("zeile & x") == 700, "kein Inhalt geht verloren"
+    assert all(TG.pruefen(x, html_modus=False) == "" for x in t)
+    assert TG.teilen("a\n\n\n" + "b" * 10, grenze=5) == ["a", "bbbbb", "bbbbb"], \
+        TG.teilen("a\n\n\n" + "b" * 10, grenze=5)
+
+    # ── (5) pre_table maskiert selbst und rechnet am Klartext ───────────
+    roh = [("Redis", "⚠️ info-Fehler: <class 'ConnectionError'>"), ("Pfad", "a&b"),
+           ("LLM", "3 Modell(e): x<y")]
+    for ausr in ("left", "right"):
+        tab = FMT.pre_table(roh, align=ausr)
+        assert TG.pruefen("<pre>" + tab + "</pre>") == "", (ausr, tab)
+        klar = TG.klartext(tab).split("\n")
+        assert [z.split("  ", 1)[0].strip() for z in klar] == ["Redis", "Pfad", "LLM"]
+        if ausr == "right":
+            assert len({len(z) for z in klar}) == 1, ("Spalten verrutscht", klar)
+    assert FMT.pre_table([]) == ""
+
+    # ── (6) scoring maskiert nicht mehr vor pre_table ───────────────────
+    rep = SC.build_report({"nickname": "Tom & Jerry <3", "unique_id": "tom_j",
+                           "user_id": "12<3", "sec_uid": "MS4&x", "language": "de&en",
+                           "region": "D<E"}, {"is_live": False})
+    assert TG.pruefen(rep) == "", TG.pruefen(rep)
+    assert "&amp;amp;" not in rep and "&amp;lt;" not in rep, "doppelt maskiert"
+    assert "Tom &amp; Jerry &lt;3" in rep and "D&lt;E" in rep
+    ok("v5.27-W15: tghtml baut tdlib parse_html nach (Tags, Entities, Laenge, "
+       "Leere); pre_table maskiert selbst, scoring nicht mehr doppelt")
+
+
 def main():
     tmp, rid = richte_testdatenbank_ein()
     ok("db_conn aus nc.dbwrap: echtes Schema angelegt, Commit durchgelaufen")
@@ -55064,6 +55178,7 @@ def main():
     _test_v525_livedetail()
     _test_v526_brain_tests_in_ci()
     _test_v526_transient_ehrlich()
+    _test_v527_tghtml()
     _test_v5114_tg1_telegram_start_wiederholt()
     _test_v5114_tg2_untrack_wie_stoppknopf()
     _test_v5114_dc5_schleifen_ueberleben_neustartfenster()

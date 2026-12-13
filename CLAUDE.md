@@ -26,7 +26,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **29.272 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **29.346 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -42,7 +42,7 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
 `find` antwortet aus `.claude/INDEX.md` — 397 Routen (34 in `bot.py`, 363 in
-`nc/routes/`), 67 Slash-Commands, 710 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`nc/routes/`), 67 Slash-Commands, 713 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -71,7 +71,7 @@ Auf diesem Windows-Rechner heißt der Interpreter **`python`** (3.13.12);
     brain_bridge.py      Adapter Bot ↔ brain/ (M2)
     brain/               KI-Kern: state, rules, router, agents, memory,
                          semantic, knowledge, scheduler, llm, report
-    nc/                  242 Fachmodule: db, scraping, restream, oauth, ledger,
+    nc/                  243 Fachmodule: db, scraping, restream, oauth, ledger,
                          i18n, …
     nc/routes/           41 Flask-Blueprints mit 363 weiteren API-Routen
     locales/             de.json, en.json, es.json — der Übersetzungskatalog
@@ -276,12 +276,13 @@ es gibt keinen stillen `except`, sondern ein **stilles `return`**.
 und drei ganz ohne Zeile; `_whisper_transcribe` verschluckte jeden Fehler auf
 `debug`. Ein `log.debug` erscheint in einem INFO- oder ERROR-Log **nie** —
 für den Betreiber ist ein Fehlerpfad auf `debug` dasselbe wie `pass`.
-`tools/blindstellen.py` misst diese Klasse, Bestand **530** (v5.6-W197: drei
+`tools/blindstellen.py` misst diese Klasse, Bestand **531** (v5.6-W197: drei
 verschwanden mit totem Code; v5.8-W200: sechs begründet dazu; v5.9-W202: vier;
 v5.11-W209: eine, s. u.; v5.11.4: eine weniger — die Upload-Schlange liest
 streng statt still `[]` zu liefern; v5.12.1: zwei, s. u.; v5.14: zwölf, s. u.;
 v5.17: zehn, s. u.; v5.20: vier, s. u.; v5.23: zwei, s. u.; v5.24: eine
-weniger — der orjson-Provider mit seinem `return False` ist weg), und wie bei
+weniger — der orjson-Provider mit seinem `return False` ist weg; v5.27:
+eine, s. u.), und wie bei
 W65/W66 wird nur das Wachstum gesperrt. Die zehn aus v4.2-W130 sind keine
 Fehlerpfade, sondern der TS-Paketleser der Sendebrücke: `None` heißt dort
 „dieses Paket trägt keinen Zeitstempel", rund 4000-mal je Sekunde. Eine
@@ -377,6 +378,14 @@ einzige Aufrufer, `/clips`, prüft den Namen vorher laut). Dieselbe Welle
 senkte `stillecheck` 1020 → 1017: das stille `pass` in `/create_role` (falsche
 Farbe), das in `/warn` (Timeout ohne Recht) und eine Formatschleife, die je
 Fehlversuch still fing — jetzt ein strenges Muster.
+Und die eine aus v5.27 in `nc/tghtml.py`: `pruefen()` → `""` heißt
+„Telegram nimmt den Text an" — der Normalfall je Nachricht, kein Fehlerpfad.
+Daneben ihr einziger stiller `except` (`stillecheck` 1016 → 1015, weil das
+Einfrieren die zwei Senkungen aus v5.26 mitnahm): er macht aus `Abgelehnt` den
+Rückgabewert, und `bot._safe_send` meldet ihn laut, gedrosselt und mit
+Textanfang — dort zu loggen hieße jede Ablehnung zweimal. Den zweiten Fang,
+`int()` auf die Emoji-Kennung, ersetzt ein strenges Muster nach tdlibs
+`to_integer_safe`: `int()` nahm „007“ und „+5“, Telegram nicht.
 
 **ffprobe öffnet jeden Decoder — und gibt auf, wenn einer nicht aufgeht.**
 Am 26./27.11. scheiterten Discord- und Telegram-Uploads in Serie: „Alle Teile
@@ -1779,6 +1788,16 @@ pip), und die Abhilfe der Paketlage nennt `sudo -H -u <Dienstnutzer>` und den
 chown — diesen nur für die venv, nie für `sys.prefix` eines System-Pythons
 (`/usr`). **Wer einen Befehl als Abhilfe ausgibt, prüft, als welcher Nutzer er
 laufen muss und wem die Dateien gehören, die er ändert.**
+
+**Eine Antwort, die die Gegenseite ablehnt, ist keine Antwort.** Der
+Befehls-Fuzz aus v5.22 meldete 609 Aufrufe ohne Befund — gegen eine Attrappe,
+die jede Nachricht annahm. Telegram verwirft eine HTML-Nachricht mit einem
+losen `<` ganz, und `_safe_send` sagte das auf `warning`: ein Live-Hinweis mit
+„<3“ im Titel kam nie an. Seit v5.27 prüft `nc/tghtml.py` wie tdlib
+(`parse_html`), und der Push-Weg schickt Abgelehntes als Klartext. Wer HTML an
+Telegram baut, maskiert **vor** dem Messen und **nach** dem Schneiden — und
+`pre_table` maskiert selbst, also Werte roh übergeben. W11 gilt eine Ebene
+tiefer: die Attrappe muss ablehnen, was die Gegenseite ablehnt.
 
 **Einmal-`await` ohne Supervisor.** Jeder Long-Running-Client braucht Reconnect
 mit Backoff **und** ein Abbruchkriterium für deterministische Fehler.

@@ -127,7 +127,8 @@ def _report_details(data: dict) -> list:
         ("Fol./Folgt",     _r(kz["follower_pro_folgt"])),
     ], align='right')
     parts = ["", "🧮 <b>Verhältnisse</b>", f"<pre>{ratios}</pre>"]
-    konto = [(k, safe(str(v))) for k, v in (
+    # v5.27-W15: pre_table maskiert selbst — vorher safe() hiesse doppelt.
+    konto = [(k, str(v)) for k, v in (
         ("Kontoart", _profil.kontotyp(data)),
         ("Sprache",  data.get("language")),
         ("Region",   data.get("region")),
@@ -149,7 +150,9 @@ def build_report(data: dict, live: dict) -> str:
         except Exception: return "—"
 
     handle = safe(data.get("unique_id") or data.get("username"))
-    name   = safe(data.get("nickname"), "—")
+    # v5.27-W15: Name, ID und SecUID gehen nur in pre_table, und die maskiert
+    # selbst — hier vorher safe() machte aus „Tom & Jerry“ „Tom &amp;amp; Jerry“.
+    name   = str(data.get("nickname") or "").strip() or "—"
 
     flags = []
     if data.get("verified"):     flags.append("✓ verified")
@@ -157,8 +160,8 @@ def build_report(data: dict, live: dict) -> str:
     else:                        flags.append("public")
     if live.get("is_live"):      flags.append("🔴 LIVE")
 
-    sec_uid = safe(short(str(data.get("sec_uid") or "—"), 20))
-    user_id = safe(data.get("user_id"))
+    sec_uid = short(str(data.get("sec_uid") or "—"), 20)
+    user_id = str(data.get("user_id") or "").strip()
 
     identity = pre_table([
         ("Name",   name),

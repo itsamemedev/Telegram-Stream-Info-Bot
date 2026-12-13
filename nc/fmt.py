@@ -7,6 +7,7 @@ Extrahiert aus bot.py:
 - _fmt_offset: Sekunden → H:MM:SS / MM:SS.
 """
 
+import html
 import json
 from datetime import datetime, timezone
 
@@ -57,16 +58,27 @@ def utc_clock() -> str:
 
 def pre_table(rows, label_w=10, align='right') -> str:
     """Baut eine Key-Value-Tabelle für <pre>-Block.
-       align='right' für Zahlen (default), 'left' für Text-Identifier."""
+       align='right' für Zahlen (default), 'left' für Text-Identifier.
+
+       v5.27-W15: das Ergebnis ist HTML und wird hier maskiert. Jeder Aufrufer
+       setzt es in eine Nachricht mit parse_mode=HTML, und in /diag standen
+       Fehlertexte, Modellnamen und Pfade ungeprüft darin — ein einziges „<“
+       (etwa „<urlopen error …>“) und Telegram verwarf die GANZE Diagnose mit
+       „can't parse entities“, genau dann, wenn man sie braucht. Gerechnet
+       wird die Breite am Klartext, maskiert erst danach: sonst verschiebt
+       „&amp;“ die Spalten. Werte also ROH übergeben, nicht vorher safe()."""
     if not rows:
         return ""
     label_w = max(label_w, max(len(str(k)) for k, _ in rows))
+
+    def _h(s):
+        return html.escape(s, quote=False)
     if align == 'right':
         val_w = max(len(str(v)) for _, v in rows)
         return "\n".join(
-            f"{str(k).ljust(label_w)}  {str(v).rjust(val_w)}" for k, v in rows
+            f"{_h(str(k).ljust(label_w))}  {_h(str(v).rjust(val_w))}" for k, v in rows
         )
     return "\n".join(
-        f"{str(k).ljust(label_w)}  {str(v)}" for k, v in rows
+        f"{_h(str(k).ljust(label_w))}  {_h(str(v))}" for k, v in rows
     )
 

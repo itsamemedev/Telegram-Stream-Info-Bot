@@ -66,7 +66,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 comandos"]:::ein --> BOT
     TT["🎥 TikTok<br/>detección en directo + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolito · 29.272 líneas"]:::core
+    BOT["bot.py<br/>monolito · 29.346 líneas"]:::core
     BOT -->|configure| NC["nc/ — 185 módulos<br/>39 blueprints"]:::lib
     BOT --> BRAIN["brain/ — 19 agentes vigilantes"]:::brain
     BOT --> DB[("SQLite o MariaDB<br/>+ ajustes")]:::db
@@ -322,6 +322,20 @@ En Telegram, `/quelle ‹nombre›` mide cada vía hacia la dirección del strea
 Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
+
+## 🆕 Novedades en v5.27
+
+**“Contraparte” (5.27.0)** — Telegram rechaza **entero** un mensaje HTML con un
+solo `<` suelto o con más de 4096 caracteres, y el bot envía casi todo como
+HTML. El fuzz de comandos de la 5.22 nunca pudo encontrarlo: su simulacro
+aceptaba cualquier mensaje. `nc/tghtml.py` reproduce ahora la comprobación de
+Telegram (tdlib `parse_html`: etiquetas permitidas, anidamiento, entidades,
+longitud tras el análisis) y `_safe_send` comprueba antes. Lo que Telegram
+rechazaría sale como texto plano, lo demasiado largo se divide y el origen
+queda en ERROR — hasta ahora un aviso de directo con “<3” en el título acababa
+en una línea de advertencia y no llegaba. Además, dos orígenes: `/diag` metía
+textos de error y rutas sin escapar en su tabla, y `/logs` medía el texto antes
+de escaparlo.
 
 ## 🆕 Novedades en v5.26
 
@@ -632,7 +646,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.26.0** — “Contraprueba” (2026.12) |
+| Versión actual | **5.27.0** — “Contraparte” (2026.12) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |

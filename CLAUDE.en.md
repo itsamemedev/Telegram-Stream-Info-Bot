@@ -16,7 +16,7 @@ route.
 
 ## The one rule
 
-`bot.py` has **29,272 lines / 1.4 MB ≈ 290,000 tokens**. That file is **never**
+`bot.py` has **29,346 lines / 1.4 MB ≈ 290,000 tokens**. That file is **never**
 read in full and **never** searched blindly. First ask where something is, then
 fetch the excerpt:
 
@@ -273,6 +273,16 @@ when the main endpoint carries no mp4 URL, answers HTTP 400 with
 `tools/livedetail_mess.py`). The remaining candidate for “live, but no
 address” is `webcast/room/info`; run
 `venv/bin/python tools/livedetail_mess.py --trackings` on the server.
+
+**A reply the remote end rejects is no reply.** The command fuzz from v5.22
+reported 609 calls without a finding — against a stub that accepted every
+message. Telegram drops an HTML message with a stray `<` entirely, and
+`_safe_send` said so on `warning`: a live notice with “<3” in its title never
+arrived. Since v5.27 `nc/tghtml.py` checks like tdlib (`parse_html`), and the
+push path sends rejected text as plain text. Whoever builds HTML for Telegram
+escapes **before** measuring and **after** cutting — and `pre_table` escapes by
+itself, so pass values raw. W11 holds one level deeper: the stub must reject
+what the remote end rejects.
 
 **A one-shot `await` without a supervisor.** Every long-running client needs
 reconnect with backoff **and** an abort criterion for deterministic errors.

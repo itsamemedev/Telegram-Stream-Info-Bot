@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.26.0"
-CODENAME = "Gegenprobe"
+VERSION = "5.27.0"
+CODENAME = "Gegenstelle"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,21 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.27.0",
+        "date": "2026-12",
+        "title": "Gegenstelle",
+        # Telegram lehnt HTML mit einem losen „<" oder ueber 4096 Zeichen ganz
+        # ab — nachgebaut statt angenommen, und der Push-Weg verliert nichts mehr.
+        "highlights": [
+            "nc/tghtml baut Telegrams HTML-Pruefung nach (tdlib parse_html): erlaubte Tags, Verschachtelung, Entities, Laenge nach dem Parsen — der Befehls-Fuzz aus W10 lief gegen eine Attrappe, die alles annahm, und konnte so keine Ablehnung finden",
+            "Was Telegram ablehnen wuerde, geht nicht mehr verloren: _safe_send prueft vorher, schickt den Inhalt als Klartext (zu lang: geteilt) und meldet die Quelle auf ERROR — bis dahin endete ein Live-Hinweis mit „<3“ im Titel auf einer Warnzeile, und es kam nichts an",
+            "Lehnt Telegram strenger ab als der Nachbau, gilt dieselbe Folge — ein BadRequest wegen des Textes wird nicht mehr mit einem toten Chat verwechselt",
+            "pre_table maskiert selbst: /diag zeigte Fehlertexte, Modellnamen und Pfade ungeprueft, und ein „<urlopen error …>“ verwarf die ganze Diagnose; die Profilanalyse maskiert dafuer nicht mehr doppelt (aus „&“ wurde „&amp;amp;“)",
+            "/logs misst die maskierte Zeile: ein Log voller „<module>“ und Anfuehrungszeichen landete nach dem Maskieren ueber 4096 Zeichen, und der Hinweis „weitere Zeilen abgeschnitten“ stand als „&lt;i&gt;“ im Text",
+            "Der Befehls-Fuzz faehrt jetzt mit feindlicher Datenbank (jede Textspalte „Titel <3 & Co“), Fehlertexten mit „<“ und freigeschalteten Admin-Befehlen — 638 Aufrufe ohne eine Ablehnung, der Rauchtest haelt das fest",
+        ],
+    },
     {
         "version": "5.26.0",
         "date": "2026-12",

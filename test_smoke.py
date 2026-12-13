@@ -1078,6 +1078,89 @@ def main():
     ok("W10: /track, /track_exact und /bulkadd nehmen nur Namen, die TikTok vergeben "
        "kann; /bulkadd nennt die abgelehnten, add_tracking sperrt den Rest")
 
+    # v5.27-W15: Telegram lehnt eine HTML-Nachricht mit einem losen „<“ oder
+    # ueber 4096 Zeichen GANZ ab. _safe_send verwarf sie bis hier mit einer
+    # Warnzeile — der Live-Hinweis kam nie an, und das ERROR-Log blieb leer.
+    # Die Attrappe lehnt ab wie Telegram (nc/tghtml = Nachbau von tdlib
+    # parse_html): eine, die alles annimmt, findet nichts (W11).
+    from nc import tghtml as _TG
+
+    class _TgBot:
+        def __init__(self, streng=0):
+            self.gesendet = []
+            self.streng = streng        # so viele HTML-Sendungen zusaetzlich ablehnen
+
+        async def send_message(self, chat_id, text, **k):
+            _an = str(k.get("parse_mode") or "").upper() == "HTML"
+            _g = _TG.pruefen(text, html_modus=_an)
+            if not _g and _an and self.streng:
+                self.streng -= 1
+                _g = "Can't parse entities: unsupported start tag"
+            if _g:
+                raise m.BadRequest(_g)
+            self.gesendet.append((chat_id, text, k.get("parse_mode")))
+
+    def _senden(text, streng=0):
+        m._nc_meldetakt.zuruecksetzen("tg-abgelehnt")
+        _b = _TgBot(streng)
+        _f = _Fang()
+        m.log.addHandler(_f)
+        try:
+            _r = asyncio.run(m._safe_send(_b, 4711, text, parse_mode=m.ParseMode.HTML))
+        finally:
+            m.log.removeHandler(_f)
+        _laut = [t for lv, t in _f.zeilen if lv >= _lg.ERROR and "abgelehnt" in t]
+        return _r, _b.gesendet, _laut
+
+    _r, _ges, _laut = _senden("🔴 <b>LIVE</b> · Titel <3 & Co")
+    assert _r is True and _ges == [(4711, "🔴 LIVE · Titel <3 & Co", None)], (_r, _ges)
+    assert len(_laut) == 1 and "Titel <3" in _laut[0], _laut
+    _r, _ges, _laut = _senden("<b>ok</b> &lt;3")
+    assert _r is True and _ges == [(4711, "<b>ok</b> &lt;3", "HTML")] and not _laut, (_ges, _laut)
+    _r, _ges, _laut = _senden("<pre>" + "zeile &amp; x\n" * 700 + "</pre>")
+    assert _r is True and len(_ges) >= 2 and _laut, (len(_ges), _laut)
+    assert all(len(t) <= 4096 and pm is None for _c, t, pm in _ges), [len(t) for _c, t, _p in _ges]
+    assert "".join(t for _c, t, _p in _ges).count("zeile & x") == 700, "Inhalt verloren"
+    # Telegram strenger als der Nachbau: dieselbe Folge, nicht still weg.
+    _r, _ges, _laut = _senden("<b>ok</b>", streng=1)
+    assert _r is True and _ges == [(4711, "ok", None)] and _laut, (_r, _ges, _laut)
+    _r, _ges, _laut = _senden("<b> </b>")
+    assert _r is False and _ges == [] and _laut, (_r, _ges, _laut)
+    ok("W15: _safe_send — was Telegram ablehnen wuerde, geht als Klartext raus "
+       "(auch geteilt), und das steht auf ERROR")
+
+    # /logs: gemessen wurde der ROHE Text, maskiert erst danach — ein Log voller
+    # „<module>“ und Anfuehrungszeichen landete ueber 4096 Zeichen.
+    _logdir = os.path.join(_ph.verzeichnis(), "w15logs")
+    os.makedirs(_logdir, exist_ok=True)
+    _zeile = ('2026-12-13 | ERROR | x | <module>:1 | File "<frozen importlib._bootstrap>", '
+              "line 1, in <module> & 'quote' \"dq\" <class 'ValueError'> ")
+    with open(os.path.join(_logdir, "error.log"), "w", encoding="utf-8") as _fh:
+        for _i in range(40):
+            _fh.write((_zeile * 3)[:270] + " #%d\n" % _i)
+    _antw15 = []
+
+    class _LogNachricht:
+        async def reply_text(self, text, *a, **k):
+            _antw15.append((text, k.get("parse_mode")))
+
+    async def _ja(_u):
+        return True
+    _echt = (m._betreiber_pruefen, m.LOG_DIR)
+    m._betreiber_pruefen, m.LOG_DIR = _ja, _logdir
+    try:
+        asyncio.run(m.logs_cmd(types.SimpleNamespace(message=_LogNachricht()),
+                               types.SimpleNamespace(args=["30"])))
+    finally:
+        m._betreiber_pruefen, m.LOG_DIR = _echt
+    assert len(_antw15) == 1, _antw15
+    _t, _pm = _antw15[0]
+    assert _TG.pruefen(_t, html_modus=(_pm == "HTML")) == "", (_TG.pruefen(_t), len(_t))
+    assert "weitere Zeilen abgeschnitten" in _t and "&lt;i&gt;" not in _t, _t[-200:]
+    assert "&lt;module&gt;" in _t, "maskiert"
+    ok("W15: /logs misst die maskierte Zeile — bleibt unter 4096 und abgeschnitten "
+       "steht ausserhalb von <pre>")
+
     print("test_smoke OK \u2014 %d Vertraege gruen" % PASS)
 
 
