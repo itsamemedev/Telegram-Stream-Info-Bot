@@ -576,6 +576,19 @@ deploy/      Prometheus, Grafana, alert rules      docs/      guides, changelog
 
 ---
 
+## 🆕 New in v5.26
+
+**“Cross-check” (5.26.0)** — two places that said the opposite of what the code
+does. Since B120 `brain/test_m6.py` expected the cloud fallback not to answer;
+it was only green without network and therefore ran in no CI. It now checks the
+AI chain with a stub in both directions, and CI runs it and `test_bughunt`. And
+503 responses flagged “temporary” also hit real errors: restream and Kick start
+called **every** `RuntimeError` “event loop not ready”, the deck swallowed the
+message and advised waiting. Now only the starting loop is called that; stream
+check and profile lookup separate 503 (start window), 504 (time limit), 502
+(remote side) and 500 (program error), and transient 503s land on INFO after a
+restart instead of in the ERROR log.
+
 ## 🆕 New in v5.25
 
 **“Plain text” (5.25.0)** — the deck is complete in English and Spanish. Its
@@ -1001,7 +1014,7 @@ Every wave on its own: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Current version | **5.25.0** — “Plain text” (2026.12) |
+| Current version | **5.26.0** — “Cross-check” (2026.12) |
 | Flask routes | 397 (34 in `bot.py` · 363 in `nc/routes/`) |
 | Discord slash commands | 67 |
 | Domain modules | 237 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |

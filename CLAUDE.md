@@ -1366,6 +1366,25 @@ Arbeitsmaschine nie gelaufen. Vor einem Umbau an `nc/overlaybrowser.py`
 deshalb nachsehen, ob die Zeile „kein Chromium — echter Lauf übersprungen"
 erscheint. Auf den GitHub-Runnern ist Chrome installiert.
 
+**„Vorübergehend“ ist eine Aussage — eine falsche verschluckt den Fehler.**
+Das Deck zeigt eine 503 mit `transient:true` nicht an (B86), und für die
+Sekunden, in denen der Bot-Loop hochfährt, ist das richtig. Restream- und
+Kick-Start machten daraus aber **jeden** `RuntimeError`, und zwei Routen fingen
+`RuntimeError` vor `Exception`: ein Programmfehler sah im Deck aus wie Warten.
+Seit v5.26 steht `transient` nur unter `if _loop_not_ready(e)`, und
+`_test_v526_transient_ehrlich` prüft das im Syntaxbaum an jeder 503 in
+`bot.py` und `nc/routes/`. **Wer eine Antwort als vorübergehend markiert,
+prüft den einen Grund, der es ist — nicht die Ausnahmeklasse, in der er
+steckt.** Und `_log_5xx` schreibt transiente 503 auf INFO: ein ERROR-Log, das
+nach jedem Neustart rot ist, erzieht zum Wegsehen (W85).
+
+**Ein Test, der nur ohne Netz grün ist, prüft die Umgebung.**
+`brain/test_m6.py` erwartete seit B120, dass bei totem llama.cpp nichts
+antwortet — die Vorgabekette nimmt seither die Cloud-Reserve. Grün war er nur,
+wenn `nc.freeai` keine Base erreichte, und weil die CI Netz hat, stand er dort
+„bewusst außen vor“. Seit v5.26 ersetzt eine Attrappe die Reserve, die CI fährt
+ihn, und ein Vertrag hält jede `brain/test_*.py` in `ci.yml` fest.
+
 **Dauerhafte Arbeiter, nicht Bibliotheken im Bot.** yt-dlp und Piper laufen
 seit v5.3-W193 als eigene Prozesse mit Zeilenprotokoll (`nc/ytdlpdienst.py`,
 `nc/piperdienst.py`), nicht als Import im Bot: was hängt, muss abschießbar

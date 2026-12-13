@@ -578,6 +578,20 @@ deploy/      Prometheus, Grafana, Alarmregeln      docs/      Anleitungen, Chang
 
 ---
 
+## 🆕 Neu in v5.26
+
+**„Gegenprobe“ (5.26.0)** — zwei Stellen, die das Gegenteil dessen sagten, was
+der Code tut. `brain/test_m6.py` erwartete seit B120, dass die Cloud-Reserve
+nicht antwortet; er war nur ohne Netz grün und lief deshalb in keiner CI. Er
+prüft die KI-Kette jetzt mit einer Attrappe in beide Richtungen, und die CI
+fährt ihn und `test_bughunt` mit. Und 503-Antworten mit dem Kennzeichen
+„vorübergehend“ trafen auch echte Fehler: Restream- und Kick-Start nannten
+**jeden** `RuntimeError` „Event-Loop nicht bereit“, das Deck verschluckte die
+Meldung und riet zum Warten. Jetzt heißt nur der hochfahrende Loop so;
+Stream-Prüfung und Profilabfrage trennen 503 (Startfenster), 504 (Frist),
+502 (Gegenstelle) und 500 (Programmfehler), und transiente 503 stehen nach
+einem Neustart auf INFO statt im ERROR-Log.
+
 ## 🆕 Neu in v5.25
 
 **„Klartext“ (5.25.0)** — das Deck ist in Englisch und Spanisch vollständig.
@@ -1049,7 +1063,7 @@ Alle Wellen einzeln: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Aktuelle Version | **5.25.0** — „Klartext“ (2026.12) |
+| Aktuelle Version | **5.26.0** — „Gegenprobe“ (2026.12) |
 | Flask-Routen | 397 (34 in `bot.py` · 363 in `nc/routes/`) |
 | Discord-Slash-Commands | 67 |
 | Fachmodule | 242 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |

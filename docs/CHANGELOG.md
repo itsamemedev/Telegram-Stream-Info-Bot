@@ -9,6 +9,59 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.26.0] — 2026-12-13 · „Gegenprobe" (KI-Kette geprüft, ehrliche 503)
+
+Zwei Stellen, an denen eine Aussage das Gegenteil des Codes behauptete — einmal
+in einem Test, einmal in den Antworten des Decks.
+
+### Behoben
+
+- **`brain/test_m6.py` prüft die KI-Kette, statt ihr Gegenteil zu behaupten.**
+  Seit B120 steht die Cloud-Reserve (`nc.freeai`) hinter llama.cpp in der
+  Vorgabekette; der Test erwartete weiter, dass bei totem llama.cpp nichts
+  antwortet. Er war nur ohne Netz grün und lief deshalb in keiner CI. Jetzt
+  ersetzt eine Attrappe `chat_sync`, `alive_sync` und `bases_status`, und der
+  Test prüft beide Richtungen: Rückfall auf freeai bei `auto`, kein Rückfall
+  bei `backends=["llamacpp"]` und `BRAIN_LLM_BACKEND=llamacpp`, beide Gründe in
+  der Meldung, wenn beide fallen, und nach erschöpftem Stundenbudget antwortet
+  die Reserve weiter.
+- **Restream- und Kick-Moderator-Start melden einen echten Fehler als Fehler.**
+  Bis dahin wurde **jeder** `RuntimeError` zu „Event-Loop nicht bereit“ mit
+  `transient` — das Deck zeigte nichts und riet zum Warten, während ein
+  Programmfehler vorlag. Jetzt 503 nur bei `_loop_not_ready`, sonst 500 mit
+  bereinigtem Grund.
+- **Kanalstatus und Kick-Kanal** fingen `RuntimeError` vor `Exception` und
+  machten daraus „vorübergehend“; dieselbe Klasse, dieselbe Behebung.
+- **Fünf Antworten, die „startet noch“ sagten, trugen kein Kennzeichen**
+  (Restream-Testpush, Marketing, News zweimal, Streamer-Prüfung) und landeten
+  als Fehler-Toast im Deck.
+- **Stream-Prüfung und Profilabfrage trennen nach Art:** 503 Startfenster,
+  504 keine Antwort innerhalb der Frist, 502 Gegenstelle (OSError, aiohttp),
+  500 Programmfehler — statt alles zu 503 zu machen.
+- **Das ERROR-Log ist nach einem Neustart nicht mehr rot.** `_log_5xx` schrieb
+  jede 5xx auf ERROR, auch die transienten 503 des Startfensters; jetzt stehen
+  sie auf INFO mit dem Zusatz „(voruebergehend, Startfenster)“.
+
+### Neu
+
+- Die CI fährt `brain/test_m6.py` und `brain/test_bughunt.py` mit; ein Vertrag
+  (`_test_v526_brain_tests_in_ci`) hält fest, dass jede `brain/test_*.py` dort
+  steht und M6 die Attrappe vor dem ersten `brain`-Import setzt.
+- Der Rauchtest fährt die 36 GET-Routen mit Parametern mit, die er bisher
+  übersprang — 112 Aufrufe mit Grenzwerten, Unicode und Überlänge; erlaubt ist
+  nur 503 mit `transient`, und genau zwei Routen dürfen es sein.
+- `_test_v526_transient_ehrlich` prüft im Syntaxbaum jede 503 in `bot.py` und
+  `nc/routes/` und im Verhalten die vier umgebauten Routen.
+
+### Gemessen, nicht eingebaut
+
+- `webcast.tiktok.com/webcast/room/info/` für „live, aber keine Adresse“: bei
+  32 Accounts, zwei davon live, trug schon der Hauptweg eine Adresse; der
+  71-%-Fall ist hier nicht nachstellbar. Der Einbau wartet auf
+  `venv/bin/python tools/livedetail_mess.py --trackings` am Server.
+
+---
+
 ## [5.25.0] — 2026-12-13 · „Klartext" (Deck vollständig übersetzbar, Messung live/detail)
 
 Die Ansichten des Decks entstehen als mehrzeilige Template-Literale

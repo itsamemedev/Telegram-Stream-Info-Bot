@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.25.0"
-CODENAME = "Klartext"
+VERSION = "5.26.0"
+CODENAME = "Gegenprobe"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,21 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.26.0",
+        "date": "2026-12",
+        "title": "Gegenprobe",
+        # Ein Test, der das Gegenteil des Codes behauptete und deshalb nirgends
+        # lief, und 503-Antworten, die „voruebergehend" sagten, wo es nicht so war.
+        "highlights": [
+            "brain/test_m6 prueft die KI-Kette, statt ihr Gegenteil zu behaupten: er erwartete seit B120, dass die Cloud-Reserve nicht antwortet, war nur ohne Netz gruen und lief deshalb in keiner CI — jetzt mit freeai-Attrappe, in beide Richtungen, mit und ohne Netz gleich",
+            "Die CI faehrt M6 und test_bughunt mit, und ein Vertrag haelt fest, dass jede brain/test_*.py dort steht",
+            "Restream- und Kick-Start melden einen echten Fehler als Fehler: bis dahin hiess jeder RuntimeError „Event-Loop nicht bereit“, und das Deck riet zum Warten",
+            "Kanalstatus und Kick-Kanal nennen nur den hochfahrenden Loop „voruebergehend“ — ein echter Fehler wurde dort als transient im Deck verschluckt; fuenf Antworten, die „startet noch“ sagten, tragen jetzt das Kennzeichen",
+            "Stream-Pruefung und Profilabfrage trennen nach Art (503 Startfenster, 504 Frist, 502 Gegenstelle, 500 Programmfehler) statt alles zu 503 zu machen, und das ERROR-Log ist nach einem Neustart nicht mehr rot: transiente 503 stehen auf INFO",
+            "Der Rauchtest faehrt die 36 GET-Routen mit Parametern mit (112 Aufrufe mit Grenzwerten, Unicode und Ueberlaenge), die er bisher uebersprang; webcast/room/info ist gemessen und hier nicht nachstellbar — der Einbau wartet auf den Lauf am Server",
+        ],
+    },
     {
         "version": "5.25.0",
         "date": "2026-12",

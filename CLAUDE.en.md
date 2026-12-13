@@ -248,6 +248,25 @@ below 80 (W28), so an identifier in markup (browser name, log level, `ffmpeg`)
 gets `data-i18n-skip` at the source instead; the browser and the extractor
 both skip it.
 
+**“Temporary” is a statement — a false one swallows the error.** The deck
+does not show a 503 with `transient:true` (B86), which is right for the seconds
+while the bot loop starts. Restream and Kick start, however, turned **every**
+`RuntimeError` into one, and two routes caught `RuntimeError` before
+`Exception`: a program error looked like waiting in the deck. Since v5.26
+`transient` stands only under `if _loop_not_ready(e)`, and
+`_test_v526_transient_ehrlich` checks that in the syntax tree for every 503 in
+`bot.py` and `nc/routes/`. **Whoever marks a response as temporary checks the
+one reason that makes it so — not the exception class it hides in.** And
+`_log_5xx` writes transient 503s at INFO: an ERROR log that is red after every
+restart trains people to look away (W85).
+
+**A test that is only green without network checks the environment.**
+Since B120 `brain/test_m6.py` expected nothing to answer when llama.cpp is
+dead — the default chain has taken the cloud fallback ever since. It was green
+only when `nc.freeai` reached no base, and because CI has network, it was left
+out there “on purpose”. Since v5.26 a stub replaces the fallback, CI runs it,
+and a contract pins every `brain/test_*.py` in `ci.yml`.
+
 **Measured, not claimed (v5.25):** `/api/live/detail/`, which yt-dlp calls
 when the main endpoint carries no mp4 URL, answers HTTP 400 with
 `statusCode 10201` “live detail API is deprecated” (13 Dec 2026,
