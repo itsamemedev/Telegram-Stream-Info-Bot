@@ -1173,16 +1173,27 @@ Erlaubnisliste, keine Prüfung auf „irgendein Schema": was durchkommt, landet
 als Eingabe in ffmpeg/streamlink, und ein `file://` aus einer fremden API hat
 dort nichts zu suchen.
 
-**Offen und ausdrücklich unbewiesen:** `bot.py:76` führt als Tatsache, die
+**Gemessen statt behauptet (v5.25):** `bot.py:76` führt als Tatsache, die
 Endpunkte `/api/live/detail/` und `/api/live/stream/` seien „not real public
 TikTok endpoints and never returned anything useful". yt-dlp ruft
-`https://www.tiktok.com/api/live/detail/` heute auf, mit `roomID` und dem
-Schlüssel `LiveRoomInfo`, und zwar **genau dann**, wenn der Hauptendpunkt keine
-mp4-URL trägt — unser gemessener 71-%-Fall. Die `roomID` haben wir längst
-(`_fetch_tiktok_room_id`). Das ist dieselbe Klasse wie `concat_cmd` und wie
-„Nur der HTML-Weg trägt eine URL": eine Behauptung über fremdes Verhalten, als
-Tatsache im Quelltext, von niemandem nachgemessen. **Erst gegen den Server
-messen, dann einbauen** — nicht umgekehrt.
+`https://www.tiktok.com/api/live/detail/` auf, mit `roomID` und dem Schlüssel
+`LiveRoomInfo`, und zwar **genau dann**, wenn der Hauptendpunkt keine mp4-URL
+trägt — unser gemessener 71-%-Fall. Hier stand bis v5.25 „offen und
+ausdrücklich unbewiesen" und die Regel **erst gegen den Server messen, dann
+einbauen**. Gemessen am 13.12.2026 mit `tools/livedetail_mess.py`:
+
+    HTTP 400  {"statusCode":10201,"statusMsg":"live detail API is deprecated"}
+
+Der Einbau ist damit vom Tisch, und die Behauptung in `bot.py` stimmt heute —
+aus einem anderen Grund, als sie nennt. Der verbleibende Kandidat für „live,
+aber keine Adresse" ist `webcast.tiktok.com/webcast/room/info/` (`room_id`,
+Schlüssel `data`, `stream_url`): bei einem gemessenen Live trug er eine
+HLS-Adresse, wo der Hauptweg FLV lieferte. Ob er im 71-%-Fall eine Adresse
+trägt, sagt erst ein Lauf auf dem Server: `venv/bin/python
+tools/livedetail_mess.py --trackings`. Das Werkzeug nimmt ohne `--proxy` keinen
+Proxy aus der Umgebung (urllib täte es, aiohttp im Bot nicht) und öffnet eine
+SQLite-Datenbank ohne Journal mit `immutable=1` — `mode=ro` legt sonst `-wal`
+und `-shm` an und lässt sie liegen.
 
 **Ein Vertrag, der eine unmögliche Eingabe prüft, prüft auch nichts.** Die
 Umkehrung der `concat_cmd`-Lehre, und sie hat in W105 drei Verträge
@@ -1472,11 +1483,20 @@ während der Füller dasselbe Bild sendet. Beides hält der v5.13-Vertrag fest
 (`_test_v513_pausenbild_deck`); die erste Fassung der abspath-Prüfung ist dabei
 entwischt, weil sie nur einen schon absoluten Ablageort sah.
 
-**Der Übersetzungs-Extraktor liest Template-Literale nur einzeilig.** Die
-Ansichten des Decks entstehen als mehrzeiliges `` root.innerHTML=`…` `` — ihr
-statischer Text (Knöpfe, Kopfzeilen, Hinweise) landet damit nie im Katalog und
-bleibt in der englischen Oberfläche deutsch. Bis das behoben ist: neuer Text in
-solchen Ansichten als `${T('…')}`, das findet der Extraktor.
+**Was der Extraktor nicht findet, meldet `--check` auch nicht als fehlend.**
+Die Ansichten des Decks entstehen als mehrzeiliges `` root.innerHTML=`…` ``,
+und bis v5.25 las der Extraktor Template-Literale nur einzeilig: 647 Texte
+blieben in der englischen Oberfläche deutsch, bei „fehlend: 0". Seither
+zerlegt `template_literale()` sie vollständig (verschachtelte `${…}`, Regex,
+Kommentare, Escapes), statischer Text mit Platzhalter wird zum Muster mit
+`{0}`. Zwei Regeln bleiben: ein Textknoten, der zur Laufzeit aus Wert und
+Wort entsteht (`${n} Läufe · ${m} Befunde`), ist für den Übersetzer im Browser
+**ein** Knoten und braucht `${T('…')}` je Wort. Und Englisch mit Absicht
+(Panel-Kennungen, Namen, Befehle) gehört in `_KEIN_TEXT` — eine Übersetzung,
+die wörtlich dem Schlüssel gleicht, lässt der W6-Vertrag nicht durch. Die
+Liste ist aber auf unter 80 gedeckelt (W28): eine Kennung im Markup
+(Browsername, Log-Stufe, `ffmpeg`) bekommt deshalb `data-i18n-skip` an der
+Quelle — der Browser lässt sie dann aus, und der Extraktor auch.
 
 **Ein Register, das nie vergisst, meldet die Vergangenheit.** Der Selbsttest
 stand am 03.12. auf „kaputt", weil `_LOOP_FEHLER` einen einzigen Kick-Timeout

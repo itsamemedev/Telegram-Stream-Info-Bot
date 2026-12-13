@@ -323,6 +323,19 @@ Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
 
+## 🆕 Novedades en v5.25
+
+**“Claridad” (5.25.0)** — el panel está completo en inglés y español. Sus vistas
+se generan como plantillas literales de varias líneas, y el extractor de
+traducciones solo las leía en una línea: botones, cabeceras y avisos seguían en
+alemán en la interfaz inglesa. Un analizador propio encuentra ahora 647 textos
+más (2789 entradas por idioma). Además, una herramienta de medición para el caso
+“en directo, pero sin dirección de stream”: `tools/livedetail_mess.py` consulta
+tres vías de TikTok por seguimiento y comprueba con ffprobe cada dirección que
+encuentra. Primer resultado: `/api/live/detail/`, que yt-dlp llama justo en este
+caso, está desactivado por TikTok (HTTP 400, “live detail API is deprecated”).
+En el servidor: `venv/bin/python tools/livedetail_mess.py --trackings`.
+
 ## 🆕 Novedades en v5.24
 
 **“Medios propios” (5.24.0)** — seguridad antes que velocidad. Tres fallos en
@@ -605,7 +618,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.24.1** — “Propietario” (2026.12) |
+| Versión actual | **5.25.0** — “Claridad” (2026.12) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |

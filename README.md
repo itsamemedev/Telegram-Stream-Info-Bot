@@ -578,6 +578,19 @@ deploy/      Prometheus, Grafana, Alarmregeln      docs/      Anleitungen, Chang
 
 ---
 
+## 🆕 Neu in v5.25
+
+**„Klartext“ (5.25.0)** — das Deck ist in Englisch und Spanisch vollständig.
+Seine Ansichten entstehen als mehrzeilige Template-Literale, und der
+Übersetzungs-Extraktor las sie nur einzeilig: Knöpfe, Kopfzeilen und Hinweise
+blieben in der englischen Oberfläche deutsch. Ein eigener Zerleger findet jetzt
+647 Texte mehr (2789 Einträge je Sprache). Dazu ein Messwerkzeug für den Fall
+„live, aber keine Stream-Adresse“: `tools/livedetail_mess.py` fragt je Tracking
+drei TikTok-Wege ab und prüft gefundene Adressen per ffprobe. Ergebnis der
+ersten Messung: `/api/live/detail/`, den yt-dlp in genau diesem Fall ruft, ist
+von TikTok abgeschaltet (HTTP 400, „live detail API is deprecated“). Auf dem
+Server: `venv/bin/python tools/livedetail_mess.py --trackings`.
+
 ## 🆕 Neu in v5.24
 
 **„Bordmittel“ (5.24.0)** — Sicherheit statt Tempo. Für drei Lücken in orjson
@@ -1036,7 +1049,7 @@ Alle Wellen einzeln: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Aktuelle Version | **5.24.1** — „Eigner“ (2026.12) |
+| Aktuelle Version | **5.25.0** — „Klartext“ (2026.12) |
 | Flask-Routen | 397 (34 in `bot.py` · 363 in `nc/routes/`) |
 | Discord-Slash-Commands | 67 |
 | Fachmodule | 242 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |

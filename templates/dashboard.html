@@ -5847,7 +5847,7 @@ async function loadAzLiveStatus(){
   box.innerHTML=
     '<div class="metric"><span class="v">'+(d.enabled?'AN':'AUS')+'</span><span class="l">Engine</span></div>'+
     '<div class="metric"><span class="v">'+((d.active||[]).length)+'</span><span class="l">aktive Worker</span></div>'+
-    '<div class="metric"><span class="v">'+(d.whisper_ready?'✓':'✗')+'</span><span class="l">Whisper</span></div>'+
+    '<div class="metric"><span class="v">'+(d.whisper_ready?'✓':'✗')+'</span><span class="l" data-i18n-skip>Whisper</span></div>'+
     '<div class="metric"><span class="v">'+(d.paused?'PAUSE':'LÄUFT')+'</span><span class="l">Zustand</span></div>';
   if(tag) tag.innerHTML=T('Sprache ')+on(d.speech)+T(' · Chat ')+on(d.chat)+T(' · Proxy ')+on(d.proxy_set);
   if(btn){ btn.textContent=d.paused?'Fortsetzen':'Pausieren'; btn.dataset.paused=d.paused?'1':'0'; }
@@ -6585,7 +6585,7 @@ async function inspectStream(username){
       <tr><th>Via</th><td>${esc(d.via||'—')}</td></tr>
       <tr><th>URL Status</th><td class="mono">${ut.status??'—'} ${ut.error?('· '+esc(ut.error)):''}</td></tr>
       <tr><th>TTFB</th><td class="mono cyan">${ut.ttfb_ms??'—'} ms</td></tr>
-      <tr><th>Content-Type</th><td>${esc(ut.content_type||'—')}</td></tr>
+      <tr><th data-i18n-skip>Content-Type</th><td>${esc(ut.content_type||'—')}</td></tr>
       ${ut.m3u8_segments!=null?`<tr><th>M3U8 Segments</th><td class="mono">${ut.m3u8_segments}</td></tr>`:''}
     </table>${urlBlock}`);
 }
@@ -6765,7 +6765,7 @@ async function bm(id){
   loadCaptures();
 }
 async function loadWave(id){
-  $('#rd_wave').innerHTML='<div class="faint mb">∿ computing waveform…</div>';
+  $('#rd_wave').innerHTML='<div class="faint mb">∿ berechne Wellenform…</div>';
   const d=await apiGet('/api/recordings/'+id+'/waveform?samples=160');
   if(d&&d.ok&&d.peaks){
     $('#rd_wave').innerHTML='<div class="l muted mb">WAVEFORM ('+d.count+' samples)</div><div class="wave mb">'+
@@ -7001,7 +7001,7 @@ VIEW_LOADERS.system = async function(){
           </div>
           <div class="ck-actions">
             <span class="btn" id="ck_fetch_guest" onclick="fetchCookies('gast')">⤓ GAST-TOKENS HOLEN</span>
-            <select class="field" id="ck_browser" style="font-size:11px;max-width:130px">
+            <select class="field" id="ck_browser" style="font-size:11px;max-width:130px" data-i18n-skip>
               <option value="chrome">chrome</option>
               <option value="firefox">firefox</option>
               <option value="edge">edge</option>
@@ -7030,7 +7030,7 @@ VIEW_LOADERS.system = async function(){
       <div class="panel mt">
         <div class="head"><h3>▚ Live-Log</h3><span class="tag" id="lg_file">debug.log</span>
           <div class="spacer"></div>
-          <select class="field" id="lg_level" onchange="loadLogtail()" style="font-size:11px"><option value="debug">debug</option><option value="error">error</option></select>
+          <select class="field" id="lg_level" onchange="loadLogtail()" style="font-size:11px" data-i18n-skip><option value="debug">debug</option><option value="error">error</option></select>
           <button class="btn sm" onclick="loadLogtail()" aria-label="Aktualisieren" title="Aktualisieren">↻</button></div>
         <div class="body"><pre id="lg_body" style="max-height:340px;overflow:auto;font-size:10.5px;line-height:1.55;white-space:pre-wrap;word-break:break-word;color:var(--text-faint);margin:0">…</pre></div>
       </div>
@@ -7210,7 +7210,7 @@ VIEW_LOADERS.system = async function(){
             <code style="display:block;user-select:all;word-break:break-all;color:var(--neon);font-size:10.5px;margin-bottom:10px">ssh -L 3000:localhost:8050 dein-user@dein-server</code>
             <div style="font-size:10px;color:var(--text-faint);margin-bottom:4px">2. In der Twitch-App (OAuth Redirect URLs) exakt eintragen:</div>
             <code id="twoauth_redir" style="display:block;user-select:all;word-break:break-all;color:var(--cyan);font-size:10.5px;margin-bottom:10px">…</code>
-            <div style="font-size:10px;color:var(--text-faint)">3. Dann diese Seite über <code>http://localhost:3000</code> öffnen (nicht die IP!) und oben „Mit Twitch verbinden" klicken.</div>
+            <div style="font-size:10px;color:var(--text-faint)">3. Dann diese Seite über <code>http://localhost:3000</code> öffnen (nicht die IP!) und oben „Mit Twitch verbinden“ klicken.</div>
           </div>
         </div>
       </div>
@@ -7336,7 +7336,7 @@ VIEW_LOADERS.system = async function(){
           </div>
           <div class="btnrow" style="flex-wrap:wrap;gap:8px;align-items:center">
             <span class="l" style="letter-spacing:.14em">EXPORT ZIEL-DIALEKT</span>
-            <select class="field" id="dbx_dialect" style="width:150px">
+            <select class="field" id="dbx_dialect" style="width:150px" data-i18n-skip>
               <option value="mariadb">mariadb</option>
               <option value="sqlite">sqlite</option>
             </select>
@@ -7495,7 +7495,7 @@ async function loadBackup(){
   // S3-Ziel
   h+=`${dot(d.s3_enabled)} <b>S3/B2</b>: `;
   if(d.s3_enabled){ h+=`<span class="mono">${esc(d.s3_bucket||'—')}</span> <span class="faint">(${esc(d.s3_endpoint||'')})</span> `
-    +(d.boto3?'<span style="color:var(--neon)">boto3 ✓</span>':'<span style="color:var(--magenta)">boto3 fehlt → pip install boto3</span>'); }
+    +(d.boto3?'<span style="color:var(--neon)" data-i18n-skip>boto3 ✓</span>':'<span style="color:var(--magenta)">boto3 fehlt → pip install boto3</span>'); }
   else h+='<span class="faint">aus (.env: S3_BACKUP=1 + S3_BUCKET/S3_ACCESS_KEY/S3_SECRET_KEY)</span>';
   h+=`<br><br>Gesichert: <b style="color:var(--neon)">${d.done}</b> &nbsp; Ausstehend: <b style="color:var(--amber)">${d.pending}</b>`;
   // F94: System-Backup (Bot-Dateien + SQL-Dump, täglich)
@@ -8215,9 +8215,9 @@ async function loadSystem(){
   if(cookAge && cookAge.exists){
     const warn=cookAge.warn;
     ch+=`<div class="metric mb"><span class="v ${warn?'amber':''}">${cookAge.days_old} <span style="font-size:14px">days</span></span><span class="l">Cookie Age</span></div>`;
-    if(warn) ch+='<div class="pill paused mb">⚠ cookies aging — consider refresh</div>';
+    if(warn) ch+='<div class="pill paused mb">⚠ Cookies altern — bald erneuern</div>';
   } else {
-    ch+='<div class="pill off mb">no cookies.txt found</div>';
+    ch+='<div class="pill off mb">keine cookies.txt gefunden</div>';
   }
   if(cookHealth && !cookHealth.__neterr){
     // Status-Headline farblich nach Schweregrad (ok|warning|critical|missing|parse_error)
@@ -9187,8 +9187,8 @@ VIEW_LOADERS.restream = async function(){
           <div class="body">
             <div class="faint" style="font-size:10px;margin-bottom:10px;line-height:1.5">
               AZRAEL spricht per Web-Speech im <b>Browser, in dem das Overlay läuft</b> (kein OBS nötig). Die Stimmen kommen vom
-              <b>Betriebssystem</b> dieses Geräts — für eine männliche, deutsche Stimme z. B. installieren: Windows „<b>Stefan</b>" bzw.
-              Edge-Stimme „<b>Conrad</b>" (Natural), macOS „<b>Markus</b>"/„<b>Yannick</b>". Unten kannst du aus den installierten Stimmen wählen
+              <b>Betriebssystem</b> dieses Geräts — für eine männliche, deutsche Stimme z. B. installieren: Windows „<b data-i18n-skip>Stefan</b>" bzw.
+              Edge-Stimme „<b data-i18n-skip>Conrad</b>" (Natural), macOS „<b data-i18n-skip>Markus</b>"/„<b data-i18n-skip>Yannick</b>". Unten kannst du aus den installierten Stimmen wählen
             </div>
             <div class="grid g2 mt" style="gap:12px">
               <div><div class="l muted" style="margin-bottom:4px">Engine</div>
@@ -9255,7 +9255,7 @@ VIEW_LOADERS.restream = async function(){
             <button class="btn sm cyan" onclick="window.open('/overlay','_blank')">⧉ Overlay öffnen</button></div>
           <div class="body">
             <div class="faint" style="font-size:10px;margin-bottom:10px;line-height:1.5">
-              Als <b>Browser-Source</b> in OBS einbinden: URL <span class="mono">…/overlay</span>, 1920×1080,
+              Als <b>Browser-Source</b> in OBS einbinden: URL <span class="mono" data-i18n-skip>…/overlay</span>, 1920×1080,
               transparenter Hintergrund. Zeigt Name, Donations, letzten Follower und den KI-Moderator.
             </div>
             <div class="btnrow" style="flex-wrap:wrap;gap:8px">
@@ -9675,14 +9675,14 @@ async function loadResilience(){
 
   el.innerHTML=`
   <div class="grid g4 mb">
-    <div class="metric"><span class="v" style="color:${stalls.length?'var(--magenta)':'var(--neon)'}">${stalls.length?('⚠ '+stalls.length):'OK'}</span><span class="l">Watchdog</span></div>
+    <div class="metric"><span class="v" style="color:${stalls.length?'var(--magenta)':'var(--neon)'}">${stalls.length?('⚠ '+stalls.length):'OK'}</span><span class="l" data-i18n-skip>Watchdog</span></div>
     <div class="metric"><span class="v" style="color:${dcol}">${dk.pct||0}%</span><span class="l">Disk (${dk.free_gb??'?'} GB frei)</span></div>
     <div class="metric"><span class="v" style="color:${scol};font-size:15px">${smsg}</span><span class="l">Sign-Key ${sg.key_set?'✓':'✗ kein Key'}</span></div>
     <div class="metric"><span class="v cyan">${ai.directors||0}</span><span class="l">aktive Regie</span></div>
   </div>
-  <div class="dh-reg"><b>Heartbeats:</b> ${hbs||'—'}${stalls.length?(' · <span style="color:var(--magenta)">Stillstand: '+stalls.map(esc).join(', ')+'</span>'):''}</div>
+  <div class="dh-reg"><b data-i18n-skip>Heartbeats:</b> ${hbs||'—'}${stalls.length?(' · <span style="color:var(--magenta)">Stillstand: '+stalls.map(esc).join(', ')+'</span>'):''}</div>
   <div class="dh-reg" style="margin-top:5px"><b>Disk-Guard:</b> ${dk.autoclean?('auto ab '+dk.threshold+'% → '+dk.target+'%'):'aus'}${dk.last_deleted?(' · zuletzt '+dk.last_deleted+' Dateien / '+dk.last_freed_mb+' MB'):''}</div>
-  <div class="dh-reg" style="margin-top:5px"><b>Multistream:</b> ${msLine}</div>
+  <div class="dh-reg" style="margin-top:5px"><b data-i18n-skip>Multistream:</b> ${msLine}</div>
   <div class="dh-reg" style="margin-top:5px"><b>Hype-Clip-Auto:</b> ${ai.hype_clip?'<span style="color:var(--neon)">an</span>':'aus'} · <b>Story-Gedächtnis:</b> ${ai.story_memory?'<span style="color:var(--neon)">an</span>':'aus'}</div>
   ${storyHtml}
   ${cpuRow}`;
@@ -10117,17 +10117,22 @@ async function dbxImport(dry){
   if(!dry && !confirm(T('Import überschreibt die aktuellen Tabellen-Inhalte (DELETE + INSERT je Tabelle).')
       +'\n\n'+T('Vorher mit „Prüfen" testen?')+'\n\n'+T('Wirklich importieren?'))) return;
   const out=$('#dbx_out');
-  out.textContent=dry?'Prüfe…':'Importiere…';
+  out.textContent=dry?T('Prüfe…'):T('Importiere…');
   const fd=new FormData(); fd.append('file', _DBX_FILE);
   try{
     const r=await fetch('/api/db/import'+(dry?'?dry_run=1':''), {method:'POST', body:fd});
     const d=await r.json();
     const h=d.header||{};
-    let txt=(d.ok?'✓ ':'✗ ')+(dry?'Prüfung':'Import')+(d.ok?' erfolgreich':' fehlgeschlagen')+'\n';
-    if(h.dialect) txt+=`Datei: Dialekt ${h.dialect}, ${fmtNum(h.tables||0)} Tabellen, ${fmtNum(h.rows||0)} Zeilen, erzeugt ${h.created||'?'}\n`;
-    txt+=`Statements: ${fmtNum(d.statements||0)}`+(dry?'':` · ausgeführt: ${fmtNum(d.applied||0)}`)+'\n';
-    if(d.errors&&d.errors.length) txt+='\nFehler:\n'+d.errors.map(e=>'  • '+e).join('\n');
-    else if(d.error) txt+='\nFehler: '+d.error;
+    /* v5.25: out.textContent ist EIN Textknoten ueber mehrere Zeilen — den
+       trifft kein Katalogeintrag. Uebersetzt wird deshalb hier, Stueck fuer
+       Stueck, bevor die Werte dazukommen. */
+    let txt=(d.ok?'✓ ':'✗ ')+(dry?(d.ok?T('Prüfung erfolgreich'):T('Prüfung fehlgeschlagen'))
+                                  :(d.ok?T('Import erfolgreich'):T('Import fehlgeschlagen')))+'\n';
+    if(h.dialect) txt+=T('Datei: Dialekt')+' '+h.dialect+', '+fmtNum(h.tables||0)+' '+T('Tabellen')
+                       +', '+fmtNum(h.rows||0)+' '+T('Zeilen')+', '+T('erzeugt')+' '+(h.created||'?')+'\n';
+    txt+='Statements: '+fmtNum(d.statements||0)+(dry?'':' · '+T('ausgeführt:')+' '+fmtNum(d.applied||0))+'\n';
+    if(d.errors&&d.errors.length) txt+='\n'+T('Fehler:')+'\n'+d.errors.map(e=>'  • '+e).join('\n');
+    else if(d.error) txt+='\n'+T('Fehler:')+' '+d.error;
     out.textContent=txt;
     out.style.color=d.ok?'var(--neon)':'var(--red)';
     if(d.ok&&!dry){ toast('Import fertig'); dbxLoad(); }
@@ -10631,10 +10636,10 @@ async function labLoadVersion(){
   el.innerHTML=`<div class="kv"><span>version</span><b>${esc(d.version||'—')}</b></div>
     <div class="kv"><span>uptime</span><b>${up}</b></div>
     <div class="kv"><span>API-Routen</span><b>${d.api_routes||'—'}</b></div>
-    <div class="kv"><span>ffmpeg</span><b>${esc(d.ffmpeg||'—')}</b></div>
-    <div class="kv"><span>python</span><b>${esc(d.python||'—')}</b></div>
+    <div class="kv"><span data-i18n-skip>ffmpeg</span><b>${esc(d.ffmpeg||'—')}</b></div>
+    <div class="kv"><span data-i18n-skip>python</span><b>${esc(d.python||'—')}</b></div>
     <div class="kv"><span>DB</span><b>${esc(d.db_backend||'—')}</b></div>
-    <div class="kv"><span>prefer_h264</span><b style="color:${d.prefer_h264?'var(--neon)':'var(--amber)'}">${d.prefer_h264?'on':'off'}</b></div>`;
+    <div class="kv"><span data-i18n-skip>prefer_h264</span><b style="color:${d.prefer_h264?'var(--neon)':'var(--amber)'}">${d.prefer_h264?'on':'off'}</b></div>`;
 }
 
 /* ---- Curation ---- */
@@ -10664,7 +10669,7 @@ async function labLoadQuiet(){
       <span class="faint" style="font-size:11px">von</span><input class="field" id="lab_q_start" type="number" min="0" max="23" value="${d.start}" style="width:60px">
       <span class="faint" style="font-size:11px">bis</span><input class="field" id="lab_q_end" type="number" min="0" max="23" value="${d.end}" style="width:60px">
       <span class="btn sm cyan" onclick="labSaveQuiet()">✓</span></div>
-    <div class="faint" style="font-size:10px">aktuell ${d.currently_quiet?'<span style="color:var(--amber)">QUIET</span>':'aktiv'} · Fenster über Mitternacht erlaubt</div>`;
+    <div class="faint" style="font-size:10px">${T('aktuell')} ${d.currently_quiet?'<span style="color:var(--amber)">QUIET</span>':'<span>aktiv</span>'} · Fenster über Mitternacht erlaubt</div>`;
 }
 async function labSaveQuiet(){
   const enabled=$('#lab_q_en').checked;
@@ -12784,7 +12789,7 @@ async function loadMarketing(){
   h+='<div class="mk-cell"><div class="mk-l">Kanäle</div><div class="mk-v">'+chans+'</div></div>';
   h+='<div class="mk-cell"><div class="mk-l">Website</div><div class="mk-v mono">'+esc((d.website||'—').replace(/^https?:\/\//,''))+'</div></div>';
   h+='<div class="mk-cell"><div class="mk-l">Discord-Webhook</div><div class="mk-v" style="color:'+(d.discord_ready?'var(--ok)':'var(--amber)')+'">'+(d.discord_ready?'bereit':'nicht gesetzt')+'</div></div>';
-  h+='<div class="mk-cell"><div class="mk-l">Telegram</div><div class="mk-v" style="color:'+(d.telegram_ready?'var(--ok)':'var(--amber)')+'">'+(d.telegram_ready?'bereit':'nicht gesetzt')+'</div></div>';
+  h+='<div class="mk-cell"><div class="mk-l" data-i18n-skip>Telegram</div><div class="mk-v" style="color:'+(d.telegram_ready?'var(--ok)':'var(--amber)')+'">'+(d.telegram_ready?'bereit':'nicht gesetzt')+'</div></div>';
   h+='<div class="mk-cell"><div class="mk-l">Letzter Post</div><div class="mk-v mono">'+_mkAgo(d.last_post_ts)+' · '+(d.count||0)+'×</div></div>';
   h+='<div class="mk-cell"><div class="mk-l">Nächster (auto)</div><div class="mk-v mono">'+(d.auto?_mkDue(d.next_due_ts):'—')+'</div></div>';
   h+='</div>';
@@ -12812,7 +12817,7 @@ async function loadMarketing(){
 async function mkToggle(on){ const d=await apiPost('/api/marketing/toggle',{enabled:!!on}); if(d&&d.ok)toast(on?'Marketing-Agent an':'Marketing-Agent aus'); loadMarketing(); }
 async function mkCfg(patch){ const d=await apiPost('/api/marketing/config',patch); if(!d||!d.ok)toast('Konfig-Fehler','warn'); loadMarketing(); }
 async function mkTarget(t,on){ const st=await apiGet('/api/marketing/status'); let ts=((st&&st.targets)||[]).filter(x=>x!==t); if(on)ts.push(t); await apiPost('/api/marketing/config',{targets:ts}); loadMarketing(); }
-async function mkPreview(){ const o=$('#mk_out'); if(o)o.innerHTML='<span class="faint">lade…</span>'; const d=await apiGet('/api/marketing/preview'); if(!o)return; if(!d||!d.ok){o.innerHTML='<span style="color:var(--red)">Vorschau fehlgeschlagen.</span>';return;} o.innerHTML='<div class="mk-prev-h">Discord</div><pre class="mk-prev">'+esc(d.preview.discord)+'</pre><div class="mk-prev-h">Telegram</div><pre class="mk-prev">'+esc(d.preview.telegram)+'</pre><div class="faint">Beim echten Senden wird zusätzlich eine KI-Zeile ergänzt.</div>'; }
+async function mkPreview(){ const o=$('#mk_out'); if(o)o.innerHTML='<span class="faint">lade…</span>'; const d=await apiGet('/api/marketing/preview'); if(!o)return; if(!d||!d.ok){o.innerHTML='<span style="color:var(--red)">Vorschau fehlgeschlagen.</span>';return;} o.innerHTML='<div class="mk-prev-h">Discord</div><pre class="mk-prev">'+esc(d.preview.discord)+'</pre><div class="mk-prev-h" data-i18n-skip>Telegram</div><pre class="mk-prev">'+esc(d.preview.telegram)+'</pre><div class="faint">Beim echten Senden wird zusätzlich eine KI-Zeile ergänzt.</div>'; }
 async function mkSendNow(){ if(!confirm(T('Jetzt einen Promo-Post an die aktiven Ziele senden?')))return; const o=$('#mk_out'); if(o)o.innerHTML='<span class="faint">sende…</span>'; const d=await apiPost('/api/marketing/send-now',{}); if(!o)return; if(!d){o.innerHTML='<span style="color:var(--red)">keine Antwort</span>';return;} if(!d.ok){o.innerHTML='<span style="color:var(--amber)">Abgelehnt: '+esc(d.error||'—')+'</span>';return;} const parts=Object.entries(d.sent||{}).map(function(e){return e[0]+': '+(e[1].ok?'✓':('✕'+(e[1].error?' '+esc(e[1].error):'')));}).join(' · '); o.innerHTML='<span style="color:var(--ok)">✓ gesendet</span> <span class="faint">'+parts+'</span>'; toast('Promo-Post gesendet'); loadMarketing(); }
 
 function _nwAgo(ts){ if(!ts) return 'nie'; const s=Date.now()/1000-ts; if(s<60)return 'gerade'; if(s<3600)return Math.floor(s/60)+'m'; if(s<86400)return (s/3600).toFixed(1)+'h'; return Math.floor(s/86400)+'d'; }
@@ -12886,7 +12891,7 @@ async function loadKickOAuth(){
   h+='<div class="ko-cell"><div class="ko-l">chat:write</div><div class="ko-v" style="color:'+(d.has_chat_write?'var(--ok)':'var(--amber)')+'">'+(d.has_chat_write?'ja (AZRAEL kann schreiben)':'nein — Chat gibt 401')+'</div></div>';
   h+='<div class="ko-cell"><div class="ko-l">moderation:ban</div><div class="ko-v" style="color:'+(d.has_moderation?'var(--ok)':'var(--amber)')+'">'+(d.has_moderation?'ja (Timeouts möglich)':'nein — Timeouts geben 401')+'</div></div>';
   if(d.connected){
-    h+='<div class="ko-cell"><div class="ko-l">Scopes</div><div class="ko-v mono" style="font-size:11px">'+esc(d.scope||'—')+'</div></div>';
+    h+='<div class="ko-cell"><div class="ko-l" data-i18n-skip>Scopes</div><div class="ko-v mono" style="font-size:11px">'+esc(d.scope||'—')+'</div></div>';
     h+='<div class="ko-cell"><div class="ko-l">Läuft ab in</div><div class="ko-v mono">'+(d.expires_in!=null?Math.max(0,Math.round(d.expires_in/3600))+'h':'—')+(d.expired?' (abgelaufen)':'')+'</div></div>';
   }
   h+='</div>';

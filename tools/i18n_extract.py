@@ -142,6 +142,19 @@ _KEIN_TEXT = frozenset({
     "click to skip", "standby", "live · surveillance grid",
     "surveillance & capture grid", "tiktok surveillance & capture grid",
     "[ / ] focus · [esc] clear",
+    # v5.25: dieselben drei Gruppen in den Ansichten, die als mehrzeiliges
+    # Template-Literal entstehen — der Extraktor sieht sie erst seit dieser
+    # Welle. Namen und Befehle:
+    "Cookie-Editor", "▚ Prometheus & Grafana", "kick · twitch · youtube",
+    "kick.com · discord.gg", "ik_llama.cpp · Ø ms", "pip install piper-tts",
+    # wortgleich:
+    "Clips offline", "⬇ Trackings (CSV)", "⬇ Watchlist (JSON)",
+    # und die kleinen englischen Kopf-Etiketten der Panels, dieselbe
+    # Gestaltung wie "live · surveillance grid" oben:
+    "LIVE CHAT ▸ TIKTOK · ● KICK", "TIMELINE & LABELS", "community · bot",
+    "community · level", "community · xp", "composite score",
+    "cpu · ram · disk", "disk · forecast", "tunnel · pull",
+    "watchdog · disk · sign · story", "▚ NEURAL LINK", "📺 MONITOR WALL",
 })
 
 
@@ -212,6 +225,62 @@ def _ist_uebersetzbar(text, deutsch_noetig=True, bezeichner_moeglich=True):
     return bool(_DEUTSCH.search(t)) if deutsch_noetig else True
 
 
+# v5.25: Was zwischen zwei Tags steht und trotzdem kein Text ist. Seit dort
+# kein deutsches Merkmal mehr verlangt wird, kaemen sonst Env-Namen
+# („KICK_CLIENT_ID“, „MARIADB_*“, „TIKTOK_SIGN_API_KEY=…“), OAuth-Scopes
+# („chat:write“) und Hostnamen („dev.twitch.tv/console“) in den Katalog — sie
+# muessen woertlich stimmen, eine Uebersetzung waere ein Fehler.
+_RE_TECHNISCH = re.compile(
+    r"[A-Z][A-Z0-9]*_[A-Z0-9_]*(?:\*|=.*)?"          # Env-Name, auch mit =…
+    r"|[a-z_]+:[a-z_:]+"                              # OAuth-Scope
+    r"|[\w-]+(?:\.[\w-]+)+(?::\d+)?(?:/\S*)?")       # Host, Host/Pfad
+
+
+def _technisch(text):
+    return bool(_RE_TECHNISCH.fullmatch(text))
+
+
+# v5.25: Elemente ohne Schlusstag — sie duerfen nicht auf den Stapel, sonst
+# stuende alles danach scheinbar unter einem <br>.
+_LEER_TAGS = frozenset({"area", "base", "br", "col", "embed", "hr", "img",
+                        "input", "link", "meta", "source", "track", "wbr"})
+
+
+def _unter_skip(tags):
+    """v5.25: Je Grenze — steht der Text DANACH unter `data-i18n-skip`?
+
+    Der Uebersetzer im Browser laesst jeden Textknoten aus, der unter einem
+    Element mit `data-i18n-skip` steht (`closest('[data-i18n-skip]')`, also
+    jeder Vorfahr, nicht nur der direkte). Der Extraktor kannte das Attribut
+    nur fuer Muster: 31 Namen und Kennungen — Browsernamen in einer
+    Auswahlliste, Log-Stufen, Stimmen, `ffmpeg` — landeten im Katalog und
+    standen dort mit einer „Uebersetzung“, die dem Schluessel gleicht. Der
+    W139-Vertrag fiel daran (Spanisch = Englisch), und sie in `_KEIN_TEXT`
+    zu schreiben haette den W28-Vertrag gebrochen (die Liste waechst zur
+    Muellhalde). Die Markierung gehoert an die Quelle, wo der Browser sie
+    ohnehin liest.
+
+    Gezaehlt wird nur innerhalb des Literals: was ausserhalb offen ist, sieht
+    der Zerleger nicht. Das ist die vorsichtige Richtung — im Zweifel wird
+    ein Text eingesammelt, nicht verschluckt.
+    """
+    stapel = []
+    raus = []
+    for t in tags:
+        m = re.match(r"<\s*(/?)\s*([A-Za-z][A-Za-z0-9-]*)", t) if t != "\x00" else None
+        if m:
+            name = m.group(2).lower()
+            if m.group(1):
+                for j in range(len(stapel) - 1, -1, -1):
+                    if stapel[j][0] == name:
+                        del stapel[j:]
+                        break
+            elif name not in _LEER_TAGS and not t[:-1].rstrip().endswith("/"):
+                stapel.append((name, "data-i18n-skip" in t))
+        raus.append(any(skip for _, skip in stapel))
+    return raus
+
+
 def _js_textstuecke(literal):
     """Aus einem JS-Literal die Stuecke holen, die spaeter als TEXT im DOM stehen.
 
@@ -231,7 +300,6 @@ def _js_textstuecke(literal):
         return []
     # ${...} und Markup entfernen; beides ist im DOM kein uebersetzbarer Text.
     ohne_var = re.sub(r"\$\{[^}]*\}", "\x00", literal)
-    ohne_tags = re.sub(r"<[^>]{0,200}>", "\x01", ohne_var)
     # v4.1-W18: Ein Stueck zwischen zwei TAGS ist im DOM ein vollstaendiger
     # Textknoten und darf deshalb auch ein einzelnes Wort sein. Genau daran
     # fielen bisher die Tabellenkoepfe aus dem Katalog — 'Datei', 'Datum',
@@ -243,13 +311,26 @@ def _js_textstuecke(literal):
     # \x00 = ${...}, \x01 = Tag. Der Unterschied entscheidet, ob ein Stueck im
     # DOM allein steht: an einem Tag endet ein Textknoten, an einem Platzhalter
     # verschmilzt er mit dem eingesetzten Wert.
-    teile = re.split(r"([\x00\x01])", ohne_tags)
+    teile = re.split(r"(<[^>]{0,200}>|\x00)", ohne_var)
     stuecke = teile[::2]
-    grenzen = teile[1::2]
+    tags = teile[1::2]
+    grenzen = ["\x00" if g == "\x00" else "\x01" for g in tags]
+    unter_skip = _unter_skip(tags)
     for i, stueck in enumerate(stuecke):
+        if i > 0 and unter_skip[i - 1]:
+            continue
         links = grenzen[i - 1] if i > 0 else None
         rechts = grenzen[i] if i < len(grenzen) else None
-        stueck = stueck.replace("&nbsp;", " ").replace("&amp;", "&").strip()
+        # v5.25: Was in <code>, <pre>, <kbd> … steht, uebersetzt der Browser
+        # nie (TABU) — ein Eintrag dafuer waere tot. Bisher fiel das nicht auf,
+        # weil dort fast nur Bezeichner ohne deutsches Merkmal stehen.
+        offen = re.match(r"<\s*([A-Za-z][A-Za-z0-9]*)", tags[i - 1]) if i > 0 else None
+        if offen and offen.group(1).lower() in _TABU_TAGS:
+            continue
+        # v5.25: Innere Umbrueche zu einem Leerzeichen — seit der Zerleger
+        # mehrzeilige Literale liefert, stehen sie im Stueck. Der Nachschlag
+        # im Browser normalisiert genauso (kern.replace(/\s+/g, ' ')).
+        stueck = " ".join(stueck.replace("&nbsp;", " ").replace("&amp;", "&").split())
         # Ein Knoten steht fuer sich, wenn ihn auf beiden Seiten ein Tag oder
         # das Literalende begrenzt UND mindestens eine Seite wirklich ein Tag
         # ist. Die zweite Bedingung ist der Punkt: ein blankes Literal wie
@@ -261,7 +342,18 @@ def _js_textstuecke(literal):
         # schreibt niemand einen Vergleich.
         allein = (links in (None, "\x01") and rechts in (None, "\x01")
                   and "\x01" in (links, rechts))
-        if not _ist_uebersetzbar(stueck, bezeichner_moeglich=not allein):
+        # v5.25: Zwischen ZWEI Tags steht Benutzertext — dieselbe Regel wie im
+        # statischen HTML seit W28. Bis hierher verlangte das JS ein deutsches
+        # Merkmal (Umlaut, Funktionswort), und „Keine Aufnahmen.“, „Aktionen“
+        # oder „Kontoauswahl“ blieben in der englischen Oberflaeche deutsch.
+        # Beide Seiten muessen Tags sein: ein Literalende ist oft ein `+`, und
+        # aus `'('+n+' bisher).</div>'` wird zur Laufzeit EIN Knoten — ein
+        # Eintrag „bisher).“ traefe nie.
+        eingefasst = links == "\x01" and rechts == "\x01"
+        if not _ist_uebersetzbar(stueck, deutsch_noetig=not eingefasst,
+                                 bezeichner_moeglich=not allein):
+            continue
+        if eingefasst and _technisch(stueck):
             continue
         # Sonst: mindestens zwei Woerter ODER ein abgeschlossener Satz — alles
         # andere ist ein Bruchstueck um einen Platzhalter herum und stuende im
@@ -269,6 +361,150 @@ def _js_textstuecke(literal):
         if not allein and len(stueck.split()) < 2 and not stueck.endswith((".", "!", "?", ":")):
             continue
         raus.append(stueck)
+    return raus
+
+
+# ────────────────────────────────────────────────────────────────────────
+# v5.25: Template-Literale werden ZERLEGT, nicht per Regex gefunden.
+# ────────────────────────────────────────────────────────────────────────
+# Bis hierher fand ein Ausdruck `([^`\\\n]{4,})` die Template-Literale — nur
+# einzeilige, nur ohne Backslash. Die Ansichten des Decks entstehen aber als
+# mehrzeiliges `root.innerHTML=`…``: 72 mehrzeilige Literale in Deck und
+# Brain-Seite, und keines kam je in den Katalog. Gemessen beim Umbau: 647
+# Textstuecke mehr (2142 -> 2789 Eintraege je Sprache). Die englische
+# Oberflaeche blieb dort deutsch, und `--check en` meldete „fehlend: 0“, weil
+# es nur zaehlt, was es gesehen hat.
+#
+# Den Ausdruck bloss mehrzeilig zu machen waere schlimmer gewesen: ein Literal
+# mit `${a?`<b>x</b>`:''}` darin paart die Backticks falsch, und ueber mehrere
+# Zeilen wird dann JS-Code zwischen zwei Literalen zum „Text“. Deshalb ein
+# kleiner Zerleger, der Kommentare, Zeichenketten, Regex-Literale und
+# verschachtelte `${…}` kennt. Er liefert je Literal den festen Text, `${…}`
+# als \x00 — dieselbe Marke, die `_js_textstuecke` als Platzhalter liest —,
+# und loest die Escapes auf, denn im DOM steht `ü`, nicht `\u00fc`.
+_VOR_REGEX = frozenset("(,=:[!&|?{};+-*%<>~^")
+_WORT_VOR_REGEX = frozenset({
+    "return", "typeof", "case", "in", "of", "new", "delete", "void", "throw",
+    "else", "do", "instanceof", "yield", "await"})
+_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", "v": "\v",
+            "0": "\0"}
+
+
+def _escape(js, i):
+    """Escape ab js[i] == '\\' -> (Zeichen, Index dahinter)."""
+    c = js[i + 1:i + 2]
+    if c == "u" and js[i + 2:i + 3] == "{":
+        ende = js.find("}", i + 3)
+        if ende > 0:
+            try:
+                return chr(int(js[i + 3:ende], 16)), ende + 1
+            except ValueError:
+                pass
+    elif c == "u":
+        try:
+            return chr(int(js[i + 2:i + 6], 16)), i + 6
+        except ValueError:
+            pass
+    elif c == "x":
+        try:
+            return chr(int(js[i + 2:i + 4], 16)), i + 4
+        except ValueError:
+            pass
+    elif c == "\n":                       # Zeilenfortsetzung
+        return "", i + 2
+    return _ESCAPES.get(c, c), i + 2
+
+
+def _regex_erlaubt(js, i):
+    """Darf an js[i] == '/' ein Regex-Literal beginnen (statt einer Division)?"""
+    j = i - 1
+    while j >= 0 and js[j] in " \t\r\n":
+        j -= 1
+    if j < 0 or js[j] in _VOR_REGEX:
+        return True
+    if js[j].isalnum() or js[j] in "_$":
+        k = j
+        while k >= 0 and (js[k].isalnum() or js[k] in "_$"):
+            k -= 1
+        return js[k + 1:j + 1] in _WORT_VOR_REGEX
+    return False
+
+
+def template_literale(js):
+    """Alle Template-Literale eines Skripts, je als fester Text (`${…}` = \\x00)."""
+    raus = []
+    n = len(js)
+
+    def zeichenkette(i, q):
+        i += 1
+        while i < n and js[i] != q and js[i] != "\n":
+            i += 2 if js[i] == "\\" else 1
+        return i + 1
+
+    def regex(i):
+        j, klasse = i + 1, False
+        while j < n and js[j] != "\n":
+            if js[j] == "\\":
+                j += 2
+                continue
+            if js[j] == "[":
+                klasse = True
+            elif js[j] == "]":
+                klasse = False
+            elif js[j] == "/" and not klasse:
+                return j + 1
+            j += 1
+        return i + 1                      # kein Regex — es war eine Division
+
+    def template(i):
+        teile = []
+        i += 1
+        while i < n:
+            c = js[i]
+            if c == "\\":
+                z, i = _escape(js, i)
+                teile.append(z)
+            elif c == "`":
+                raus.append("".join(teile))
+                return i + 1
+            elif c == "$" and js[i + 1:i + 2] == "{":
+                teile.append("\x00")
+                i = code(i + 2, im_platzhalter=True)
+            else:
+                teile.append(c)
+                i += 1
+        raus.append("".join(teile))       # nicht geschlossen: bis Dateiende
+        return n
+
+    def code(i, im_platzhalter=False):
+        tiefe = 0
+        while i < n:
+            c = js[i]
+            if c in "'\"":
+                i = zeichenkette(i, c)
+            elif c == "`":
+                i = template(i)
+            elif js.startswith("//", i):
+                i = js.find("\n", i)
+                i = n if i < 0 else i
+            elif js.startswith("/*", i):
+                i = js.find("*/", i + 2)
+                i = n if i < 0 else i + 2
+            elif c == "/" and _regex_erlaubt(js, i):
+                i = regex(i)
+            elif c == "{":
+                tiefe += 1
+                i += 1
+            elif c == "}":
+                if im_platzhalter and tiefe == 0:
+                    return i + 1
+                tiefe -= 1
+                i += 1
+            else:
+                i += 1
+        return n
+
+    code(0)
     return raus
 
 
@@ -420,7 +656,9 @@ class _MusterParser(_HTMLParser):
                                  bezeichner_moeglich=False) for t in texte):
             return
         schluessel = muster_schluessel(kinder)
-        if len(schluessel) < _MIN_MUSTER:
+        # v5.25: \x00 ist ein `${…}` aus einem Template-Literal — dort steht
+        # zur Laufzeit ein Wert, und ein Schluessel mit Daten darin traefe nie.
+        if len(schluessel) < _MIN_MUSTER or "\x00" in schluessel:
             return
         if not _ist_uebersetzbar(schluessel, deutsch_noetig=True,
                                  bezeichner_moeglich=False):
@@ -456,6 +694,35 @@ def _muster_strings(ohne_js):
 
 
 
+def _muster_aus_literalen(literale):
+    """v5.25: Muster-Saetze in Template-Literalen -> (Schluessel, verdraengte Stuecke).
+
+    Der Browser setzt Muster auch in Markup ein, das das Deck zur Laufzeit
+    baut (knoten() -> musterEinsetzen). Ohne diesen Schritt kaemen Saetze wie
+    „<b>Ziel</b> eintragen, dann hier einmal verbinden.“ nur als Bruchstuecke
+    in den Katalog — jedes fuer sich uebersetzt, zusammen kein Satz.
+
+    Ein Parser je Literal: ein Literal ist oft nur ein Stueck Markup (das
+    schliessende `</div>` steht im naechsten), und ueber Literalgrenzen
+    hinweg zu verschachteln hiesse, Struktur zu erfinden.
+    """
+    muster, drin, draussen = set(), set(), set()
+    for lit in literale:
+        if "<" not in lit:
+            continue
+        p = _MusterParser()
+        try:
+            p.feed(lit)
+            p.close()
+        except Exception as e:                  # wie _muster_strings: laut,
+            print("   Muster uebersprungen: %s" % e)   # aber nicht toedlich
+            continue
+        muster.update(p.muster)
+        for nid, t in p._texte:
+            (drin if nid in p._muster_ids else draussen).add(t)
+    return muster, drin - draussen
+
+
 def _html_strings(pfad):
     """Textknoten, uebersetzbare Attribute und deutschsprachige JS-Literale."""
     roh = io.open(os.path.join(ROOT, pfad), encoding="utf-8").read()
@@ -483,7 +750,12 @@ def _html_strings(pfad):
     # Die Ausnahme, die W18 fuer <th>Datei</th> beschrieben hat, gilt hier
     # genauso und wird jetzt auch angewandt: was zwischen zwei Tags steht, ist
     # im DOM ein vollstaendiger Textknoten und niemals eine CSS-Klasse.
-    for t in re.findall(r">([^<>]+)<", ohne_js):
+    for treffer in re.finditer(r">([^<>]+)<", ohne_js):
+        t = treffer.group(1)
+        # v5.25: `data-i18n-skip` am oeffnenden Tag direkt davor — der Browser
+        # laesst den Knoten aus, also gehoert er nicht in den Katalog.
+        if "data-i18n-skip" in ohne_js[ohne_js.rfind("<", 0, treffer.start()):treffer.start()]:
+            continue
         # v4.1-W28: Entities AUFLOESEN. Der Browser sieht den dekodierten
         # Text: aus `BACKUP &amp; EXPORT` im Quelltext wird im DOM der Knoten
         # "BACKUP & EXPORT". Ein Katalogschluessel mit `&amp;` traefe ihn nie
@@ -515,10 +787,21 @@ def _html_strings(pfad):
         stueck = (a or b).strip()
         if len(stueck) >= 3 and _WORT.search(stueck):
             raus.add(stueck)
-    for a, b, c in re.findall(r"'([^'\\\n]{4,})'|\"([^\"\\\n]{4,})\"|`([^`\\\n]{4,})`", js):
+    # v5.25: Template-Literale kommen aus dem Zerleger (mehrzeilig, mit
+    # Escapes), Zeichenketten in ' und " weiter aus dem Ausdruck.
+    zeichen = [a or b for a, b in
+               re.findall(r"'([^'\\\n]{4,})'|\"([^\"\\\n]{4,})\"", js)]
+    vorlagen = [t for t in template_literale(js) if len(t) >= 4]
+    muster_js, verdraengt_js = _muster_aus_literalen(vorlagen)
+    raus |= muster_js
+    for lit, art in [(z, "z") for z in zeichen] + [(v, "v") for v in vorlagen]:
         # v4.1-W28: auch hier Entities aufloesen — was per innerHTML ins DOM
         # geht, steht dort dekodiert ("&mdash;" wird zu "—").
-        for stueck in _js_textstuecke(_html.unescape(a or b or c)):
+        for stueck in _js_textstuecke(_html.unescape(lit)):
+            # Was nur noch IN einem Muster steht, ersetzt der Browser mit dem
+            # ganzen Satz — ein Eintrag dafuer waere tot.
+            if art == "v" and stueck in verdraengt_js:
+                continue
             raus.add(stueck)
     return raus
 
