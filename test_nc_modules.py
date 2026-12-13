@@ -54318,6 +54318,53 @@ def _test_v525_livedetail():
     ok("v5.25: livedetail — Datenbank nur gelesen (ohne -wal/-shm), SOCKS und leere Liste brechen ab")
 
 
+def _test_v526_brain_tests_in_ci():
+    """v5.26: jede brain/test_*.py laeuft in der CI — und M6 ohne Netz.
+
+    M6 und test_bughunt standen im CI-Schritt „bewusst außen vor". M6
+    erwartete, dass die Cloud-Reserve NICHT antwortet („kein stiller
+    Zweit-Backend-Sprung mehr") — seit B120 faellt die Vorgabekette aber
+    absichtlich auf freeai zurueck. Gruen war M6 nur ohne Netz, rot ueberall
+    sonst, und lief deshalb nirgends. Ein Test, den niemand faehrt, prueft
+    nichts; hier hat er sogar das Gegenteil des Codes behauptet.
+
+    Gezaehlt werden Zeilen, die mit dem Aufruf BEGINNEN (W102–W104): ein
+    Kommentar, der den Aufruf zitiert, zaehlt nicht."""
+    import ast as _ast
+    import re as _re
+    wurzel = os.path.dirname(os.path.abspath(__file__))
+    tests = sorted(f[:-3] for f in os.listdir(os.path.join(wurzel, "brain"))
+                   if f.startswith("test_") and f.endswith(".py"))
+    assert "test_m6" in tests and "test_bughunt" in tests, tests
+    with open(os.path.join(wurzel, ".github", "workflows", "ci.yml"),
+              encoding="utf-8") as f:
+        ci = f.read()
+    gefahren = set(_re.findall(r"(?m)^\s*python brain/(test_\w+)\.py\s*$", ci))
+    fehlt = [t for t in tests if t not in gefahren]
+    assert not fehlt, "brain/-Tests, die die CI nicht faehrt: %s" % fehlt
+
+    # M6: die Attrappe steht in main() VOR dem ersten Import von brain, und
+    # sie ersetzt beide Netzwege (Antwort und Health-Ping).
+    with open(os.path.join(wurzel, "brain", "test_m6.py"), encoding="utf-8") as f:
+        baum = _ast.parse(f.read())
+    haupt = next(n for n in baum.body
+                 if isinstance(n, _ast.FunctionDef) and n.name == "main")
+    reihe = []
+    for st in haupt.body:
+        if (isinstance(st, _ast.Expr) and isinstance(st.value, _ast.Call)
+                and getattr(st.value.func, "id", "") == "_freeai_attrappe"):
+            reihe.append("attrappe")
+        elif isinstance(st, _ast.ImportFrom) and (st.module or "").startswith("brain"):
+            reihe.append("brain")
+    assert reihe[:2] == ["attrappe", "brain"], reihe
+    attrappe = next(n for n in baum.body
+                    if isinstance(n, _ast.FunctionDef) and n.name == "_freeai_attrappe")
+    ersetzt = {z.attr for st in _ast.walk(attrappe) if isinstance(st, _ast.Assign)
+               for z in st.targets if isinstance(z, _ast.Attribute)}
+    assert {"chat_sync", "alive_sync", "bases_status"} <= ersetzt, ersetzt
+    print("  ✓ v5.26: %d brain/-Tests in der CI, M6 ohne Netz" % len(tests))
+
+
 def main():
     tmp, rid = richte_testdatenbank_ein()
     ok("db_conn aus nc.dbwrap: echtes Schema angelegt, Commit durchgelaufen")
@@ -54854,6 +54901,7 @@ def main():
     _test_v5241_venv_besitz()
     _test_v525_template_literale()
     _test_v525_livedetail()
+    _test_v526_brain_tests_in_ci()
     _test_v5114_tg1_telegram_start_wiederholt()
     _test_v5114_tg2_untrack_wie_stoppknopf()
     _test_v5114_dc5_schleifen_ueberleben_neustartfenster()
