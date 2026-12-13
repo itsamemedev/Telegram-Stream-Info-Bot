@@ -24,8 +24,8 @@ v4.2-W105 verlangt: „erst gegen den Server messen, dann einbauen".
   Zerleger (`template_literale()`) kennt verschachtelte `${…}`, Regex-Literale
   (mit der Unterscheidung zur Division), Kommentare, Zeichenketten in
   Platzhaltern und Escapes (`\uXXXX`, `\u{…}`, `\xHH`, Zeilenfortsetzung).
-  72 mehrzeilige Literale in Deck und Brain-Seite, 675 Textstücke mehr:
-  2817 statt 2142 Einträge je Sprache, `--check en` und `--check es` ohne
+  72 mehrzeilige Literale in Deck und Brain-Seite, 647 Textstücke mehr:
+  2789 statt 2142 Einträge je Sprache, `--check en` und `--check es` ohne
   Lücke.
 - **Statischer Text mit Platzhaltern wird zum Muster.** Steht zwischen zwei
   Textstücken ein `${…}`, entsteht ein Musterschlüssel mit `{0}`, den der
@@ -41,6 +41,13 @@ v4.2-W105 verlangt: „erst gegen den Server messen, dann einbauen".
   Namen wie „Cookie-Editor", Befehle) steht in `_KEIN_TEXT` und damit
   ausdrücklich nicht im Katalog — der Vertrag aus v4.1-W6 verbietet
   Übersetzungen, die wörtlich dem Schlüssel gleichen.
+- **Der Extraktor beachtet `data-i18n-skip` wie der Browser** — für jeden
+  Vorfahren, bis zu dessen Schlusstag. Browsernamen, Log-Stufen, DB-Dialekte,
+  Stimmen und Programmnamen sind an der Quelle markiert statt im Katalog. Die
+  erste Fassung dieser Welle hatte 31 solcher Kennungen eingesammelt: der
+  W139-Vertrag fiel (zu viele Einträge mit Spanisch = Englisch), und sie in
+  `_KEIN_TEXT` zu schreiben, hätte den W28-Vertrag gebrochen (höchstens 80
+  Ausnahmen).
 
 ### Neu
 

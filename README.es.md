@@ -328,8 +328,8 @@ Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 **“Claridad” (5.25.0)** — el panel está completo en inglés y español. Sus vistas
 se generan como plantillas literales de varias líneas, y el extractor de
 traducciones solo las leía en una línea: botones, cabeceras y avisos seguían en
-alemán en la interfaz inglesa. Un analizador propio encuentra ahora 675 textos
-más (2817 entradas por idioma). Además, una herramienta de medición para el caso
+alemán en la interfaz inglesa. Un analizador propio encuentra ahora 647 textos
+más (2789 entradas por idioma). Además, una herramienta de medición para el caso
 “en directo, pero sin dirección de stream”: `tools/livedetail_mess.py` consulta
 tres vías de TikTok por seguimiento y comprueba con ffprobe cada dirección que
 encuentra. Primer resultado: `/api/live/detail/`, que yt-dlp llama justo en este

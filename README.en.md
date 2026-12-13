@@ -581,7 +581,7 @@ deploy/      Prometheus, Grafana, alert rules      docs/      guides, changelog
 **“Plain text” (5.25.0)** — the deck is complete in English and Spanish. Its
 views are built as multi-line template literals, and the translation extractor
 read them only on one line: buttons, headings and hints stayed German in the
-English UI. A dedicated tokenizer now finds 675 more texts (2817 entries per
+English UI. A dedicated tokenizer now finds 647 more texts (2789 entries per
 language). Plus a measurement tool for the case “live, but no stream address”:
 `tools/livedetail_mess.py` queries three TikTok paths per tracking and checks
 any address it finds with ffprobe. First result: `/api/live/detail/`, which

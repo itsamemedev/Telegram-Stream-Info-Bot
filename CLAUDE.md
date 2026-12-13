@@ -1485,7 +1485,7 @@ entwischt, weil sie nur einen schon absoluten Ablageort sah.
 
 **Was der Extraktor nicht findet, meldet `--check` auch nicht als fehlend.**
 Die Ansichten des Decks entstehen als mehrzeiliges `` root.innerHTML=`…` ``,
-und bis v5.25 las der Extraktor Template-Literale nur einzeilig: 675 Texte
+und bis v5.25 las der Extraktor Template-Literale nur einzeilig: 647 Texte
 blieben in der englischen Oberfläche deutsch, bei „fehlend: 0". Seither
 zerlegt `template_literale()` sie vollständig (verschachtelte `${…}`, Regex,
 Kommentare, Escapes), statischer Text mit Platzhalter wird zum Muster mit
@@ -1493,7 +1493,10 @@ Kommentare, Escapes), statischer Text mit Platzhalter wird zum Muster mit
 Wort entsteht (`${n} Läufe · ${m} Befunde`), ist für den Übersetzer im Browser
 **ein** Knoten und braucht `${T('…')}` je Wort. Und Englisch mit Absicht
 (Panel-Kennungen, Namen, Befehle) gehört in `_KEIN_TEXT` — eine Übersetzung,
-die wörtlich dem Schlüssel gleicht, lässt der W6-Vertrag nicht durch.
+die wörtlich dem Schlüssel gleicht, lässt der W6-Vertrag nicht durch. Die
+Liste ist aber auf unter 80 gedeckelt (W28): eine Kennung im Markup
+(Browsername, Log-Stufe, `ffmpeg`) bekommt deshalb `data-i18n-skip` an der
+Quelle — der Browser lässt sie dann aus, und der Extraktor auch.
 
 **Ein Register, das nie vergisst, meldet die Vergangenheit.** Der Selbsttest
 stand am 03.12. auf „kaputt", weil `_LOOP_FEHLER` einen einzigen Kick-Timeout

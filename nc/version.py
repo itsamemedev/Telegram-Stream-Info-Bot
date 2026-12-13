@@ -31,8 +31,8 @@ CHANGELOG = [
         # und der Extraktor las sie nur einzeilig: ihr Text blieb englisch
         # gelesen deutsch. Dazu die Messung, die CLAUDE.md seit W105 verlangt.
         "highlights": [
-            "Das Deck ist vollstaendig uebersetzbar: der Extraktor zerlegt jetzt mehrzeilige Template-Literale (72 Stueck in Deck und Brain-Seite) und findet 675 Texte mehr — 2817 statt 2142 Eintraege je Sprache, Englisch und Spanisch ohne Luecke",
-            "Ein eigener Zerleger kennt verschachtelte ${…}, Regex-Literale, Kommentare und Escapes; statischer Text mit Platzhaltern wird zum Muster mit {0}, und Werte wie Umgebungsnamen, OAuth-Scopes und Hosts bleiben draussen",
+            "Das Deck ist vollstaendig uebersetzbar: der Extraktor zerlegt jetzt mehrzeilige Template-Literale (72 Stueck in Deck und Brain-Seite) und findet 647 Texte mehr — 2789 statt 2142 Eintraege je Sprache, Englisch und Spanisch ohne Luecke",
+            "Ein eigener Zerleger kennt verschachtelte ${…}, Regex-Literale, Kommentare und Escapes; statischer Text mit Platzhaltern wird zum Muster mit {0}, und Werte wie Umgebungsnamen, OAuth-Scopes und Hosts bleiben draussen; Namen und Kennungen (Browser, Log-Stufen, Stimmen) markiert data-i18n-skip an der Quelle, das jetzt auch der Extraktor beachtet",
             "Drei Statuszeilen standen in der deutschen Oberflaeche englisch (Wellenform, Cookie-Alter, fehlende cookies.txt) — jetzt deutsch an der Quelle und damit in jeder Sprache richtig; DB-Import und Agentenzeile der Brain-Seite laufen ueber T()",
             "Neues Messwerkzeug tools/livedetail_mess.py: fragt fuer jedes Tracking Hauptweg, webcast/room/info und /api/live/detail ab, prueft gefundene Adressen per ffprobe und nennt je Nutzer, welcher Weg eine spielbare Adresse liefert",
             "Gemessen am 13.12.: /api/live/detail/ antwortet mit HTTP 400 und statusCode 10201 „live detail API is deprecated“ — der Einbau ist damit vom Tisch, der verbleibende Kandidat fuer „live, aber keine Adresse“ ist webcast/room/info",

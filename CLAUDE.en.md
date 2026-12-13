@@ -236,14 +236,17 @@ working directory — `RECORDINGS_DIR` is relative. Both are pinned by
 
 **What the extractor does not find, `--check` does not report as missing.**
 Deck views are built as multi-line `` root.innerHTML=`…` ``, and until v5.25
-the extractor read template literals only on one line: 675 texts stayed German
+the extractor read template literals only on one line: 647 texts stayed German
 in the English UI while `--check` said “missing: 0”. `template_literale()` now
 splits them completely (nested `${…}`, regex, comments, escapes); static text
 around a placeholder becomes a pattern with `{0}`. Two rules remain: a text
 node built at runtime from value and word (`${n} Läufe · ${m} Befunde`) is
 **one** node for the browser translator and needs `${T('…')}` per word. And
 deliberate English (panel tags, names, commands) goes into `_KEIN_TEXT` — the
-W6 contract rejects a translation identical to its key.
+W6 contract rejects a translation identical to its key. That list is capped
+below 80 (W28), so an identifier in markup (browser name, log level, `ffmpeg`)
+gets `data-i18n-skip` at the source instead; the browser and the extractor
+both skip it.
 
 **Measured, not claimed (v5.25):** `/api/live/detail/`, which yt-dlp calls
 when the main endpoint carries no mp4 URL, answers HTTP 400 with

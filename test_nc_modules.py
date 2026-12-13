@@ -54095,6 +54095,31 @@ def _test_v525_template_literale():
         "'('+n+' bisher).</div>' ergibt zur Laufzeit EINEN Knoten — der Eintrag traefe nie"
     ok("v5.25: zwischen zwei Tags ist Text; Bezeichner, TABU und Wert-Verkettung bleiben draussen")
 
+    # (2b) data-i18n-skip gilt wie im Browser fuer JEDEN Vorfahren
+    # (closest()), nicht nur fuer den direkten — und endet mit seinem Element.
+    sel = ('<select data-i18n-skip><option value="a">chrome</option>'
+           '<option value="b">firefox</option></select><span>Weiterlesen</span>')
+    st = JS(sel)
+    assert "chrome" not in st and "firefox" not in st, \
+        "Text unter einem data-i18n-skip-Vorfahren im Katalog — der Browser uebersetzt ihn nie"
+    assert "Weiterlesen" in st, "nach dem Schlusstag gilt data-i18n-skip nicht mehr"
+    assert "Stefan" not in JS("<p>Stimme <b data-i18n-skip>Stefan</b> waehlen</p>")
+    # Ein <img> hat keinen Schlusstag: auf dem Stapel liesse ein markiertes
+    # alles danach unter sich stehen — ein selbstschliessendes Tag ebenso.
+    assert "Absenden" in JS('<div><img data-i18n-skip src="a">Absenden</div>')
+    assert "Absenden" in JS('<div><span data-i18n-skip />Absenden</div>')
+    # Der W28-Vertrag haelt die Ausnahmeliste klein; Namen gehoeren an die
+    # Quelle (data-i18n-skip), nicht in _KEIN_TEXT.
+    assert "chrome" not in x._KEIN_TEXT and "Conrad" not in x._KEIN_TEXT
+    # Und im statischen HTML ausserhalb von <script> dasselbe am direkten Tag.
+    import os as _os
+    seite = _os.path.join(_ph.verzeichnis(), "skip.html")
+    with open(seite, "w", encoding="utf-8") as f:
+        f.write('<div><span data-i18n-skip>Kennung</span><span>Beschriftung</span></div>')
+    hs = x._html_strings(seite)
+    assert "Kennung" not in hs and "Beschriftung" in hs, sorted(hs)
+    ok("v5.25: data-i18n-skip wie im Browser — jeder Vorfahr, bis zu seinem Schlusstag")
+
     # (3) Muster-Saetze in Literalen — aber nie mit einem Wert im Text.
     muster, _weg = x._muster_aus_literalen([
         "<p>Klick auf <b>Start</b>, dann läuft es von selbst.</p>",
@@ -54112,7 +54137,7 @@ def _test_v525_template_literale():
               "völlige automation", "keine cookies.txt gefunden"):
         assert k in gef, "aus einem mehrzeiligen Template-Literal nicht eingesammelt: " + k
         assert en.get(k) and es.get(k) and en[k] != k, k
-    assert len(gef) >= 2800, "Katalog geschrumpft: %d" % len(gef)
+    assert len(gef) >= 2750, "Katalog geschrumpft: %d" % len(gef)
     d = open("templates/dashboard.html", encoding="utf-8").read()
     assert "no cookies.txt found" not in d and "∿ computing waveform" not in d, \
         "englische Statusmeldung im deutschen Deck"
@@ -54123,6 +54148,9 @@ def _test_v525_template_literale():
     assert '${T("Läufe")}' in b and '${T("Takt")}' in b
     assert "📺 MONITOR WALL" in x._KEIN_TEXT, \
         "englische Gestaltung gehoert in _KEIN_TEXT, nicht als Identitaet in den Katalog (W6)"
+    for name in ("chrome", "debug", "mariadb", "Conrad", "ffmpeg", "Telegram", "…/overlay"):
+        assert name not in gef, "Kennung im Katalog statt data-i18n-skip an der Quelle: " + name
+    assert 'id="ck_browser" style="font-size:11px;max-width:130px" data-i18n-skip>' in d
     ok("v5.25: %d Eintraege, die Deck-Ansichten in en und es uebersetzt" % len(gef))
 
 

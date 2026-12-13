@@ -584,7 +584,7 @@ deploy/      Prometheus, Grafana, Alarmregeln      docs/      Anleitungen, Chang
 Seine Ansichten entstehen als mehrzeilige Template-Literale, und der
 Übersetzungs-Extraktor las sie nur einzeilig: Knöpfe, Kopfzeilen und Hinweise
 blieben in der englischen Oberfläche deutsch. Ein eigener Zerleger findet jetzt
-675 Texte mehr (2817 Einträge je Sprache). Dazu ein Messwerkzeug für den Fall
+647 Texte mehr (2789 Einträge je Sprache). Dazu ein Messwerkzeug für den Fall
 „live, aber keine Stream-Adresse“: `tools/livedetail_mess.py` fragt je Tracking
 drei TikTok-Wege ab und prüft gefundene Adressen per ffprobe. Ergebnis der
 ersten Messung: `/api/live/detail/`, den yt-dlp in genau diesem Fall ruft, ist

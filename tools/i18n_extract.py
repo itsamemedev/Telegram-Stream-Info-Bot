@@ -240,6 +240,47 @@ def _technisch(text):
     return bool(_RE_TECHNISCH.fullmatch(text))
 
 
+# v5.25: Elemente ohne Schlusstag — sie duerfen nicht auf den Stapel, sonst
+# stuende alles danach scheinbar unter einem <br>.
+_LEER_TAGS = frozenset({"area", "base", "br", "col", "embed", "hr", "img",
+                        "input", "link", "meta", "source", "track", "wbr"})
+
+
+def _unter_skip(tags):
+    """v5.25: Je Grenze — steht der Text DANACH unter `data-i18n-skip`?
+
+    Der Uebersetzer im Browser laesst jeden Textknoten aus, der unter einem
+    Element mit `data-i18n-skip` steht (`closest('[data-i18n-skip]')`, also
+    jeder Vorfahr, nicht nur der direkte). Der Extraktor kannte das Attribut
+    nur fuer Muster: 31 Namen und Kennungen — Browsernamen in einer
+    Auswahlliste, Log-Stufen, Stimmen, `ffmpeg` — landeten im Katalog und
+    standen dort mit einer „Uebersetzung“, die dem Schluessel gleicht. Der
+    W139-Vertrag fiel daran (Spanisch = Englisch), und sie in `_KEIN_TEXT`
+    zu schreiben haette den W28-Vertrag gebrochen (die Liste waechst zur
+    Muellhalde). Die Markierung gehoert an die Quelle, wo der Browser sie
+    ohnehin liest.
+
+    Gezaehlt wird nur innerhalb des Literals: was ausserhalb offen ist, sieht
+    der Zerleger nicht. Das ist die vorsichtige Richtung — im Zweifel wird
+    ein Text eingesammelt, nicht verschluckt.
+    """
+    stapel = []
+    raus = []
+    for t in tags:
+        m = re.match(r"<\s*(/?)\s*([A-Za-z][A-Za-z0-9-]*)", t) if t != "\x00" else None
+        if m:
+            name = m.group(2).lower()
+            if m.group(1):
+                for j in range(len(stapel) - 1, -1, -1):
+                    if stapel[j][0] == name:
+                        del stapel[j:]
+                        break
+            elif name not in _LEER_TAGS and not t[:-1].rstrip().endswith("/"):
+                stapel.append((name, "data-i18n-skip" in t))
+        raus.append(any(skip for _, skip in stapel))
+    return raus
+
+
 def _js_textstuecke(literal):
     """Aus einem JS-Literal die Stuecke holen, die spaeter als TEXT im DOM stehen.
 
@@ -274,7 +315,10 @@ def _js_textstuecke(literal):
     stuecke = teile[::2]
     tags = teile[1::2]
     grenzen = ["\x00" if g == "\x00" else "\x01" for g in tags]
+    unter_skip = _unter_skip(tags)
     for i, stueck in enumerate(stuecke):
+        if i > 0 and unter_skip[i - 1]:
+            continue
         links = grenzen[i - 1] if i > 0 else None
         rechts = grenzen[i] if i < len(grenzen) else None
         # v5.25: Was in <code>, <pre>, <kbd> … steht, uebersetzt der Browser
@@ -326,8 +370,8 @@ def _js_textstuecke(literal):
 # Bis hierher fand ein Ausdruck `([^`\\\n]{4,})` die Template-Literale — nur
 # einzeilige, nur ohne Backslash. Die Ansichten des Decks entstehen aber als
 # mehrzeiliges `root.innerHTML=`…``: 72 mehrzeilige Literale in Deck und
-# Brain-Seite, und keines kam je in den Katalog. Gemessen beim Umbau: 675
-# Textstuecke mehr (2142 -> 2817 Eintraege je Sprache). Die englische
+# Brain-Seite, und keines kam je in den Katalog. Gemessen beim Umbau: 647
+# Textstuecke mehr (2142 -> 2789 Eintraege je Sprache). Die englische
 # Oberflaeche blieb dort deutsch, und `--check en` meldete „fehlend: 0“, weil
 # es nur zaehlt, was es gesehen hat.
 #
@@ -706,7 +750,12 @@ def _html_strings(pfad):
     # Die Ausnahme, die W18 fuer <th>Datei</th> beschrieben hat, gilt hier
     # genauso und wird jetzt auch angewandt: was zwischen zwei Tags steht, ist
     # im DOM ein vollstaendiger Textknoten und niemals eine CSS-Klasse.
-    for t in re.findall(r">([^<>]+)<", ohne_js):
+    for treffer in re.finditer(r">([^<>]+)<", ohne_js):
+        t = treffer.group(1)
+        # v5.25: `data-i18n-skip` am oeffnenden Tag direkt davor — der Browser
+        # laesst den Knoten aus, also gehoert er nicht in den Katalog.
+        if "data-i18n-skip" in ohne_js[ohne_js.rfind("<", 0, treffer.start()):treffer.start()]:
+            continue
         # v4.1-W28: Entities AUFLOESEN. Der Browser sieht den dekodierten
         # Text: aus `BACKUP &amp; EXPORT` im Quelltext wird im DOM der Knoten
         # "BACKUP & EXPORT". Ein Katalogschluessel mit `&amp;` traefe ihn nie
