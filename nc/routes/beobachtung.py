@@ -44,6 +44,7 @@ from nc.dbwrap import db_conn
 from nc.envnum import env_int as _env_int
 from nc.textutil import clean_username
 from nc.trackingdb import get_all_active_trackings
+from nc.util import _loop_not_ready
 
 from nc import ctx as _ctx
 
@@ -582,9 +583,26 @@ def api_stream_inspect(username):
             inspect_stream_url(username, session=_c().scraper_session()),
             timeout=45)
     except Exception as e:
-        return jsonify(ok=False, error=f"inspect failed: {_fehler_text(e, 'api_stream_inspect')}"), 503
+        return _lauf_fehler(e, "api_stream_inspect", _t("Stream-Prüfung"))
     code = 200 if result.get("ok") else 502
     return jsonify(result), code
+
+
+def _lauf_fehler(e, wo, was):
+    """v5.26: Antwort auf eine Ausnahme aus run_async, nach Art getrennt.
+
+    Bis dahin wurde JEDE Ausnahme zu 503 („inspect failed" / „lookup
+    failed"). Das traf zweimal daneben: beim Start fehlte das
+    transient-Kennzeichen, und das Deck blendete „Server-Fehler 503" ein
+    (B86); und ein Fehler im Code hiess „voruebergehend nicht verfuegbar" —
+    eine Einladung zum erneuten Versuch, der genauso endet."""
+    if _loop_not_ready(e):
+        return jsonify(ok=False, error=_t("Bot-Loop startet noch"), transient=True), 503
+    if isinstance(e, TimeoutError):                 # vor OSError: es erbt davon
+        return jsonify(ok=False, error=_t("%s: keine Antwort innerhalb der Frist") % was), 504
+    if isinstance(e, OSError) or type(e).__module__.split(".")[0] == "aiohttp":
+        return jsonify(ok=False, error="%s: %s" % (was, _fehler_text(e, wo))), 502
+    return jsonify(ok=False, error="%s: %s" % (was, _fehler_text(e, wo))), 500
 
 
 @bp.route("/api/profile/lookup-bulk", methods=["POST"])
@@ -623,5 +641,5 @@ def api_profile_lookup_bulk():
     try:
         results = _c().run_async(_lookup_all(), timeout=60)
     except Exception as e:
-        return jsonify(ok=False, error=f"lookup failed: {_fehler_text(e, 'api_profile_lookup_bulk')}"), 503
+        return _lauf_fehler(e, "api_profile_lookup_bulk", _t("Profilabfrage"))
     return jsonify(ok=True, results=results)

@@ -86,7 +86,7 @@ def api_news_creators_generate():
     if loop and loop.is_running():
         asyncio.run_coroutine_threadsafe(_nc_news.creator_dossier_generate(days), loop)
         return jsonify(ok=True, started=True, days=days)
-    return jsonify(ok=False, error=_t("Event-Loop nicht bereit")), 503
+    return jsonify(ok=False, error=_t("Event-Loop nicht bereit"), transient=True), 503
 
 
 @bp.route("/api/news/toggle", methods=["POST"])
@@ -150,6 +150,7 @@ def api_news_generate_now():
         res = _c().run_async(_nc_news.generate(manual=True), timeout=60)
     except Exception as e:
         if _loop_not_ready(e):
-            return jsonify(ok=False, error=_t("Event-Loop startet noch — kurz erneut versuchen.")), 503
+            return jsonify(ok=False, error=_t("Event-Loop startet noch — kurz erneut versuchen."),
+                           transient=True), 503
         return jsonify(ok=False, error=f"News-Generierung: {_fehler_text(e, 'api_news_generate')}"), 500
     return jsonify(**res)

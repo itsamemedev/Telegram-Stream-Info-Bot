@@ -262,7 +262,8 @@ def api_streamer_exists(username):
             _nc_tiktokcheck.account_exists(uname), timeout=25)
     except Exception as e:
         if _loop_not_ready(e):
-            return jsonify(ok=False, error=_t("Bot startet noch — gleich erneut")), 503
+            return jsonify(ok=False, error=_t("Bot startet noch — gleich erneut"),
+                           transient=True), 503
         return jsonify(ok=False, error=_fehler_text(e, "api_streamer_exists")), 500
     return jsonify(ok=True, username=uname, status=status,
                    http_status=http_status, detail=detail,

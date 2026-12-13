@@ -54365,6 +54365,167 @@ def _test_v526_brain_tests_in_ci():
     print("  ✓ v5.26: %d brain/-Tests in der CI, M6 ohne Netz" % len(tests))
 
 
+def _test_v526_transient_ehrlich():
+    """v5.26: 503 transient heisst „der Loop faehrt hoch" — und nur das.
+
+    Das Deck toastet eine 503 MIT transient nicht (B86). Zwei Fehler in
+    entgegengesetzter Richtung standen nebeneinander:
+      - `except RuntimeError: … „Event-Loop nicht bereit"` in Restream- und
+        Kick-Start: ein RuntimeError aus dem Start selbst riet zum Warten;
+        `/api/channels/status` machte JEDEN RuntimeError zu transient — ein
+        echter Fehler wurde im Deck verschluckt.
+      - fuenf Antworten sagten im eigenen Text „startet noch", ohne das
+        Kennzeichen; das Deck blendete beim Start „Server-Fehler 503" ein.
+    Dazu machten Stream-Pruefung und Profilabfrage aus JEDER Ausnahme 503.
+    Gefunden hat das ein Lauf ueber die 36 GET-Routen mit Parametern, die
+    test_smoke bis dahin uebersprang."""
+    import ast as _ast
+    import logging as _logging
+    import os as _os
+    from flask import Flask
+    from nc import channels as _ch
+    from nc import ctx as _ncctx
+    from nc import restreamstate as RS
+    import nc.dbwrap as W
+    import nc.routes.beobachtung as RB
+    import nc.routes.kickmod as RK
+    import nc.routes.restream as RR
+
+    # --- (1) im Syntaxbaum: alle Routen ------------------------------------
+    wurzel = _os.path.dirname(_os.path.abspath(__file__))
+    dateien = [_os.path.join(wurzel, "bot.py")] + sorted(
+        _os.path.join(wurzel, "nc", "routes", f)
+        for f in _os.listdir(_os.path.join(wurzel, "nc", "routes")) if f.endswith(".py"))
+
+    def _ist_503(ret):
+        return (isinstance(ret, _ast.Return) and isinstance(ret.value, _ast.Tuple)
+                and len(ret.value.elts) >= 2 and isinstance(ret.value.elts[1], _ast.Constant)
+                and ret.value.elts[1].value == 503 and isinstance(ret.value.elts[0], _ast.Call)
+                and getattr(ret.value.elts[0].func, "id", "") == "jsonify")
+
+    def _transient(ret):
+        return any(k.arg == "transient" for k in ret.value.elts[0].keywords)
+
+    def _texte(ret):
+        return " ".join(n.value for n in _ast.walk(ret.value.elts[0])
+                        if isinstance(n, _ast.Constant) and isinstance(n.value, str))
+
+    def _fragt_loop(knoten):
+        return any(isinstance(n, _ast.Call) and getattr(n.func, "id", "") == "_loop_not_ready"
+                   for n in _ast.walk(knoten))
+
+    fehl_runtime, fehl_kennz, fehl_text, gezaehlt = [], [], [], 0
+    for d in dateien:
+        baum = _ast.parse(open(d, encoding="utf-8").read())
+        eltern = {}
+        for e in _ast.walk(baum):
+            for c in _ast.iter_child_nodes(e):
+                eltern[c] = e
+        for ret in (n for n in _ast.walk(baum) if _ist_503(n)):
+            gezaehlt += 1
+            ort = "%s:%d" % (_os.path.basename(d), ret.lineno)
+            unter_loop, handler = False, None
+            k = ret
+            while k in eltern:
+                e = eltern[k]
+                if isinstance(e, _ast.If) and k in e.body and _fragt_loop(e.test):
+                    unter_loop = True
+                if isinstance(e, _ast.ExceptHandler) and handler is None:
+                    handler = e
+                k = e
+            if unter_loop and not _transient(ret):
+                fehl_kennz.append(ort)
+            if handler is not None and getattr(handler.type, "id", "") == "RuntimeError" \
+                    and not unter_loop:
+                fehl_runtime.append(ort)
+            t = _texte(ret)
+            if ("startet noch" in t or "Event-Loop" in t) and not _transient(ret):
+                fehl_text.append(ort)
+    assert gezaehlt > 50, "nur %d 503-Antworten gefunden — misst der Vertrag noch?" % gezaehlt
+    assert not fehl_runtime, ("`except RuntimeError` mit 503, ohne _loop_not_ready zu "
+                              "fragen: %s" % fehl_runtime)
+    assert not fehl_kennz, "503 unter _loop_not_ready ohne transient: %s" % fehl_kennz
+    assert not fehl_text, "„startet noch\"/„Event-Loop\" ohne transient: %s" % fehl_text
+    # Im Syntaxbaum, nicht im Text: der Kommentar dort zitiert die alte Zeile
+    # (W102–W104 — ein Vertrag darf seine eigene Begruendung nicht lesen).
+    for datei, name in (("bot.py", "api_channels_status"),
+                        (_os.path.join("nc", "routes", "kick.py"), "api_kick_channel")):
+        fn = next(n for n in _ast.walk(_ast.parse(open(_os.path.join(wurzel, datei),
+                                                       encoding="utf-8").read()))
+                  if isinstance(n, _ast.FunctionDef) and n.name == name)
+        arten = [getattr(h.type, "id", "") for h in _ast.walk(fn)
+                 if isinstance(h, _ast.ExceptHandler)]
+        assert "RuntimeError" not in arten and _fragt_loop(fn), \
+            "%s macht wieder jeden RuntimeError zu transient (%s)" % (name, arten)
+
+    # --- (2) im Verhalten ---------------------------------------------------
+    verhalten = {"fehler": None, "ergebnis": None}
+
+    def _run_async(arbeit, timeout=None):
+        if hasattr(arbeit, "close"):
+            arbeit.close()                 # Coroutine nie gestartet — keine Warnung
+        if verhalten["fehler"] is not None:
+            raise verhalten["fehler"]
+        return verhalten["ergebnis"]
+
+    class _Mgr:
+        async def start(self, rid):
+            return {"ok": True}
+
+    class _Mod:
+        async def start(self):
+            return {"ok": True}
+
+    alt_ctx, alt_mgr, alt_mod = _ncctx._CTX, RS.MGR["obj"], _ch.KICK_MOD["obj"]
+    alt_db = (W.DB_PATH, W.DB_BACKEND)
+    alt_env = _os.environ.get("RESTREAM_ENABLED")
+    try:
+        W.configure_db(db_path=_os.path.join(_ph.verzeichnis(), "tr.db"), backend="sqlite")
+        with W.db_conn() as c:
+            c.execute("CREATE TABLE restreams (id INTEGER PRIMARY KEY, enabled INTEGER)")
+            c.execute("INSERT INTO restreams (id, enabled) VALUES (3, 0)")
+        _ncctx.configure(log=_logging.getLogger("t526"), run_async=_run_async,
+                         scraper_session=lambda: None, arg_int=lambda *a, **k: 0)
+        RS.MGR["obj"] = _Mgr()
+        _ch.KICK_MOD["obj"] = _Mod()
+        _os.environ["RESTREAM_ENABLED"] = "1"
+        app = Flask(__name__)
+        for bp in (RB.bp, RK.bp, RR.bp):
+            app.register_blueprint(bp)
+        k = app.test_client()
+        for weg, aufruf in (("restream", lambda: k.post("/api/restream/3/start")),
+                            ("kickmod", lambda: k.post("/api/kickmod/start"))):
+            verhalten["fehler"] = RuntimeError("boom im Start")
+            r = aufruf()
+            j = r.get_json()
+            assert r.status_code == 500 and not j.get("transient"), (weg, r.status_code, j)
+            assert "nicht bereit" not in j["error"] and "startet noch" not in j["error"], (weg, j)
+            verhalten["fehler"] = RuntimeError("event loop not ready")
+            r = aufruf()
+            assert r.status_code == 503 and r.get_json().get("transient") is True, (weg, r.get_json())
+        faelle = ((RuntimeError("event loop not ready"), 503, True),
+                  (TimeoutError("45 s"), 504, False),
+                  (ConnectionResetError("weg"), 502, False),
+                  (ValueError("Programmfehler"), 500, False))
+        for fehler, code, tr in faelle:
+            verhalten["fehler"] = fehler
+            r = k.get("/api/stream/inspect/nutzer_x")
+            assert r.status_code == code, (type(fehler).__name__, r.status_code, r.get_json())
+            assert bool(r.get_json().get("transient")) is tr, (type(fehler).__name__, r.get_json())
+            r = k.post("/api/profile/lookup-bulk", json={"usernames": ["nutzer_x"]})
+            assert r.status_code == code, ("bulk", type(fehler).__name__, r.status_code)
+    finally:
+        W.configure_db(db_path=alt_db[0], backend=alt_db[1])
+        _ncctx._CTX = alt_ctx
+        RS.MGR["obj"] = alt_mgr
+        _ch.KICK_MOD["obj"] = alt_mod
+        if alt_env is None:
+            _os.environ.pop("RESTREAM_ENABLED", None)
+        else:
+            _os.environ["RESTREAM_ENABLED"] = alt_env
+    ok("v5.26: transient nur fuer den hochfahrenden Loop (%d 503-Antworten geprueft)" % gezaehlt)
+
+
 def main():
     tmp, rid = richte_testdatenbank_ein()
     ok("db_conn aus nc.dbwrap: echtes Schema angelegt, Commit durchgelaufen")
@@ -54902,6 +55063,7 @@ def main():
     _test_v525_template_literale()
     _test_v525_livedetail()
     _test_v526_brain_tests_in_ci()
+    _test_v526_transient_ehrlich()
     _test_v5114_tg1_telegram_start_wiederholt()
     _test_v5114_tg2_untrack_wie_stoppknopf()
     _test_v5114_dc5_schleifen_ueberleben_neustartfenster()

@@ -124,6 +124,7 @@ def api_marketing_send_now():
         res = _c().run_async(_nc_marketing.publish(manual=True), timeout=40)
     except Exception as e:
         if _loop_not_ready(e):
-            return jsonify(ok=False, error=_t("Event-Loop startet noch — kurz erneut versuchen.")), 503
+            return jsonify(ok=False, error=_t("Event-Loop startet noch — kurz erneut versuchen."),
+                           transient=True), 503
         return jsonify(ok=False, error=f"Marketing-Post: {_fehler_text(e, 'api_marketing_post')}"), 500
     return jsonify(**res)
