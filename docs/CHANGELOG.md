@@ -9,6 +9,55 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.27.0] — 2026-12-13 · „Gegenstelle" (Telegram lehnt ab — nachgebaut, nichts geht verloren)
+
+Fast jede Nachricht des Bots geht mit `parse_mode=HTML` raus, und Telegram
+verwirft sie **ganz**, wenn ein einziges `<` nicht zu einem erlaubten Tag
+gehört oder der Text nach dem Parsen über 4096 Zeichen hat. Der Befehls-Fuzz
+aus 5.22 hat dagegen nie geprüft — seine Attrappe nahm alles an.
+
+### Neu
+
+- **`nc/tghtml.py` — Telegrams HTML-Prüfung nachgebaut**, nicht geraten: ein
+  Nachbau von tdlib `parse_html` (`td/telegram/MessageEntity.cpp`) mit
+  denselben Gründen („Unsupported start tag“, „Unmatched end tag“, …),
+  Entities wie Telegram (nur `&lt; &gt; &amp; &quot;` und numerische, ein loses
+  `&` ist erlaubt), Länge nach dem Parsen in Zeichen (Text 4096, Unterschrift
+  1024), leerer Text. Dazu `klartext()` für den Rückweg und `teilen()`.
+- **Der Befehls-Fuzz mit ablehnender Attrappe:** feindliche Datenbank (jede
+  Textspalte „Titel <3 & Co </x>“), Fehlertexte mit `<` aus gesperrtem Netz und
+  Subprozess, freigeschaltete Admin-Befehle — 638 Aufrufe, keine Ablehnung.
+
+### Behoben
+
+- **Abgelehnte Push-Nachrichten gingen still verloren.** `_safe_send` endete
+  bei „can't parse entities“ und „message is too long“ auf `log.warning` — im
+  ERROR-Log erscheint das nie (W81). Jetzt prüft es vorher: der Inhalt geht als
+  Klartext ohne Formatierung raus, zu lang wird geteilt, und die Stelle steht
+  gedrosselt auf ERROR mit dem Textanfang. Lehnt Telegram strenger ab als der
+  Nachbau, gilt dieselbe Folge; ein BadRequest wegen des Textes wird nicht mehr
+  wie ein toter Chat behandelt.
+- **`pre_table` maskierte nichts.** Ihr Ergebnis steht in `/diag`, `/stats`,
+  `/quota`, `/cookies`, `/sysres` und der Profilanalyse — in `/diag` mit
+  Redis-Fehlertext, Modellnamen und Pfaden. Ein `<urlopen error …>` verwarf die
+  ganze Diagnose. Jetzt maskiert die Tabelle selbst, die Breite wird am
+  Klartext gerechnet; `nc/scoring.py` maskierte vorher und damit doppelt.
+- **`/logs` maß den Rohtext** und maskierte erst danach: aus jedem `<module>`
+  wurden acht Zeichen mehr, aus jedem Anführungszeichen sechs — ein Log voller
+  Tracebacks landete über 4096. Und „weitere Zeilen abgeschnitten“ stand als
+  `&lt;i&gt;` im Text.
+- `/teststream` schnitt den Fehlertext nach dem Maskieren (W89: aus `&amp;`
+  wird `&am`).
+
+### Verträge
+
+- `_test_v527_tghtml`: die tdlib-Fälle, Länge, Rückweg, `pre_table`, Profil.
+- Rauchtest W15: `_safe_send` gegen eine Attrappe, die ablehnt wie Telegram
+  (Klartext, geteilt, strenger als der Nachbau, leer) und `/logs` mit einem
+  Log voller `<module>`. Elf Mutationsproben, alle gefangen.
+
+---
+
 ## [5.26.0] — 2026-12-13 · „Gegenprobe" (KI-Kette geprüft, ehrliche 503)
 
 Zwei Stellen, an denen eine Aussage das Gegenteil des Codes behauptete — einmal

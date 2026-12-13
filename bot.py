@@ -639,6 +639,7 @@ from nc import betriebslage as _nc_lage  # v4.2-W121: Start-/Stoppzeit, degradie
 from nc import kennzahlen as _nc_kz  # v4.2-W122: Leistungs-Schnappschuss fuer /metrics und Log
 from nc import resolvergrund as _nc_rgrund  # v4.2-W81: warum die Aufloesung leer blieb
 from nc import telegramfehler as _nc_tgfehler  # v4.2-W93: warum das Telegram-Polling klemmt
+from nc import tghtml as _nc_tghtml  # v5.27-W15: was Telegram ablehnen wuerde
 from nc import discordziele as _nc_discordziele  # v4.2-W168: ein Clip-Kanal
 from nc import discordaufnahme as _nc_dcaufnahme  # v4.2-W175: ganze Aufnahme nach Discord
 from nc import uploadschlange as _nc_uschlange  # v4.2-W175: Warteschlange wiederholt Fehlschlaege
@@ -6407,7 +6408,7 @@ async def teststream(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception as e:
         await msg.edit_text(
             f"❌ <b>{safe(recorder)} Start fehlgeschlagen</b>\n"
-            f"<code>{safe(str(e))[:300]}</code>",
+            f"<code>{safe(str(e)[:300])}</code>",
             parse_mode=ParseMode.HTML); return
 
     # Step 4: results
@@ -7955,22 +7956,30 @@ async def logs_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
             parse_mode=ParseMode.HTML); return
     selected = lines[-n:]
     # Telegram-Limit beachten: 4096 chars. Wir kürzen jede Zeile + truncate.
+    # v5.27-W15: gemessen wird die MASKIERTE Zeile. Vorher zaehlten 3500
+    # Zeichen Rohtext, und safe() machte danach aus jedem „<module>“ acht
+    # Zeichen mehr und aus jedem Anfuehrungszeichen sechs — ein Log voller
+    # Tracebacks landete ueber 4096, und Telegram verwarf den ganzen /logs.
+    # Der Abschnitt-Hinweis stand dazu INNERHALB von safe(): „&lt;i&gt;“.
     out_lines = []
     total_len = 0
-    for line in selected:
+    weg = 0
+    for i, line in enumerate(selected):
         # F68: Stack-traces können extrem lang sein. Pro Zeile cappen.
         if len(line) > 280:
             line = line[:277] + "…"
+        line = html.escape(line, quote=False)
         if total_len + len(line) + 1 > 3500:
-            out_lines.append(f"<i>… {len(selected) - len(out_lines)} weitere Zeilen abgeschnitten</i>")
+            weg = len(selected) - i
             break
         out_lines.append(line)
         total_len += len(line) + 1
     body = "\n".join(out_lines)
+    fuss = f"\n<i>… {weg} weitere Zeilen abgeschnitten</i>" if weg else ""
     # Code-Block für monospace
     await update.message.reply_text(
         f"<b>📜 ERROR LOG · letzte {len(selected)} Zeilen</b>\n"
-        f"<pre>{safe(body)}</pre>",
+        f"<pre>{body}</pre>{fuss}",
         parse_mode=ParseMode.HTML)
 
 
@@ -8830,6 +8839,11 @@ async def _tg_sprache_setzen(update, context):
         log.debug("Spracherkennung (Telegram): %s", e)
 
 
+# v5.27-W15: Woerter, an denen ein BadRequest den TEXT meint, nicht den Chat.
+_TG_TEXT_ABGELEHNT = ("can't parse entities", "message is too long",
+                      "text must be non-empty", "message text is empty")
+
+
 async def _safe_send(bot, chat_id: int, text: str, lang: str = None, **kwargs) -> bool:
     """Sendet eine Nachricht und behandelt typische Telegram-Fehler kontrolliert.
        Gibt True bei Erfolg, False sonst. Wirft NIE eine Exception nach außen.
@@ -8846,9 +8860,67 @@ async def _safe_send(bot, chat_id: int, text: str, lang: str = None, **kwargs) -
     chat_id = _TG_MIGRIERT.get(chat_id, chat_id)
     if _is_dead(chat_id):
         return False
-    text = _nc_i18n.t(text, lang)
+    text = _nc_i18n.t(_nc_i18n.t(text, lang))
+    # v5.27-W15: Telegram lehnt eine Nachricht mit einem einzigen losen „<“
+    # (Titel, Fehlertext, KI-Antwort) oder ueber 4096 Zeichen GANZ ab. Bis
+    # hier endete das unten im BadRequest-Zweig auf log.warning — der
+    # Live-Hinweis kam nie an, und im ERROR-Log stand nichts (W81). Jetzt
+    # vorher geprueft wie Telegram (nc/tghtml, Nachbau von tdlib parse_html):
+    # der Inhalt geht als Klartext raus, die Quelle steht laut im Log.
+    _html = _tg_html_modus(kwargs)
+    teile, html_bleibt, grund = _nc_tghtml.vorbereiten(text, html_modus=_html)
+    if grund:
+        _tg_abgelehnt_melden(grund, chat_id, text)
+        if not teile:
+            return False
+    if not html_bleibt and _html:
+        kwargs = {k: v for k, v in kwargs.items() if k != "parse_mode"}
+    ok = True
+    for teil in teile:
+        # Nach dem ersten Teil kann der Chat umgezogen oder tot sein.
+        chat_id = _TG_MIGRIERT.get(chat_id, chat_id)
+        if _is_dead(chat_id):
+            return False
+        r = await _safe_send_eins(bot, chat_id, teil, **kwargs)
+        if r == "abgelehnt" and _tg_html_modus(kwargs):
+            # Telegram sah es strenger als der Nachbau — dieselbe Folge.
+            _tg_abgelehnt_melden("Telegram: entities/Laenge", chat_id, teil)
+            ohne = {k: v for k, v in kwargs.items() if k != "parse_mode"}
+            for rest in _nc_tghtml.teilen(_nc_tghtml.klartext(teil)):
+                r = await _safe_send_eins(bot, chat_id, rest, **ohne)
+                ok = ok and r is True
+            continue
+        ok = ok and r is True
+    return ok
+
+
+def _tg_html_modus(kwargs) -> bool:
+    """parse_mode=HTML? ParseMode ist ein str-Enum — der Vergleich mit dem
+       Wort deckt Enum und blanken Text ab."""
+    pm = kwargs.get("parse_mode")
+    return pm is not None and str(getattr(pm, "value", pm)).upper() == "HTML"
+
+
+def _tg_abgelehnt_melden(grund: str, chat_id, text: str) -> None:
+    """v5.27-W15: laut, aber gedrosselt — Schluessel ist der Kanal, Grund die
+       Art (entities / Laenge / leer), nicht der Wortlaut: ein Byte-Offset im
+       Grund machte sonst jeden Fall zu einem neuen (W97). Der Textanfang
+       zeigt, welche Stelle im Code nicht maskiert."""
+    art = (grund or "?").split(":")[0].split(" (")[0]
+    laut, weg = _nc_meldetakt.melden("tg-abgelehnt", art, _time_mod.monotonic())
+    if laut:
+        log.error("Telegram haette die Nachricht an %s abgelehnt (%s) — sie geht als "
+                  "Klartext ohne Formatierung raus. Die Stelle, die sie baut, maskiert "
+                  "nicht (safe()/html.escape) oder schneidet nicht: %r%s",
+                  chat_id, grund, (text or "")[:160], _nc_meldetakt.zusatz(weg))
+
+
+async def _safe_send_eins(bot, chat_id: int, text: str, **kwargs):
+    """Ein Versuch mit der Fehlerbehandlung von _safe_send. -> True, False
+       oder "abgelehnt" (Telegram hat den Text selbst verworfen: entities,
+       Laenge, leer — der Aufrufer entscheidet ueber den Rueckweg)."""
     try:
-        await bot.send_message(chat_id, _nc_i18n.t(text), **kwargs)
+        await bot.send_message(chat_id, text, **kwargs)
         return True
     except ChatMigrated as e:
         # v4.2-W175: stand bisher im allgemeinen TelegramError-Zweig auf
@@ -8861,7 +8933,7 @@ async def _safe_send(bot, chat_id: int, text: str, lang: str = None, **kwargs) -
         await asyncio.to_thread(_chat_migriert, chat_id, neu)
         kwargs.pop("message_thread_id", None)       # Themen gehoeren zur alten Gruppe
         try:
-            await bot.send_message(neu, _nc_i18n.t(text), **kwargs)
+            await bot.send_message(neu, text, **kwargs)
             return True
         except Exception as e2:
             log.error("Send nach Umwandlung %s → %s fehlgeschlagen: %s", chat_id, neu, e2)
@@ -8871,7 +8943,7 @@ async def _safe_send(bot, chat_id: int, text: str, lang: str = None, **kwargs) -
         log.warning(f"Telegram rate-limit, warte {wait:.0f}s | chat={chat_id}")
         await asyncio.sleep(wait)
         try:
-            await bot.send_message(chat_id, _nc_i18n.t(text), **kwargs)
+            await bot.send_message(chat_id, text, **kwargs)
             return True
         except Exception as e2:
             log.warning(f"Send retry failed | chat={chat_id} | err={e2}")
@@ -8884,13 +8956,15 @@ async def _safe_send(bot, chat_id: int, text: str, lang: str = None, **kwargs) -
         msg = str(e).lower()
         if "chat not found" in msg or "kicked" in msg or "deactivated" in msg:
             _mark_dead(chat_id)
+        elif any(w in msg for w in _TG_TEXT_ABGELEHNT):
+            return "abgelehnt"
         log.warning(f"BadRequest | chat={chat_id} | err={e}")
         return False
     except NetworkError as e:
         log.warning(f"NetworkError, retry once | chat={chat_id} | err={e}")
         await asyncio.sleep(2)
         try:
-            await bot.send_message(chat_id, _nc_i18n.t(text), **kwargs)
+            await bot.send_message(chat_id, text, **kwargs)
             return True
         except Exception as e2:
             log.warning(f"Send retry failed | chat={chat_id} | err={e2}")
