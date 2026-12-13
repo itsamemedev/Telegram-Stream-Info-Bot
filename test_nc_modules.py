@@ -54044,6 +54044,252 @@ def _test_v5241_venv_besitz():
        "und die Abhilfe nennt Dienstnutzer und chown")
 
 
+def _test_v525_template_literale():
+    """v5.25: die mehrzeiligen Template-Literale des Decks kommen in den Katalog.
+
+    Bis v5.24 fand ein Ausdruck `([^`\\\\\\n]{4,})` die Template-Literale — nur
+    einzeilige, nur ohne Backslash. Die Ansichten des Decks entstehen aber als
+    mehrzeiliges `root.innerHTML=`…``; 72 solche Literale, und keines kam in
+    den Katalog. `--check en` meldete trotzdem „fehlend: 0", weil es nur
+    zaehlt, was es gesehen hat. Ein blosser Mehrzeilen-Regex waere schlimmer
+    gewesen: verschachtelte Backticks paaren falsch, und JS-Code zwischen zwei
+    Literalen wird zum „Text"."""
+    import importlib.util as _iu
+    import json
+    spec = _iu.spec_from_file_location("_i18n_w13", "tools/i18n_extract.py")
+    x = _iu.module_from_spec(spec)
+    spec.loader.exec_module(x)
+    TL = x.template_literale
+
+    # (1) Der Zerleger: mehrzeilig, verschachtelt, Regex, Kommentar, Escapes.
+    lit = TL("root.innerHTML=`\n  <h3>Erste Zeile</h3>\n  <p>Zweite Zeile</p>\n`;")
+    assert len(lit) == 1 and "Erste Zeile" in lit[0] and "Zweite Zeile" in lit[0], lit
+    lit = TL("x=`<b>${a?`<i>Innen</i>`:''}</b> Außen`;")
+    assert "<b>\x00</b> Außen" in lit and "<i>Innen</i>" in lit, lit
+    assert not any("Innen" in t and "Außen" in t for t in lit), \
+        "das innere Literal ist mit dem aeusseren verschmolzen"
+    assert TL("var r=/`/g; var s=`<p>Nach Regex</p>`;") == ["<p>Nach Regex</p>"], \
+        "ein Backtick in einem Regex-Literal hat ein Template eroeffnet"
+    assert TL("var q=a/b, s=`<p>Geteilt</p>`, t=c/d;") == ["<p>Geteilt</p>"], \
+        "eine Division wurde als Regex gelesen"
+    assert TL("// ein ` im Kommentar\n/* noch ` einer */ var a='`', b=\"`\";"
+              " var s=`<p>Echt</p>`;") == ["<p>Echt</p>"], \
+        "ein Backtick in Kommentar oder Zeichenkette hat ein Template eroeffnet"
+    assert TL(r"s=`<p>Grüße \u{1F600} \x41</p>`;") == ["<p>Grüße \U0001F600 A</p>"], \
+        "Escapes nicht aufgeloest — im DOM steht ü, nicht \\u00fc"
+    assert TL("s=`ein\\\nzwei`;") == ["einzwei"], "Zeilenfortsetzung nicht entfernt"
+    assert TL("s=`<p>${ {a:'}'}.a } Rest</p>`;") == ["<p>\x00 Rest</p>"], \
+        "eine } in einer Zeichenkette im Platzhalter beendete ihn zu frueh"
+    ok("v5.25: Template-Literale zerlegt — mehrzeilig, verschachtelt, Regex, Kommentar, Escapes")
+
+    # (2) Was zwischen zwei Tags steht, ist Text — ausser Bezeichnern und TABU.
+    JS = x._js_textstuecke
+    assert "Modus" in JS("<td>Modus</td>"), \
+        "ein Wort zwischen zwei Tags braucht kein deutsches Merkmal (W28)"
+    assert "Datei löschen" not in JS("<code>Datei löschen</code>"), \
+        "Text in <code> uebersetzt der Browser nie (TABU) — der Eintrag waere tot"
+    for tech in ("KICK_CLIENT_ID", "MARIADB_*", "TIKTOK_SIGN_API_KEY=…",
+                 "chat:write", "dev.twitch.tv/console"):
+        assert tech not in JS("<td>%s</td>" % tech), "technischer Bezeichner im Katalog: " + tech
+    assert not any("bisher" in t for t in JS(" bisher).</div>")), \
+        "'('+n+' bisher).</div>' ergibt zur Laufzeit EINEN Knoten — der Eintrag traefe nie"
+    ok("v5.25: zwischen zwei Tags ist Text; Bezeichner, TABU und Wert-Verkettung bleiben draussen")
+
+    # (3) Muster-Saetze in Literalen — aber nie mit einem Wert im Text.
+    muster, _weg = x._muster_aus_literalen([
+        "<p>Klick auf <b>Start</b>, dann läuft es von selbst.</p>",
+        "<p>Es sind \x00 Dateien auf <b>Platte</b>, und es werden mehr.</p>"])
+    assert "Klick auf {0}, dann läuft es von selbst." in muster, muster
+    assert not any("\x00" in m for m in muster), \
+        "Muster mit ${…} im Text — dort steht zur Laufzeit ein Wert, der Schluessel traefe nie"
+    ok("v5.25: Muster-Saetze in Template-Literalen, ohne Werte im Schluessel")
+
+    # (4) Am echten Deck: die Ansichten sind im Katalog, und uebersetzt.
+    gef = x.sammeln()
+    en = json.load(open("locales/en.json", encoding="utf-8"))["strings"]
+    es = json.load(open("locales/es.json", encoding="utf-8"))["strings"]
+    for k in ("▚ Warum brechen Aufnahmen ab?", "⌫ Alle Dubletten löschen (je 1 behalten)",
+              "völlige automation", "keine cookies.txt gefunden"):
+        assert k in gef, "aus einem mehrzeiligen Template-Literal nicht eingesammelt: " + k
+        assert en.get(k) and es.get(k) and en[k] != k, k
+    assert len(gef) >= 2800, "Katalog geschrumpft: %d" % len(gef)
+    d = open("templates/dashboard.html", encoding="utf-8").read()
+    assert "no cookies.txt found" not in d and "∿ computing waveform" not in d, \
+        "englische Statusmeldung im deutschen Deck"
+    # Wertverkettete Zeilen uebersetzen ihre Bausteine an der Quelle: ein
+    # textContent ist EIN Knoten, der Katalog traefe ihn nie als Ganzes.
+    assert "dry?T('Prüfe…'):T('Importiere…')" in d and "T('Prüfung erfolgreich')" in d
+    b = open("templates/brain.html", encoding="utf-8").read()
+    assert '${T("Läufe")}' in b and '${T("Takt")}' in b
+    assert "📺 MONITOR WALL" in x._KEIN_TEXT, \
+        "englische Gestaltung gehoert in _KEIN_TEXT, nicht als Identitaet in den Katalog (W6)"
+    ok("v5.25: %d Eintraege, die Deck-Ansichten in en und es uebersetzt" % len(gef))
+
+
+def _test_v525_livedetail():
+    """v5.25: tools/livedetail_mess.py — liefert /api/live/detail/ eine Adresse?
+
+    CLAUDE.md fuehrte das seit v4.2-W105 als offen: bot.py nennt den Endpunkt
+    nutzlos, yt-dlp ruft ihn als Nachschlag. Gemessen beim Bau dieses
+    Werkzeugs (13.12.2026): HTTP 400, statusCode 10201 „live detail API is
+    deprecated". Die erste Fassung meldete davon nur „HTTP 400" — der Satz,
+    auf den es ankommt, stand im Koerper und wurde weggeworfen."""
+    import gzip as _gz
+    import http.server as _hs
+    import importlib.util as _iu
+    import json
+    import sqlite3 as _sq
+    import threading as _th
+    spec = _iu.spec_from_file_location("_livedetail_w13", "tools/livedetail_mess.py")
+    L = _iu.module_from_spec(spec)
+    spec.loader.exec_module(L)
+    sig = "https://pull-hls.tiktokcdn.com/stage/x.m3u8?expire=4102444800&sign=GEHEIM"
+
+    # (1) Auswertung, dieselbe Strecke wie der Bot.
+    haupt = {"data": {"user": {"roomId": "77"}, "liveRoom": {"status": 2, "streamData": {
+        "pull_data": {"stream_data": json.dumps({"data": {"sd": {"main": {
+            "hls": sig, "flv": "", "sdk_params": "{\"VCodec\":\"h264\"}"}}}})}}}}}
+    h = L.haupt_auswerten(haupt)
+    assert h["status"] == 2 and h["raum"] == "77" and h["url"] == sig and h["form"] == "hls", h
+    leer = L.haupt_auswerten({"data": {"user": {"roomId": "77"}, "liveRoom": {"status": 2}}})
+    assert leer["url"] is None and leer["raum"] == "77", leer
+    assert L.detail_auswerten({"LiveRoomInfo": {"status": 2, "liveUrl": sig}})["url"] == sig
+    for kaputt in ({"origin": sig}, "file:///etc/passwd", "", None):
+        assert L.detail_auswerten({"LiveRoomInfo": {"status": 2, "liveUrl": kaputt}})["url"] is None, \
+            "keine Adresse als Treffer gezaehlt: %r (W105)" % (kaputt,)
+    d = L.detail_auswerten({"statusCode": 10201, "statusMsg": "live detail API is deprecated"})
+    assert d["code"] == L.ABGESCHALTET and "deprecated" in d["meldung"], d
+    w = L.webcast_auswerten({"status_code": 0, "data": {"status": 2, "stream_url": {
+        "hls_pull_url": sig}}})
+    assert w["url"] == sig and w["form"] == "hls" and w["status"] == 2, w
+    ok("v5.25: livedetail — Hauptweg wie der Bot, liveUrl nur mit erlaubtem Schema")
+
+    # (2) Einordnung und Empfehlung.
+    E = L.einordnen
+    assert E({"haupt": {"status": 4, "raum": "1", "url": sig}}) == L.OFFLINE, \
+        "status 4 mit alter Adresse ist offline — so wertet es der Bot"
+    assert E({"haupt": {"status": 2, "raum": "1", "url": sig}}) == L.HAUPT
+    assert E({"haupt": {"status": 2, "raum": "1"}, "detail": {"url": sig}}) == L.NUR_DETAIL
+    assert E({"haupt": {"status": 2, "raum": "1"}, "detail": {}, "webcast": {"url": sig}}) == L.NUR_WEBCAST
+    assert E({"haupt": {"status": 2, "raum": "1"}, "detail": {}, "webcast": {}}) == L.KEINE
+    assert E({"haupt_fehler": "HTTP 403", "haupt": {}}) == L.FEHLER
+    weg = {"haupt": {"status": 2, "raum": "1"}, "webcast": {},
+           "detail": {"code": L.ABGESCHALTET}, "detail_fehler": "HTTP 400 · 10201 x"}
+    s = L.zusammenfassen([weg, dict(weg)])
+    assert "abgeschaltet" in s["empfehlung"] and s["detail_abgeschaltet"] == 2, s
+    s = L.zusammenfassen([{"haupt": {"status": 2, "raum": "1"}, "webcast": {},
+                           "detail": {"url": sig}, "ffprobe_ok": True}])
+    assert "lohnt" in s["empfehlung"] and s["detail_ffprobe_ok"] == 1, s
+    s = L.zusammenfassen([{"haupt": {"status": 2, "raum": "1"}, "detail": {},
+                           "webcast": {"url": sig}, "webcast_ffprobe_ok": True}])
+    assert "webcast/room/info lieferte in 1 von 1" in s["empfehlung"] and \
+        "1 davon antworten ffprobe" in s["empfehlung"], s
+    ok("v5.25: livedetail — sechs Lagen, die Abschaltung (10201) steht in der Empfehlung")
+
+    # (3) Ein HTTP-Fehler nennt, was TikTok im Koerper sagt — auch gzip.
+    class _H(_hs.BaseHTTPRequestHandler):
+        def do_GET(self):
+            roh = _gz.compress(json.dumps({"statusCode": 10201,
+                                           "statusMsg": "live detail API is deprecated"}).encode())
+            self.send_response(400)
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Length", str(len(roh)))
+            self.end_headers()
+            self.wfile.write(roh)
+
+        def log_message(self, *a):
+            pass
+    srv = _hs.ThreadingHTTPServer(("127.0.0.1", 0), _H)
+    t = _th.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    # Ein toter Proxy in der Umgebung: ohne Proxy-Angabe misst das Werkzeug
+    # DIREKT wie der Bot (aiohttp liest HTTPS_PROXY nicht). Nimmt urllib ihn
+    # doch, kommt hier „Connection refused" statt des Koerpers.
+    namen = ("http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "no_proxy", "NO_PROXY")
+    alt_env = {k: os.environ.get(k) for k in namen}
+    for k in namen:
+        os.environ.pop(k, None)
+    os.environ["http_proxy"] = os.environ["HTTP_PROXY"] = "http://127.0.0.1:9"
+    try:
+        antwort, grund = L.abruf("http://127.0.0.1:%d/api/live/detail/" % srv.server_port,
+                                 {"aid": "1988", "roomID": "1"}, "x", "", {"sessionid": "GEHEIM"})
+    finally:
+        for k, v in alt_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        srv.shutdown()
+        srv.server_close()
+    assert grund and "HTTP 400" in grund and "10201" in grund and "deprecated" in grund, grund
+    assert L.detail_auswerten(antwort)["code"] == L.ABGESCHALTET, antwort
+    assert "GEHEIM" not in grund
+    ok("v5.25: livedetail — der Fehlerkoerper wird gelesen, nicht nur der Status")
+
+    # (4) messen(): Nachschlag nur bei live ohne Adresse, nichts Signiertes im
+    # Ergebnis, ffprobe auf die webcast-Adresse.
+    antworten = {L.HAUPT_URL: ({"data": {"user": {"roomId": "77"},
+                                          "liveRoom": {"status": 2}}}, None),
+                 L.WEBCAST_URL: ({"data": {"status": 2, "stream_url": {"hls_pull_url": sig}}}, None),
+                 L.DETAIL_URL: ({"statusCode": 10201, "statusMsg": "deprecated"},
+                                "HTTP 400 · 10201 deprecated")}
+    gefragt, geprobt = [], []
+    alt_abruf, alt_ff = L.abruf, L.quellprobe.probe_ffprobe
+    L.abruf = lambda url, *a, **k: (gefragt.append(url), antworten[url])[1]
+    L.quellprobe.probe_ffprobe = lambda url, proxy: (geprobt.append(url), (True, "video=h264"))[1]
+    try:
+        b = L.messen("nutzer", "", {}, ffprobe=True)
+        antworten[L.HAUPT_URL] = (haupt, None)
+        gefragt.clear()
+        b2 = L.messen("nutzer", "", {}, ffprobe=True)
+    finally:
+        L.abruf, L.quellprobe.probe_ffprobe = alt_abruf, alt_ff
+    assert b["lage"] == L.NUR_WEBCAST and geprobt == [sig], (b, geprobt)
+    assert "GEHEIM" not in json.dumps(b) and "sign=" not in json.dumps(b), \
+        "signierte Adresse im Ergebnis — es landet in --json und im Bericht"
+    assert gefragt == [L.HAUPT_URL] and b2["lage"] == L.HAUPT, \
+        "Nachschlag gefragt, obwohl der Hauptweg eine Adresse hat"
+    ok("v5.25: livedetail — Nachschlag nur bei live ohne Adresse, Adressen gekuerzt")
+
+    # (5) Die Datenbank wird gelesen, ohne Nebendateien anzulegen.
+    tmp = _ph.verzeichnis()
+    pfad = os.path.join(tmp, "tiktok_bot.db")
+    c = _sq.connect(pfad)
+    c.execute("PRAGMA journal_mode=WAL")
+    c.execute("CREATE TABLE trackings (id INTEGER PRIMARY KEY, username TEXT)")
+    c.executemany("INSERT INTO trackings (username) VALUES (?)", [("b",), ("a",), ("a",)])
+    c.commit()
+    c.close()
+    assert not os.path.exists(pfad + "-wal")
+    alt_w, alt_be = L.WURZEL, os.environ.pop("DB_BACKEND", None)
+    L.WURZEL = tmp
+    try:
+        assert L.nutzer_aus_db() == ["a", "b"]
+        assert not os.path.exists(pfad + "-wal") and not os.path.exists(pfad + "-shm"), \
+            "das Messwerkzeug hat -wal/-shm neben die Datenbank gelegt"
+        laufend = _sq.connect(pfad)          # so sieht es aus, wenn der Bot laeuft
+        laufend.execute("INSERT INTO trackings (username) VALUES ('c')")
+        laufend.commit()
+        assert os.path.exists(pfad + "-wal")
+        assert L.nutzer_aus_db() == ["a", "b", "c"], "bei laufendem Bot das WAL nicht mitgelesen"
+        laufend.close()
+    finally:
+        L.WURZEL = alt_w
+        if alt_be is not None:
+            os.environ["DB_BACKEND"] = alt_be
+
+    # (6) Kein HTTP-Proxy -> abbrechen statt still direkt messen; keine Namen -> 2.
+    alt_env = L._env
+    L._env = lambda: ("socks5://nutzer:pass@h:1080", {})
+    try:
+        assert L.main(["x"]) == 2
+        L._env = lambda: ("", {})
+        assert L.main([]) == 2
+    finally:
+        L._env = alt_env
+    ok("v5.25: livedetail — Datenbank nur gelesen (ohne -wal/-shm), SOCKS und leere Liste brechen ab")
+
+
 def main():
     tmp, rid = richte_testdatenbank_ein()
     ok("db_conn aus nc.dbwrap: echtes Schema angelegt, Commit durchgelaufen")
@@ -54578,6 +54824,8 @@ def main():
     _test_v523_discord_antworten()
     _test_v524_jsonsicher()
     _test_v5241_venv_besitz()
+    _test_v525_template_literale()
+    _test_v525_livedetail()
     _test_v5114_tg1_telegram_start_wiederholt()
     _test_v5114_tg2_untrack_wie_stoppknopf()
     _test_v5114_dc5_schleifen_ueberleben_neustartfenster()

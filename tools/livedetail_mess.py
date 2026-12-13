@@ -97,10 +97,14 @@ def haupt_auswerten(antwort, prefer_h264=True):
     if isinstance(roh, dict):
         sel = streamsel.select_stream_from_data_section(
             _d(roh.get("data")), prefer_h264=prefer_h264) or {}
-        url = sel.get("hls_url") or sel.get("flv_url")
+        # other_url (CMAF/DASH) zaehlt mit: seit W141 nimmt der Bot sie als
+        # letzte Quelle, und ohne sie stuende ein solcher Nutzer hier
+        # faelschlich unter „live ohne Adresse".
+        url = sel.get("hls_url") or sel.get("flv_url") or sel.get("other_url")
         if streamsel._als_url(url):
             aus["url"] = url
-            aus["form"] = "hls" if sel.get("hls_url") else "flv"
+            aus["form"] = ("hls" if sel.get("hls_url") else "flv" if sel.get("flv_url")
+                           else sel.get("other_kind") or "andere")
     return aus
 
 
@@ -267,11 +271,13 @@ def abruf(url, params, nutzer, proxy, cookies):
     oder Proxy-Zugang (quellprobe.maske)."""
     req = urllib.request.Request(url + "?" + urllib.parse.urlencode(params),
                                  headers=_kopfzeilen(nutzer, cookies))
-    handler = []
-    if proxy:
-        handler.append(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
+    # Ohne Proxy wirklich direkt: urllib nimmt sonst HTTPS_PROXY aus der
+    # Umgebung, der Bot (aiohttp, trust_env aus) nicht — und dann maesse das
+    # Werkzeug einen anderen Weg als der, den es beurteilen soll.
+    handler = urllib.request.ProxyHandler(
+        {"http": proxy, "https": proxy} if proxy else {})
     try:
-        with urllib.request.build_opener(*handler).open(req, timeout=FRIST_S) as r:
+        with urllib.request.build_opener(handler).open(req, timeout=FRIST_S) as r:
             roh = _lesen(r)
     except urllib.error.HTTPError as e:
         try:
