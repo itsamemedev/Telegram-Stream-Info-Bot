@@ -402,8 +402,8 @@ async function loadAgents() {
     const cls = !a.enabled ? "disabled" : (a.last_error ? "error" : "idle");
     el.insertAdjacentHTML("beforeend", `<div class="agent ${cls}">
       <div class="nm"><i></i>${esc(a.name)}</div>
-      <div class="meta">${a.runs} Läufe · ${a.findings} Befunde ·
-        ${a.errors} Fehler · Takt ${a.interval_s}s
+      <div class="meta">${a.runs} ${T("Läufe")} · ${a.findings} ${T("Befunde")} ·
+        ${a.errors} ${T("Fehler")} · ${T("Takt")} ${a.interval_s}s
         ${a.last_error ? `<br><span class="err">${esc(a.last_error)}</span>`
                        : ""}</div>
       <div class="row">

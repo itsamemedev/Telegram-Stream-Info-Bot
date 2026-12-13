@@ -6765,7 +6765,7 @@ async function bm(id){
   loadCaptures();
 }
 async function loadWave(id){
-  $('#rd_wave').innerHTML='<div class="faint mb">∿ computing waveform…</div>';
+  $('#rd_wave').innerHTML='<div class="faint mb">∿ berechne Wellenform…</div>';
   const d=await apiGet('/api/recordings/'+id+'/waveform?samples=160');
   if(d&&d.ok&&d.peaks){
     $('#rd_wave').innerHTML='<div class="l muted mb">WAVEFORM ('+d.count+' samples)</div><div class="wave mb">'+
@@ -7210,7 +7210,7 @@ VIEW_LOADERS.system = async function(){
             <code style="display:block;user-select:all;word-break:break-all;color:var(--neon);font-size:10.5px;margin-bottom:10px">ssh -L 3000:localhost:8050 dein-user@dein-server</code>
             <div style="font-size:10px;color:var(--text-faint);margin-bottom:4px">2. In der Twitch-App (OAuth Redirect URLs) exakt eintragen:</div>
             <code id="twoauth_redir" style="display:block;user-select:all;word-break:break-all;color:var(--cyan);font-size:10.5px;margin-bottom:10px">…</code>
-            <div style="font-size:10px;color:var(--text-faint)">3. Dann diese Seite über <code>http://localhost:3000</code> öffnen (nicht die IP!) und oben „Mit Twitch verbinden" klicken.</div>
+            <div style="font-size:10px;color:var(--text-faint)">3. Dann diese Seite über <code>http://localhost:3000</code> öffnen (nicht die IP!) und oben „Mit Twitch verbinden“ klicken.</div>
           </div>
         </div>
       </div>
@@ -8215,9 +8215,9 @@ async function loadSystem(){
   if(cookAge && cookAge.exists){
     const warn=cookAge.warn;
     ch+=`<div class="metric mb"><span class="v ${warn?'amber':''}">${cookAge.days_old} <span style="font-size:14px">days</span></span><span class="l">Cookie Age</span></div>`;
-    if(warn) ch+='<div class="pill paused mb">⚠ cookies aging — consider refresh</div>';
+    if(warn) ch+='<div class="pill paused mb">⚠ Cookies altern — bald erneuern</div>';
   } else {
-    ch+='<div class="pill off mb">no cookies.txt found</div>';
+    ch+='<div class="pill off mb">keine cookies.txt gefunden</div>';
   }
   if(cookHealth && !cookHealth.__neterr){
     // Status-Headline farblich nach Schweregrad (ok|warning|critical|missing|parse_error)
@@ -10117,17 +10117,22 @@ async function dbxImport(dry){
   if(!dry && !confirm(T('Import überschreibt die aktuellen Tabellen-Inhalte (DELETE + INSERT je Tabelle).')
       +'\n\n'+T('Vorher mit „Prüfen" testen?')+'\n\n'+T('Wirklich importieren?'))) return;
   const out=$('#dbx_out');
-  out.textContent=dry?'Prüfe…':'Importiere…';
+  out.textContent=dry?T('Prüfe…'):T('Importiere…');
   const fd=new FormData(); fd.append('file', _DBX_FILE);
   try{
     const r=await fetch('/api/db/import'+(dry?'?dry_run=1':''), {method:'POST', body:fd});
     const d=await r.json();
     const h=d.header||{};
-    let txt=(d.ok?'✓ ':'✗ ')+(dry?'Prüfung':'Import')+(d.ok?' erfolgreich':' fehlgeschlagen')+'\n';
-    if(h.dialect) txt+=`Datei: Dialekt ${h.dialect}, ${fmtNum(h.tables||0)} Tabellen, ${fmtNum(h.rows||0)} Zeilen, erzeugt ${h.created||'?'}\n`;
-    txt+=`Statements: ${fmtNum(d.statements||0)}`+(dry?'':` · ausgeführt: ${fmtNum(d.applied||0)}`)+'\n';
-    if(d.errors&&d.errors.length) txt+='\nFehler:\n'+d.errors.map(e=>'  • '+e).join('\n');
-    else if(d.error) txt+='\nFehler: '+d.error;
+    /* v5.25: out.textContent ist EIN Textknoten ueber mehrere Zeilen — den
+       trifft kein Katalogeintrag. Uebersetzt wird deshalb hier, Stueck fuer
+       Stueck, bevor die Werte dazukommen. */
+    let txt=(d.ok?'✓ ':'✗ ')+(dry?(d.ok?T('Prüfung erfolgreich'):T('Prüfung fehlgeschlagen'))
+                                  :(d.ok?T('Import erfolgreich'):T('Import fehlgeschlagen')))+'\n';
+    if(h.dialect) txt+=T('Datei: Dialekt')+' '+h.dialect+', '+fmtNum(h.tables||0)+' '+T('Tabellen')
+                       +', '+fmtNum(h.rows||0)+' '+T('Zeilen')+', '+T('erzeugt')+' '+(h.created||'?')+'\n';
+    txt+='Statements: '+fmtNum(d.statements||0)+(dry?'':' · '+T('ausgeführt:')+' '+fmtNum(d.applied||0))+'\n';
+    if(d.errors&&d.errors.length) txt+='\n'+T('Fehler:')+'\n'+d.errors.map(e=>'  • '+e).join('\n');
+    else if(d.error) txt+='\n'+T('Fehler:')+' '+d.error;
     out.textContent=txt;
     out.style.color=d.ok?'var(--neon)':'var(--red)';
     if(d.ok&&!dry){ toast('Import fertig'); dbxLoad(); }
@@ -10664,7 +10669,7 @@ async function labLoadQuiet(){
       <span class="faint" style="font-size:11px">von</span><input class="field" id="lab_q_start" type="number" min="0" max="23" value="${d.start}" style="width:60px">
       <span class="faint" style="font-size:11px">bis</span><input class="field" id="lab_q_end" type="number" min="0" max="23" value="${d.end}" style="width:60px">
       <span class="btn sm cyan" onclick="labSaveQuiet()">✓</span></div>
-    <div class="faint" style="font-size:10px">aktuell ${d.currently_quiet?'<span style="color:var(--amber)">QUIET</span>':'aktiv'} · Fenster über Mitternacht erlaubt</div>`;
+    <div class="faint" style="font-size:10px">${T('aktuell')} ${d.currently_quiet?'<span style="color:var(--amber)">QUIET</span>':'<span>aktiv</span>'} · Fenster über Mitternacht erlaubt</div>`;
 }
 async function labSaveQuiet(){
   const enabled=$('#lab_q_en').checked;
