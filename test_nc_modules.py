@@ -34173,8 +34173,16 @@ def _test_v42_w175_chat_migriert():
             gesendet.append((chat_id, kw.get("message_thread_id")))
             if chat_id == -5:
                 raise _CM(-1009)
-    nss = _exec(baum, ["_safe_send"], dict(
+    # v5.27-W15: _safe_send prueft vorher (nc/tghtml) und sendet ueber
+    # _safe_send_eins — die Helfer gehoeren mit in den Ausschnitt.
+    from nc import tghtml as _TGH
+    _abgelehnt = next(n for n in baum.body if isinstance(n, _ast.Assign)
+                      and getattr(n.targets[0], "id", "") == "_TG_TEXT_ABGELEHNT")
+    nss = _exec(baum, ["_safe_send", "_safe_send_eins", "_tg_html_modus",
+                       "_tg_abgelehnt_melden"], dict(
         fehler_ns, ChatMigrated=_CM, TelegramError=_TE, _TG_MIGRIERT={},
+        _nc_tghtml=_TGH, _TG_TEXT_ABGELEHNT=_ast.literal_eval(_abgelehnt.value),
+        _nc_meldetakt=M, _time_mod=_tm,
         _is_dead=lambda c: False, _nc_i18n=_ty.SimpleNamespace(t=lambda t, l=None: t),
         _chat_migriert=lambda a, n: umgeschrieben.append((a, n)), asyncio=_aio, log=lg,
         _mark_dead=lambda c: None))
@@ -54548,7 +54556,10 @@ def _test_v527_tghtml():
            '<span class="tg-spoiler">s</span>', "<tg-spoiler>s</tg-spoiler>",
            '<pre><code class="language-python">x &lt; 1</code></pre>',
            "<b>x</>", "<B>x</B>", "&#60;3 &#x3C;3", "<blockquote expandable>x</blockquote>",
-           "<b><i>x</i></b>", "<code>&lt;module&gt;</code>"]
+           "<b><i>x</i></b>", "<code>&lt;module&gt;</code>",
+           '<tg-emoji emoji-id="5368324170671202286">x</tg-emoji>',
+           '<tg-emoji emoji-id="abc"></tg-emoji>x',   # leer: tdlib prueft nicht
+           "<a href=x y>l</a>", "<a href='x'>l</a>", '<a  href = "x" >l</a>']
     for t in gut:
         assert TG.pruefen(t) == "", (t, TG.pruefen(t))
 
@@ -54563,6 +54574,14 @@ def _test_v527_tghtml():
         "<b><i>x</b></i>": "Unmatched end tag", "<span>x</span>": "tg-spoiler",
         "<b>x</ b>": "Unclosed end tag", "<b": "Unclosed start tag",
         "<urlopen error <kein Netz>>": "Unsupported start tag",
+        # to_integer_safe<int64>: rundgeschrieben gleich, nicht 0, kein Ueberlauf
+        '<tg-emoji emoji-id="007">x</tg-emoji>': "Invalid custom emoji",
+        '<tg-emoji emoji-id="+5">x</tg-emoji>': "Invalid custom emoji",
+        '<tg-emoji emoji-id="0">x</tg-emoji>': "Invalid custom emoji",
+        '<tg-emoji emoji-id="9223372036854775808">x</tg-emoji>': "Invalid custom emoji",
+        '<a href=">l</a>': "Unclosed start tag", '<a href=x/>l</a>': "end of name token",
+        '<b =x>y</b>': "Empty attribute name", '<a href': 'Unclosed start tag "a"',
+        '<a href=': 'Unclosed start tag "a"',
     }
     for t, wort in schlecht.items():
         g = TG.pruefen(t)

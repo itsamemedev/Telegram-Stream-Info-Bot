@@ -1,6 +1,6 @@
 {
   "stille_bloecke": {
-    "bot.py": 270,
+    "bot.py": 269,
     "brain/__init__.py": 1,
     "brain/agents.py": 19,
     "brain/llm.py": 3,
@@ -97,7 +97,7 @@
     "nc/routes/evolution.py": 10,
     "nc/routes/health.py": 13,
     "nc/routes/insights.py": 8,
-    "nc/routes/kick.py": 6,
+    "nc/routes/kick.py": 5,
     "nc/routes/kickmod.py": 15,
     "nc/routes/marketing.py": 3,
     "nc/routes/money.py": 7,
@@ -130,6 +130,7 @@
     "nc/systemprobe.py": 10,
     "nc/textmore.py": 2,
     "nc/textutil.py": 1,
+    "nc/tghtml.py": 1,
     "nc/tiktokcheck.py": 3,
     "nc/trackingdb.py": 7,
     "nc/twitchoauth.py": 7,
@@ -143,5 +144,5 @@
     "nc/ytoauth.py": 4,
     "telegramversand.py": 11
   },
-  "summe": 1016
+  "summe": 1015
 }

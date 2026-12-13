@@ -54,7 +54,14 @@ aus 5.22 hat dagegen nie geprüft — seine Attrappe nahm alles an.
 - `_test_v527_tghtml`: die tdlib-Fälle, Länge, Rückweg, `pre_table`, Profil.
 - Rauchtest W15: `_safe_send` gegen eine Attrappe, die ablehnt wie Telegram
   (Klartext, geteilt, strenger als der Nachbau, leer) und `/logs` mit einem
-  Log voller `<module>`. Elf Mutationsproben, alle gefangen.
+  Log voller `<module>`. Sechzehn Mutationsproben, alle gefangen.
+- `parsen` steht in benannten Schritten (Start-Tag, Attribut, Wert, End-Tag) —
+  die Monolith-Sperre fiel mit 119 Zeilen zu Recht. 300 000 Zufallstexte, alte
+  und neue Fassung gleich. Die Emoji-Kennung prüft jetzt wie tdlibs
+  `to_integer_safe` (rundgeschrieben gleich, nicht 0, kein Überlauf).
+- Grundlinien: `stillecheck` 1016 → 1015 (eine begründete Stelle in `pruefen`,
+  zwei Senkungen aus 5.26 mit eingefroren), `blindstellen` 530 → 531
+  (`pruefen()` → `""` heißt „Telegram nimmt an").
 
 ---
 

@@ -8860,13 +8860,13 @@ async def _safe_send(bot, chat_id: int, text: str, lang: str = None, **kwargs) -
     chat_id = _TG_MIGRIERT.get(chat_id, chat_id)
     if _is_dead(chat_id):
         return False
-    text = _nc_i18n.t(_nc_i18n.t(text, lang))
-    # v5.27-W15: Telegram lehnt eine Nachricht mit einem einzigen losen „<“
-    # (Titel, Fehlertext, KI-Antwort) oder ueber 4096 Zeichen GANZ ab. Bis
-    # hier endete das unten im BadRequest-Zweig auf log.warning — der
-    # Live-Hinweis kam nie an, und im ERROR-Log stand nichts (W81). Jetzt
-    # vorher geprueft wie Telegram (nc/tghtml, Nachbau von tdlib parse_html):
-    # der Inhalt geht als Klartext raus, die Quelle steht laut im Log.
+    text = _nc_i18n.t(text, lang)
+    text = _nc_i18n.t(text)     # zweiter Durchgang, wie bisher beim Senden
+    # v5.27-W15: Telegram lehnt eine Nachricht mit einem losen „<“ (Titel,
+    # Fehlertext) oder ueber 4096 Zeichen GANZ ab — bisher endete das unten
+    # auf log.warning, und im ERROR-Log stand nichts (W81). Jetzt vorher
+    # geprueft wie Telegram (nc/tghtml, Nachbau von tdlib parse_html): der
+    # Inhalt geht als Klartext raus, die Quelle steht laut im Log.
     _html = _tg_html_modus(kwargs)
     teile, html_bleibt, grund = _nc_tghtml.vorbereiten(text, html_modus=_html)
     if grund:
@@ -8882,9 +8882,9 @@ async def _safe_send(bot, chat_id: int, text: str, lang: str = None, **kwargs) -
         if _is_dead(chat_id):
             return False
         r = await _safe_send_eins(bot, chat_id, teil, **kwargs)
-        if r == "abgelehnt" and _tg_html_modus(kwargs):
-            # Telegram sah es strenger als der Nachbau — dieselbe Folge.
+        if r == "abgelehnt":    # Telegram sah es strenger als der Nachbau
             _tg_abgelehnt_melden("Telegram: entities/Laenge", chat_id, teil)
+        if r == "abgelehnt" and _tg_html_modus(kwargs):
             ohne = {k: v for k, v in kwargs.items() if k != "parse_mode"}
             for rest in _nc_tghtml.teilen(_nc_tghtml.klartext(teil)):
                 r = await _safe_send_eins(bot, chat_id, rest, **ohne)
