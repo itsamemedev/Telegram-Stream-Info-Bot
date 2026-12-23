@@ -88,6 +88,10 @@ chmod +x tools/notify_failure.sh
 sudo systemctl edit nightcrawler   # → [Unit] OnFailure=nightcrawler-notify@%n.service
 ```
 
+The first message arrives at once, then one every 30 minutes at most, with the
+number of attempts. Change that with `Environment=NOTIFY_RUHE_S=600` in the unit
+`nightcrawler-notify@.service`.
+
 ### Freeze the dependencies
 
 `requirements.txt` deliberately leaves versions open. Freeze the running state

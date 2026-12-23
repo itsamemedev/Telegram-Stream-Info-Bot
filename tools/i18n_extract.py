@@ -63,6 +63,8 @@ MARKIERT = ["nc/befehle.py",
             "nc/volltext.py",
             # v5.32-W20: warum es zu einer Fundstelle keinen Clip gibt.
             "nc/ausschnitt.py", "nc/fundclip.py",
+            # v5.33-W21: was /update sagt, und was gegen einen Stand spricht.
+            "nc/updatetext.py", "nc/updater.py", "nc/probestart.py",
             # v4.2-W144: die Gruende der Beobachtungs-Lage im Deck.
             "nc/beobachtungslage.py",
             # v4.2-W145: Schutz- und Ablehnungsgruende der Einstellungen.

@@ -717,6 +717,7 @@ from nc.routes import abwehr as _nc_routes_abwehr              # v4.1-W25: Abweh
 from nc.routes import auskunft as _nc_routes_auskunft          # v4.1-W26: Auskunft
 from nc.routes import mcp as _nc_routes_mcp                    # v5.6-W198: MCP-Server im Deck
 from nc import updater as _nc_updater                        # v4.0-W115: Selbst-Update aus dem GitHub-Repo
+from nc import updatetext as _nc_updatetext   # v5.33: /update in Telegram
 # Diese beiden Routen ruft der Bot auch INTERN auf (Telegram /sysres und die
 # Aggregat-Route /api/dashboard-bundle) — sie sind dort gewoehnliche
 # Funktionen, keine Endpunkte. Deshalb importiert statt kopiert.
@@ -26339,7 +26340,8 @@ async def update_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """v4.0-W115: /update                — Stand gegen das GitHub-Repo pruefen
                   /update pruefen        — Trockenlauf: was WUERDE sich aendern
                   /update jetzt          — einspielen (mit Backup)
-                  /update zurueck        — letztes Backup zurueckspielen
+                  /update jetzt trotzdem — auch gegen den Befund des letzten Laufs
+                  /update zurueck        — einen Schritt zurueck
 
     Eingespielt wird nur nach ausdruecklichem "jetzt". Ein Update ersetzt
     Code unter einem laufenden Dienst — das passiert nicht als Nebenwirkung
@@ -26350,105 +26352,79 @@ async def update_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     mode = args[0] if args else ""
 
     if mode in ("jetzt", "apply", "now", "pruefen", "prüfen", "dry", "trocken"):
-        dry = mode not in ("jetzt", "apply", "now")
-        if not dry and not UPDATE_ENABLED:
-            await update.message.reply_text(
-                _nc_i18n.t("🔒 Update-Schreiben ist abgeschaltet (<code>UPDATE_ENABLED=0</code>)."),
-                parse_mode=ParseMode.HTML)
-            return
-        res = _nc_updater.start_update(dry_run=dry)
-        if not res.get("ok"):
-            await update.message.reply_text(_nc_i18n.t(f"⏳ {res.get('error')}"))
-            return
-        msg = await update.message.reply_text(
-            _nc_i18n.t("🔄 <b>Trockenlauf laeuft …</b>" if dry else "⬇️ <b>Update laeuft …</b>"),
-            parse_mode=ParseMode.HTML)
-        # Fortschritt pollen statt blockieren: der Download darf eine Minute
-        # dauern, und ein haengender Handler blockiert den Update-Dispatcher.
-        last = ""
-        for _ in range(180):
-            await asyncio.sleep(1)
-            st = _nc_updater.job_state()
-            if not st.get("running"):
-                break
-            line = f"{st.get('phase')} · {st.get('percent')}% {st.get('text') or ''}".strip()
-            if line != last:
-                last = line
-                try:
-                    await msg.edit_text(
-                        ("🔄 <b>Trockenlauf</b>\n" if dry else "⬇️ <b>Update</b>\n")
-                        + f"<code>{html.escape(line)}</code>",
-                        parse_mode=ParseMode.HTML)
-                except Exception:
-                    pass       # "message is not modified" / Flood-Limit — belanglos
-        st = _nc_updater.job_state()
-        r = st.get("result") or {}
-        if not r:
-            await update.message.reply_text(_nc_i18n.t("⏱ Update laeuft noch — <code>/update</code> zeigt den Stand."),
-                                            parse_mode=ParseMode.HTML)
-            return
-        if not r.get("ok"):
-            await update.message.reply_text(_nc_i18n.t(f"❌ {r.get('error') or r.get('summary')}"))
-            return
-        plan = r.get("plan") or {}
-        txt = [("🔄 <b>Trockenlauf</b>" if dry else "✅ <b>Update eingespielt</b>"), ""]
-        txt.append(f"• neu: {len(plan.get('new') or [])}")
-        txt.append(f"• geaendert: {len(plan.get('changed') or [])}")
-        txt.append(f"• unveraendert: {plan.get('same', 0)}")
-        if plan.get("protected"):
-            txt.append(f"• geschuetzt uebersprungen: {len(plan['protected'])}")
-        if r.get("backup"):
-            txt.append(f"• Backup: <code>{html.escape(r['backup'])}</code>")
-        if r.get("restart_needed"):
-            txt += ["", "⚠️ <b>Neustart noetig</b> — "
-                    f"<code>{html.escape(UPDATE_RESTART_CMD or 'sudo systemctl restart tiktok-bot')}</code>"]
-        await update.message.reply_text(_nc_i18n.t("\n".join(txt)), parse_mode=ParseMode.HTML)
+        # Im Hintergrund: Telegram arbeitet Befehle der Reihe nach ab, und so
+        # lange dieser Handler wartet, wartet jeder andere Befehl mit.
+        _spawn(_update_lauf(update, mode not in ("jetzt", "apply", "now"),
+                            "trotzdem" in args[1:]), name="update-lauf")
         return
 
     if mode in ("zurueck", "zurück", "rollback"):
         # v5.11.4: im Thread. rollback() schreibt Datei fuer Datei auf die
-        # Platte und list_backups() oeffnet jedes ZIP — im Event-Loop hielt
+        # Platte und rueckweg() oeffnet jedes ZIP — im Event-Loop hielt
         # das Telegram, Discord und den Restream-Takt fuer die Dauer an (W97).
-        bl = await asyncio.to_thread(_nc_updater.list_backups)
-        if not bl:
-            await update.message.reply_text(_nc_i18n.t("Kein Backup vorhanden — nichts zurueckzuspielen."))
+        name = await asyncio.to_thread(_nc_updater.rueckweg)
+        if not name:
+            await update.message.reply_text(_nc_i18n.t(
+                "Kein Weg zurück: für den laufenden Stand gibt es keine Sicherung."))
             return
-        res = await asyncio.to_thread(_nc_updater.rollback, bl[0]["name"])
-        if not res.get("ok"):
-            # Ein halber Rollback hat kein `error`, sondern `failed` — sonst
-            # stand hier „❌ None".
-            _grund = res.get("error") or "%s — nicht zurueckgespielt: %s" % (
-                res.get("summary") or "?", ", ".join(res.get("failed") or []) or "?")
-            await update.message.reply_text(_nc_i18n.t(f"❌ {_grund}"))
-            return
-        log_event("update_rollback", "warning", f"Backup {bl[0]['name']} zurueckgespielt")
-        await update.message.reply_text(
-            f"↩️ <b>{res['restored']} Datei(en) zurueckgespielt</b> aus "
-            f"<code>{html.escape(bl[0]['name'])}</code>\n⚠️ Neustart noetig.",
-            parse_mode=ParseMode.HTML)
+        res = await asyncio.to_thread(_nc_updater.rollback, name)
+        if res.get("ok"):
+            log_event("update_rollback", "warning", f"Backup {name} zurueckgespielt")
+        await update.message.reply_text(_nc_updatetext.zurueck(res, _update_neustart()),
+                                        parse_mode=ParseMode.HTML)
         return
 
     # Ohne Argument: nur nachsehen.
     c = await asyncio.to_thread(_nc_updater.check)
-    lines = [f"🧩 <b>NIGHTCRAWLER v{BOT_VERSION}</b> · Update", ""]
-    loc = c.get("local") or {}
-    lines.append(f"• Stand hier: <code>{loc.get('short') or 'unbekannt'}</code>"
-                 + (f" ({loc.get('source')})" if loc.get("source") else ""))
-    if c.get("ok"):
-        rem = c.get("remote") or {}
-        lines.append(f"• Repo: <code>{rem.get('short')}</code> vom {(rem.get('date') or '')[:10]}")
-        if rem.get("message"):
-            lines.append(f"  <i>{html.escape(rem['message'][:120])}</i>")
-        lines += ["", ("🔔 <b>Neuer Stand verfuegbar.</b>" if c.get("update_available")
-                       else ("✅ Alles aktuell." if c.get("local_known")
-                             else "❔ Vergleich unsicher — <code>/update pruefen</code> rechnet es durch."))]
-    else:
-        lines.append(f"• Repo: <i>{html.escape(str(c.get('error') or 'nicht erreichbar'))}</i>")
-    lines += ["", "<code>/update pruefen</code> — Trockenlauf",
-              "<code>/update jetzt</code> — einspielen",
-              "<code>/update zurueck</code> — letztes Backup"]
-    await update.message.reply_text(_nc_i18n.t("\n".join(lines)), parse_mode=ParseMode.HTML,
-                                    disable_web_page_preview=True)
+    await update.message.reply_text(_nc_updatetext.stand(c, BOT_VERSION),
+                                    parse_mode=ParseMode.HTML, disable_web_page_preview=True)
+
+
+def _update_neustart():
+    return UPDATE_RESTART_CMD or "sudo systemctl restart %s" % (
+        os.getenv("SERVICE_NAME", "").strip() or "tiktok-bot")
+
+
+async def _update_lauf(update, dry, trotzdem):
+    """Trockenlauf oder Einspielen, mit Fortschritt in einer Nachricht."""
+    if not dry and not UPDATE_ENABLED:
+        await update.message.reply_text(
+            _nc_i18n.t("🔒 Update-Schreiben ist abgeschaltet (<code>UPDATE_ENABLED=0</code>)."),
+            parse_mode=ParseMode.HTML)
+        return
+    # Freigegeben wird der Stand, dessen Befund zuletzt gezeigt wurde.
+    zuletzt = _nc_updater.job_state().get("result") or {}
+    sha = (zuletzt.get("remote") or {}).get("sha") or "" if trotzdem and zuletzt.get("sperre") else ""
+    res = _nc_updater.start_update(dry_run=dry, trotzdem=sha)
+    if not res.get("ok"):
+        await update.message.reply_text(_nc_i18n.t(f"⏳ {res.get('error')}"))
+        return
+    kopf = "🔄 <b>%s</b>" % _nc_i18n.t("Trockenlauf") if dry else "⬇️ <b>Update</b>"
+    msg = await update.message.reply_text(kopf + " …", parse_mode=ParseMode.HTML)
+    # Fortschritt pollen statt blockieren: der Download darf eine Minute
+    # dauern, der Probestart auf einer vollen Box auch, mit Gegenprobe zweimal.
+    last = ""
+    for _ in range(600):
+        await asyncio.sleep(1)
+        st = _nc_updater.job_state()
+        if not st.get("running"):
+            break
+        line = f"{st.get('percent')}% · {_nc_i18n.t(st.get('text') or st.get('phase') or '')}"
+        if line != last:
+            last = line
+            try:
+                await msg.edit_text(f"{kopf}\n<code>{html.escape(line)}</code>",
+                                    parse_mode=ParseMode.HTML)
+            except Exception:
+                pass       # "message is not modified" / Flood-Limit — belanglos
+    st = _nc_updater.job_state()
+    if st.get("running"):
+        await update.message.reply_text(_nc_i18n.t("⏱ Update laeuft noch — <code>/update</code> zeigt den Stand."),
+                                        parse_mode=ParseMode.HTML)
+        return
+    await update.message.reply_text(
+        _nc_updatetext.ergebnis(st.get("result") or {}, dry, _update_neustart()),
+        parse_mode=ParseMode.HTML)
 
 
 async def einnahmen_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):

@@ -57,6 +57,18 @@ einen gesunden Dienst.
 
 ## Rollback
 
+Nach der Update-Funktion (der übliche Weg), auch wenn Bot und Deck tot sind:
+
+    python3 ~/tiktok-bot/tools/zurueck.py        # zeigt das Ziel und fragt; --ja, --liste
+    sudo systemctl restart tiktok-bot
+
+Jeder Aufruf geht einen Schritt weiter zurück (`nc.updater.rueckweg()`). Seit
+v5.33 startet ein neuer Stand vor dem Einspielen zur Probe (`nc/probestart.py`);
+„Der neue Stand startet auf diesem Rechner nicht" heißt: es wurde nichts
+geändert, der Grund steht darunter.
+
+Nach einem ZIP-Deploy:
+
     sudo systemctl stop tiktok-bot
     cd ~/tiktok-bot && tar xzf ../nightcrawler_backup_<datum>.tgz
     sudo systemctl start tiktok-bot

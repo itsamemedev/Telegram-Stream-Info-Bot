@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.32.0"
-CODENAME = "Weitergesagt"
+VERSION = "5.33.0"
+CODENAME = "Generalprobe"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,20 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.33.0",
+        "date": "2026-12",
+        "title": "Generalprobe",
+        "highlights": [
+            "Vor jedem Update startet der neue Stand zur Probe in einem eigenen Ordner; startet er auf diesem Rechner nicht, wird nichts geschrieben, und das Deck nennt den Grund und den Befehl dagegen",
+            "Das Deck und /update zeigen vor dem Einspielen, was neu ist, und ob die Pruefungen bei GitHub bestanden sind",
+            "Geschrieben wird in zwei Schritten: ist die Platte voll, bleibt der alte Stand vollstaendig stehen, statt halb ersetzt zu sein",
+            "Zurueckrollen geht jetzt Schritt fuer Schritt weiter zurueck; bisher spielte der zweite Versuch dasselbe Backup noch einmal ein",
+            "Neu: tools/zurueck.py rollt zurueck, wenn der Bot nicht mehr startet und Deck und Telegram weg sind",
+            "Behoben: kam der Bot nicht hoch, schickte die Totmann-Meldung alle zehn Sekunden eine Nachricht; jetzt sofort eine, danach hoechstens alle 30 Minuten mit der Zahl der Versuche",
+            "Behoben: blieb ein Update unvollstaendig, zeigte das Deck weder die fehlenden Dateien noch Backup und Neustart; und Zurueckrollen und Dienst neu starten standen auch da, wenn es nichts dafuer gab",
+        ],
+    },
     {
         "version": "5.32.0",
         "date": "2026-12",

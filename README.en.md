@@ -121,7 +121,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 slash commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>live detection + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolith · 29,560 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
+    BOT["bot.py<br/>monolith · 29,536 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
     BOT -->|configure| NC["nc/ — 185 domain modules<br/>39 blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — own brain.db<br/>rules · memory · knowledge graph<br/>19 watchdog agents"]:::brain
@@ -184,9 +184,17 @@ Step by step, with OAuth and a local LLM: **[`docs/en/INSTALL.md`](docs/en/INSTA
 
 **Installing new code** goes through the update function — in the deck
 (Overview → software state) or with Telegram `/update`. It fetches the state
-from this repository and installs it file by file; then restart the service
-(button in the deck). Until then `/healthz` reports the state as `veraltet`
-(outdated).
+from this repository, starts it once in a separate folder as a test and only
+then installs it; afterwards restart the service (button in the deck). Until
+then `/healthz` reports the state as `veraltet` (outdated).
+
+**Going back** works in the deck, with `/update zurueck` or, if the bot no longer
+starts, on the server:
+
+```bash
+python3 tools/zurueck.py             # show where it leads back to, and ask
+sudo systemctl restart tiktok-bot
+```
 
 **Installing what is missing** is the job of `tools/update.sh`:
 
@@ -558,7 +566,7 @@ python3 -m pytest -k w145          # one wave on its own
 python3 tools/ncpatch.py find "donations"      # where is something in bot.py?
 ```
 
-`bot.py` has 29,560 lines and is never read in full — the navigation map
+`bot.py` has 29,536 lines and is never read in full — the navigation map
 `.claude/INDEX.md` knows 397 routes and 710 functions with line numbers. Before
 every pull request the full verification chain from
 **[`docs/en/CONTRIBUTING.md`](docs/en/CONTRIBUTING.md)** runs: lint, templates,
@@ -576,6 +584,23 @@ deploy/      Prometheus, Grafana, alert rules      docs/      guides, changelog
 ```
 
 ---
+
+## 🆕 New in v5.33
+
+**“Dress rehearsal” (5.33.0)** — an update can no longer quietly break the bot.
+Before a single file is written, the new version starts in a separate folder on
+this machine: every module, the database, one page of the dashboard. If that
+fails, everything stays as it is, and the dashboard names the reason and, if a
+package is missing, the command for it.
+
+- Before installing you see what changed and whether the checks on GitHub passed.
+  “Install anyway” applies only to the exact version whose result was shown.
+- If the disk is full, the old version stays complete. Until now it was left half
+  replaced.
+- “Roll back” goes further back step by step and names its target first. If the
+  bot does not start at all, `python3 tools/zurueck.py` helps.
+- The dead-man message arrives at once and then every 30 minutes at most. Until
+  now it came with every start attempt, that is every ten seconds.
 
 ## 🆕 New in v5.32
 
@@ -1101,7 +1126,7 @@ Every wave on its own: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Current version | **5.32.0** — “Passed on” (2026.12) |
+| Current version | **5.33.0** — “Dress rehearsal” (2026.12) |
 | Flask routes | 397 (34 in `bot.py` · 363 in `nc/routes/`) |
 | Discord slash commands | 67 |
 | Domain modules | 237 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |

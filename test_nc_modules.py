@@ -44972,6 +44972,9 @@ def _test_upd1_upd2_teilweise_und_rollback():
 
     w = _ph.verzeichnis("nc_upd12_")
     alt_cfg = (U._CFG.root, U._CFG.enabled)
+    alt_ci, alt_probe = U.ci_lage, U._probe
+    U.ci_lage = lambda _sha: {"lage": "gruen", "fehlgeschlagen": []}
+    U._probe = lambda *_a: {"lage": "bestanden", "text": "", "detail": "", "abhilfe": "", "pakete": None}
 
     def lies(n):
         p = os.path.join(w, n)
@@ -44993,17 +44996,20 @@ def _test_upd1_upd2_teilweise_und_rollback():
         U.configure(root=w, enabled=True)
         archiv = zipbytes({"a.py": "NEU = 2\n", "b.py": "NEU = 2\nimport c\n", "c.py": "X = 1\n"})
         rem = {"sha": "NEUSHA", "date": "2026-11-20", "message": "m", "author": "", "url": ""}
-        echt = U._write_file
+        echt = U._einsetzen
 
-        def kaputt(rel, data, ausf=None):
-            if rel == "b.py":
-                raise OSError(_errno.ENOSPC, "No space left on device")
-            return echt(rel, data, ausf)
+        # v5.33: eine volle Platte aendert nichts mehr (_test_v533_schreiben_in_
+        # zwei_schritten). Halb wird ein Lauf nur noch, wenn das Umbenennen einer
+        # einzelnen Datei scheitert.
+        def kaputt(tmp, p):
+            if p.endswith("b.py"):
+                raise OSError(_errno.EBUSY, "Device or resource busy")
+            return echt(tmp, p)
 
         # ── UPD-1: Teilfehler
         with _mock.patch.object(U, "remote_head", return_value=rem), \
                 _mock.patch.object(U, "download_zip", return_value=archiv), \
-                _mock.patch.object(U, "_write_file", side_effect=kaputt):
+                _mock.patch.object(U, "_einsetzen", side_effect=kaputt):
             r = U.run_update()
         assert not r["ok"] and r["failed"][0]["file"] == "b.py", r
         st = U.local_state()
@@ -45105,13 +45111,14 @@ def _test_upd1_upd2_teilweise_und_rollback():
         # der Vertrag nur den Fall mit bekanntem Vorstand sah (ALTSHA != NEUSHA).
         with _mock.patch.object(U, "remote_head", return_value=rem), \
                 _mock.patch.object(U, "download_zip", return_value=archiv), \
-                _mock.patch.object(U, "_write_file", side_effect=kaputt):
+                _mock.patch.object(U, "_einsetzen", side_effect=kaputt):
             U.run_update()
         with _mock.patch.object(U, "remote_head", return_value=rem):
             c = U.check()
         assert c["update_available"] and "Unvollstaendig" in c["summary"], c
     finally:
         U._CFG.root, U._CFG.enabled = alt_cfg
+        U.ci_lage, U._probe = alt_ci, alt_probe
         A._ZWISCHENSPEICHER.pop(w, None)
         _sh.rmtree(w, ignore_errors=True)
     ok("UPD-1/2: Teilfehler behaelt den alten Stand und heisst nie aktuell; Rollback setzt Stand und neue Dateien zurueck")
@@ -46898,6 +46905,652 @@ async function probe(d, a){ box={kind:null,replaceChildren(b){this.kind=b}}; ruf
         assert not x["zu"] and x["nach"] == x["vor"], "nach einem Fehlschlag laesst sich nicht noch einmal klicken"
     assert len(a["stumm"]["rufe"]) == 6, "ein verstummter Bot haelt das Deck ewig im Warten"
     ok("v5.32: Clip-Knopf im Deck — Ziel vorher, Ergebnis nachher, nie ein endloses Warten")
+
+
+class _UpdWelt:
+    """Ein Bestand in einem Ordner und ein nachgebautes GitHub davor (v5.33)."""
+
+    def __init__(self, U, dateien):
+        import contextlib as _cl
+        self.U, self.w = U, _ph.verzeichnis("nc_v533_")
+        self.alt = dict(vars(U._CFG))
+        self.ci = {"lage": "gruen", "fehlgeschlagen": []}
+        self.probe = {"lage": "bestanden", "text": "", "detail": "", "abhilfe": "", "pakete": None}
+        self.proben = 0
+        self._cl = _cl
+        for n, t in dateien.items():
+            self.schreib(n, t)
+        U.configure(root=self.w, enabled=True, keep_backups=10)
+
+    def schreib(self, n, t):
+        p = os.path.join(self.w, n)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(t)
+
+    def lies(self, n):
+        p = os.path.join(self.w, n)
+        return open(p, encoding="utf-8").read() if os.path.exists(p) else None
+
+    def dateien(self):
+        return sorted(os.path.relpath(os.path.join(o, f), self.w).replace(os.sep, "/")
+                      for o, _d, fs in os.walk(self.w) for f in fs)
+
+    def lauf(self, sha, dateien, zeit, dry=False, trotzdem="", **ersatz):
+        """Ein Update auf `dateien`. `ersatz` tauscht Funktionen des Updaters."""
+        import io as _io
+        import time as _time
+        import zipfile as _zf
+        from types import SimpleNamespace as _NS
+        from unittest import mock as _mock
+        U, b = self.U, _io.BytesIO()
+        with _zf.ZipFile(b, "w") as z:
+            for n, d in dateien.items():
+                z.writestr("repo-sha/" + n, d)
+
+        def probe(*_a):
+            self.proben += 1
+            return dict(self.probe)
+        uhr = _NS(time=lambda: 1000.0 + zeit, strftime=lambda *_a: "20261223-%06d" % zeit)
+        rem = {"sha": sha, "date": "2026-12-2%d" % (zeit % 10), "message": "Stand " + sha,
+               "author": "", "url": ""}
+        neu = {"remote_head": lambda: rem, "download_zip": lambda *_a, **_k: b.getvalue(),
+               "ci_lage": lambda _s: dict(self.ci), "_probe": probe, "time": uhr, **ersatz}
+        assert _time is not uhr
+        with self._cl.ExitStack() as st:
+            for n, f in neu.items():
+                st.enter_context(_mock.patch.object(U, n, f))
+            return U.run_update(dry_run=dry, trotzdem=trotzdem)
+
+    def ende(self):
+        vars(self.U._CFG).update(self.alt)
+
+
+def _test_v533_probestart():
+    """v5.33-W21: der neue Stand wird neben dem laufenden gestartet, bevor eine
+    Datei geschrieben wird. Aufhalten darf nur ein Beweis: scheitert der laufende
+    Stand genauso oder geht die Probe nicht, sperrt sie nichts."""
+    import concurrent.futures as _cf
+    import glob as _glob
+    import tempfile as _tf
+    from unittest import mock as _mock
+    from nc import probestart as P
+
+    ordner = _ph.verzeichnis("nc_v533p_")
+    GUT = ('import os\nassert "BOT_TOKEN" not in os.environ and os.environ["DB_BACKEND"] == "sqlite"\n'
+           'assert open(".env").read() == ""\n'
+           "class _A:\n    status_code = 200\n    def get(self, p): return self\n    test_client = lambda s: s\n"
+           "dashboard_app = _A()\ndef init_db(): open('db', 'w').close()\n")
+
+    def baum(bot=GUT, **mehr):
+        b = {"bot.py": bot, "discordbot.py": "", "telegramversand.py": "", "brain_bridge.py": "",
+             "nc/__init__.py": "", "nc/a.py": "X = 1\n", "nc/xarbeiter.py": "raise SystemExit('Programm')\n",
+             "brain/__init__.py": "", "requirements.txt": "flask >= 2.0\n"}
+        b.update({k.replace("__", "/") + ".py": v for k, v in mehr.items()})
+        return b
+
+    def legen(dateien, ziel):
+        for n, t in dateien.items():
+            p = os.path.join(ziel, n)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "w", encoding="utf-8") as f:
+                f.write(t)
+
+    def lauf(neu, alt=None, zeit_s=60):
+        return P.pruefen(lambda d: legen(neu, d), lambda d: legen(alt or baum(), d),
+                         os.path.join(ordner, "requirements.txt"), zeit_s=zeit_s)
+
+    legen({"requirements.txt": "flask >= 2.0\n"}, ordner)
+    fehlt = baum(nc__a="import gibtsnicht_w21\n")
+    fehlt["requirements.txt"] += "gibtsnicht_w21 >= 1.2\n"
+    haengt = baum(bot="import time, os\nopen(os.environ['HOME'] + '/pid', 'w').write(str(os.getpid()))\ntime.sleep(60)\n")
+    faelle = {"gut": (baum(),), "fehlt": (fehlt,),
+              "syntax": (baum(nc__a="x = (\n"),),
+              "ende": (baum(bot="raise SystemExit(3)\n"),),
+              "deck": (baum(bot=GUT.replace("200", "500")),),
+              "hart": (baum(bot="import os\nos._exit(7)\n"),),
+              "getoetet": (baum(bot="import os\nos.kill(os.getpid(), 9)\n"),),
+              "auch_alt": (fehlt, fehlt),
+              "anders_alt": (fehlt, baum(nc__a="import anderes_w21\n")),
+              "haengt": (haengt, None, 2)}
+    vorher = set(_glob.glob(os.path.join(_tf.gettempdir(), "nc_probe_*")))
+    with _mock.patch.dict(os.environ, {"BOT_TOKEN": "geheim", "DB_BACKEND": "mariadb", "HOME": ordner}):
+        with _cf.ThreadPoolExecutor(4) as ex:
+            e = {k: f.result() for k, f in {k: ex.submit(lauf, *a) for k, a in faelle.items()}.items()}
+    assert e["gut"]["lage"] == P.BESTANDEN and not e["gut"]["text"], e["gut"]
+    assert e["fehlt"]["lage"] == P.GESCHEITERT and "gibtsnicht_w21" in e["fehlt"]["detail"], e["fehlt"]
+    assert "nc/a.py:1" in e["fehlt"]["detail"], "die Stelle fehlt: %s" % e["fehlt"]["detail"]
+    assert "pip install" in e["fehlt"]["abhilfe"] and "gibtsnicht_w21>=1.2" in e["fehlt"]["abhilfe"], e["fehlt"]
+    assert e["syntax"]["lage"] == P.GESCHEITERT and "nc/a.py:1" in e["syntax"]["detail"], e["syntax"]
+    assert e["ende"]["lage"] == P.GESCHEITERT and "SystemExit" in e["ende"]["detail"], e["ende"]
+    assert e["deck"]["lage"] == P.GESCHEITERT and "HTTP 500" in e["deck"]["detail"], e["deck"]
+    assert e["hart"]["lage"] == P.GESCHEITERT and "Exitcode 7" in e["hart"]["detail"], e["hart"]
+    assert e["getoetet"]["lage"] == P.OFFEN and e["getoetet"]["text"] == P.ABGEWUERGT, e["getoetet"]
+    assert e["auch_alt"]["lage"] == P.OFFEN and e["auch_alt"]["text"] == P.AUCH_ALT, e["auch_alt"]
+    assert e["anders_alt"]["lage"] == P.GESCHEITERT, "ein anderer Fehler im alten Stand entlastet den neuen"
+    assert e["haengt"]["lage"] == P.OFFEN and e["haengt"]["text"] == P.ZU_LANGE, e["haengt"]
+    try:
+        os.kill(int(open(os.path.join(ordner, "pid")).read()), 0)
+    except ProcessLookupError:
+        pass
+    else:
+        raise AssertionError("der haengende Probestart laeuft weiter")
+
+    def voll(_d):
+        raise OSError(28, "No space left on device")
+    r = P.pruefen(voll, voll, "", 5)
+    assert r["lage"] == P.OFFEN and r["text"] == P.KEIN_PLATZ and "No space" in r["detail"], r
+    assert set(_glob.glob(os.path.join(_tf.gettempdir(), "nc_probe_*"))) <= vorher, "Probe-Ordner blieb liegen"
+    assert P.noetig(["docs/a.md", "nc/a.py"]) and P.noetig(["templates/x.html"]) and P.noetig(["locales/en.json"])
+    assert not P.noetig(["docs/a.md", "website/a.png", "README.md"])
+    ok("v5.33: Probestart — zehn Ausgaenge, nur ein Beweis gegen den neuen Stand haelt auf")
+
+
+def _test_v533_paketlage_voraus():
+    """v5.33-W21: welche Pakete ein Stand verlangt, steht fest, bevor er liegt."""
+    from nc import paketlage as L
+    d = _ph.verzeichnis("nc_v533r_")
+    alt, neu = os.path.join(d, "alt.txt"), os.path.join(d, "neu.txt")
+    with open(alt, "w", encoding="utf-8") as f:
+        f.write("flask >= 2.0\nredis >= 5.0\n")
+    with open(neu, "w", encoding="utf-8") as f:
+        f.write("flask >= 3.1\nredis >= 5.0\nneupaket >= 1.2\naiohttp >= 3.0\n")
+    da = {"flask": "3.0.0", "aiohttp": "3.9.0"}
+    r = L.nachzuziehen(neu, alt, vorhanden=da, dists=[])
+    assert r["fehlt"] == ["neupaket"], "redis fehlte schon vorher, das ist kein Befund: %s" % r
+    assert r["zu_alt"] == ["flask 3.0.0 < 3.1"], r
+    assert "'flask>=3.1'" in r["befehl"] and "'neupaket>=1.2'" in r["befehl"] and "aiohttp" not in r["befehl"], r
+    r = L.nachzuziehen(alt, alt, vorhanden={"flask": "3.0.0", "redis": "6.0"}, dists=[])
+    assert r == {"fehlt": [], "zu_alt": [], "befehl": ""}, r
+    r = L.nachzuziehen(neu, os.path.join(d, "weg.txt"), vorhanden=da, dists=[])
+    assert r["fehlt"] == ["neupaket", "redis"], r
+    ok("v5.33: Paketlage im voraus — fehlende und zu alte Pakete samt Befehl, optionale bleiben still")
+
+
+def _test_v533_update_haelt_auf():
+    """v5.33-W21: gegen Probestart oder CI wird nichts geschrieben. Die Freigabe
+    gilt genau dem Stand, dessen Befund gezeigt wurde."""
+    from nc import updater as U
+    W = _UpdWelt(U, {"a.py": "ALT\n"})
+    try:
+        kaputt = {"lage": "gescheitert", "text": "startet nicht", "detail": "ImportError: x",
+                  "abhilfe": "pip install x", "pakete": None}
+        W.probe = kaputt
+        r = W.lauf("S1", {"a.py": "NEU\n"}, 1)
+        assert not r["ok"] and r["sperre"]["art"] == "probe" and r["error"] == "startet nicht", r
+        assert r["unveraendert"] and W.dateien() == ["a.py"] and W.lies("a.py") == "ALT\n", W.dateien()
+        assert not W.lauf("S1", {"a.py": "NEU\n"}, 2, trotzdem="S0")["ok"], "Freigabe galt einem anderen Stand"
+        r = W.lauf("S1", {"a.py": "NEU\n"}, 3, dry=True)
+        assert r["ok"] and r["sperre"]["abhilfe"] == "pip install x" and W.lies("a.py") == "ALT\n", r
+        r = W.lauf("S1", {"a.py": "NEU\n"}, 4, trotzdem="S1")
+        assert r["ok"] and W.lies("a.py") == "NEU\n" and U.local_state()["sha"] == "S1", r
+        # CI: nur rot haelt auf
+        W.probe = dict(kaputt, lage="bestanden")
+        W.ci = {"lage": "rot", "fehlgeschlagen": ["Lint"]}
+        r = W.lauf("S2", {"a.py": "ZWEI\n"}, 5)
+        assert not r["ok"] and r["sperre"]["art"] == "ci" and r["sperre"]["detail"] == "Lint", r
+        for i, lage in enumerate(("laeuft", "unbekannt", "gruen")):
+            W.ci = {"lage": lage, "fehlgeschlagen": []}
+            assert W.lauf("S%d" % (3 + i), {"a.py": "%d\n" % i}, 6 + i)["ok"], lage
+        # Eine Probe, die nicht ging, haelt nichts auf.
+        W.probe = dict(kaputt, lage="offen")
+        assert W.lauf("S9", {"a.py": "NEUN\n"}, 9)["ok"]
+        # Nichts zu tun: keine Probe, kein zweiter Abruf.
+        n = W.proben
+        assert W.lauf("S9", {"a.py": "NEUN\n"}, 10)["ok"] and W.proben == n, "Probe ohne Aenderung"
+        U_probe = U._probe(None, [], U.Plan(new=["docs/x.md"]))
+        assert U_probe["lage"] == "entfaellt", U_probe
+    finally:
+        W.ende()
+    ok("v5.33: Update haelt bei Probestart/CI an, Freigabe nur fuer genau diesen Stand")
+
+
+def _test_v533_schreiben_in_zwei_schritten():
+    """v5.33-W21: volle Platte. Bis v5.32 blieben 2 von 22 Dateien neu, 20
+    angefangene liegen, und ein halbes Backup war das naechste, das
+    „Zurueckrollen" einspielte. Jetzt aendert ein Fehlschlag nichts."""
+    from unittest import mock as _mock
+    from nc import updater as U
+    ALT = {"a.py": "ALT\n", "b.py": "ALT\n", "nc/c.py": "ALT\n"}
+    NEU = {"a.py": "NEU\n", "b.py": "NEU\n", "nc/c.py": "NEU\n", "nc/d.py": "NEU\n"}
+
+    def voll_ab(n, echt=None):
+        zaehler = [0]
+
+        def f(*a, **k):
+            zaehler[0] += 1
+            if zaehler[0] >= n:
+                raise OSError(28, "No space left on device")
+            return echt(*a, **k) if echt else None
+        return f
+
+    W = _UpdWelt(U, ALT)
+    try:
+        for n in (1, 3):                          # erste und dritte Datei
+            with _mock.patch.object(U.os, "fsync", voll_ab(n)):
+                r = W.lauf("S1", NEU, n)
+            assert not r["ok"] and r["unveraendert"] and "No space" in r["error"], r
+            assert W.dateien() == sorted(ALT) and W.lies("a.py") == "ALT\n", W.dateien()
+        # Auch der Merker gehoert zum ersten Schritt.
+        r = W.lauf("S1", NEU, 4, _write_state=voll_ab(1))
+        assert not r["ok"] and ".nc_update.json" in r["error"] and W.dateien() == sorted(ALT), r
+        # Voll beim Backup: kein halbes ZIP, das ein Rollback naehme.
+        with _mock.patch.object(U.zipfile.ZipFile, "write", voll_ab(2, U.zipfile.ZipFile.write)):
+            r = W.lauf("S1", NEU, 5)
+        assert not r["ok"] and r["unveraendert"] and W.dateien() == sorted(ALT), (r, W.dateien())
+        assert U.list_backups() == [] and U.rueckweg() == ""
+
+        # Der Prozess stirbt mitten im Umbenennen: der Rueckweg steht schon da.
+        echt = U._einsetzen
+        zaehler = [0]
+
+        def tod(tmp, p):
+            zaehler[0] += 1
+            if zaehler[0] == 3:
+                raise KeyboardInterrupt
+            return echt(tmp, p)
+        try:
+            W.lauf("S1", NEU, 6, _einsetzen=tod)
+        except KeyboardInterrupt:
+            pass
+        else:
+            raise AssertionError("die Probe hat den Lauf nicht abgebrochen")
+        st = U.local_state()
+        assert st["teilweise"] and st["backup"] == U.rueckweg() != "", st
+        assert [n for n in W.dateien() if n.endswith(U.NEU)], "die Attrappe hinterliess keine Reste"
+        r = U.rollback(U.rueckweg())
+        assert r["ok"] and all(W.lies(n) == "ALT\n" for n in ALT) and W.lies("nc/d.py") is None, r
+        assert not U.local_state(), "nach dem Rueckweg steht noch ein gemischter Stand da"
+        r = W.lauf("S1", NEU, 7)
+        assert r["ok"] and not [n for n in W.dateien() if n.endswith(U.NEU)], W.dateien()
+        # Auch der Rest einer Datei, die der naechste Lauf nicht anfasst.
+        W.schreib("b.py" + U.NEU, "Rest\n")
+        r = W.lauf("S2", {**NEU, "a.py": "NEU2\n"}, 8)
+        assert r["written"] == 1 and "b.py" + U.NEU not in W.dateien(), W.dateien()
+        assert U.rollback(U.rueckweg())["ok"]
+
+        # Dasselbe beim Zurueckrollen.
+        with _mock.patch.object(U.os, "fsync", voll_ab(2)):
+            r = U.rollback(U.rueckweg())
+        assert not r["ok"] and r["unveraendert"] and all(W.lies(n) == "NEU\n" for n in NEU), r
+        assert U.local_state()["sha"] == "S1" and not U.local_state().get("teilweise"), U.local_state()
+    finally:
+        W.ende()
+    ok("v5.33: volle Platte aendert nichts mehr — Dateien, Merker, Backup und Rollback in zwei Schritten")
+
+
+def _test_v533_rueckweg_schritt_fuer_schritt():
+    """v5.33-W21: „Zurueckrollen" nahm immer das neueste Backup, auch beim
+    zweiten Klick. Ein Backup traegt nur, was sein Update ersetzt hat: das
+    falsche gemischt eingespielt ergibt einen Stand, den es nie gab."""
+    from nc import updater as U
+    W = _UpdWelt(U, {"a.py": "0\n", "b.py": "0\n"})
+    try:
+        assert U.rueckweg() == ""
+        W.lauf("S1", {"a.py": "1\n", "b.py": "0\n"}, 1)
+        W.lauf("S2", {"a.py": "1\n", "b.py": "2\n", "c.py": "2\n"}, 2)
+        W.lauf("S3", {"a.py": "3\n", "b.py": "2\n", "c.py": "2\n"}, 3)
+        b = [x["name"] for x in U.list_backups()]
+        assert len(b) == 3 and U.rueckweg() == b[0], b
+        assert [x["stand"]["short"] for x in U.list_backups()] == ["S2", "S1", ""], U.list_backups()
+        # Ein Lauf ohne Aenderung nimmt weder den Rueckweg noch den Zeitpunkt.
+        wann = U.local_state()["applied_at"]
+        W.lauf("S3", {"a.py": "3\n", "b.py": "2\n", "c.py": "2\n"}, 4)
+        assert U.rueckweg() == b[0] and U.local_state()["applied_at"] == wann, U.local_state()
+        # Ein aelteres direkt: abgelehnt, nichts geschrieben.
+        r = U.rollback(b[1])
+        assert not r["ok"] and r["error"] == U.NICHT_DRAN and W.lies("a.py") == "3\n", r
+        folge = []
+        while U.rueckweg():
+            assert U.rollback(U.rueckweg())["ok"]
+            folge.append((W.lies("a.py"), W.lies("b.py"), W.lies("c.py"), U.local_state().get("sha")))
+        assert folge == [("1\n", "2\n", "2\n", "S2"), ("1\n", "0\n", None, "S1"),
+                         ("0\n", "0\n", None, None)], folge
+        assert not U.rollback(b[0])["ok"], "nach dem Anfang ging noch ein Schritt zurueck"
+
+        # Ein halber Rollback: der naechste Versuch gilt demselben Backup.
+        W.lauf("S1", {"a.py": "1\n", "b.py": "0\n"}, 11)
+        W.lauf("S2", {"a.py": "2\n", "b.py": "2\n"}, 12)
+        ziel, echt = U.rueckweg(), U._einsetzen
+
+        def fest(tmp, p):
+            if p.endswith("b.py"):
+                raise OSError(16, "Device or resource busy")
+            return echt(tmp, p)
+        U._einsetzen = fest
+        try:
+            r = U.rollback(ziel)
+        finally:
+            U._einsetzen = echt
+        assert not r["ok"] and r["failed"] == ["b.py"] and U.rueckweg() == ziel, (r, U.rueckweg())
+        assert U.rollback(ziel)["ok"] and U.local_state()["sha"] == "S1" and W.lies("b.py") == "0\n"
+
+        # Staende von vor v5.33 kennen ihr Backup teils nicht.
+        st = U.local_state()
+        st.pop("backup")
+        U._write_state(st)
+        assert U.rueckweg() < ziel, "das eben zurueckgespielte ist wieder dran"
+        st.pop("zurueckgespielt")
+        U._write_state(st)
+        assert U.rueckweg() == U.list_backups()[0]["name"]
+        U._write_state(dict(st, backup="nc_update_weg.zip"))
+        assert U.rueckweg() == "", "ein geloeschtes Backup ist kein Rueckweg"
+    finally:
+        W.ende()
+    ok("v5.33: Zurueckrollen geht Schritt fuer Schritt, nie zweimal dasselbe und nie quer")
+
+
+def _test_v533_ci_und_neuigkeiten():
+    """v5.33-W21: was die CI zu einem Stand sagt und was seither dazukam. Ein
+    fertiger Stand wird einmal gefragt, ein Fehler heisst „unbekannt"."""
+    import io as _io
+    import json as _json
+    from unittest import mock as _mock
+    from nc import updater as U
+    antwort, rufe = {}, []
+
+    def oeffnen(url, _accept):
+        rufe.append(url)
+        for teil, a in antwort.items():
+            if teil in url:
+                if isinstance(a, Exception):
+                    raise a
+                return _io.BytesIO(_json.dumps(a).encode())
+        raise OSError("unerwartet: " + url)
+
+    def lauf(name, status="completed", schluss="success"):
+        return {"name": name, "status": status, "conclusion": schluss}
+    G, alt = U._GEMERKT, dict(U._GEMERKT)
+    G.clear()
+    try:
+        with _mock.patch.object(U, "_open", oeffnen):
+            assert U.ci_lage("")["lage"] == "unbekannt" and not rufe
+            for laeufe, soll in (([lauf("a"), lauf("b", schluss="skipped")], "gruen"),
+                                 ([lauf("a", schluss="failure"), lauf("b", "in_progress", None)], "rot"),
+                                 ([lauf("a"), lauf("b", "queued", None)], "laeuft"),
+                                 ([lauf("a", schluss="cancelled")], "gruen"), ([], "unbekannt")):
+                antwort["check-runs"] = {"check_runs": laeufe}
+                G.clear()
+                r = U.ci_lage("s1")
+                assert r["lage"] == soll, (laeufe, r)
+                assert (("ci", "s1") in G) == (bool(laeufe) and soll != "laeuft" and len(laeufe) > 0
+                                               and all(x["status"] == "completed" for x in laeufe)), (soll, G)
+            assert U.ci_lage("s2") and len({u for u in rufe if "/s2/" in u}) == 1
+            antwort["check-runs"] = OSError("403")
+            assert U.ci_lage("s3") == {"lage": "unbekannt", "fehlgeschlagen": []} and ("ci", "s3") not in G
+
+            def c(sha, text):
+                return {"sha": sha, "commit": {"message": text, "author": {"date": "2026-12-23T10:00:00Z"}}}
+            antwort["commits?sha="] = [c("k" * 40, "v5.33.0 „x“\n\nlang"), c("j" * 40, "v5.32.1"), c("b" * 40, "alt")]
+            n = U.aenderungen("b" * 40, "k" * 40)
+            assert [x["message"] for x in n] == ["v5.33.0 „x“", "v5.32.1"] and n[0]["sha"] == "k" * 7, n
+            vor = len(rufe)
+            assert U.aenderungen("b" * 40, "k" * 40) == n and len(rufe) == vor, "zweimal gefragt"
+            assert U.aenderungen("x" * 40, "k" * 40) is None, "unbekannter Stand: dann ist die Liste geraten"
+            assert U.aenderungen("", "k" * 40) is None
+            # check(): nur, wenn es etwas einzuspielen gibt.
+            antwort["check-runs"] = {"check_runs": [lauf("a")]}
+            kopf = {"sha": "k" * 40, "date": "", "message": "", "author": "", "url": ""}
+            with _mock.patch.object(U, "remote_head", lambda: kopf), \
+                    _mock.patch.object(U, "local_state", dict), \
+                    _mock.patch.object(U, "local_head", lambda: ("b" * 40, "update")):
+                r = U.check()
+                assert r["ci"]["lage"] == "gruen" and len(r["neu"]) == 2, r
+            vor = len(rufe)
+            with _mock.patch.object(U, "remote_head", lambda: kopf), \
+                    _mock.patch.object(U, "local_state", dict), \
+                    _mock.patch.object(U, "local_head", lambda: ("k" * 40, "update")):
+                r = U.check()
+                assert "neu" not in r and len(rufe) == vor, "Abfrage ohne Anlass"
+    finally:
+        G.clear()
+        G.update(alt)
+    ok("v5.33: CI-Lage und Neuigkeiten — einmal gefragt, Fehler ist unbekannt, nie geraten")
+
+
+def _test_v533_zurueck_ohne_bot():
+    """v5.33-W21: der Rueckweg, wenn der Bot nicht mehr startet. Laeuft ohne
+    Fremdpakete (python -S) und schreibt nicht als falscher Nutzer."""
+    import importlib.util as _iu
+    import shutil as _sh
+    import subprocess as _sp
+    from unittest import mock as _mock
+    from nc import updater as U
+    W = _UpdWelt(U, {"bot.py": "ALT\n", "x.py": "ALT\n"})
+    try:
+        _sh.copytree("nc", os.path.join(W.w, "nc"), ignore=_sh.ignore_patterns("__pycache__", "routes", "_vendor"))
+        os.makedirs(os.path.join(W.w, "tools"))
+        _sh.copy("tools/zurueck.py", os.path.join(W.w, "tools"))
+
+        def rufen(*a):
+            r = _sp.run([sys.executable, "-S", os.path.join(W.w, "tools", "zurueck.py"), *a],
+                        capture_output=True, text=True, stdin=_sp.DEVNULL, timeout=60,
+                        env={**os.environ, "PYTHONIOENCODING": "utf-8", "SERVICE_NAME": "nc-probe"})
+            return r.returncode, r.stdout + r.stderr
+        rc, aus = rufen()
+        assert rc == 1 and "Kein Weg zurück" in aus, (rc, aus)
+        W.lauf("S1", {"bot.py": "NEU\n", "x.py": "ALT\n"}, 1)
+        W.lauf("S2", {"bot.py": "NEU\n", "x.py": "NEU\n"}, 2)
+        rc, aus = rufen("--liste")
+        assert rc == 0 and "2 Sicherung(en)" in aus and "Stand S1" in aus and "vor der ersten" in aus, aus
+        rc, aus = rufen()
+        assert rc == 0 and "--ja" in aus and W.lies("x.py") == "NEU\n", "ohne Terminal und ohne --ja geschrieben"
+        rc, aus = rufen("--ja")
+        assert rc == 0 and W.lies("x.py") == "ALT\n" and W.lies("bot.py") == "NEU\n", (rc, aus)
+        assert "systemctl restart nc-probe" in aus and U.local_state()["sha"] == "S1", aus
+        # Der falsche Nutzer bekommt den richtigen Befehl, keine Dateien.
+        spec = _iu.spec_from_file_location("nc_zurueck_probe", os.path.join(W.w, "tools", "zurueck.py"))
+        Z = _iu.module_from_spec(spec)
+        spec.loader.exec_module(Z)
+        with _mock.patch.object(Z.os, "geteuid", lambda: 4242), _mock.patch.object(Z.sys, "argv", ["z", "--ja"]), \
+                _mock.patch("builtins.print") as gedruckt:
+            assert Z.main(["--ja"]) == 2 and W.lies("bot.py") == "NEU\n"
+        aus = " ".join(str(c.args[0]) for c in gedruckt.call_args_list)
+        assert "sudo -u " in aus and "zurueck.py --ja" in aus, aus
+        # Beim zweiten Mal der Schritt davor, nicht noch einmal das neueste ZIP.
+        rc, aus = rufen("--ja")
+        assert rc == 0 and W.lies("bot.py") == "ALT\n" and "vor der ersten" in aus, (rc, aus)
+        rc, aus = rufen("--ja")
+        assert rc == 1 and "Kein Weg zurück" in aus, (rc, aus)
+        # Auch der Updater kann kaputt sein: dann von Hand.
+        W.schreib("nc/updater.py", "import gibtsnicht_w21\n")
+        rc, aus = rufen("--ja")
+        assert rc == 2 and "unzip -o" in aus and "gibtsnicht_w21" in aus and "Traceback" not in aus, (rc, aus)
+    finally:
+        W.ende()
+    ok("v5.33: tools/zurueck.py — Rueckweg ohne Bot, ohne Fremdpakete, als richtiger Nutzer")
+
+
+def _test_v533_totmann_drossel():
+    """v5.33-W21: systemd ruft den Melder bei JEDEM gescheiterten Versuch
+    (Restart=always, gemessen an systemd 255). Ein Bot, der nicht hochkommt,
+    schickte so alle paar Sekunden eine Nachricht."""
+    import json as _json
+    import shutil as _sh
+    import subprocess as _sp
+    import time as _time
+    if not _sh.which("bash"):
+        ok("v5.33: Totmann-Drossel (ohne bash nicht ausgefuehrt)")
+        return
+    w = _ph.verzeichnis("nc_v533t_")
+    for d in ("tools", "logs", "bin"):
+        os.makedirs(os.path.join(w, d))
+    _sh.copy("tools/notify_failure.sh", os.path.join(w, "tools"))
+    post = os.path.join(w, "post")
+    for n, t in (("curl", 'printf "%%s\\n" "$@" >> "%s"; echo "=ENDE=" >> "%s"; echo 200' % (post, post)),
+                 ("systemctl", 'case "$*" in *ActiveState*) echo "${LAGE:-activating}";; *) echo "Result=exit-code";; esac'),
+                 ("journalctl", "echo Zeile")):
+        with open(os.path.join(w, "bin", n), "w", encoding="utf-8") as f:
+            f.write("#!/bin/bash\n%s\n" % t)
+        os.chmod(os.path.join(w, "bin", n), 0o755)
+    merker = os.path.join(w, "logs", ".notify_tiktok-bot.service")
+
+    def melden(**env):
+        if os.path.exists(post):
+            os.remove(post)
+        r = _sp.run(["bash", os.path.join(w, "tools", "notify_failure.sh"), "tiktok-bot.service"],
+                    capture_output=True, text=True, timeout=60,
+                    env={"PATH": os.path.join(w, "bin") + os.pathsep + os.environ["PATH"], "BOT_TOKEN": "1:x",
+                         "ALLOWED_USER_IDS": "42", "LANG": "C.UTF-8", **env})
+        aus = open(post, encoding="utf-8").read() if os.path.exists(post) else ""
+        return r.returncode, aus, r.stdout + r.stderr
+    rc, p, log = melden()
+    assert rc == 0 and p.count("=ENDE=") == 1 and "Versuche" not in p and "zurueck.py" not in p, (rc, p, log)
+    for n in (2, 3):
+        rc, p, log = melden()
+        assert rc == 0 and not p and "Ausfall %d" % n in log, "Versuch %d wurde gemeldet: %s %s" % (n, p, log)
+    rc, p, _l = melden(LAGE="active")
+    assert p and open(merker).read().split()[3] == "3", "der Test von Hand muss immer melden"
+    # Nach der Ruhezeit wieder, mit der Zahl der Versuche und dem Weg zurueck.
+    with open(os.path.join(w, ".nc_update.json"), "w", encoding="utf-8") as f:
+        _json.dump({"backup": "nc_update_x.zip", "applied_at": _time.time() - 60, "message": "v9 „neu“"}, f)
+    rc, p, _l = melden(NOTIFY_RUHE_S="0")
+    assert "Versuche: 4" in p and "tools/zurueck.py --ja" in p and "v9 „neu“" in p, p
+    # Fuenf Minuten Ruhe: neuer Vorfall, sofort gemeldet und neu gezaehlt.
+    jetzt = int(_time.time())
+    with open(merker, "w", encoding="utf-8") as f:
+        f.write("%d %d %d 9\n" % (jetzt - 900, jetzt - 400, jetzt - 400))
+    rc, p, _l = melden()
+    assert p and "Versuche" not in p and open(merker).read().split()[3] == "1", p
+    # Ein altes Update ist nicht der Grund, ein kaputter Merker kein Schweigen.
+    with open(os.path.join(w, ".nc_update.json"), "w", encoding="utf-8") as f:
+        _json.dump({"backup": "nc_update_x.zip", "applied_at": _time.time() - 3 * 86400}, f)
+    jetzt = int(_time.time())
+    for zeile in ("kaputt x\n", "%d %d" % (jetzt, jetzt), "%d %d kaputt 7\n" % (jetzt, jetzt),
+                  "{0} {0} {0} 7\n".format(jetzt + 9000)):       # halb geschrieben, Uhr zurueckgestellt
+        with open(merker, "w", encoding="utf-8") as f:
+            f.write(zeile)
+        rc, p, log = melden()
+        assert p and "zurueck.py" not in p and "Versuche" not in p and "line " not in log, (zeile, p, log)
+        assert open(merker).read().split()[3] == "1", zeile
+    _sh.rmtree(os.path.join(w, "logs"))
+    for _ in range(2):
+        rc, p, log = melden()
+        assert p and "nicht schreibbar" in log, "ohne Merker lieber eine zu viel als keine: " + log
+    ok("v5.33: Totmann-Meldung — sofort, dann gedrosselt mit Zahl der Versuche und Weg zurueck")
+
+
+def _test_v533_update_in_telegram():
+    """v5.33-W21: jede Antwort von /update nimmt Telegram an, in jeder Sprache
+    und mit fremdem Text darin."""
+    import contextvars as _cv
+    from nc import i18n as I
+    from nc import probestart as P
+    from nc import tghtml as H
+    from nc import updatetext as T
+    from nc import updater as U
+    boese = 'v9 <3 & "x" </b>' + "ä" * 300
+    ci = [None, {"lage": "gruen", "fehlgeschlagen": []}, {"lage": "laeuft", "fehlgeschlagen": []},
+          {"lage": "rot", "fehlgeschlagen": ["Lint <x>"]}]
+    rem = {"short": "abc", "date": "2026-12-23T", "message": boese}
+    neu = [{"sha": "a", "date": "", "message": boese}] * 20
+    stand = [{"ok": False, "error": boese, "local": {}},
+             {"ok": True, "local": {"short": "x"}, "remote": rem, "local_known": True},
+             {"ok": True, "local": {}, "remote": rem},
+             {"ok": True, "local": {"short": "x"}, "remote": rem, "teilweise": True,
+              "fehlgeschlagen": ["a", "b"], "update_available": True}]
+    stand += [{"ok": True, "local": {"short": "x"}, "remote": rem, "update_available": True, "neu": neu, "ci": c}
+              for c in ci]
+    sperre = {"art": "probe", "text": P.STARTET_NICHT, "detail": boese * 9, "abhilfe": "pip <x>"}
+    probe = {"lage": "offen", "text": P.ZU_LANGE, "pakete": {"fehlt": ["a<b"], "zu_alt": ["f 1 < 2"], "befehl": "pip 'f>=2' && x"}}
+    plan = {"new": ["n"], "changed": ["c", "d"], "count": 3}
+    laeufe = [({"ok": False, "error": boese}, False), ({}, False), ({"ok": True, "plan": {}}, False),
+              ({"ok": False, "error": P.STARTET_NICHT, "unveraendert": True, "sperre": sperre, "plan": plan,
+                "probe": probe, "ci": ci[3]}, False),
+              ({"ok": True, "sperre": sperre, "plan": plan, "probe": probe, "ci": ci[1]}, True),
+              ({"ok": False, "written": 2, "failed": [{"file": "a<b", "error": boese}] * 30, "plan": plan,
+                "backup": "nc_update_x.zip", "restart_needed": True, "probe": {"lage": "bestanden"}}, False),
+              ({"ok": True, "written": 3, "plan": plan, "backup": "b.zip", "restart_needed": True}, False)]
+
+    def pruefe(sprache):
+        assert I.sprache_setzen(sprache) == sprache
+        texte = [T.stand(c, "9.9") for c in stand] + [T.ergebnis(r, dry, "sudo x && y") for r, dry in laeufe]
+        texte += [T.zurueck(r, "x") for r in ({"ok": False, "error": U.NICHT_DRAN, "unveraendert": True},
+                  {"ok": False, "summary": boese, "failed": ["a<b"]}, {"ok": True, "restored": 3, "backup": "b.zip"})]
+        for t in texte:
+            assert H.pruefen(t) == "" and len(t) < 4096, (sprache, H.pruefen(t), len(t), t[:300])
+        if sprache == "en":
+            assert not any(w in "\n".join(texte) for w in ("Prüfungen", "Probestart", "zurückgespielt", "geändert")), texte
+    for sprache in ("de", "en", "es"):
+        _cv.copy_context().run(pruefe, sprache)
+    d = T.ergebnis(*laeufe[3], "x")
+    assert "jetzt trotzdem" in d and "Es wurde nichts geändert" in d and "Lint &lt;x&gt;" in d, d
+    d = T.ergebnis(*laeufe[4], "x")
+    assert "Trockenlauf" in d and "eingespielt</b>" not in d and "aktuell" not in d, \
+        "ein Trockenlauf meldet ein Update oder „Alles aktuell“: " + d
+    halb = T.ergebnis(*laeufe[5], "sudo x")
+    assert "Unvollständig" in halb and "a&lt;b" in halb and "nc_update_x.zip" in halb and "sudo x" in halb, halb
+    s = T.stand(stand[5], "9")
+    assert s.count("• v9") == T.ZEILEN and "und 12 weitere" in s, s
+    ok("v5.33: /update in Telegram — jede Antwort gueltig, uebersetzt und mit Grund")
+
+
+def _test_v533_deck_update():
+    """v5.33-W21: das Deck zeigt den Grund, die Abhilfe und den Weg trotzdem.
+    Ein halber Lauf (ok=false, aber geschrieben) zeigte bis v5.32 nur einen
+    Satz: weder die fehlenden Dateien noch Backup und Neustart."""
+    import json as _json
+    import re as _re
+    import shutil as _sh
+    import subprocess as _sp
+    html = open("templates/dashboard.html", encoding="utf-8").read()
+    for a in ('id="up_ci"', 'id="up_neu"', "updListe(d);", "rb.hidden=!d.zurueck",
+              "apiPost('/api/update/rollback',{backup:z.name})"):
+        assert a in html, "Anker fehlt: " + a
+    if not _sh.which("node"):
+        ok("v5.33: Software-Stand im Deck vorhanden (ohne node nicht ausgefuehrt)")
+        return
+    a = html.index("var UPD_POLL=null")
+    b = html.index("async function updRestart()")
+    prog = r"""
+const T=s=>s, esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+let els={}, rufe=[], toasts=[], fragen=[], antw={};
+const document={getElementById:i=>els[i]||(els[i]={id:i,style:{},innerHTML:'',textContent:'',hidden:false,setAttribute(){},querySelector(){return {style:{}}}})};
+const toast=(m,a)=>toasts.push([m,a||'']), confirm=m=>{fragen.push(m);return true}, copyClip=()=>{};
+const apiPost=async(p,b)=>{rufe.push([p,b]);return {ok:true}}, apiGet=async(p)=>antw[p];
+const setInterval=()=>0, clearInterval=()=>{};
+""" + html[a:b] + r"""
+const B={ok:true,local:{short:'aaa'},remote:{short:'bbb',date:'2026-12-23T',message:'<i>neu'},local_known:true,job:{}};
+async function check(d){ els={}; toasts=[]; antw['/api/update/check']={...B,...d}; await updCheck(false);
+  return {tag:els.up_tag.textContent, msg:els.up_msg.textContent+els.up_msg.innerHTML, neu:els.up_neu.innerHTML, neuWeg:els.up_neu.hidden,
+          ci:els.up_ci.textContent, rb:els.up_rb.hidden, det:(els.up_detail||{}).innerHTML||''}; }
+function zeig(r){ els={}; toasts=[]; UPD_SHOWN=0; updRender(r,5); return {det:els.up_detail.innerHTML, rs:els.up_rs?els.up_rs.hidden:null, toasts}; }
+(async()=>{ const aus={};
+  aus.aktuell=await check({});
+  aus.neu=await check({update_available:true,ci:{lage:'rot',fehlgeschlagen:['x']},neu:Array(11).fill({date:'2026-12-22T',message:'<b>v'}),zurueck:{name:'z.zip',stand:{short:'zzz',message:'alt'}}});
+  rufe=[]; fragen=[]; await updRollback(); aus.rb={rufe:rufe.slice(),fragen};
+  aus.halb=await check({update_available:true,teilweise:true,fehlgeschlagen:['a<b.py'],neu:[{date:'',message:'nicht zeigen'}]});
+  const sp={art:'probe',text:'startet nicht',detail:"No module <x>",abhilfe:"pip 'x>=1'"};
+  aus.sperre=zeig({ok:false,error:'startet nicht',unveraendert:true,sperre:sp,written:0});
+  aus.trocken=zeig({ok:true,dry_run:true,written:0,sperre:sp,plan:{new:['n.py'],changed:[]},summary:'s'});
+  aus.gut=zeig({ok:true,written:0,plan:{},summary:'s',probe:{lage:'bestanden',pakete:{fehlt:[],zu_alt:['f 1 < 2'],befehl:'pip f'}}});
+  aus.teil=zeig({ok:false,written:2,failed:[{file:'a<b.py',error:'busy'}],backup:'b.zip',restart_needed:true,plan:{},summary:'s'});
+  UPD_LAST={job:{result:{sperre:sp,remote:{sha:'S1'}}}}; rufe=[]; fragen=[]; updTrotzdem(); await 0; aus.trotz={rufe,fragen};
+  UPD_LAST={job:{result:{remote:{sha:'S1'}}}}; rufe=[]; updTrotzdem(); aus.ohne=rufe.length;
+  console.log(JSON.stringify(aus)); })();
+"""
+    r = _sp.run(["node", "-e", prog], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr[-900:]
+    a = _json.loads(r.stdout.strip().splitlines()[-1])
+    assert a["aktuell"]["tag"] == "aktuell" and a["aktuell"]["neuWeg"] and a["aktuell"]["rb"], a["aktuell"]
+    n = a["neu"]
+    assert n["tag"] == "Aktualisierung verfügbar" and n["ci"] == "fehlgeschlagen" and not n["rb"], n
+    assert n["neu"].count("&lt;b>v") == 8 and "und 3 weitere" in n["neu"] and "<b>v" not in n["neu"], n["neu"]
+    assert a["rb"]["rufe"] == [["/api/update/rollback", {"backup": "z.zip"}]] and "zzz" in a["rb"]["fragen"][0], a["rb"]
+    h = a["halb"]
+    assert h["tag"] == "unvollständig" and "a&lt;b.py" in h["neu"] and "nicht zeigen" not in h["neu"], h
+    for k in ("sperre", "trocken"):
+        d = a[k]["det"]
+        assert "startet nicht" in d and "No module &lt;x>" in d and "pip 'x>=1'" in d and "updTrotzdem()" in d, (k, d)
+    assert "nichts geändert" in a["sperre"]["det"] and a["sperre"]["toasts"][0][1] == "err", a["sperre"]
+    assert "n.py" in a["trocken"]["det"] and "bestanden" not in a["trocken"]["det"], a["trocken"]
+    assert "Probestart bestanden" in a["gut"]["det"] and "f 1 &lt; 2" in a["gut"]["det"] and "updTrotzdem" not in a["gut"]["det"], a["gut"]
+    t = a["teil"]
+    assert "a&lt;b.py" in t["det"] and "b.zip" in t["det"] and t["rs"] is False, t
+    assert a["trotz"]["rufe"] == [["/api/update/start", {"dry_run": False, "trotzdem": "S1"}]], a["trotz"]
+    assert "zurueck.py" in a["trotz"]["fragen"][0] and a["ohne"] == 0, a["trotz"]
+    assert not _re.search(r"var\(--line\)[^}]*\}\s*\.up-", html)
+    ok("v5.33: Software-Stand im Deck — Neuigkeiten, CI, Grund, Abhilfe, halber Lauf und Rueckweg")
 
 
 def _test_v5114_tg1_telegram_start_wiederholt():
@@ -53995,7 +54648,7 @@ def _test_v519_figurknopf():
         kopf = html[i:html.index('<div class="body"', i)]
         assert 'id="ls_figur"' in kopf and 'type="button"' in kopf and " hidden" in kopf, \
             "der Knopf steht nicht im Kopf von SENDUNG · LIVE (oder sichtbar vor der ersten Antwort)"
-        assert "#ls_figur[hidden]{display:none}" in html, \
+        assert ".btn[hidden]{display:none}" in html, \
             ".btn setzt display:inline-flex und schlaegt das hidden-Attribut"
         z = html[html.index("function ncFigurZeigen("):html.index("async function loadOverview(")]
         assert "(ist3d?T('3D-Avatar deaktivieren'):T('3D-Avatar aktivieren'))" in z, \
@@ -57964,6 +58617,16 @@ def main():
     _test_v532_clip_versand()
     _test_v532_hinter_dem_ende()
     _test_v532_deck_clipknopf()
+    _test_v533_probestart()
+    _test_v533_paketlage_voraus()
+    _test_v533_update_haelt_auf()
+    _test_v533_schreiben_in_zwei_schritten()
+    _test_v533_rueckweg_schritt_fuer_schritt()
+    _test_v533_ci_und_neuigkeiten()
+    _test_v533_zurueck_ohne_bot()
+    _test_v533_totmann_drossel()
+    _test_v533_update_in_telegram()
+    _test_v533_deck_update()
     _test_v5114_tg1_telegram_start_wiederholt()
     _test_v5114_tg2_untrack_wie_stoppknopf()
     _test_v5114_dc5_schleifen_ueberleben_neustartfenster()

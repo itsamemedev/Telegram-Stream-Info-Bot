@@ -10,8 +10,10 @@ systemd-Dienst auf einer 8-Kern-Ubuntu-Box.
 v4.2-W104 nur einen und hat damit eine ganze Welle lang falsch beraten:
 
 1. **Die Update-Funktion** (`nc/updater.py`), bedient aus dem Deck oder per
-   Telegram. Sie holt den Stand aus dem GitHub-Repo und spielt ihn Datei für
-   Datei ein. **Das ist der Weg, den der Betreiber benutzt.** Sie schreibt die
+   Telegram. Sie holt den Stand aus dem GitHub-Repo, startet ihn zur Probe
+   (`nc/probestart.py`, seit v5.33) und spielt ihn Datei für Datei ein. **Das ist
+   der Weg, den der Betreiber benutzt.** Zurück: Deck, `/update zurueck` oder ohne
+   Bot `tools/zurueck.py`. Sie schreibt die
    Dateien und **startet nichts neu** — ein laufender Python-Prozess behält
    seinen Bytecode, also wirkt ein Update erst nach `systemctl restart`. Seit
    W104 meldet `nc/laufstand.py` das (in `/healthz` als `laufstand` und
@@ -26,7 +28,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **29.560 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **29.536 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -42,7 +44,7 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
 `find` antwortet aus `.claude/INDEX.md` — 402 Routen (34 in `bot.py`, 368 in
-`nc/routes/`), 68 Slash-Commands, 725 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`nc/routes/`), 68 Slash-Commands, 727 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -71,7 +73,7 @@ Auf diesem Windows-Rechner heißt der Interpreter **`python`** (3.13.12);
     brain_bridge.py      Adapter Bot ↔ brain/ (M2)
     brain/               KI-Kern: state, rules, router, agents, memory,
                          semantic, knowledge, scheduler, llm, report
-    nc/                  250 Fachmodule: db, scraping, restream, oauth, ledger,
+    nc/                  253 Fachmodule: db, scraping, restream, oauth, ledger,
                          i18n, …
     nc/routes/           42 Flask-Blueprints mit 368 weiteren API-Routen
     locales/             de.json, en.json, es.json — der Übersetzungskatalog
@@ -277,13 +279,13 @@ es gibt keinen stillen `except`, sondern ein **stilles `return`**.
 und drei ganz ohne Zeile; `_whisper_transcribe` verschluckte jeden Fehler auf
 `debug`. Ein `log.debug` erscheint in einem INFO- oder ERROR-Log **nie** —
 für den Betreiber ist ein Fehlerpfad auf `debug` dasselbe wie `pass`.
-`tools/blindstellen.py` misst diese Klasse, Bestand **525** (v5.6-W197: drei
+`tools/blindstellen.py` misst diese Klasse, Bestand **532** (v5.6-W197: drei
 verschwanden mit totem Code; v5.8-W200: sechs begründet dazu; v5.9-W202: vier;
 v5.11-W209: eine, s. u.; v5.11.4: eine weniger — die Upload-Schlange liest
 streng statt still `[]` zu liefern; v5.12.1: zwei, s. u.; v5.14: zwölf, s. u.;
 v5.17: zehn, s. u.; v5.20: vier, s. u.; v5.23: zwei, s. u.; v5.24: eine
 weniger — der orjson-Provider mit seinem `return False` ist weg; v5.27:
-eine, s. u.; v5.28: sechs weniger, s. u.), und wie bei
+eine, s. u.; v5.28: sechs weniger, s. u.; v5.33: sieben, s. u.), und wie bei
 W65/W66 wird nur das Wachstum gesperrt. Die zehn aus v4.2-W130 sind keine
 Fehlerpfade, sondern der TS-Paketleser der Sendebrücke: `None` heißt dort
 „dieses Paket trägt keinen Zeitstempel", rund 4000-mal je Sekunde. Eine
@@ -395,6 +397,14 @@ v5.29 senkte `stillecheck` 999 → 996: der Datenbank-Export fing ein Zählen, d
 nicht ging, als leere Tabelle, und schrieb ein DELETE dazu.
 v5.32 senkte es auf 995: der Ausschnitt nennt seinen Grund als Ausnahme
 (`nc.ausschnitt.GehtNicht`) statt als leeren Rückgabewert.
+Und die sieben aus v5.33: `nc.updater._sperre()` → `None` heißt „nichts spricht
+gegen das Einspielen", `rueckweg()` → `""` „kein Weg zurück" (alle vier Aufrufer
+sagen das), `aenderungen()` → `None` zweimal „lässt sich nicht sagen" (die Liste
+fehlt dann, die Abfrage steht als INFO im Log), und in `nc/updatetext.py` heißen
+`_ci()`, `_probe()` und `_pakete()` leer „dazu gibt es nichts zu melden".
+`stillecheck` fiel auf 993: drei stille Fänge im Updater sind weg, einer kam dazu,
+`nc/probearbeiter.laden()` — dort ist die Ausnahme das Ergebnis, das der
+Elternprozess als Befund liest.
 
 **ffprobe öffnet jeden Decoder — und gibt auf, wenn einer nicht aufgeht.**
 Am 26./27.11. scheiterten Discord- und Telegram-Uploads in Serie: „Alle Teile
@@ -1128,7 +1138,7 @@ Die größte Funktion steht ohnehin nicht in `bot.py`:
 `discordbot.py` wurde in v4.2-W15 aus `bot.py` herausgelöst, genau gegen dieses
 Problem. Die Masse zog um, statt zu schrumpfen. `tools/monolith.py` misst deshalb den **ganzen**
 Produktionscode und zählt, wie viele Funktionen über einer Stufe liegen —
-seit v5.28 sind das 58 über 100, 15 über 200, 8 über 300 und 1 über 500
+seit v5.33 sind das 56 über 100, 15 über 200, 8 über 300 und 1 über 500
 Zeilen, dazu 18 über 50, 1 über 100 und keine über 150 Verzweigungen (v5.22:
 `nc/evolution.write_build` fiel von 52 auf 50, als das Schreiben nach
 `json_atomar` zog). Gezählt
@@ -1927,6 +1937,35 @@ schneidet, fragt die Datei, wie lang sie ist** (`nc.ausschnitt._laenge`).
 **`message_thread_id` ist kein Thema.** In einer Gruppe ohne Themen trägt sie jede
 Antwort auf eine Nachricht, und beim Senden gilt der Parameter nur für Foren. Nur
 mit `is_topic_message` ist es das Thema, in dem gefragt wurde.
+
+**Eine grüne CI sagt nichts über den Rechner, auf dem es laufen soll.** Dort fehlt
+ein Paket, oder es ist zu alt, und die Update-Funktion führt kein pip aus. Seit
+v5.33 startet der neue Stand vor dem Einspielen zur Probe, mit dem Python des
+laufenden Bots (`nc/probestart.py`). Nur ein **Beweis** hält auf: Zeitlimit,
+fehlender Platz und ein Fehler, den auch der laufende Stand zeigt, tun es nicht,
+sonst sperrte eine volle Box jedes Update aus. Und die Kehrseite: scheiterte die
+Probe am gesunden Stand, prüfte sie nie wieder etwas, ohne es zu sagen. Deshalb
+fährt die CI sie gegen sich selbst (Job „Produktionsstand"). **Wer dem Bot einen
+neuen Import auf Modul-Ebene gibt, sieht dort, ob er ohne Netz und ohne `.env`
+startet.**
+
+**Schreiben und Einsetzen sind zwei Schritte.** Alles bereitlegen (`.ncnew`), den
+Merker mit dem Rückweg setzen, dann umbenennen — umbenennen braucht keinen Platz.
+Bis v5.32 ließ eine volle Platte einen gemischten Bestand zurück, und das halbe
+Backup war das neueste, also das, was „Zurückrollen" nahm. **Der Rückweg ist nicht
+„das neueste Backup", sondern das zum laufenden Stand** (`rueckweg()`).
+
+**`OnFailure=` feuert bei jedem Versuch, nicht nur am Ende.** Mit `Restart=always`
+ruft systemd 255 den Melder nach jedem gescheiterten Start (gemessen, nicht der
+Doku entnommen): eine Nachricht alle zehn Sekunden. Ein Merker mit Uhrzeiten
+drosselt das — und liest sich selbst streng: eine halbe Zeile oder eine Zeit aus
+der Zukunft ist ein neuer Vorfall, sonst schwiege die Meldung.
+
+**`hidden` verliert gegen jedes `display`.** `.btn` setzt `inline-flex`; „Zurück-
+rollen" und „Dienst neu starten" standen damit immer im Deck. v5.19
+hatte genau das bemerkt und nur für seinen eigenen Knopf behoben. Jetzt gilt
+`.btn[hidden]{display:none}` für alle. **Was man versteckt, sieht man im Browser
+nach — am Attribut erkennt man es nicht.**
 
 **Was unter einem Kasten hängt, stirbt an dessen `overflow`.** Die Trefferliste
 der Befehlsleiste war seit W138 unsichtbar: die Suche lief, der Server

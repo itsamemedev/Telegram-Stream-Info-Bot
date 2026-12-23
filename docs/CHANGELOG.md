@@ -9,6 +9,52 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.33.0] — 2026-12-23 · „Generalprobe" (Updates, die nichts kaputt machen)
+
+Der Bot wird nach jeder Welle über die Update-Funktion aktualisiert. Diese
+Fassung hat den Weg vermessen, mit einem nachgebauten GitHub und einem Bestand,
+der dabei kaputtgehen durfte.
+
+### Neu
+
+- **Probestart.** Vor dem Schreiben wird der neue Stand in einem eigenen Ordner
+  gestartet, mit dem Python und den Paketen des laufenden Bots: alle Module, die
+  Datenbank (eine leere, eigene) und eine Seite des Decks. Startet er nicht, wird
+  nichts geändert. Deck und Telegram nennen Fehler und Stelle und, wenn ein Paket
+  fehlt oder zu alt ist, den pip-Befehl. Der Probelauf bekommt keine Zugangsdaten
+  und spricht mit niemandem. Er dauert hier 5 Sekunden und rund 160 MB; der
+  laufende Bot arbeitet weiter.
+- **Was ist neu, und ist es geprüft?** Deck und `/update` listen die Änderungen
+  seit dem laufenden Stand und das Ergebnis der Prüfungen bei GitHub. Sind sie
+  fehlgeschlagen, wird nicht eingespielt.
+- **„Trotzdem einspielen"** überstimmt beides, aber nur für genau den Stand, dessen
+  Befund angezeigt wurde.
+- **`tools/zurueck.py`** rollt zurück, wenn der Bot nicht mehr startet. Es braucht
+  kein Fremdpaket und nennt den richtigen Befehl, wenn es als falscher Nutzer
+  läuft. Die Totmann-Meldung nennt es, wenn der Ausfall kurz nach einem Update
+  kommt.
+
+### Behoben
+
+- **Volle Platte beim Einspielen:** 2 von 22 Dateien waren neu, 20 angefangene
+  lagen daneben. Jetzt liegt erst alles bereit und wird dann umbenannt; geht das
+  Schreiben nicht, bleibt der alte Stand vollständig.
+- **Ein halb geschriebenes Backup** war das neueste, und „Zurückrollen" nahm es.
+- **Zweimal „Zurückrollen"** spielte dasselbe Backup noch einmal ein. Jetzt geht es
+  jedes Mal einen Stand weiter zurück, bis es keinen mehr gibt.
+- **Ein unvollständiger Lauf** zeigte im Deck nur einen Satz: keine der fehlenden
+  Dateien, kein Backup, kein Hinweis auf den Neustart.
+- **Ein Lauf ohne Änderung** vergaß, welches Backup zum laufenden Stand gehört.
+- **Neustart mitten im Update** ging. Er wird jetzt abgelehnt, solange geschrieben
+  wird.
+- **Die Totmann-Meldung kam bei jedem Startversuch**, bei einem Bot, der nicht
+  hochkommt, alle zehn Sekunden. Jetzt sofort, dann höchstens alle 30 Minuten mit
+  der Zahl der Versuche.
+- **„Zurückrollen" und „Dienst neu starten"** standen immer da, auch ohne Backup
+  und ohne Grund. Dasselbe beim Neustart-Knopf der Einstellungen.
+- `/update` hielt den Bot an, bis das Update durch war. Es läuft jetzt im
+  Hintergrund.
+
 ## [5.32.0] — 2026-12-23 · „Weitergesagt" (Suchtreffer als Clip an Telegram)
 
 Die Suche aus 5.31.0 findet die Sekunde. Jetzt geht der Ausschnitt dazu mit

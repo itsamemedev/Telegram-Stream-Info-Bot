@@ -226,6 +226,36 @@ def entfernbar(vorhanden=None, dists=None):
             if _norm(n) in vorhanden and not verlangt_von(n, dists)]
 
 
+def nachzuziehen(neu, alt, vorhanden=None, dists=None):
+    """-> {fehlt, zu_alt, befehl} — was ein Update an Paketen voraussetzt, bevor
+       es eingespielt ist (v5.33). `neu` und `alt` sind requirements.txt-Pfade.
+
+    `fehlt` nennt nur, was `alt` noch nicht verlangte: ein Paket, das schon
+    vorher fehlte, ist ein optionales und kein Befund ueber dieses Update."""
+    vorhanden = installiert() if vorhanden is None else vorhanden
+    try:
+        bisher = grenzen(alt)
+    except OSError as e:
+        log.info("Paketlage: %s nicht lesbar (%s), alles gilt als neu verlangt", alt, e)
+        bisher = {}
+    fehlt, zu_alt, holen = [], [], []
+    for norm, (name, grenze, _s) in sorted(grenzen(neu).items()):
+        ist = vorhanden.get(norm)
+        if ist is None and norm not in bisher:
+            fehlt.append(name)
+        elif ist is not None and _kleiner(fassung(ist), fassung(grenze)):
+            zu_alt.append(f"{name} {ist} < {grenze}")
+        else:
+            continue
+        holen.append((name, grenze))
+    befehl = ""
+    if holen:
+        befehl, _fremder = _pip_befehl(
+            "install " + " ".join(shlex.quote(f"{n}>={g}") for n, g in holen),
+            [n for n, _g in holen], dists)
+    return {"fehlt": fehlt, "zu_alt": zu_alt, "befehl": befehl}
+
+
 def abgeloest(vorhanden=None, dists=None):
     """-> Liste {paket, ist, text, fix} fuer installierte Pakete aus ABGELOEST.
 

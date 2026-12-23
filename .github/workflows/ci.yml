@@ -279,6 +279,18 @@ jobs:
           PYTHONUTF8: "1"
         run: python test_smoke.py
 
+      # v5.33-W21: was die Update-Funktion auf dem Server tut, bevor sie eine
+      # Datei schreibt. Scheiterte die Probe am gesunden Stand, hiesse sie auf
+      # jedem Server „offen" und pruefte nie wieder etwas, ohne Fehlermeldung.
+      - name: Der Stand besteht seinen eigenen Probestart
+        run: |
+          mkdir "$RUNNER_TEMP/probe"
+          git archive HEAD | tar x -C "$RUNNER_TEMP/probe"
+          touch "$RUNNER_TEMP/probe/.env"
+          cd "$RUNNER_TEMP/probe"
+          env -i PATH="$PATH" HOME="$HOME" DB_BACKEND=sqlite python "$GITHUB_WORKSPACE/nc/probearbeiter.py" "$PWD" | tee ergebnis
+          grep -qx 'NC-PROBE {"ok": true}' ergebnis
+
       - name: Verträge gegen den Produktionsstand
         env:
           PYTHONUTF8: "1"
