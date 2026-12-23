@@ -61,6 +61,31 @@ def testdatenbank():
     yield {"tmp": tmp, "rid": rid}
 
 
+@pytest.fixture(autouse=True)
+def datenbank_wie_vorher(request):
+    """Nach jedem Vertrag gilt wieder die Datenbank von davor.
+
+    v5.29: sechs Vertraege stellten ihre eigene ein und liessen sie stehen.
+    In Dateireihenfolge fiel das nie auf; in anderer Aufteilung starb der
+    naechste an einem Ordner, den es nicht mehr gab.
+
+    Unter NC_TEST_MARIADB bekommt ein Vertrag aus NUR_SQLITE ausserdem eine
+    leere SQLite-Datei statt der umgelenkten MariaDB."""
+    import pruefhilfen
+    import test_nc_modules as T
+    from nc import dbwrap
+    alt = (dbwrap.DB_PATH, dbwrap.DB_BACKEND)
+    if pruefhilfen.UMLENKUNG["an"] and request.node.name in T.NUR_SQLITE:
+        with pruefhilfen.nur_sqlite():
+            dbwrap.configure_db(db_path=os.path.join(pruefhilfen.verzeichnis(), "nur.db"),
+                                backend="sqlite")
+            yield
+    else:
+        yield
+    if (dbwrap.DB_PATH, dbwrap.DB_BACKEND) != alt:
+        dbwrap.configure_db(db_path=alt[0], backend=alt[1])
+
+
 def pytest_collection_modifyitems(items):
     """Die Verträge in Dateireihenfolge fahren, nicht in Sammelreihenfolge.
 

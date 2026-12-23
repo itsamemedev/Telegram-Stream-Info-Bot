@@ -109,7 +109,7 @@ def api_discord_overview():
                              for r in conn.execute(
                                  "SELECT user_id, xp, level FROM discord_xp "
                                  "WHERE (?=0 OR guild_id=?) "
-                                 "ORDER BY xp DESC LIMIT 10",
+                                 "ORDER BY xp DESC, user_id LIMIT 10",
                                  (_c().cfg["DISCORD_GUILD_ID"], _c().cfg["DISCORD_GUILD_ID"])).fetchall()]
             out["warns"] = [{"name": _dname(r["user_id"]), "reason": r["reason"] or "",
                              "moderator": r["moderator"] or "",
@@ -204,7 +204,7 @@ def api_discord_community():
                                            "WHERE guild_id=?", (gid,)).fetchone()["t"] or 0
             out["top_members"] = [{"user_id": str(r["user_id"]), "xp": r["xp"], "level": r["level"]}
                                   for r in conn.execute("SELECT user_id, xp, level FROM discord_xp "
-                                  "WHERE guild_id=? ORDER BY xp DESC LIMIT 10", (gid,)).fetchall()]
+                                  "WHERE guild_id=? ORDER BY xp DESC, user_id LIMIT 10", (gid,)).fetchall()]
             out["clips_week"] = conn.execute("SELECT COUNT(*) AS c FROM discord_clips "
                                 "WHERE guild_id=? AND created_at>=?", (gid, wk)).fetchone()["c"]
             out["clips_total"] = conn.execute("SELECT COUNT(*) AS c FROM discord_clips "
@@ -212,11 +212,11 @@ def api_discord_community():
             out["top_clippers"] = [{"username": r["username"], "n": r["n"]}
                                    for r in conn.execute("SELECT username, COUNT(*) AS n FROM discord_clips "
                                    "WHERE guild_id=? AND username IS NOT NULL GROUP BY username "
-                                   "ORDER BY n DESC LIMIT 6", (gid,)).fetchall()]
+                                   "ORDER BY n DESC, username LIMIT 6", (gid,)).fetchall()]
             out["top_clippers_week"] = [{"username": r["username"], "n": r["n"]}
                                         for r in conn.execute("SELECT username, COUNT(*) AS n FROM discord_clips "
                                         "WHERE guild_id=? AND username IS NOT NULL AND created_at>=? GROUP BY username "
-                                        "ORDER BY n DESC LIMIT 6", (gid, wk)).fetchall()]
+                                        "ORDER BY n DESC, username LIMIT 6", (gid, wk)).fetchall()]
             out["warns_week"] = conn.execute("SELECT COUNT(*) AS c FROM discord_warns "
                                 "WHERE guild_id=? AND created_at>=?", (gid, wk)).fetchone()["c"]
             out["warns_total"] = conn.execute("SELECT COUNT(*) AS c FROM discord_warns "
@@ -229,11 +229,11 @@ def api_discord_community():
                 out["top_streaks"] = [{"user_id": str(r["user_id"]), "streak": r["streak"],
                                        "best": r["best_streak"]}
                     for r in conn.execute("SELECT user_id, streak, best_streak FROM discord_daily "
-                    "WHERE guild_id=? ORDER BY streak DESC LIMIT 6", (gid,)).fetchall()]
+                    "WHERE guild_id=? ORDER BY streak DESC, user_id LIMIT 6", (gid,)).fetchall()]
                 out["events"] = [{"title": r["title"], "starts_at": r["starts_at"],
                                   "desc": r["description"]}
                     for r in conn.execute("SELECT title, starts_at, description FROM community_events "
-                    "WHERE guild_id=? AND done=0 ORDER BY starts_at LIMIT 8", (gid,)).fetchall()]
+                    "WHERE guild_id=? AND done=0 ORDER BY starts_at, id LIMIT 8", (gid,)).fetchall()]
             except Exception:
                 pass
     except Exception as e:

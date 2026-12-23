@@ -24,11 +24,14 @@ Import prueft ihn.
 import datetime
 import logging
 
+from nc import dbwrap as _dbwrap
 from nc.dbwrap import db_conn
+from nc.i18n import t as _t
 
 log = logging.getLogger("TikTokBot")
 
 HEADER_MARK = "-- NIGHTCRAWLER-DB-EXPORT"
+ENDE_MARK = "-- Export vollstaendig:"
 DIALECTS = ("sqlite", "mariadb")
 
 # Tabellen, die beim Umzug nichts verloren haben (Laufzeit-/Cache-Daten).
@@ -36,29 +39,44 @@ DIALECTS = ("sqlite", "mariadb")
 DEFAULT_SKIP = ("sqlite_sequence", "sqlite_stat1")
 
 
+# v5.29: die Einstellungen der Import-Sitzung setzt der IMPORT, nie die Datei.
+#
+# Bis dahin stand `SET sql_mode='';` in jedem MariaDB-Export, und der Import
+# fuehrte es aus. Ohne strengen Modus kuerzt MariaDB einen zu langen Wert
+# still auf die Spaltenbreite und macht aus einer zu grossen Zahl die
+# groesste, die passt — gemessen: 300 Zeichen kamen als 255 an, „ok: true“,
+# Zeilenzahl gleich. Und weil Verbindungen aus einem Pool kommen, blieb die
+# Einstellung danach haengen: der laufende Bot schrieb auf dieser Verbindung
+# ebenso ohne strengen Modus und ohne Fremdschluesselpruefung weiter.
+#
+# NO_AUTO_VALUE_ON_ZERO wie bei mysqldump: sonst wird aus der id 0 eine neue.
+SQL_MODE = "STRICT_ALL_TABLES,NO_AUTO_VALUE_ON_ZERO,NO_ENGINE_SUBSTITUTION"
+
+# Was in einem Datenimport stehen darf. Alles andere wird vor dem ersten
+# Schreibzugriff abgelehnt: DDL und LOCK TABLES schliessen in MariaDB die
+# laufende Transaktion ab, auch wenn sie scheitern — das Zurueckrollen unten
+# haette dann nichts mehr zurueckzurollen und meldete trotzdem „unveraendert“.
+ERLAUBT = ("INSERT", "REPLACE", "DELETE", "UPDATE")
+SITZUNG = ("SET", "PRAGMA")
+
+# MariaDB-Fehler, bei denen der WERT nicht in die Spalte passt.
+_PASST_NICHT = {1406, 1264, 1265, 1366, 1292}
+
+
+def _maria():
+    return _dbwrap.DB_BACKEND == "mariadb"
+
+
 def _tables(conn):
-    """Tabellennamen — backend-agnostisch."""
+    """Tabellennamen im eingestellten Backend."""
     cur = conn.cursor()
-    try:
-        cur.execute("SELECT name FROM sqlite_master WHERE type='table' "
-                    "ORDER BY name")
-        return [r[0] for r in cur.fetchall()]
-    except Exception:
-        pass
-    cur.execute("SHOW TABLES")
-    return [r[0] if not isinstance(r, dict) else list(r.values())[0]
-            for r in cur.fetchall()]
+    cur.execute("SHOW TABLES" if _maria() else
+                "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
+    return sorted(r[0] for r in cur.fetchall())
 
 
 def _columns(conn, table):
     cur = conn.cursor()
-    try:
-        cur.execute("PRAGMA table_info(%s)" % table)
-        rows = cur.fetchall()
-        if rows:
-            return [r["name"] for r in rows]
-    except Exception:
-        pass
     cur.execute("SELECT * FROM %s LIMIT 0" % table)
     return [d[0] for d in cur.description]
 
@@ -160,12 +178,12 @@ def db_export_sql(dialect="mariadb", skip_tables=DEFAULT_SKIP,
         counts = {}
         for t in tables:
             cur = conn.cursor()
-            try:
-                cur.execute("SELECT COUNT(*) FROM %s" % t)
-                r = cur.fetchone()
-                c = (list(r.values())[0] if isinstance(r, dict) else r[0]) or 0
-            except Exception:
-                c = 0
+            # v5.29: ohne Fang. Eine Tabelle, die sich nicht zaehlen liess,
+            # stand bis hierher als „0 Zeilen“ im Export — mit einem DELETE
+            # davor und ohne ein INSERT dahinter. Wer die Datei einspielte,
+            # leerte sie.
+            cur.execute("SELECT COUNT(*) FROM %s" % t)
+            c = cur.fetchone()[0] or 0
             counts[t] = c
             total += c
 
@@ -183,7 +201,7 @@ def db_export_sql(dialect="mariadb", skip_tables=DEFAULT_SKIP,
         yield "--\n"
         if dialect == "mariadb":
             yield "SET FOREIGN_KEY_CHECKS=0;\n"
-            yield "SET sql_mode='';\n"
+            yield "SET sql_mode='%s';\n" % SQL_MODE   # fuer `mariadb < datei`
         else:
             yield "PRAGMA foreign_keys=OFF;\n"
         yield "\n"
@@ -225,7 +243,7 @@ def db_export_sql(dialect="mariadb", skip_tables=DEFAULT_SKIP,
             yield "SET FOREIGN_KEY_CHECKS=1;\n"
         else:
             yield "PRAGMA foreign_keys=ON;\n"
-        yield "-- Export vollstaendig: %d Tabellen, %d Zeilen\n" % (len(tables), total)
+        yield "%s %d Tabellen, %d Zeilen\n" % (ENDE_MARK, len(tables), total)
 
 
 def export_summary(skip_tables=DEFAULT_SKIP):
@@ -284,6 +302,72 @@ def _ist_systemdump(sql_text) -> bool:
     return "CREATE TABLE" in kopf or "BEGIN TRANSACTION" in kopf
 
 
+def _vorab_gruende(sql_text, info, stmts):
+    """Warum dieser Text gar nicht erst angefasst wird — alle Gruende."""
+    gruende = []
+    if not stmts:
+        gruende.append(_t("Keine Statements gefunden — leere oder kaputte Datei?"))
+    # v5.29: ein Export, der mitten im Stream abbrach (oder ein Download, der
+    # abriss), traegt je Tabelle DELETE und dann nur einen Teil der Zeilen.
+    # Die Datei warnt selbst („UNVOLLSTAENDIG, nicht einspielen!“) — gelesen
+    # hat das nur ein Mensch, der hineinsah.
+    if info and ENDE_MARK not in sql_text[-400:]:
+        gruende.append(_t(
+            "Der Export ist unvollständig: die Schlusszeile „-- Export vollstaendig“ "
+            "fehlt. Ein Import würde Tabellen leeren und nur zum Teil wieder füllen. "
+            "Bitte neu exportieren."))
+    fremd = [st for st in stmts if st.split(None, 1)[0].upper() not in ERLAUBT]
+    if fremd:
+        gruende.append(_t(
+            "Nicht erlaubt in einem Datenimport: %s. Hier gehen nur INSERT, REPLACE, "
+            "UPDATE und DELETE — alles andere lässt sich nicht zurückrollen."
+        ) % fremd[0][:60].replace("\n", " "))
+    return gruende
+
+
+def _sitzung_beginnen(cur):
+    """Streng und ohne Fremdschluesselpruefung. -> was vorher galt."""
+    if not _maria():
+        vorher = cur.execute("PRAGMA foreign_keys").fetchone()[0]
+        cur.execute("PRAGMA foreign_keys=OFF")
+        return vorher
+    vorher = tuple(cur.execute(
+        "SELECT @@SESSION.sql_mode, @@SESSION.foreign_key_checks").fetchone())
+    cur.execute("SET SESSION sql_mode=?, foreign_key_checks=0", (SQL_MODE,))
+    return vorher
+
+
+def _sitzung_beenden(cur, vorher):
+    """Die Verbindung geht in den Pool zurueck — so, wie sie herauskam."""
+    if _maria():
+        cur.execute("SET SESSION sql_mode=?, foreign_key_checks=?", vorher)
+    else:
+        cur.execute("PRAGMA foreign_keys=%d" % int(vorher))
+
+
+def _anweisungen_ausfuehren(cur, stmts, rep):
+    """Jede Anweisung; Fehler sammeln statt beim ersten aufzugeben."""
+    for st in stmts:
+        kurz = st[:70].replace("\n", " ")
+        try:
+            cur.execute(st)
+            rep["applied"] += 1
+        except Exception as e:
+            text = "%s: %s" % (kurz, e)
+            if e.args and e.args[0] in _PASST_NICHT:
+                text += " — " + _t("der Wert passt nicht in die Spalte. Gekürzt wird nichts; "
+                                   "in der Quelle berichtigen und neu exportieren.")
+            rep["errors"].append(text)
+            # v4.2-W95: nicht still. Ein Import ist ein Handgriff, kein
+            # Dauerlaeufer, und gedeckelt ist es bei 25.
+            log.warning("DB-Import: Statement abgelehnt (%s): %s", kurz, e)
+            if len(rep["errors"]) > 25:
+                rep["errors"].append(_t("… weitere Fehler unterdrückt, Abbruch."))
+                log.error("DB-Import abgebrochen: mehr als 25 Statements "
+                          "abgelehnt. Nichts wird uebernommen.")
+                return
+
+
 def db_import_sql(sql_text, expect_dialect=None, dry_run=False):
     """Spielt einen Export ein. Gibt einen Bericht zurueck.
 
@@ -311,27 +395,26 @@ def db_import_sql(sql_text, expect_dialect=None, dry_run=False):
     # Import bricht also nicht ab, er mischt alte Zeilen in den laufenden
     # Bestand — auf einer gesunden Datenbank ein Datenschaden.
     if not info and _ist_systemdump(sql_text):
-        rep["errors"].append(
-            "Das ist ein Dump aus dem Systemarchiv (sqlite3 .iterdump: Schema "
-            "UND Daten), kein NIGHTCRAWLER-DB-EXPORT. Er gehoert in eine LEERE "
-            "Datenbank, nicht in die laufende — hier wuerden die CREATE-TABLE "
-            "scheitern und die INSERT trotzdem durchlaufen. Richtiger Weg: "
-            "python3 tools/dbwiederher.py <archiv.tar.gz> -o wiederhergestellt.db "
-            "— das baut eine neue Datei, prueft sie und laesst die laufende "
-            "Datenbank unberuehrt.")
+        rep["errors"].append(_t(
+            "Das ist ein Dump aus dem Systemarchiv (Schema und Daten), kein "
+            "NIGHTCRAWLER-DB-EXPORT. Er gehört in eine LEERE Datenbank, nicht in die "
+            "laufende. Der Weg dafür, auf dem Server: python3 tools/dbwiederher.py "
+            "<archiv.tar.gz> — das baut eine neue Datenbank daneben, prüft sie und "
+            "lässt die laufende unberührt."))
         return rep
 
     if expect_dialect and info.get("dialect") and info["dialect"] != expect_dialect:
-        rep["errors"].append(
-            "Dump ist fuer '%s' escaped, dieses Backend ist '%s'. Backslashes in "
-            "Pfaden wuerden dabei still kaputtgehen. Exportiere neu mit "
-            "dialect=%s." % (info["dialect"], expect_dialect, expect_dialect))
+        rep["errors"].append(_t(
+            "Der Export ist für „%s“ geschrieben, hier läuft „%s“. Backslashes in "
+            "Pfaden gingen dabei still kaputt. Bitte neu exportieren, mit diesem Backend "
+            "als Ziel.") % (info["dialect"], expect_dialect))
         return rep
 
     stmts = _split_statements(sql_text, info.get("dialect") or expect_dialect or "mariadb")
+    stmts = [s for s in stmts if s.split(None, 1)[0].upper() not in SITZUNG]
     rep["statements"] = len(stmts)
-    if not stmts:
-        rep["errors"].append("Keine Statements gefunden — leere oder kaputte Datei?")
+    rep["errors"] += _vorab_gruende(sql_text, info, stmts)
+    if rep["errors"]:
         return rep
     if dry_run:
         rep["ok"] = True
@@ -339,39 +422,26 @@ def db_import_sql(sql_text, expect_dialect=None, dry_run=False):
 
     with db_conn() as conn:
         cur = conn.cursor()
-        for st in stmts:
-            try:
-                cur.execute(st)
-                rep["applied"] += 1
-            except Exception as e:
-                # PRAGMA/SET des jeweils anderen Dialekts sind harmlos
-                if st.upper().startswith(("PRAGMA", "SET ")):
-                    continue
-                rep["errors"].append("%s: %s" % (st[:70].replace("\n", " "), e))
-                # v4.2-W95: nicht still. Bis hierher stand am Ende dieses
-                # Blocks ein `raise`, und der Fehler landete wenigstens im
-                # Traceback; mit dem `break` (fuer den Rollback unten) waere
-                # er nur noch im Rueckgabewert — also unsichtbar fuer jeden,
-                # der das Log liest statt der Deck-Antwort. Gedeckelt ist es
-                # ohnehin bei 25, und ein Import ist ein Handgriff, kein
-                # Dauerlaeufer.
-                log.warning("DB-Import: Statement abgelehnt (%s): %s",
-                            st[:70].replace("\n", " "), e)
-                if len(rep["errors"]) > 25:
-                    rep["errors"].append("… weitere Fehler unterdrueckt, Abbruch.")
-                    log.error("DB-Import abgebrochen: mehr als 25 Statements "
-                              "abgelehnt. Nichts wird uebernommen.")
-                    break
-        # v4.2-W95: alles oder nichts. db_conn committet beim SAUBEREN
-        # Verlassen — ein abgefangener Fehler ist fuer den Kontextmanager
-        # sauber, und genau so wurde bisher eine halbe Einspielung
-        # festgeschrieben. Ein Import, der zur Haelfte gelaufen ist, ist
-        # schlimmer als gar keiner: der Bestand ist danach weder alt noch neu.
-        if rep["errors"]:
+        vorher = _sitzung_beginnen(cur)
+        try:
+            _anweisungen_ausfuehren(cur, stmts, rep)
+            # v4.2-W95: alles oder nichts. db_conn committet beim SAUBEREN
+            # Verlassen — ein abgefangener Fehler ist fuer den Kontextmanager
+            # sauber, und genau so wurde frueher eine halbe Einspielung
+            # festgeschrieben. Abgeschlossen wird hier und nicht erst dort:
+            # PRAGMA foreign_keys wirkt nur ausserhalb einer Transaktion.
+            if rep["errors"]:
+                conn.rollback()
+                rep["applied"] = 0
+                rep["errors"].append(_t(
+                    "Nichts übernommen — die Datenbank steht unverändert wie vorher."))
+            else:
+                conn.commit()
+        except BaseException:
             conn.rollback()
-            rep["applied"] = 0
-            rep["errors"].append(
-                "Nichts uebernommen — die Datenbank steht unveraendert wie vorher.")
+            raise
+        finally:
+            _sitzung_beenden(cur, vorher)
     rep["ok"] = not rep["errors"]
     log.info("DB-Import: %d/%d Statements, %d Fehler",
              rep["applied"], rep["statements"], len(rep["errors"]))

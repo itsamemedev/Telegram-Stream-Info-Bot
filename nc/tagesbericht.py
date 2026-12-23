@@ -61,7 +61,7 @@ def bauen() -> str:
         # Top 3 User der letzten 24h nach Aufnahmen
         top_rows = conn.execute(
             "SELECT username, COUNT(*) AS n FROM recordings "
-            "WHERE created_at >= ? GROUP BY username ORDER BY n DESC LIMIT 3",
+            "WHERE created_at >= ? GROUP BY username ORDER BY n DESC, username LIMIT 3",
             (cutoff,)).fetchall()
 
     success_pct = int(att_24h_ok / att_24h_total * 100) if att_24h_total else 0

@@ -517,8 +517,13 @@ class _MariaDBRowProxy:
         if isinstance(k, int):
             return self._d[self._keys[k]]
         return self._d[k]
-    def __contains__(self, k): return k in self._d
-    def __iter__(self): return iter(self._keys)
+    def __iter__(self):
+        # v5.29: die WERTE, wie sqlite3.Row. Bis dahin kamen die Spaltennamen —
+        # `for name, punkte in cur` und tuple(zeile) lieferten im Betrieb also
+        # Text wie "points" statt der Zahl, und unter SQLite fiel nichts auf.
+        # Auch `x in zeile` prueft damit die Werte; Spalten: `in zeile.keys()`.
+        return iter(self._d.values() if self._d else ())
+    def __len__(self): return len(self._keys)
     def keys(self): return self._keys
     def get(self, k, default=None): return self._d.get(k, default)
     def __repr__(self): return f"_MariaDBRowProxy({self._d})"

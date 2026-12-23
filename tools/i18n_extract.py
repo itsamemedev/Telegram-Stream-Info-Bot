@@ -75,7 +75,9 @@ MARKIERT = ["nc/befehle.py",
             # v5.13: warum ein hochgeladenes Pausenbild abgelehnt wird.
             "nc/pausenbild.py",
             # v5.20: Koerper kein Objekt, Feld vom falschen Typ (400).
-            "nc/koerper.py"]
+            "nc/koerper.py",
+            # v5.29: Ablehnungen des DB-Imports und des Restore-Knopfs im Deck.
+            "nc/dbexport.py", "nc/dbrestore.py"]
 
 # Ein Text ist uebersetzbar, wenn er ueberhaupt Sprache enthaelt. Reine Zahlen,
 # Symbole, CSS-Werte und Platzhalter fliegen raus.

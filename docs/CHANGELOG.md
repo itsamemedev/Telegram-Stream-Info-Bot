@@ -9,6 +9,59 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.29.0] — 2026-12-23 · „Ernstfall" (alles gegen echte MariaDB, Sicherung mit Rückweg)
+
+v5.28 hat MariaDB einmal von Hand geprüft. Seit dieser Fassung tut es die CI bei
+jeder Änderung, mit 10.11 und 11.8: alle Verträge, der ganze Rauchtest und ein
+Vergleich von 284 GET-Antworten über dieselben Zeilen in beiden Datenbanken.
+
+### Sicherung
+
+- **Die tägliche Sicherung ließ sich unter MariaDB nicht zurückspielen.** Das
+  Archiv trägt einen mysqldump; `tools/dbwiederher.py` baute nur SQLite-Dateien
+  und nannte ihn „sieht nicht nach einem Systemarchiv-Dump aus". Neu
+  `nc/mariadbrestore.py`: eine neue Datenbank `<name>_wh_<zeit>` neben der
+  laufenden, jede Tabelle nachgesehen, Zeilen gezeigt, bei einem Fehler wieder
+  weg. `--umstellen <name>` setzt `MARIADB_DB` in der `.env` und geht genauso
+  zurück. `--brain` holt das Gedächtnis des Brains.
+- Ein Dump mit `USE` oder `CREATE DATABASE` liefe in die laufende Datenbank:
+  abgelehnt. Das Passwort steht nie in der Prozessliste.
+- Der genannte Tausch unter SQLite ließ `-wal` und `-shm` liegen — damit kommt
+  der alte Stand zurück (W96). Jetzt stehen sie im Befehl.
+
+### Import und Export
+
+- **Ein Wert über der Spaltenbreite wurde still gekürzt**, „ok: true": der Export
+  schrieb `SET sql_mode=''` in seinen Kopf, der Import führte es aus. Die
+  Einstellung blieb außerdem an der Verbindung im Pool. Der Import setzt seine
+  Sitzung jetzt selbst, streng, und stellt sie zurück; alte Dateien gehen weiter.
+- Ein abgerissener Export (ohne Schlusszeile) wird abgelehnt: er hätte Tabellen
+  geleert und nur zum Teil gefüllt.
+- `CREATE`, `DROP`, `LOCK`, `TRUNCATE` schließen unter MariaDB die Transaktion ab —
+  „alles oder nichts" galt danach nicht mehr. Abgelehnt vor dem ersten Schreiben.
+- Eine Tabelle, die sich nicht zählen ließ, stand als „0 Zeilen" im Export, mit
+  einem DELETE davor. Der Export bricht jetzt ab.
+- Die Id 0 bleibt beim Import eine 0.
+
+### Weiter behoben
+
+- Bei Gleichstand bestimmte die Datenbank die Reihenfolge, unter MariaDB
+  beliebig: 33 Ranglisten und „Top N"-Listen im Deck, in Telegram und Discord
+  haben einen zweiten Schlüssel, ein Vertrag hält die Klasse.
+- Ein nicht gespeicherter Discord-Zustand stand auf `debug`; die Folge war ein
+  zweiter Thread für dasselbe Live.
+- Zeilen aus MariaDB verhalten sich beim Entpacken wie die aus SQLite (Werte
+  statt Spaltennamen). Betroffen war im Bestand keine Stelle.
+
+### Verträge
+
+- Rund zwanzig Verträge bauten ihre Tabellen von Hand; sie nehmen jetzt das echte
+  Schema. Dreizehn prüfen SQLite selbst und stehen mit Grund in `NUR_SQLITE`.
+- Neu `test_mariadb.py`, vier Verträge, ein Abschnitt im Rauchtest, @@
+  Mutationsproben, alle gefangen.
+
+---
+
 ## [5.28.0] — 2026-12-23 · „Bestandsaufnahme" (vollständige Programmanalyse, über 30 Funde)
 
 Der Betrieb läuft auf MariaDB, die Tests liefen fast nur auf SQLite. Diese

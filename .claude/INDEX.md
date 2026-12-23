@@ -590,11 +590,11 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
 ## Top-Level-Symbole in bot.py (629 Funktionen, 4 Klassen)
 
 ```
- 28000-28022  _abbruch_datenbank_unlesbar
+ 28008-28030  _abbruch_datenbank_unlesbar
   2982-2983   _abo_key
   3003-3021   _abo_probe_dump
- 28124-28140  _abschied_wachen
- 28143-28161  _abschluss
+ 28132-28148  _abschied_wachen
+ 28151-28169  _abschluss
  17789-17796  _ad_allowlist
  18952-18958  _agent_for
  18961-18977  _ai_telemetry
@@ -606,7 +606,7 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
   3947-3949   _anthropic_model
  11064-11067  _arg_int
   2974-2979   _as_dict
- 27685-27694  _async_exc_handler
+ 27693-27702  _async_exc_handler
  19841-19863  _audio_tap_cmd
  20926-20985  _audio_tap_melden
  19877-19901  _audio_tap_sammler
@@ -620,14 +620,14 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
  20466-20515  _aufnahme_chat_nachtrag
  20323-20354  _aufnahme_chat_vormerken
  20433-20439  _aufnahme_chat_wecken
- 26801-26803  _aufnahme_deckel
+ 26809-26811  _aufnahme_deckel
  20518-20544  _aufnahme_fertigmachen
  23965-24034  _aufnahme_nach_discord
  10488-10506  _aufnahme_platz_frei
  10373-10418  _aufnahme_verteilen
- 28088-28108  _aufnahmen_abschliessen
- 28025-28085  _aufraeumen
- 24981-24990  _auszeit_gescheitert
+ 28096-28116  _aufnahmen_abschliessen
+ 28033-28093  _aufraeumen
+ 24989-24998  _auszeit_gescheitert
  11356-11425  _auth_cookie
  11310-11352  _auth_guard
   2202-2207   _auto_on
@@ -641,43 +641,43 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
   1317-1334   _avatar_pfade
  14776-14790  _avatar_satz_fehlt
  14793-14853  _avatar_satz_laden
- 24964-24967  _azrael_angesprochen
+ 24972-24975  _azrael_angesprochen
  17839-17852  _azrael_brain_kontext
- 25103-25123  _azrael_broadcast_reply
- 24915-24946  _azrael_chat_reply
- 24887-24912  _azrael_chat_should_reply
- 25031-25033  _azrael_gate_cfg
+ 25111-25131  _azrael_broadcast_reply
+ 24923-24954  _azrael_chat_reply
+ 24895-24920  _azrael_chat_should_reply
+ 25039-25041  _azrael_gate_cfg
   4480-4496   _azrael_ki
  18980-18994  _azrael_live_state
   4499-4522   _azrael_lokal
- 24970-24975  _azrael_nur_lesend
+ 24978-24983  _azrael_nur_lesend
  22720-22734  _azrael_overlay_state
  19036-19044  _azrael_persona_kern
  19499-19556  _azrael_proactive_loop
- 24949-24961  _azrael_quote
+ 24957-24969  _azrael_quote
  18800-18856  _azrael_reaction_to_chats
- 25036-25043  _azrael_reply_all_chats
+ 25044-25051  _azrael_reply_all_chats
   4525-4540   _azrael_schweigt_melden
- 24874-24884  _azrael_self_names
- 25071-25100  _azrael_send_to
+ 24882-24892  _azrael_self_names
+ 25079-25108  _azrael_send_to
  14616-14652  _azrael_spricht
  15227-15240  _azrael_stimme_stumm
  19000-19033  _azrael_system
  23411-23414  _backup_active
  23492-23505  _backup_loop
   5745-5768   _betreiber_pruefen
- 26890-26894  _betrieb
- 27758-27767  _brain_crowdsec_snap
- 27926-27929  _brain_db_health
- 26086-26126  _brain_fragen
+ 26898-26902  _betrieb
+ 27766-27775  _brain_crowdsec_snap
+ 27934-27937  _brain_db_health
+ 26094-26134  _brain_fragen
  23200-23209  _brain_growth_loop
  11765-11792  _brain_growth_snapshot
   2893-2927   _brain_hint_delay
- 27830-27865  _brain_moderation_snap
+ 27838-27873  _brain_moderation_snap
   7088-7116   _brain_notify
- 27932-27954  _brain_recording_snap
- 27770-27827  _brain_restream_health
- 27957-27970  _brain_tiktok_status_snap
+ 27940-27962  _brain_recording_snap
+ 27778-27835  _brain_restream_health
+ 27965-27978  _brain_tiktok_status_snap
  12606-12627  _browser_push
  15308-15312  _build_restream_cmd
   5771-5798   _can_stop_tracking
@@ -690,7 +690,7 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
  20427-20430  _chat_einarbeiten_async
  19230-19250  _chat_hype
   9864-9894   _chat_is_forum
- 24993-25025  _chat_ki_einstufen
+ 25001-25033  _chat_ki_einstufen
  20247-20272  _chat_listener_abbauen
  19253-19265  _chat_meme_pruefen
  10036-10071  _chat_migriert
@@ -701,24 +701,24 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
  11960-12003  _classify_pool_anonymity
    941-963    _claude_chat_sync_metered
  11109-11115  _client_ip
- 24517-24531  _clip_chat_ass
+ 24525-24539  _clip_chat_ass
  23862-23908  _clip_prune
  23911-23921  _clip_recfile_for
- 24428-24505  _clip_schneiden
- 24534-24540  _clip_should_velocity
+ 24436-24513  _clip_schneiden
+ 24542-24548  _clip_should_velocity
  24103-24189  _clip_to_discord
  20628-20633  _clips_abwarten
   4134-4143   _close_ai_session
- 25154-25169  _cohost_broadcast
- 25139-25140  _cohost_cfg
- 25196-25208  _cohost_fire_highlight
- 25143-25151  _cohost_gate
- 25172-25193  _cohost_highlight
+ 25162-25177  _cohost_broadcast
+ 25147-25148  _cohost_cfg
+ 25204-25216  _cohost_fire_highlight
+ 25151-25159  _cohost_gate
+ 25180-25201  _cohost_highlight
   7468-7529   _cookie_alarm_loop
   2403-2404   _cookie_autofetch_info
   2387-2391   _cookie_autorefresh_info
- 27355-27377  _cookie_bezug_loop
- 27380-27405  _cookie_bezug_runde
+ 27363-27385  _cookie_bezug_loop
+ 27388-27413  _cookie_bezug_runde
   2290-2294   _cookie_header
  11118-11123  _cookie_sicher
   2416-2430   _cookies_selbst_holen
@@ -728,7 +728,7 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
  12774-12795  _dashboard_adresse
  11138-11142  _dashboard_hostnamen
   1599-1629   _dashboard_trackings_umziehen
- 24508-24514  _datei_weg
+ 24516-24522  _datei_weg
  23253-23276  _db_maintenance_loop
   7304-7351   _db_vacuum_loop
  12798-12807  _deck_intern_url
@@ -738,7 +738,7 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
  20916-20923  _director_for
  19269-19317  _director_mark
  24341-24344  _disc_state_get
- 24347-24354  _disc_state_set
+ 24347-24362  _disc_state_set
  24037-24048  _discord_aufnahme_gilden
  23181-23190  _discord_bot_starten
  23144-23155  _discord_einladung_merken
@@ -750,13 +750,13 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
  24200-24298  _discord_post_user
  23781-23787  _discord_stop
   7384-7465   _disk_alarm_loop
- 27226-27277  _disk_autoclean
- 27541-27554  _disk_guard_loop
+ 27234-27285  _disk_autoclean
+ 27549-27562  _disk_guard_loop
  14595-14602  _drossel_hoeher
  14591-14592  _drossel_stufe
  14605-14613  _drossel_zuruecksetzen
  12976-12978  _dump_all_threads
- 26897-26911  _einstellungen_startzeile
+ 26905-26919  _einstellungen_startzeile
   2462-2543   _ensure_cookie_file_netscape
   9965-9968   _ensure_notify_topic
  12110-12147  _ensure_proxy_ready
@@ -767,8 +767,8 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
  13464-13477  _evolution_loop
   6494-6528   _extract_file_payload
   1581-1596   _fanout_ziele
- 28164-28229  _fatal_vom_botteil
- 26806-26821  _fd_grenze_anheben
+ 28172-28237  _fatal_vom_botteil
+ 26814-26829  _fd_grenze_anheben
   5313-5323   _fehler_text
  11055-11061  _feld_falsch_handler
  11859-11877  _fetch_proxy_list
@@ -786,10 +786,10 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
   8258-8298   _get_live_info
   3303-3310   _get_resolve_semaphore
   9036-9471   _handle_single_tracking
- 27010-27012  _hb
- 27015-27032  _hb_while
+ 27018-27020  _hb
+ 27023-27040  _hb_while
  21894-21905  _healthz_fuer_aufrufer
- 27056-27084  _heap_zurueckgeben
+ 27064-27092  _heap_zurueckgeben
  11429-11446  _herkunft_guard
  13731-13733  _highlight_cfg
  13736-13765  _highlight_observe
@@ -800,8 +800,8 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
  14315-14324  _htmlov_url
  19903-19913  _httpx_proxy
  13320-13332  _in_quiet_hours
- 27985-27997  _init_db_oder_abbruch
- 28843-28874  _install_fast_eventloop
+ 27993-28005  _init_db_oder_abbruch
+ 28851-28882  _install_fast_eventloop
  12981-12997  _install_faulthandler
  21687-21696  _intel_ensure_schema
  21739-21774  _intel_index_loop
@@ -823,19 +823,19 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
   7167-7209   _kick_follower_count
   7151-7154   _kick_slug
   8577-8604   _kick_ws_pause
- 27973-27982  _kickmod_boot
+ 27981-27990  _kickmod_boot
  11495-11512  _koerper_guard
  22615-22626  _kokoro_melden
  22629-22643  _kokoro_sagen
- 27321-27324  _lagebild_discord_aufnahme
- 27334-27338  _lagebild_kick_chat
- 27327-27331  _lagebild_overlay
- 27341-27343  _lagebild_spendenziel
- 27308-27318  _lagebild_upload
+ 27329-27332  _lagebild_discord_aufnahme
+ 27342-27346  _lagebild_kick_chat
+ 27335-27339  _lagebild_overlay
+ 27349-27351  _lagebild_spendenziel
+ 27316-27326  _lagebild_upload
  13349-13351  _latest_popularity
   2036-2045   _laufstand
- 27496-27538  _laufstand_loop
- 26934-26972  _leistung_erheben
+ 27504-27546  _laufstand_loop
+ 26942-26980  _leistung_erheben
   8147-8174   _link_video_senden
   9023-9034   _live_check_frist_melden
   3037-3050   _live_ohne_stream
@@ -848,16 +848,16 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
  23417-23489  _local_backup_scan
   5079-5108   _lock_update
  11011-11034  _log_5xx
- 26975-27007  _log_schleuse_pruefen
+ 26983-27015  _log_schleuse_pruefen
    856-863    _log_sicher
  15320-15332  _looks_like_codec_err
  15315-15317  _looks_like_source_expired
   8516-8525   _loop_erholt
   8482-8513   _loop_fehler
  13000-13009  _loop_heartbeat
- 26712-26745  _loop_lag_monitor
- 26759-26779  _loop_stockung_melden
- 26782-26792  _loop_takt_starten
+ 26720-26753  _loop_lag_monitor
+ 26767-26787  _loop_stockung_melden
+ 26790-26800  _loop_takt_starten
  13012-13085  _loop_watchdog_thread
  18736-18753  _loyalty_add
  18727-18733  _loyalty_get
@@ -865,15 +865,15 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
   5424-5443   _manual_status
   8820-8821   _mark_dead
  12330-12346  _marketing_loop
- 25050-25068  _maybe_handle_command
- 27640-27664  _maybe_hype_clip
+ 25058-25076  _maybe_handle_command
+ 27648-27672  _maybe_hype_clip
  23831-23859  _meme_klassifizieren
  20547-20549  _meme_reel_an
  20552-20625  _meme_zusammenschnitt
   4617-4622   _migrate_columns
- 25338-25349  _mod_is_exempt
- 25352-25357  _mod_warn_first
- 25360-25363  _mod_warn_text
+ 25346-25357  _mod_is_exempt
+ 25360-25365  _mod_warn_first
+ 25368-25371  _mod_warn_text
  13506-13525  _modlog
  13489-13503  _modlog_schreiben
   1125-1127   _multistream_targets
@@ -927,7 +927,7 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
   2210-2241   _proxy_report_recording
   9610-9694   _pruef_runde
   9569-9607   _pruefstand_melden
- 26841-26852  _pruefung_verworfen
+ 26849-26860  _pruefung_verworfen
  12966-12968  _prune_stall_dumps
   2407-2413   _pull_proxy_still
  19575-19601  _push_notify
@@ -949,7 +949,7 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
   2641-2732   _resolve_via_html
   3084-3280   _resolve_via_webcast_api_v2
   3348-3436   _resolve_via_ytdlp
- 24606-24699  _resolve_youtube_ingest
+ 24614-24707  _resolve_youtube_ingest
   2617-2638   _resolver_stumm
  13600-13611  _restream_active_sources
  14856-15011  _restream_avatar_feeder_start
@@ -958,7 +958,7 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
  13768-13853  _restream_chat_push
  13930-13940  _restream_chat_push_async
  14538-14555  _restream_chatbild_start
- 27868-27923  _restream_durchreicher
+ 27876-27931  _restream_durchreicher
  15274-15289  _restream_fueller_cmd
  14390-14516  _restream_html_overlay_start
  14558-14578  _restream_html_overlay_stop
@@ -979,38 +979,38 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
   2985-2987   _room_is_abo
   6531-6686   _run_ai_call
  13108-13121  _run_async_from_flask
- 28832-28840  _run_selfcheck_and_exit
+ 28840-28848  _run_selfcheck_and_exit
  23397-23408  _s3_client
   8852-8899   _safe_send
   8923-8982   _safe_send_eins
   5387-5403   _sample_net_throughput
- 28812-28829  _sc_bericht
- 28753-28809  _sc_dienste
- 28660-28750  _sc_ki_und_stimme
- 28611-28657  _sc_umgebung
+ 28820-28837  _sc_bericht
+ 28761-28817  _sc_dienste
+ 28668-28758  _sc_ki_und_stimme
+ 28619-28665  _sc_umgebung
   2930-2960   _schedule_next_check
  23332-23373  _scheduler_loop
   4625-4627   _schema_pk
  13124-13129  _scraper_session
- 25366-25405  _screen_full
+ 25374-25413  _screen_full
  12506-12543  _sec_headers
   2601-2603   _select_stream_from_data_section
- 28521-28608  _selfcheck
+ 28529-28616  _selfcheck
   9971-10005  _send_live_notice
   1493-1497   _should_defer_upload
  23924-23962  _shrink_for_discord
  11520-11553  _sicheres_ziel
  23212-23250  _sicherheits_erinnerung_loop
- 27561-27578  _sign_health_check
- 27581-27600  _sign_health_loop
+ 27569-27586  _sign_health_check
+ 27589-27608  _sign_health_loop
   5163-5193   _sitzung_bestimmen
  21874-21887  _sparen_lage
   8460-8471   _spawn
- 29265-29295  _spawn_from_flask
- 26855-26861  _speicher_maps
- 26864-26879  _speicher_pflegen
+ 29273-29303  _spawn_from_flask
+ 26863-26869  _speicher_maps
+ 26872-26887  _speicher_pflegen
  19915-20213  _start_chat_listener
- 26824-26838  _start_gesperrt
+ 26832-26846  _start_gesperrt
  13088-13105  _start_loop_watchdog
  12392-12441  _stats_loop
  12371-12374  _stats_output_path
@@ -1019,16 +1019,16 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
  22554-22568  _stimme_saubern
  22575-22599  _stimme_schon_gesagt
   9550-9566   _storage_cleanup_loop
- 27620-27627  _story_for
+ 27628-27635  _story_for
   3879-3885   _stream_url_expiry
   3887-3892   _stream_url_ttl
  17762-17769  _streamer_persona_get
  23514-23674  _system_backup
  23683-23713  _system_backup_loop
  12926-12944  _task_auf_bot_schleife
- 26364-26380  _telegram_befehlsmenue
+ 26372-26388  _telegram_befehlsmenue
   8528-8574   _telegram_polling_fehler
- 26396-26431  _telegram_starten
+ 26404-26439  _telegram_starten
   1551-1578   _telegram_ziele
  11880-11919  _test_proxy
  12302-12318  _testpush_resolve_live
@@ -1053,12 +1053,12 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
   4924-4936   _tracking_resume_cleanup
   1938-1961   _try_attach_file_handler
  22544-22552  _tts_cleanup
- 27280-27300  _tunnel_lage
- 27441-27493  _tunnel_wacht_loop
+ 27288-27308  _tunnel_lage
+ 27449-27501  _tunnel_wacht_loop
  22045-22096  _twitch_channel_status
- 25408-25569  _twitch_chat_loop
- 24360-24373  _twitch_clip_versuchen
- 25219-25325  _twitch_eventsub_loop
+ 25416-25577  _twitch_chat_loop
+ 24368-24381  _twitch_clip_versuchen
+ 25227-25333  _twitch_eventsub_loop
   1682-1702   _upload_queue_abarbeiten
   1529-1549   _upload_queue_add
   1647-1655   _upload_queue_count
@@ -1076,16 +1076,16 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
  13536-13545  _url_host
   3553-3651   _url_nachschlag
    934-938    _usage_record_claude
- 27733-27755  _v37_pause_source
- 27697-27707  _v37_restream_restart
- 27710-27730  _v37_unpause_source
+ 27741-27763  _v37_pause_source
+ 27705-27715  _v37_restream_restart
+ 27718-27738  _v37_unpause_source
   8746-8790   _verbindung_verloren
   7249-7293   _viewer_sample_loop
  11303-11306  _wants_html
   8328-8342   _warn_empty_env
- 27087-27212  _watchdog_loop
- 24846-24854  _wchat_thank_ok
- 27408-27438  _werkzeug_wacht_loop
+ 27095-27220  _watchdog_loop
+ 24854-24862  _wchat_thank_ok
+ 27416-27446  _werkzeug_wacht_loop
  19643-19681  _whisper_get_model
   8419-8427   _whisper_native_section
  18684-18690  _whisper_pool
@@ -1094,29 +1094,29 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
  19720-19804  _whisper_transcribe
  14017-14041  _write_restream_overlay
  13979-14014  _write_restream_overlay_async
- 25745-25790  _youtube_api_chat_loop
+ 25753-25798  _youtube_api_chat_loop
  22099-22193  _youtube_api_status
  22196-22268  _youtube_channel_status
- 25793-25966  _youtube_chat_loop
- 24376-24401  _youtube_clip_versuchen
- 24705-24718  _youtube_restream_autoconfig
- 24721-24745  _youtube_restream_autoconfig_inner
- 24815-24843  _youtube_send
+ 25801-25974  _youtube_chat_loop
+ 24384-24409  _youtube_clip_versuchen
+ 24713-24726  _youtube_restream_autoconfig
+ 24729-24753  _youtube_restream_autoconfig_inner
+ 24823-24851  _youtube_send
  22336-22377  _youtube_set_channel
- 24748-24782  _yt_access_token
- 24574-24603  _yt_api_get
- 25616-25675  _yt_api_nachricht
- 25595-25613  _yt_bezahlt
- 25681-25742  _yt_chat_lesen
- 24785-24803  _yt_live_chat_id
- 24811-24812  _yt_sendrate_cfg
- 25572-25592  _yt_timeout
+ 24756-24790  _yt_access_token
+ 24582-24611  _yt_api_get
+ 25624-25683  _yt_api_nachricht
+ 25603-25621  _yt_bezahlt
+ 25689-25750  _yt_chat_lesen
+ 24793-24811  _yt_live_chat_id
+ 24819-24820  _yt_sendrate_cfg
+ 25580-25600  _yt_timeout
   3327-3328   _ytdlp_detect_available
   3343-3345   _ytdlp_einzeln
   3330-3341   _ytdlp_note_result
  12971-12973  _zombie_child_count
   7212-7246   _zuschauer_holen
- 26914-26931  _zustand_kennzahlen
+ 26922-26939  _zustand_kennzahlen
   8194-8218   about
   4806-4810   add_ai_log_entry
   5201-5295   add_recording
@@ -1129,7 +1129,7 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
   4546-4559   ai_rate_limit_check
   6751-6759   aireset
  19047-19066  azrael_chat
- 25971-26074  brain_cmd
+ 25979-26082  brain_cmd
   3895-3900   build_recording_cmd
   4888-4891   bulk_add_trackings
   7532-7596   bulkadd
@@ -1143,13 +1143,13 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
   6797-6994   cleanup
   5664-5670   cleanup_old_recordings
   5136-5143   clear_recording
- 24404-24425  clip_moment
+ 24412-24433  clip_moment
   7659-7735   cookies_cmd
   7738-7781   cookies_datei_cmd
   4853-4859   count_trackings_for_chat
   4793-4804   decide_preferred_recorder
   6189-6336   diag
- 26245-26307  einnahmen_cmd
+ 26253-26315  einnahmen_cmd
   4754-4770   finish_recording_attempt
   4912-4914   get_all_active_trackings
   5297-5300   get_all_recordings
@@ -1167,7 +1167,7 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
   4953-4962   get_tracking_state
   4909-4910   get_trackings_for_group
  10509-10977  handle_recording_finished
- 26356-26361  hilfe_cmd
+ 26364-26369  hilfe_cmd
   4640-4705   init_db
   5940-5978   live
   8985-9015   live_check_worker
@@ -1177,7 +1177,7 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
   5326-5359   log_event
   2064-2097   log_recording_failure
   7931-7988   logs_cmd
- 28232-28511  main
+ 28240-28519  main
   6725-6748   on_ai_media
   8065-8069   on_ai_reply
   8177-8191   on_azrael_mention
@@ -1194,16 +1194,16 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
   6764-6794   recstatus
   4093-4101   redis_get_json
   4104-4110   redis_set_json
- 26383-26393  report_cmd
+ 26391-26401  report_cmd
  12235-12237  report_proxy_result
   2735-2777   resolve_tiktok_live_stream
   7826-7829   resume_tracking
- 26434-26692  run_bot
+ 26442-26700  run_bot
  12823-12917  run_flask
   4813-4819   save_tiktok_check
   5115-5134   set_recording_file
   4917-4921   set_tracking_paused
- 26341-26353  spenden_cmd
+ 26349-26361  spenden_cmd
  10102-10113  split_and_send_video
   5803-5845   start
   4738-4752   start_recording_attempt
@@ -1220,9 +1220,9 @@ Zahlen sind Zeilennummern für `ncpatch show` / `ncpatch sym`.
   6120-6187   tracklist
   5446-5580   trigger_manual_recording
   5041-5076   try_acquire_recording_lock
- 26310-26338  unpause_cmd
+ 26318-26346  unpause_cmd
   6090-6118   untrack
- 26129-26242  update_cmd
+ 26137-26250  update_cmd
 ```
 
 ## nc/ — öffentliche Symbole
@@ -1357,6 +1357,7 @@ logsafe.py             fuer_log, redact_cookie_zeilen, redact_pull_urls, redact_
 logschleuse.py         class Schleuse, einreihen, entkoppeln, nachziehen, schwaerzen, stoppen, synchrone_handler, verloren, wartend, zuruecksetzen
 looplag.py             bremser, erfassen, lage, spaeher_starten, stelle_aus_rahmen, takt, zuruecksetzen
 loyalty.py             award_chat, award_return, configure, enabled, leaderboard, rank_for, status
+mariadbrestore.py      benutzbar, class Abgebrochen, class Klient, ist_mariadb_dump, tabellen_im_dump, wiederherstellen
 mariadbumzug.py        class UmzugAbgebrochen, env_setzen, geoeffnet_von, in_benutzung, quelle_zaehlen, umziehen, vergleichen, ziel_zaehlen
 marketing.py           ai_flavor, class MarketingConfig, class MarketingState, compose, config, configure, default_targets, enabled, has_content, next_due_ts, post_discord, post_telegram, publish, should_post, state, state_save, variants
 mcpdienste.py          class Abgelehnt, class BestandUnbekannt, class Unbekannt, export, lage, liste, llama_adresse, loeschen, speichern, testen, webui

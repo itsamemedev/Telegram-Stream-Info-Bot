@@ -1668,7 +1668,7 @@ def _reg_community_setup(tree):
         try:
             with db_conn() as conn:
                 rows = conn.execute("SELECT user_id, xp FROM discord_xp WHERE guild_id=? "
-                                    "ORDER BY xp DESC LIMIT 10", (inter.guild_id,)).fetchall()
+                                    "ORDER BY xp DESC, user_id LIMIT 10", (inter.guild_id,)).fetchall()
             if not rows:
                 await inter.response.send_message(_nc_i18n.t("Noch keine XP-Daten."), ephemeral=True); return
             lines = []
@@ -1901,7 +1901,7 @@ def _reg_events(tree):
         try:
             with db_conn() as conn:
                 rows = conn.execute("SELECT title, description, starts_at FROM community_events "
-                                    "WHERE guild_id=? AND done=0 ORDER BY starts_at LIMIT 10",
+                                    "WHERE guild_id=? AND done=0 ORDER BY starts_at, id LIMIT 10",
                                     (inter.guild_id,)).fetchall()
             if not rows:
                 await inter.response.send_message(_nc_i18n.t("📭 Keine kommenden Events. Admins: `/event`."), ephemeral=True)
@@ -2105,7 +2105,7 @@ def _reg_streamer(tree):
         try:
             with db_conn() as conn:
                 rows = conn.execute("SELECT username, COUNT(*) AS n FROM recordings "
-                                    "GROUP BY username ORDER BY n DESC LIMIT 10").fetchall()
+                                    "GROUP BY username ORDER BY n DESC, username LIMIT 10").fetchall()
             if not rows:
                 await inter.response.send_message(_nc_i18n.t("Noch keine Aufnahmen."), ephemeral=True); return
             medals = ["🥇", "🥈", "🥉"] + ["🔹"] * 7
@@ -2515,7 +2515,7 @@ async def _post_weekly_digest():
     with db_conn() as conn:
         recs = conn.execute("SELECT COUNT(*) AS n FROM recordings WHERE created_at >= ?", (since,)).fetchone()
         top = conn.execute("SELECT username, COUNT(*) AS n FROM recordings WHERE created_at >= ? "
-                           "GROUP BY username ORDER BY n DESC LIMIT 5", (since,)).fetchall()
+                           "GROUP BY username ORDER BY n DESC, username LIMIT 5", (since,)).fetchall()
     emb = discord.Embed(title="📅 Wochenrückblick", colour=discord.Colour(0x00e5ff))
     emb.add_field(name="Aufnahmen diese Woche", value=str(recs["n"] if recs else 0), inline=False)
     if top:

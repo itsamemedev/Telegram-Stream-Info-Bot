@@ -57,6 +57,9 @@ import tempfile
 from datetime import datetime, timezone
 from urllib.request import pathname2url
 
+from nc import mariadbrestore as _mariadbrestore
+from nc.i18n import t as _t
+
 log = logging.getLogger("TikTokBot")
 
 # Vokabular, das nur ein `.iterdump()`-Dump hat. `CREATE TABLE` allein taugt
@@ -100,8 +103,11 @@ def archive(verzeichnis: str):
     return sorted(aus, key=lambda e: e["name"], reverse=True)
 
 
-def dump_aus_archiv(pfad: str, ziel_verz: str):
+def dump_aus_archiv(pfad: str, ziel_verz: str, vorsatz: str = "tiktok_bot_"):
     """Holt db/tiktok_bot_*.sql aus einem Archiv. -> (pfad_oder_None, grund)
+
+    `vorsatz="brain_"` holt das Gedaechtnis des Brains, das seit v5.28 auch
+    unter MariaDB daneben liegt.
 
     Mit Grund statt nacktem None: "Im Archiv liegt kein Dump" und "der
     Eintrag liess sich nicht lesen" schicken den Betreiber an voellig
@@ -115,10 +121,10 @@ def dump_aus_archiv(pfad: str, ziel_verz: str):
         kandidaten = [m for m in tar.getmembers()
                       if m.isfile() and m.name.startswith("db/")
                       and m.name.endswith(".sql")
-                      and os.path.basename(m.name).startswith("tiktok_bot_")]
+                      and os.path.basename(m.name).startswith(vorsatz)]
         if not kandidaten:
-            return None, ("Im Archiv liegt kein db/tiktok_bot_*.sql. Nachsehen, "
-                          "was drin ist: tar -tzf %s | head" % os.path.basename(pfad))
+            return None, ("Im Archiv liegt kein db/%s*.sql. Nachsehen, was drin "
+                          "ist: tar -tzf %s | head" % (vorsatz, os.path.basename(pfad)))
         m = sorted(kandidaten, key=lambda x: x.name)[-1]
         quelle = tar.extractfile(m)
         if quelle is None:
@@ -140,6 +146,12 @@ def dump_aus_archiv(pfad: str, ziel_verz: str):
 
 def einspielen(sql_pfad: str, ziel_db: str):
     """Baut aus dem Dump eine NEUE Datenbank. -> (ok, befund, tabellen)"""
+    if _mariadbrestore.ist_mariadb_dump(sql_pfad):
+        # v5.29: „sieht nicht nach einem Systemarchiv-Dump aus“ stimmte nicht —
+        # es ist einer, nur nicht fuer eine Datei.
+        return False, _t("Das Archiv trägt einen MariaDB-Dump. Daraus wird keine Datei, sondern "
+                         "eine neue Datenbank — auf dem Server: "
+                         "sudo venv/bin/python tools/dbwiederher.py <archiv.tar.gz>"), []
     with open(sql_pfad, encoding="utf-8", errors="replace") as f:
         sql = f.read()
     fehlend = [m for m in DUMP_MARKEN if m not in sql]

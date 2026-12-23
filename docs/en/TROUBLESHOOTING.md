@@ -93,6 +93,27 @@ periodically (Kick keyless, Twitch Helix, YouTube Data API). The four rules in
 
 ---
 
+## Restoring a backup
+
+The daily archive `nightcrawler_sys_<date>.tar.gz` (`LOCAL_BACKUP_DIR`) carries
+the main database and the Brain's memory under `db/`. The command is the same
+for SQLite and MariaDB:
+
+    cd ~/tiktok-bot
+    sudo venv/bin/python tools/dbwiederher.py /path/nightcrawler_sys_<date>.tar.gz
+
+- **MariaDB:** builds a new database `<name>_wh_<time>` **next to** the running
+  one and shows the rows per table. If the numbers look right,
+  `sudo venv/bin/python tools/dbwiederher.py --umstellen <name>_wh_<time>`
+  points `.env` at it (backed up first). Then
+  `sudo systemctl restart tiktok-bot`. To go back: `--umstellen <name>`;
+  nothing is deleted.
+- **SQLite:** builds a new file and prints the commands for swapping it in.
+  `-wal` and `-shm` have to be moved aside as well, otherwise the old state
+  comes back.
+- **The Brain's memory** (always SQLite): the same command with
+  `--brain -o brain_neu.db`.
+
 ## When a contract in `test_restream.py` breaks
 
 The static contracts anchor themselves to the **literal source text** of

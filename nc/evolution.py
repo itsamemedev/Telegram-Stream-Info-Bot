@@ -309,7 +309,7 @@ def analyze(*, db_conn, _evolution_llm_note, EVOLUTION_WINDOW_DAYS):
         try:
             top_rows = conn.execute(
                 "SELECT username, COUNT(*) AS n FROM recording_attempts "
-                "WHERE " + _ERFOLG_SQL + " GROUP BY username ORDER BY n DESC LIMIT 5").fetchall()
+                "WHERE " + _ERFOLG_SQL + " GROUP BY username ORDER BY n DESC, username LIMIT 5").fetchall()
             for top in top_rows:
                 if not top or int(top["n"]) < 4:
                     continue

@@ -952,7 +952,7 @@ def api_recordings_labels():
             rows = conn.execute(
                 "SELECT label, COUNT(*) AS n FROM recordings "
                 "WHERE label IS NOT NULL AND label <> '' AND deleted_at IS NULL "
-                "GROUP BY label ORDER BY n DESC").fetchall()
+                "GROUP BY label ORDER BY n DESC, label").fetchall()
         return jsonify(ok=True, labels=[{"label": r["label"], "count": int(r["n"])}
                                         for r in rows])
     except Exception as e:
@@ -1159,7 +1159,7 @@ def api_rec_compress_candidates():
         with db_conn() as conn:
             rows = conn.execute(
                 "SELECT id, username, file_size, duration_secs FROM recordings "
-                "WHERE file_size > ? AND duration_secs > 0 ORDER BY file_size DESC LIMIT 50",
+                "WHERE file_size > ? AND duration_secs > 0 ORDER BY file_size DESC, id LIMIT 50",
                 (200 * 1048576,)).fetchall()
         out = []
         for r in rows:

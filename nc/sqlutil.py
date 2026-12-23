@@ -85,21 +85,21 @@ def _rule_based_sql(q, jetzt=None):
     if ("fail" in ql or "scheiter" in ql or "fehl" in ql) and ("most" in ql or "meist" in ql or "häufig" in ql):
         return ("SELECT username, COUNT(*) AS fehlversuche FROM recording_attempts "
                 "WHERE outcome NOT IN ('ok','stall_killed_partial','running','cancelled') "
-                f"AND started_at >= {win} GROUP BY username ORDER BY fehlversuche DESC LIMIT 10")
+                f"AND started_at >= {win} GROUP BY username ORDER BY fehlversuche DESC, username LIMIT 10")
     if ("recording" in ql or "aufnahme" in ql) and ("how many" in ql or "wie viele" in ql or "count" in ql or "anzahl" in ql):
         return f"SELECT COUNT(*) AS aufnahmen FROM recordings WHERE created_at >= {win}"
     if "storage" in ql or "speicher" in ql or "größt" in ql or "largest" in ql or "biggest" in ql:
         return ("SELECT username, ROUND(SUM(file_size)/1048576.0,1) AS mb, COUNT(*) AS n "
-                "FROM recordings GROUP BY username ORDER BY mb DESC LIMIT 10")
+                "FROM recordings GROUP BY username ORDER BY mb DESC, username LIMIT 10")
     if "success" in ql or "erfolg" in ql:
         return ("SELECT ROUND(100.0*SUM(CASE WHEN outcome IN ('ok','stall_killed_partial') THEN 1 ELSE 0 END)/"
                 "NULLIF(SUM(CASE WHEN outcome NOT IN ('running','cancelled') THEN 1 ELSE 0 END),0),1) AS erfolgsquote_prozent "
                 f"FROM recording_attempts WHERE started_at >= {win}")
     if "active" in ql or "aktiv" in ql or "live" in ql:
-        return "SELECT username, last_live FROM trackings WHERE paused=0 ORDER BY last_live DESC LIMIT 15"
+        return "SELECT username, last_live FROM trackings WHERE paused=0 ORDER BY last_live DESC, username LIMIT 15"
     if "longest" in ql or "längst" in ql:
         return ("SELECT username, ROUND(MAX(duration_secs)/60.0,1) AS minuten FROM recordings "
-                "GROUP BY username ORDER BY minuten DESC LIMIT 10")
+                "GROUP BY username ORDER BY minuten DESC, username LIMIT 10")
     return None
 
 def _archive_sort_clause(sort: str, direction: str) -> str:
