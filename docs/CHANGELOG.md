@@ -35,7 +35,8 @@ Alle Zahlen sind CPU-Kerne auf derselben Maschine, alt und neu im Wechsel.
   (`RESTREAM_OVERLAY_SCHRITT=0` schaltet es ab).
 - Sender und Pausenbild teilen sich AZRAELs Bilder: 60 bis 80 MB weniger.
 - Die Kostentabelle der Drossel ist neu gemessen, in beiden Layouts und mit
-  beiden Presets. Stufe 1 spart 15 %, nicht 32 %.
+  beiden Presets. Stufe 1 und 2 standen bisher ungemessen als „spart nichts“
+  darin; eingetragen ist je Stufe der ungünstigste der vier Werte.
 
 Nachgemessen und so gelassen: Bot im Leerlauf (0,006 Kerne), Paketarbeit der
 Sendebrücke (0,0035), Ton (0,03), Chat-Einbrennen in Aufnahmen.

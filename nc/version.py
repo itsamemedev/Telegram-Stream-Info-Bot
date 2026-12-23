@@ -35,7 +35,7 @@ CHANGELOG = [
             "Der Browser hinter dem HTML-Overlay rechnet nur noch fuer das Bild, das wirklich geholt wird: 1,2 Kerne werden 0,13, die Bewegungen laufen weiter nach der Uhr",
             "Behoben: wechselte die Quelle zwischen Hoch- und Querformat, ging das neue Bild verzerrt hinaus, in allen Layouts — jetzt behaelt es seine Form",
             "Die Figur liegt nur noch einmal im Speicher statt zweimal, das spart 60 bis 80 MB",
-            "Die Drosselstufen rechnen mit neu gemessenen Kosten: Stufe 1 spart 15 Prozent, nicht 32 — wer am Limit startet, bekommt gleich die passende Stufe",
+            "Die Drosselstufen rechnen mit neu gemessenen Kosten; Stufe 1 und 2 standen bisher ungemessen als „spart nichts“ da — wer am Limit startet, bekommt jetzt die kleinste Stufe, die reicht",
             "Das Release-Archiv galt immer als „unfestgeschriebene Aenderungen“, weil der Release-Text im Arbeitsbaum lag — die Warnung im Deck war falsch",
         ],
     },
