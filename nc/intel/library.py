@@ -19,6 +19,7 @@ import logging
 import re
 import time
 
+from .. import fehlertext as _fehlertext
 from .. import meldetakt as _meldetakt
 from . import transcripts as T
 
@@ -140,7 +141,9 @@ def search(conn, backend, query: str, k: int = 8, username: str = None,
         try:
             res = backend.search(q, k=menge, username=username)
         except Exception as e:  # noqa: BLE001
-            return {"ok": False, "error": "Suche fehlgeschlagen: " + str(e)[:200], "hits": []}
+            # Der Wortlaut ins Log: diese Antwort geht so an den Browser.
+            return {"ok": False, "hits": [], "error": "Suche fehlgeschlagen: "
+                    + _fehlertext.nach_aussen(e, "archiv-suche")}
         if not res or not res.get("ok"):
             return {"ok": False, "error": (res or {}).get("error", "Backend nicht erreichbar"),
                     "hits": []}

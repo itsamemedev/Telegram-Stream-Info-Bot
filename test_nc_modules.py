@@ -31097,7 +31097,6 @@ def _test_v42_w170_overlay_ein_browser():
     import signal as _sig
     import socketserver as _ss
     import threading as _th
-    import time as _t
     from nc import overlaybrowser as _ob
 
     src = open("bot.py", encoding="utf-8").read()
@@ -31242,9 +31241,13 @@ def _test_v42_w170_overlay_ein_browser():
 
     b = _ob.Dauerbrowser(binpath, url, "320,240", nice=12)
     alt_ruhe = _ob.NEUSTART_RUHE_S
+    assert 10 <= alt_ruhe <= 120, "Ruhezeit nach einem Absturz"
+    # Eine Stunde: auf einem langsamen CI-Rechner waren Start und sechs Bilder
+    # laenger als die 30 s, der Neustart war dann richtig und der Vertrag rot.
+    _ob.NEUSTART_RUHE_S = 3600
     try:
-        b.starten(timeout=30)
-        png = b.schuss()
+        b.starten(timeout=120)
+        png = b.schuss(timeout=60)
         assert png[:8] == b"\x89PNG\r\n\x1a\n", png[:8]
         # IHDR: Breite/Hoehe wie bestellt, Farbtyp 6 (RGBA) — ohne Alpha
         # deckte das Overlay das Quellbild ab.
@@ -31254,7 +31257,7 @@ def _test_v42_w170_overlay_ein_browser():
         sid = b._proc.pid
         c0 = _cpu(sid)
         for _ in range(5):
-            b.schuss()
+            b.schuss(timeout=60)
         je_bild = (_cpu(sid) - c0) / 5
         # Gemessen 0,08 gegen 0,86 beim Kaltstart; die Grenze laesst einer
         # langsamen CI-Maschine das Dreifache und faengt den Kaltstart.
@@ -31262,7 +31265,7 @@ def _test_v42_w170_overlay_ein_browser():
 
         # (4) Absturz: kein Neustart in jedem Takt, nach der Ruhezeit schon.
         _os.killpg(sid, _sig.SIGKILL)
-        _t.sleep(0.3)
+        b._proc.wait(timeout=60)
         try:
             b.schuss()
             raise AssertionError("ein toter Browser lieferte ein Bild")
@@ -31270,7 +31273,7 @@ def _test_v42_w170_overlay_ein_browser():
             assert "Neustart in" in str(e), e
         assert b.starts == 1, "Neustart vor Ablauf der Ruhezeit"
         _ob.NEUSTART_RUHE_S = 0
-        assert b.schuss()[:4] == b"\x89PNG", "kein Bild nach dem Neustart"
+        assert b.schuss(timeout=120)[:4] == b"\x89PNG", "kein Bild nach dem Neustart"
         assert b.starts == 2
 
         # (4b) Haengt der Browser (SIGSTOP = ueberlastete Maschine), endet der
@@ -31284,7 +31287,7 @@ def _test_v42_w170_overlay_ein_browser():
             # v5.15: die Meldung sagt, dass er steht — nicht nur, dass er schweigt.
             assert "keine Antwort (Chromium pid" in str(e) and "Zustand T" in str(e), e
         assert not b.lebt(), "haengender Browser nach Zeitueberschreitung nicht beendet"
-        assert b.schuss()[:4] == b"\x89PNG" and b.starts == 3
+        assert b.schuss(timeout=120)[:4] == b"\x89PNG" and b.starts == 3
     finally:
         _ob.NEUSTART_RUHE_S = alt_ruhe
         b.beenden()
@@ -31299,7 +31302,7 @@ def _test_v42_w170_overlay_ein_browser():
     # angehalten: ein angehaltener Prozess bemerkt nichts, nur SIGKILL an die
     # Gruppe raeumt ihn ab.
     b = _ob.Dauerbrowser(binpath, "about:blank", "100,100")
-    b.starten(timeout=30)
+    b.starten(timeout=120)
     sid = b._proc.pid
     for d in _reste(sid):
         if int(d) != sid:
@@ -40272,15 +40275,15 @@ def _test_v52_w193_sparen():
             t1 = OB.Dauerbrowser(binpath, seite, "320,240")
             t2 = OB.Dauerbrowser(binpath, seite, "200,100")
             try:
-                t1.starten(30)
-                t2.starten(30)
+                t1.starten(120)
+                t2.starten(120)
                 assert t1._proc.pid == t2._proc.pid, "zwei Restreams, zwei Browser"
-                p1, p2 = t1.schuss(), t2.schuss()
+                p1, p2 = t1.schuss(60), t2.schuss(60)
                 assert int.from_bytes(p1[16:20], "big") == 320, "Tab-Groesse vermischt"
                 assert int.from_bytes(p2[16:20], "big") == 200
                 assert OB.lage()["tabs"] >= 2 and OB.lage()["browser"] >= 1
                 t1.beenden()
-                assert t2.lebt() and t2.schuss()[:4] == b"\x89PNG", \
+                assert t2.lebt() and t2.schuss(60)[:4] == b"\x89PNG", \
                     "ein beendeter Restream nahm den Browser der anderen mit"
                 pid = t2._proc.pid
             finally:
@@ -41963,9 +41966,17 @@ def _test_v511_w211_chat_kasten_tls():
     srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
     _th.Thread(target=srv.serve_forever, daemon=True).start()
     port = srv.server_address[1]
+
+    class _Geduldig(OB.Dauerbrowser):
+        """Auf CI-Rechnern steht Chromium beim Start bis zu 20 s an der Platte."""
+        def starten(self, timeout=20.0):
+            super().starten(timeout=120)
+
+        def schuss(self, timeout=15.0):
+            return super().schuss(timeout=60)
     try:
         basis = W.intern_basis("0.0.0.0", True, port, cert, key)
-        fifo = CB.starten("w211a", OB.Dauerbrowser, binpath, basis + "/overlay/chat?user=anna",
+        fifo = CB.starten("w211a", _Geduldig, binpath, basis + "/overlay/chat?user=anna",
                           "320,120", d, anlauf_s=1.0)
         assert fifo, "Chat-Kasten erreicht das TLS-Deck nicht (Zertifikat auf Loopback?)"
         png = open(_os.path.join(d, "chatbild_w211a.png"), "rb").read()
@@ -41973,11 +41984,11 @@ def _test_v511_w211_chat_kasten_tls():
         CB.beenden("w211a")
         MT.zuruecksetzen(CB.KANAL)
         t0 = _t.monotonic()
-        alt = CB.starten("w211b", OB.Dauerbrowser, binpath,
+        alt = CB.starten("w211b", _Geduldig, binpath,
                          "http://127.0.0.1:%d/overlay/chat?user=anna" % port,
                          "320,120", d, anlauf_s=0)
         assert alt is None, "Chromiums Fehlerseite ging als Chat-Bild ins Sendebild"
-        assert _t.monotonic() - t0 < 25
+        assert _t.monotonic() - t0 < 100, "die ganze Startfrist auf eine tote Seite gewartet"
     finally:
         CB.beenden("w211a")
         CB.beenden("w211b")

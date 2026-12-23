@@ -1890,7 +1890,8 @@ des Overlay-Browsers war in v5.30 lokal immer grün und fiel in sechs CI-Jobs: d
 Vertrag verglich die Bewegung mit `time.monotonic()` **nach** dem
 Bild, und auf einem langsamen Rechner lagen 0,3 s dazwischen. Eine größere
 Toleranz hätte nur weniger geprüft. Jetzt sagt die Seite selbst, wann sie weiterging;
-Toleranz 1 statt 25 px, und die Last ist egal. Dazu die zweite Lehre: **der Lauf auf
+Toleranz 1 statt 25 px, und die Last ist egal. Einen Lauf später dasselbe am
+W170-Vertrag: „kein Neustart binnen 30 s" fiel, weil der Rechner länger brauchte. Dazu die zweite Lehre: **der Lauf auf
 `main` nach dem Merge ist auch einer** — er war rot, und niemand sah hin.
 
 **Suchtext wird vor dem Speichern gleich gemacht, nicht beim Vergleichen.** Beide
