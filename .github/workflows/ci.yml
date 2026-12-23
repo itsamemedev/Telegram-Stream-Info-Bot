@@ -475,7 +475,8 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements-smoke.txt pymysql waitress pyyaml pytest
           # Ohne fsync je Commit: hier haelt nichts laenger als der Lauf.
-          MYSQL_PWD=nc mariadb -h 127.0.0.1 -u root -e "SET GLOBAL innodb_flush_log_at_trx_commit=2; SELECT VERSION()"
+          # Client 11.8 gegen Server 10.11 ohne TLS: derselbe Schalter wie im Bot.
+          MYSQL_PWD=nc mariadb --loose-skip-ssl-verify-server-cert -h 127.0.0.1 -u root -e "SET GLOBAL innodb_flush_log_at_trx_commit=2; SELECT VERSION()"
 
       # Dieselben Zeilen in beiden Datenbanken, jede GET-Route, Export hin und
       # zurueck, Sicherung und Wiederherstellung.

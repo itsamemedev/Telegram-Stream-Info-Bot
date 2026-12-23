@@ -1428,7 +1428,7 @@ sendelage.py           bauen
 sendrate.py            allow, default_config, new_state, snapshot
 shield.py              —
 sicherpfad.py          sicher_join, sicherer_name, unter
-sicherungspruefung.py  archiv_lesbar, class DumpFehler, dump_vollstaendig, mysqldump, pruefen, schwaerzen
+sicherungspruefung.py  archiv_lesbar, class DumpFehler, client_schalter, dump_vollstaendig, mysqldump, pruefen, schwaerzen, tls_rat
 sitzungsschluessel.py  laden, pin_schluessel
 speicherpflege.py      abgelaufene_weg, alte_stempel_weg, groessen
 spendeninfo.py         krypto, paypal, paypal_url, stand, text

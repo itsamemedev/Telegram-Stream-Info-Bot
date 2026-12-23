@@ -146,14 +146,14 @@ def dump_aus_archiv(pfad: str, ziel_verz: str, vorsatz: str = "tiktok_bot_"):
 
 def einspielen(sql_pfad: str, ziel_db: str):
     """Baut aus dem Dump eine NEUE Datenbank. -> (ok, befund, tabellen)"""
-    if _mariadbrestore.ist_mariadb_dump(sql_pfad):
+    with open(sql_pfad, encoding="utf-8", errors="replace") as f:
+        sql = f.read()
+    if _mariadbrestore.ist_mariadb_dump(sql[:2000]):
         # v5.29: „sieht nicht nach einem Systemarchiv-Dump aus“ stimmte nicht —
         # es ist einer, nur nicht fuer eine Datei.
         return False, _t("Das Archiv trägt einen MariaDB-Dump. Daraus wird keine Datei, sondern "
                          "eine neue Datenbank — auf dem Server: "
                          "sudo venv/bin/python tools/dbwiederher.py <archiv.tar.gz>"), []
-    with open(sql_pfad, encoding="utf-8", errors="replace") as f:
-        sql = f.read()
     fehlend = [m for m in DUMP_MARKEN if m not in sql]
     if fehlend:
         return False, ("Das sieht nicht nach einem Systemarchiv-Dump aus "

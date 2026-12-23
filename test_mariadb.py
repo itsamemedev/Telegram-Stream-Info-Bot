@@ -232,10 +232,12 @@ def pruefe_sicherung(arbeit, zahlen):
     archiv = os.path.join(arbeit, "nightcrawler_sys_20261223_0400.tar.gz")
     with tarfile.open(archiv, "w:gz") as tar:
         tar.add(dump, arcname="db/" + os.path.basename(dump))
+    # Der Zugang zum Wegwerf-Server: das Werkzeug liest ihn aus der .env.
+    zeilen = ["DB_BACKEND=mariadb", "MARIADB_DB=" + name]
+    zeilen += ["MARIADB_%s=%s" % paar for paar in zip(
+        ("HOST", "PORT", "USER", "PASSWORD"), os.environ["NC_TEST_MARIADB"].split(":", 3))]
     with open(os.path.join(arbeit, ".env"), "w", encoding="utf-8") as f:
-        f.write("DB_BACKEND=mariadb\nMARIADB_HOST=%s\nMARIADB_PORT=%d\nMARIADB_USER=%s\n"
-                "MARIADB_PASSWORD=%s\nMARIADB_DB=%s\n"
-                % (z["host"], z["port"], z["user"], z["password"], name))
+        f.write("\n".join(zeilen) + "\n")
 
     def rufen(*argv):
         r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "dbwiederher.py"),
@@ -400,17 +402,21 @@ def abweichungen(a, b, wo=""):
         yield wo, a, b
 
 
-def jetzt_wert(v):
-    """Eine Uhrzeit aus der letzten Viertelstunde? Dann kommt sie vom Lauf und
-    nicht aus der Datenbank: deren juengste Zeile ist die Saat, und die traegt
-    in allen Laeufen denselben Wert."""
-    try:
+def gleiche_zeit(x, y):
+    """Zwei Uhrzeiten, hoechstens zwei Minuten auseinander? Dann rechnet die
+    Route vom Augenblick aus („vor 59 Minuten"), und die Laeufe erreichen sie
+    nacheinander. Was in der Datenbank steht, liegt in der Saat Stunden
+    auseinander, und ob jede Zelle stimmt, prueft der Rundlauf."""
+    def stempel(v):
         if isinstance(v, str):
             v = datetime.datetime.fromisoformat(v.replace("Z", "+00:00"))
             v = (v if v.tzinfo else v.replace(tzinfo=datetime.timezone.utc)).timestamp()
-        return abs(float(v) - datetime.datetime.now().timestamp()) < 900
+        return float(v)
+    try:
+        a, b = stempel(x), stempel(y)
     except (TypeError, ValueError):
         return False
+    return min(a, b) > 1e9 and abs(a - b) < 120
 
 
 def pruefe_routen(saat_db, maria_db, arbeit):
@@ -443,10 +449,14 @@ def pruefe_routen(saat_db, maria_db, arbeit):
                for k in ("sqlite1", "maria") for pfad, r in a[k].items() for z in r.pop("sql")
                if "(1061," not in z]       # „Index gibt es schon": das Ledger legt wiederholbar an
     for pfad, s1 in a["sqlite1"].items():
-        rauschen = {w for w, _x, _y in abweichungen(s1, a["sqlite2"][pfad])}
+        s2 = a["sqlite2"][pfad]
+        if s1["code"] != s2["code"]:       # sonst gaelte die ganze Antwort als Rauschen
+            befunde.append("%s: zweimal SQLite, zweierlei Status: %s und %s — %s" % (
+                pfad, s1["code"], s2["code"], str(s2["body"])[:200]))
+        rauschen = {w for w, _x, _y in abweichungen(s1, s2)}
         for wo, x, y in abweichungen(s1, a["maria"][pfad]):
             wo_kurz = pfad + wo.replace(".body", "", 1)
-            if wo in rauschen or EIGEN.search(wo_kurz) or (jetzt_wert(x) and jetzt_wert(y)):
+            if wo in rauschen or EIGEN.search(wo_kurz) or gleiche_zeit(x, y):
                 continue
             befunde.append("%s: SQLite %s | MariaDB %s" % (wo_kurz, str(x)[:90], str(y)[:90]))
     # Je Route hoechstens drei Felder nennen: eine andere Reihenfolge allein

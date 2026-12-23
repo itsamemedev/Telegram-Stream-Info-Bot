@@ -25,18 +25,15 @@ from nc.schema import KOLLATION
 
 _NAME = re.compile(r"[A-Za-z0-9_]{1,64}")
 _NUTZER = re.compile(r"[A-Za-z0-9_.\-]{1,80}")
-_LOKAL = ("", "localhost", "127.0.0.1", "::1")
 
 
 class Abgebrochen(Exception):
     """Ein Grund, nicht weiterzumachen — mit Abhilfe im Text."""
 
 
-def ist_mariadb_dump(pfad) -> bool:
-    """Kopf eines mysqldump/mariadb-dump? Er steht in den ersten Zeilen."""
-    with open(pfad, "rb") as f:
-        kopf = f.read(2000)
-    return b"-- MariaDB dump" in kopf or b"-- MySQL dump" in kopf
+def ist_mariadb_dump(kopf) -> bool:
+    """Beginnt so ein mysqldump/mariadb-dump? Die ersten 2000 Zeichen genuegen."""
+    return "-- MariaDB dump" in kopf or "-- MySQL dump" in kopf
 
 
 def tabellen_im_dump(pfad):
@@ -67,12 +64,13 @@ class Klient:
         if not programm:
             raise Abgebrochen("Weder mariadb noch mysql gefunden — Debian/Ubuntu: "
                               "sudo apt install mariadb-client")
-        self.argv = [programm, "--default-character-set=utf8mb4"]
+        self.argv = [programm, "--default-character-set=utf8mb4",
+                     *_pruefung.client_schalter(env.get("MARIADB_HOST"))]
         self.umgebung = {k: v for k, v in os.environ.items() if k != "MYSQL_PWD"}
         self.lauf = lauf
         # root am lokalen Socket braucht kein Passwort und darf Datenbanken
         # anlegen; das Konto aus der .env darf nur in seine eigene.
-        self.root = als_root and env.get("MARIADB_HOST", "") in _LOKAL and self._socket()
+        self.root = als_root and env.get("MARIADB_HOST", "") in _pruefung.LOKAL and self._socket()
         if not self.root:
             self.argv += ["-h", env.get("MARIADB_HOST") or "127.0.0.1",
                           "-P", str(env.get("MARIADB_PORT") or 3306),
@@ -94,7 +92,7 @@ class Klient:
             text = text[max(0, text.rfind("ERROR ")):][:300]   # davor steht die Anweisung
             if "1044" in text or "1045" in text:
                 text += " — dieses Konto darf das nicht; mit sudo starten."
-            raise Abgebrochen(text or "Exitcode %d ohne Meldung" % r.returncode)
+            raise Abgebrochen(text + _pruefung.tls_rat(text) or "Exitcode %d ohne Meldung" % r.returncode)
         return (r.stdout or b"").decode("utf-8", "replace")
 
     def sql(self, text, db=None):

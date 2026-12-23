@@ -26,6 +26,11 @@ Vergleich von 284 GET-Antworten über dieselben Zeilen in beiden Datenbanken.
   zurück. `--brain` holt das Gedächtnis des Brains.
 - Ein Dump mit `USE` oder `CREATE DATABASE` liefe in die laufende Datenbank:
   abgelehnt. Das Passwort steht nie in der Prozessliste.
+- **Ein MariaDB-Client ab 11.4 verlangt TLS.** Gegen einen älteren Server am
+  selben Rechner endete die nächtliche Sicherung mit „SSL is required, but the
+  server does not support it". Lokal schaltet der Bot die Prüfung ab, übers Netz
+  bleibt sie an und der Fehler nennt die Abhilfe. Gefunden hat das der erste
+  CI-Lauf mit Client 11.8 gegen Server 10.11.
 - Der genannte Tausch unter SQLite ließ `-wal` und `-shm` liegen — damit kommt
   der alte Stand zurück (W96). Jetzt stehen sie im Befehl.
 
@@ -57,7 +62,9 @@ Vergleich von 284 GET-Antworten über dieselben Zeilen in beiden Datenbanken.
 
 - Rund zwanzig Verträge bauten ihre Tabellen von Hand; sie nehmen jetzt das echte
   Schema. Dreizehn prüfen SQLite selbst und stehen mit Grund in `NUR_SQLITE`.
-- Neu `test_mariadb.py`, vier Verträge, ein Abschnitt im Rauchtest, 44
+- Zwei ältere Verträge räumten beim Aufräumen auch die gemeinsame Testdatenbank
+  weg; aufgeteilt gefahren fiel danach ein dritter.
+- Neu `test_mariadb.py`, fünf Verträge, ein Abschnitt im Rauchtest, 49
   Mutationsproben, alle gefangen.
 
 ---

@@ -169,7 +169,9 @@ def main() -> int:
             if not dump:
                 print("\nNICHT eingespielt: %s" % grund)
                 return NICHT_BRAUCHBAR
-        if _maria.ist_mariadb_dump(dump):
+        with open(dump, encoding="utf-8", errors="replace") as f:
+            kopf = f.read(2000)
+        if _maria.ist_mariadb_dump(kopf):
             return _nach_mariadb(dump, os.path.join(a.dir, ".env"))
         return _in_datei(dump, a.ziel, "brain.db" if a.brain else "tiktok_bot.db")
 

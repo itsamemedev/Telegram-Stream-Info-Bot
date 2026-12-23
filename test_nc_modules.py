@@ -55406,7 +55406,8 @@ def _test_v529_mariadb_rueckweg():
             lauf = Lauf(socket=socket)
             M.wiederherstellen(dump, env=env, stempel="1", als_root=als_root, lauf=lauf)
             argv, _s, umg = lauf.rufe[-1]
-            assert argv[2:8] == ["-h", "127.0.0.1", "-P", "3307", "-u", "nc"], argv
+            assert argv[3:9] == ["-h", "127.0.0.1", "-P", "3307", "-u", "nc"], argv
+            assert argv[2] == "--loose-skip-ssl-verify-server-cert", argv
             assert umg["MYSQL_PWD"] == "GEHEIM" and not any(s.startswith("GRANT") for s in lauf.sql())
         # Entfernter Server: root dort ist nicht root hier.
         lauf = Lauf()
@@ -55484,6 +55485,47 @@ def _test_v529_mariadb_rueckweg():
     assert r.returncode == 0 and os.path.exists(ziel), r.stdout + r.stderr
     assert "brain.db brain.db-wal brain.db-shm" in r.stdout and "tiktok_bot.db" not in r.stdout, r.stdout
     ok("v5.29-W17: MariaDB-Sicherung zurueck in eine neue Datenbank, die laufende bleibt unberuehrt")
+
+
+def _test_v529_client_ohne_tls():
+    """v5.29-W17: ab 11.4 verlangt der MariaDB-Client TLS. Gegen einen aelteren
+    Server am selben Rechner endete damit die Sicherung mit Fehler 2026, und
+    root kam am Socket nicht hinein. Gefunden in der CI (Client 11.8, Server
+    10.11); dort faehrt test_mariadb.py genau dieses Paar."""
+    import types
+    from nc import mariadbrestore as M
+    from nc import sicherungspruefung as SP
+    schalter = "--loose-skip-ssl-verify-server-cert"
+    antwort = types.SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
+    gesehen = []
+
+    def lauf(argv, **k):
+        gesehen.append(argv)
+        return antwort
+    which = M.shutil.which
+    M.shutil.which = lambda n: "/usr/bin/" + n
+    try:
+        for host, lokal in (("127.0.0.1", True), ("localhost", True), ("::1", True), ("", True),
+                            ("db.example.org", False), ("127.0.0.1.example.org", False)):
+            SP.mysqldump("d", None, "db", host, 3306, "u", "geheim", lauf=lauf)
+            M.Klient({"MARIADB_HOST": host}, lauf=lauf).sql("SELECT 1")
+            for argv in gesehen[-2:]:
+                assert (schalter in argv) is lokal, (host, argv)
+        # Uebers Netz bleibt die Pruefung an, dafuer nennt der Fehler die Abhilfe.
+        for text, rat in ((b"ERROR 2026 (HY000): TLS/SSL error: SSL is required", True),
+                          (b"mariadb-dump: Got error: 2026: TLS/SSL error", True),
+                          (b"ERROR 2002 (HY000): Can't connect, port 2026", False)):
+            antwort = types.SimpleNamespace(returncode=2, stdout=b"", stderr=text)
+            for ruf in (lambda: SP.mysqldump("d", None, "db", "db.example.org", 3306, "u", "x", lauf=lauf),
+                        lambda: M.Klient({"MARIADB_HOST": "db.example.org"}, lauf=lauf).sql("SELECT 1")):
+                try:
+                    ruf()
+                    raise AssertionError("kein Fehler bei %r" % text)
+                except (SP.DumpFehler, M.Abgebrochen) as e:
+                    assert ("ab 11.4 TLS" in str(e)) is rat, e
+    finally:
+        M.shutil.which = which
+    ok("v5.29-W17: ein neuer MariaDB-Client sichert auch einen aelteren Server ohne TLS")
 
 
 def _test_v529_ranglisten_eindeutig():
@@ -56114,6 +56156,7 @@ def main():
     _test_v528_kleine_auskuenfte()
     _test_v529_import_streng()
     _test_v529_mariadb_rueckweg()
+    _test_v529_client_ohne_tls()
     _test_v529_ranglisten_eindeutig()
     _test_v529_textmodule_im_extraktor()
     _test_v5114_tg1_telegram_start_wiederholt()
