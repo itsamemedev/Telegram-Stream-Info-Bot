@@ -1227,11 +1227,16 @@ RESTREAM_SRC_POLL_S = _env_int("RESTREAM_SRC_POLL_S", 30)      # Online-Check-In
 # =RESTREAM_SRC_POLL_S setzen schaltet die Adaptivität aus (immer schnell pollen).
 RESTREAM_SRC_POLL_MAX_S = _env_int("RESTREAM_SRC_POLL_MAX_S", 60)
 RESTREAM_SRC_OFFLINE_HITS = _env_int("RESTREAM_SRC_OFFLINE_HITS", 2)  # so oft offline in Folge → umschalten
-# V37-STAB: x264-Preset für den Restream-Encode. veryfast = guter Default;
-# auf überlastetem GPU-losem Server "superfast" oder "ultrafast" nehmen (weniger
-# CPU, minimal schlechtere Kompression) — verhindert Encode-Rückstand →
-# stabilere RTMP-Verbindung, weniger Disconnects.
-RESTREAM_X264_PRESET = os.getenv("RESTREAM_X264_PRESET", "veryfast").strip() or "veryfast"
+# V37-STAB: x264-Preset für den Restream-Encode. Ein schnelleres Preset kostet
+# weniger CPU bei minimal schlechterer Kompression — das verhindert Encode-
+# Rückstand → stabilere RTMP-Verbindung, weniger Disconnects.
+# v5.30-W18: Vorgabe superfast statt veryfast — mit feinerer Bewegungssuche
+# (nc/restreamcmd.x264_feinheit) gemessen ein Drittel weniger Rechenzeit bei
+# hoechstens 0,13 dB Unterschied. Ein Wert in der .env gilt weiter.
+RESTREAM_X264_PRESET = os.getenv("RESTREAM_X264_PRESET", "superfast").strip() or "superfast"
+# 1 = Slice-Threads wie bis v5.29: rund 70 ms weniger Verzoegerung, dafuer
+# dauerhaft mehr Rechenzeit.
+_nc_rscmd.RESTREAM_X264_SLICES = _env_int("RESTREAM_X264_SLICES", 0) > 0
 # V37-INDEP2: Zusatz-Relays (Twitch/YT im independent-Modus) encodieren separat.
 # Damit 2 parallele Encodes auf dem GPU-losen Server nicht wieder Disconnects
 # erzeugen: eigenes (schnelleres) Preset + eigene (niedrigere) Bitrate NUR für
@@ -14253,6 +14258,18 @@ def _probe_video_size(url, timeout=12):
         return None
 
 
+def _bruecke_leinwand(bruecke, rid, src):
+    """v5.30-W18: Masse der festen Flaeche hinter der Sendebruecke — die der
+    ersten Quelle (nc.ffmpeg_filters.leinwand), ohne Quelle die des
+    Pausenbilds. None ohne Bruecke, im Studio-Layout, das seine Leinwand selbst
+    mitbringt, und wenn ffprobe nichts nennt."""
+    masse = None
+    studio = rid not in _HTMLOV and RESTREAM_OVERLAY and _restream_layout_mode() == "studio"
+    if bruecke and not studio:
+        masse = _probe_video_size(src) if src else _nc_rscmd.FUELLER_MASSE
+    return masse
+
+
 def _parse_size(s):
     m = re.match(r"^\s*(\d{2,5})\s*,\s*(\d{2,5})\s*$", str(s or ""))
     return (int(m.group(1)), int(m.group(2))) if m else None
@@ -14800,6 +14817,7 @@ def _avatar_satz_laden(wer):
     Eingang, und der Wechsel haette die Sendung beendet. Gelesen werden die
     Modul-Werte RESTREAM_AVATAR_*; _avatar_figur_anwenden setzt sie vorher.
     `wer` steht nur in den Logzeilen. Laedt Frames (ffmpeg): nur im Thread."""
+    kennung = _avatar_satz_kennung()     # VOR dem Laden: der Stand, der gelesen wird
     ruhe = _avatar_frames_laden(RESTREAM_AVATAR_LOOP, RESTREAM_AVATAR_ALPHA)
     if not ruhe:
         return None
@@ -14850,7 +14868,41 @@ def _avatar_satz_laden(wer):
     # ungenutzt im Speicher).
     mund = (None if _nc_mund.modus() == "schleife"
             else _avatar_mund_laden(RESTREAM_AVATAR_MUND, ruhe_bilder, w, h, wer))
-    return {"ruhe": ruhe_bilder, "vorrat": vorrat, "mund": mund, "w": w, "h": h}
+    return {"ruhe": ruhe_bilder, "vorrat": vorrat, "mund": mund, "w": w, "h": h,
+            "kennung": kennung}
+
+
+def _avatar_satz_kennung():
+    """v5.30-W18: woran man denselben Bildsatz erkennt — Pfade, Dateistand und
+    Mundart. Der Dateistand gehoert dazu: nach einem Generatorlauf stehen
+    andere Bilder unter demselben Namen."""
+    pfade = (RESTREAM_AVATAR_LOOP, RESTREAM_AVATAR_ALPHA, RESTREAM_AVATAR_TALK,
+             RESTREAM_AVATAR_AFK, RESTREAM_AVATAR_MUND)
+    return (_nc_mund.modus(),) + tuple(
+        (p, os.path.getmtime(p) if p and os.path.isfile(p) else 0) for p in pfade)
+
+
+def _avatar_satz_holen(wer):
+    """Den Bildsatz eines laufenden Feeders mitbenutzen, sonst laden.
+
+    v5.30-W18: Sender und Pausenbild hielten je einen eigenen Satz derselben
+    Bilder, gemessen 62 und 80 MB, und jeder Start dekodierte alle Schleifen
+    neu. Die Bilder werden nur gelesen (_nc_avloop.einsetzen baut ein neues),
+    beide duerfen also denselben Satz haben."""
+    kennung = _avatar_satz_kennung()
+    for st in list(_AVATARFEED.values()):
+        zug = st.get("zug") or {}
+        for satz in (zug.get("neu"), zug.get("satz")):
+            if satz and satz.get("kennung") == kennung:
+                return satz
+    return _avatar_satz_laden(wer)
+
+
+def _pause_ruht(rid) -> bool:
+    """v5.30-W18: haelt das Pausenbild von #rid gerade an, weil die Quelle
+    sendet? Dann schreibt sein Avatar-Feeder nichts."""
+    br = (_RESTREAM_MGR._procs.get(rid) or {}).get("bruecke")
+    return br is not None and br.fueller_ruht()
 
 
 def _restream_avatar_feeder_start(rid, rolle="sender"):
@@ -14881,7 +14933,7 @@ def _restream_avatar_feeder_start(rid, rolle="sender"):
     wieder_oeffnen = _nc_fifoschreiber.wieder_oeffnen(rolle)
     # v5.19: die Bilder laedt _avatar_satz_laden — der Figurwechsel aus der
     # Uebersicht braucht denselben Satz, ohne einen Feeder zu starten.
-    satz = _avatar_satz_laden(schluessel)
+    satz = _avatar_satz_holen(schluessel)
     if satz is None:
         _avatar_satz_fehlt(schluessel)
         return None
@@ -14987,7 +15039,8 @@ def _restream_avatar_feeder_start(rid, rolle="sender"):
         try:
             ende = _nc_fifoschreiber.schreiben(
                 fifo, stop, 1.0 / fps, _bild, wieder_oeffnen=wieder_oeffnen,
-                melden=lambda e: _loop_fehler(f"avatar-fifo#{schluessel}", e))
+                melden=lambda e: _loop_fehler(f"avatar-fifo#{schluessel}", e),
+                ruht=None if rolle == "sender" else (lambda: _pause_ruht(rid)))
             if ende == "keine_fifo" and not stop.is_set():
                 log.warning("Avatar-Feeder #%s: %s ist keine FIFO mehr — Writer endet "
                             "(der naechste Sendestart legt sie neu an).", schluessel, fifo)
@@ -16236,6 +16289,7 @@ class RestreamManager:
             _av_feed = await asyncio.to_thread(_restream_avatar_feeder_start,
                                                rid)
         _independent = (RESTREAM_MULTI_MODE == "independent" and _multi)
+        _leinwand = await asyncio.to_thread(_bruecke_leinwand, _bruecke_an, rid, src)
         # v4.2-W179: VOR dem try. Stand `_kw = {}` erst hinter Kommandobau und
         # Overlay-Schreiben, endete jeder Fehler dort im except mit
         # UnboundLocalError (`if _kw:`) — der Status blieb auf „starting", und
@@ -16261,7 +16315,8 @@ class RestreamManager:
                                           avatar_feed=_av_feed,
                                           drossel=_drossel_stufe(rid),
                                           tonlos=rid in self._tonlos,
-                                          bruecke=_bruecke_an, chat_fifo=_chat_fifo)
+                                          bruecke=_bruecke_an, chat_fifo=_chat_fifo,
+                                          leinwand=_leinwand)
             if RESTREAM_OVERLAY:
                 # Textdateien anlegen, BEVOR drawtext sie öffnet — abgewartet,
                 # aber im Thread (W179): os.replace stand unter Plattenlast bis
@@ -16316,6 +16371,7 @@ class RestreamManager:
                 self._bruecke_quelle(row["source_username"], rid),
                 erste_url=src, luecke_s=_nc_rscfg.bruecke_luecke(),
                 offline_s=_nc_rscfg.bruecke_offline(),
+                fueller_ruhe_s=_nc_rscfg.fueller_ruhe(),
                 redigieren=_redact_stream_urls, name="#%d" % rid,
                 fueller_sofort=_pause)
             self._procs[rid]["bruecke"] = _br

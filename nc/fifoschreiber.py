@@ -53,7 +53,7 @@ def ist_fifo(pfad) -> bool:
 
 
 def schreiben(fifo, stop, takt, bild, wieder_oeffnen=False, melden=None,
-              uhr=time.monotonic):
+              uhr=time.monotonic, ruht=None):
     """Schreibt `bild()` je Takt in `fifo`, bis `stop` gesetzt ist.
 
     `bild()` liefert die Bytes des naechsten Bilds; wirft es, meldet
@@ -61,6 +61,11 @@ def schreiben(fifo, stop, takt, bild, wieder_oeffnen=False, melden=None,
     ein stallender Eingang stallt den ganzen ffmpeg (BH-9). Ohne
     `wieder_oeffnen` endet der Writer, sobald der Leser weg ist. -> Grund
     des Endes: 'stop', 'leser_weg' oder 'keine_fifo'.
+
+    `ruht()` -> True (v5.30): der Leser haelt gerade an (das Pausenbild ruht,
+    waehrend die Quelle sendet). Dann wird nicht geschrieben: die Bilder
+    stapelten sich in seinem Eingang, und die Figur liefe danach um genau
+    diesen Stapel hinter der Stimme her.
 
     Ein abgerissener Leser (BrokenPipe) ist kein Fehler, sondern der Normalfall
     eines Fueller-Neustarts — er wird nicht gemeldet. Jeder andere OSError
@@ -72,6 +77,10 @@ def schreiben(fifo, stop, takt, bild, wieder_oeffnen=False, melden=None,
             with open(fifo, "wb") as f:
                 naechst = uhr()
                 while not stop.is_set():
+                    if ruht is not None and ruht():
+                        stop.wait(takt)
+                        naechst = uhr()
+                        continue
                     try:
                         f.write(bild())
                         f.flush()

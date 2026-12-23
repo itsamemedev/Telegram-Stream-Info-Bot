@@ -1403,8 +1403,8 @@ bricht. Besonders im independent-Modus (mehrere parallele Encodes) + hoher
 Bitrate. Gegenmaßnahmen:
 - **Encode-Rückstand-Erkennung**: fällt speed anhaltend unter 0.95x, kommt eine
   klare Log-Warnung mit der Ursache + Abhilfe (statt stiller Disconnects).
-- **`RESTREAM_X264_PRESET`** (Default veryfast): auf `superfast`/`ultrafast`
-  senken spart CPU → stabilerer Stream.
+- **`RESTREAM_X264_PRESET`** (Default superfast, bis v5.29 veryfast): auf
+  `ultrafast` senken spart CPU → stabilerer Stream.
 - **`-max_muxing_queue_size 1024`**: kurzer Rückstand staut den Muxer nicht mehr
   bis zum Abbruch.
 - **Sichere Default-Konfig**: `RESTREAM_MULTI_MODE=tee` (EIN Encode an alle Ziele

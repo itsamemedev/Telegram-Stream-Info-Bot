@@ -74,9 +74,13 @@ jobs:
       - name: Release-Text erzeugen
         run: |
           set -euo pipefail
-          python tools/release_notes.py "${{ steps.stand.outputs.fassung }}" > release_notes.md
-          echo "--- erzeugt, $(wc -c < release_notes.md) Zeichen ---"
-          head -5 release_notes.md
+          # NICHT in den Arbeitsbaum (v5.30-W18): dort machte die Datei ihn
+          # unsauber, bevor das Archiv gebaut war, und jedes veroeffentlichte
+          # Archiv trug „sauber": false — das Deck meldete damit auf jeder
+          # Installation unfestgeschriebene Aenderungen, die es nie gab.
+          python tools/release_notes.py "${{ steps.stand.outputs.fassung }}" > "$RUNNER_TEMP/release_notes.md"
+          echo "--- erzeugt, $(wc -c < "$RUNNER_TEMP/release_notes.md") Zeichen ---"
+          head -5 "$RUNNER_TEMP/release_notes.md"
 
       - name: Auslieferungsarchiv bauen
         id: archiv
@@ -106,13 +110,13 @@ jobs:
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             # Erneuter Lauf: Text und Archiv aktualisieren statt zu scheitern.
-            gh release edit "$TAG" --notes-file release_notes.md
+            gh release edit "$TAG" --notes-file "$RUNNER_TEMP/release_notes.md"
             gh release upload "$TAG" "${{ steps.archiv.outputs.zip }}" SHA256SUMS --clobber
             echo "Release $TAG aktualisiert"
           else
             gh release create "$TAG" "${{ steps.archiv.outputs.zip }}" SHA256SUMS \
               --title "NIGHTCRAWLER $TAG" \
-              --notes-file release_notes.md \
+              --notes-file "$RUNNER_TEMP/release_notes.md" \
               --target "${{ github.sha }}" \
               $ENTWURF
             echo "Release $TAG angelegt"

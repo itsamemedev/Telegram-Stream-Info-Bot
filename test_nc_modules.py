@@ -5006,6 +5006,7 @@ def _test_v42_w42_release_text_und_workflow():
     zusammenbaut, hat die vierte Kopie derselben Wahrheit; genau daran ist der
     Build-Stempel schon einmal auseinandergelaufen.
     """
+    import re as _re
     import subprocess as _sp
     import sys as _sys
 
@@ -5049,6 +5050,14 @@ def _test_v42_w42_release_text_und_workflow():
     assert "tools/build_release.py" in roh, "Archiv wird nicht gebaut"
     assert "gh release create" in roh and "gh release edit" in roh, \
         "erneuter Lauf scheitert, statt das Release zu aktualisieren"
+    # v5.30-W18: vor dem Archiv schreibt nichts in den Arbeitsbaum. Der
+    # Release-Text lag dort, `git status` war unsauber, und jedes Archiv trug
+    # „sauber": false — auf jedem Server eine Warnung ohne Grund.
+    davor = "\n".join(z for z in roh[:roh.index("tools/build_release.py")].splitlines()
+                      if not z.lstrip().startswith("#"))
+    ziele = _re.findall(r"(?<![-0-9&])>>?\s*(\S+)", davor)
+    assert ziele and all(z.startswith(('"$RUNNER_TEMP/', '"$GITHUB_OUTPUT')) for z in ziele), \
+        ("ein Schritt vor dem Archivbau schreibt in den Arbeitsbaum", ziele)
     ok("v4.2-w42: Release-Text aus nc/version.py, Limit geprueft, Workflow legt Tag und Archiv an")
 
 
@@ -13325,9 +13334,15 @@ def _test_v42_w54_sendebild_ausgerichtet():
         "uebermalt sie ihn) und der Avatar vor dem Chat (sonst verdeckt er ihn)")
     # Und der Avatar darf nicht mehr das letzte Glied sein.
     assert label == "vstudio" and teile[-1].endswith("[vstudio]")
-    assert dateien["chat"] in teile[-1], \
-        "die Texte sind nicht mehr die letzte Kette — irgendetwas liegt wieder " \
-        "ueber dem Chat"
+    # ANKER GEWANDERT (v5.30-W18, nicht der Vertrag): die Texte sind die letzte
+    # Kette des PANELS; danach kommt nur noch das Video in die linke Region und
+    # das Fussband. Ueber dem Chat liegt weiterhin nichts.
+    k_chat = next(i for i, t in enumerate(teile) if dateien["chat"] in t)
+    assert teile[k_chat].endswith("[cnv]") and k_chat > next(
+        i for i, t in enumerate(teile) if t.endswith("[vav]")), teile
+    danach = [t for t in teile[k_chat + 1:] if "[cnv]" in t]
+    assert len(danach) == 1 and danach[0].startswith("[cnv][vsrc]overlay=x='(588-w)/2'"), \
+        "nach den Texten legt noch etwas anderes als das Video in der linken Region auf"
     ok("W54: Deko -> Avatar -> Texte, der Chat liegt vorn")
 
     # --- 2) Vorn allein reicht nicht: er braucht eine Kontur -------------
@@ -20635,8 +20650,13 @@ def _test_v42_w108_drossel_greift_vor_dem_salat():
     # ── (1) DIE KOSTEN SIND GEMESSEN, NICHT GESCHAETZT. Ungemessenes steht
     # auf 1,0 — eine erfundene Ersparnis liesse genau den Fall durch, gegen
     # den das Modul antritt.
-    assert L.KOSTEN[0] == L.KOSTEN[1] == L.KOSTEN[2] == 1.0
-    assert L.KOSTEN[3] == 0.80 and L.KOSTEN[4] == 0.66
+    # v5.30-W18: neu gemessen, erstmals auch Stufe 1 und 2 — je Stufe der
+    # hoechste Wert aus der Tabelle im Modulkopf, nie ein kleinerer.
+    zeilen = [list(map(int, z.split()[2:8])) for z in L.__doc__.splitlines()
+              if z.strip().startswith(("Studio ", "HTML "))]
+    assert len(zeilen) == 4 and all(len(z) == 6 and z[0] == 100 for z in zeilen), zeilen
+    for i in range(6):
+        assert L.KOSTEN[i] == max(z[i] for z in zeilen) / 100, (i, L.KOSTEN[i], zeilen)
     assert set(L.KOSTEN) == set(range(R.DROSSEL_MAX + 1)), \
         "die Kostentabelle kennt nicht jede Drossel-Stufe"
     # Daran haengt „nie unter die erreichte Stufe": eine hoehere Stufe darf
@@ -20651,13 +20671,13 @@ def _test_v42_w108_drossel_greift_vor_dem_salat():
     # ── (2) DIE STARTSTUFE. 8 Kerne, 3 Threads je Transcode.
     assert L.startstufe(0.5, 8, 0, 3) == (0, None), "leere Maschine wird gedrosselt"
     assert L.startstufe(3.0, 8, 0, 3)[0] == 0
-    assert L.startstufe(4.2, 8, 0, 3)[0] == 3          # frei 2,6 -> 87 %
-    assert L.startstufe(4.5, 8, 0, 3)[0] == 4          # frei 2,3 -> 77 %
+    assert L.startstufe(4.2, 8, 0, 3)[0] == 1          # frei 2,6 -> 87 %
+    assert L.startstufe(4.5, 8, 0, 3)[0] == 2          # frei 2,3 -> 77 %
     stufe, grund = L.startstufe(8.0, 8, 0, 3)
     assert stufe == R.DROSSEL_MAX and "Abhilfe" in grund, (stufe, grund)
     # Jeder Grund nennt die Zahlen, aus denen er kommt.
     st, gr = L.startstufe(4.5, 8, 0, 3)
-    assert "frei 2.3" in gr and "Stufe 4" in gr and "66 %" in gr, gr
+    assert "frei 2.3" in gr and "Stufe 2" in gr and "66 %" in gr, gr
 
     # Gerade gestartete Transcodes zaehlen, obwohl das Load-Mittel sie noch
     # nicht zeigt — sonst saehen zwei kurz nacheinander gestartete Restreams
@@ -21601,8 +21621,12 @@ def _test_v42_w115_quadratische_pixel():
                                     fc = cmd[cmd.index("-filter_complex") + 1]
                                     # GENAU ein Zugriff auf das Rohbild, irgendwo im
                                     # Graphen — und der ist die Quadrat-Stufe.
+                                    # Im Studio rechnet sie je Bild (v5.30-W18:
+                                    # die Leinwand ist fest, die Quelle nicht).
+                                    studio = overlay and layout == "studio" and not html
+                                    stufe = F.QUADRAT_JE_BILD if studio else F.QUADRAT
                                     assert fc.count("[0:v]") == 1 and \
-                                        ("[0:v]" + F.QUADRAT) in fc, (fall, fc[:300])
+                                        ("[0:v]" + stufe) in fc, (fall, fc[:300])
                                     assert "-vf" not in cmd, fall
                                     for teil in fc.split(";"):
                                         if "overlay=" in teil and "[cnv]" not in teil:
@@ -24619,7 +24643,9 @@ def _test_v42_w130_sendebruecke():
     assert zt.index(T.STILLE_QUELLE) > zt.index(url) and zt.count("-i") == 2, \
         "Stille nicht als zweiter Eingang hinter der Quelle"
     assert zn[zn.index("-c:v") + 1] == "libx264"
-    fps = 30
+    # ANKER GEWANDERT (v5.30-W18): der Fueller hat seinen eigenen Takt.
+    fps = R.FUELLER_FPS
+    assert "r=%d" % fps in " ".join(f)
     assert f[f.index("-g") + 1] == str(int(fps * R.BRUECKE_GOP_S)), \
         "Pausenbild-Keyframe seltener — die Weiche wartet laenger auf ihn"
     s_alt = R.build(url, "", "", transcode=True, targets=[("kick", "rtmp://x/app/K")])
@@ -38141,9 +38167,12 @@ def _test_v59_w205_chatbild():
     M = F.studio_masse(1920, 1080)
     assert (x, y, b, h) == (M["px"], M["chat_y"], M["panel_b"], M["chat_h"])
     assert "textfile='/x/chat.txt'" in ";".join(ohne) and "textfile='/x/chat.txt'" not in ";".join(mit)
-    assert any(p.startswith("[vdeco][3:v]overlay=x=%d:y=%d:eof_action=repeat:shortest=0" % (x, y))
+    # ANKER GEWANDERT (v5.30-W18): das Bild geht erst in das Format, in dem
+    # overlay rechnet, und die Textkette des Panels ist nicht mehr die letzte.
+    assert "[3:v]format=yuva420p[vcb]" in mit
+    assert any(p.startswith("[vdeco][vcb]overlay=x=%d:y=%d:eof_action=repeat:shortest=0" % (x, y))
                for p in mit), mit
-    assert lab == "vstudio" and mit[-1].startswith("[vchat]")
+    assert lab == "vstudio" and any(p.startswith("[vchat]drawtext") for p in mit)
     assert "textfile='/x/title.txt'" in ";".join(mit), "die uebrigen Texte fehlen"
 
     # (4) Der ffmpeg-Eingang: nur im Studio-Layout mit Overlay, vor der Stille.
@@ -38171,7 +38200,7 @@ def _test_v59_w205_chatbild():
             assert cmd[i - 1] == "-i" and "image2pipe" in cmd[i - 12:i]
             idx = cmd[:i - 1].count("-i")      # Eingangsnummer des Kastens
             fc = cmd[cmd.index("-filter_complex") + 1]
-            assert "[%d:v]overlay=x=%d:y=%d" % (idx, x, y) in fc, fc
+            assert "[%d:v]format=yuva420p[vcb]" % idx in fc and "[vcb]overlay=x=%d:y=%d" % (x, y) in fc, fc
             assert "textfile=" in fc and "chat.txt" not in fc, "Chat doppelt (Bild UND drawtext)"
             assert T.hat_tonspur(cmd), "die Stille muss hinter dem Kasten bleiben"
             ohne_cmd = R.build("http://q/x.flv", "rtmp://k/app", "KEY", transcode=True, rid=7)
@@ -43632,7 +43661,8 @@ def _rst_start_manager(baum, ueber=None):
           "RESTREAM_MULTI_ALLOW_COPY": False, "RESTREAM_OVERLAY": False,
           "_nc_rscfg": _ty.SimpleNamespace(bruecke=lambda tc, unabhaengig=False: (False, tc),
                                            bruecke_luecke=lambda: 1.0,
-                                           bruecke_offline=lambda: 1.0),
+                                           bruecke_offline=lambda: 1.0, fueller_ruhe=lambda: 0.0),
+          "_bruecke_leinwand": lambda br, rid, src: None,
           "RESTREAM_MULTI_MODE": "tee", "_nc_durch": _ty.SimpleNamespace(ist=lambda s: False),
           "_drossel_stufe": lambda rid: 0, "_restream_tts_start": _tts,
           "_restream_tts_stop": lambda rid: None, "_restream_layout_mode": lambda: "klassisch",
@@ -43736,7 +43766,7 @@ def _test_v511_rst1_stop_waehrend_start():
     import types as _ty
     m, spur, warten = _rst_start_manager(baum, {"_nc_rscfg": _ty.SimpleNamespace(
         bruecke=lambda tc, unabhaengig=False: (True, True),
-        bruecke_luecke=lambda: 1.0, bruecke_offline=lambda: 1.0)})
+        bruecke_luecke=lambda: 1.0, bruecke_offline=lambda: 1.0, fueller_ruhe=lambda: 0.0)})
     warten["bruecke"] = 0.3
     erg, lebt = _rst_lauf(m, 7, stop_nach=0.1)
     assert erg == verworfen, erg
@@ -45139,6 +45169,701 @@ def _w4_fns(datei):
     baum = _ast.parse(open(datei, encoding="utf-8").read())
     return {n.name: n for n in baum.body
             if isinstance(n, (_ast.FunctionDef, _ast.AsyncFunctionDef))}
+
+
+def _v530_bauer():
+    """nc.restreamcmd mit festen Werten und echten Textdateien. -> (Modul, ruecksetzen)"""
+    import os as _os
+    import nc.restreamcmd as R
+    from nc import restreamstate as RS
+    import pruefhilfen as _ph
+    font = next((p for p in R.FONT_KANDIDATEN if _os.path.isfile(p)), None)
+    if not font:
+        return None, None
+    d = _ph.verzeichnis()
+    files = {}
+    for k, t in (("title", "LIVE @anna"), ("source", "tiktok.com/@anna"), ("caption", "LIVE-CHAT"),
+                 ("chat", "coco: hallo\nluna: na"), ("goal", "Ziel 12 / 50"), ("follow", "Neu: jo"),
+                 ("react", "AZRAEL: Hallo"), ("brand", "kick.com/kanal"), ("alert", "")):
+        files[k] = _os.path.join(d, k + ".txt")
+        with open(files[k], "w", encoding="utf-8") as f:
+            f.write(t)
+    # Ein anderer Vertrag kann die Modul-Werte schon gesetzt haben.
+    namen = [n for n in vars(R) if n.isupper() or n.startswith("_restream") or n in (
+        "_cookie_header", "_pick_pull_proxy")]
+    alt = {n: getattr(R, n) for n in namen}
+    modus = RS.LAYOUT.get("mode")
+    R.configure(
+        cookie_header=lambda: "", pick_pull_proxy=lambda: "",
+        restream_overlay_files=lambda rid=None: files, FFMPEG_THREADS_LIVE=2,
+        FFMPEG_THREADS_RELAY=2, RESTREAM_AVATAR="", RESTREAM_BITRATE_K=4500,
+        RESTREAM_AVATAR_ALPHA="", RESTREAM_AVATAR_H=170, RESTREAM_AVATAR_LOOP="",
+        RESTREAM_CANVAS_H=720, RESTREAM_CANVAS_W=1280, RESTREAM_FONT=font,
+        RESTREAM_FPS=30, RESTREAM_LOW_LATENCY=True, RESTREAM_OVERLAY=True,
+        RESTREAM_OVERLAY_HTML_FPS=1, RESTREAM_RELAY_BITRATE_K=3500,
+        RESTREAM_RELAY_PRESET="ultrafast", RESTREAM_X264_PRESET="ultrafast",
+        RESTREAM_UA="UA/1.0", TTS_CH=2, TTS_SR=44100, TTS_VOICE_GAIN="1.8")
+
+    def zurueck():
+        for n, v in alt.items():
+            setattr(R, n, v)
+        RS.LAYOUT["mode"] = modus
+    return R, zurueck
+
+
+def _test_v530_studio_schichten():
+    """v5.30-W18: „Wie waere es denn mit minimalem Ressourcenverbrauch" (Betreiber).
+    Der Sender ist der groesste Verbraucher, und zwei Drittel seiner Filterarbeit
+    galten Dingen, die sich nicht aendern: Deko, Chat und Texte wurden 30-mal je
+    Sekunde neu ueber das Bild gerechnet.
+
+    Geprueft wird mit dem ffmpeg des Servers, dass das Bild DASSELBE ist: gegen
+    die eine Kette, wie sie bis v5.29 stand, Bild fuer Bild. Eine Ersparnis, die
+    etwas aus dem Bild nimmt, waere keine."""
+    import hashlib as _hl
+    import re as _re
+    import shutil as _sh
+    import subprocess as _sp
+    from nc import ffmpeg_filters as F
+    from nc import restreamstate as RS
+
+    # (1) Der Takt: Figur gibt ihn vor, nie ueber der Senderate, ohne sie genuegen fuenf.
+    assert F.panel_takt(30, True) == F.PANEL_FPS and F.panel_takt(30, True, 12) == 12
+    assert F.panel_takt(30, True, 60) == 30 and F.panel_takt(30, False) == F.PANEL_FPS_TEXT
+    files = {k: "/x/%s.txt" % k for k in ("title", "source", "caption", "chat", "goal",
+                                           "follow", "react", "brand", "alert")}
+    teile, _l = F.studio_chain(files, "/f.ttf", 1280, 720, 30, avatar_idx=1, avatar_fps=12,
+                               chat_idx=2)
+    k = ";".join(teile)
+    # Die Deko einmal zeichnen, dann dasselbe Bild wiederholen; der Sendetakt
+    # erst HINTER den Texten.
+    assert teile[0].startswith("color=c=0x05070d:s=1280x720:r=12,drawbox"), teile[0]
+    assert ",trim=end_frame=1,loop=loop=-1:size=1:start=0,setpts=N/(12*TB)[vdeco]" in teile[0]
+    panel = next(t for t in teile if t.endswith("[cnv]"))
+    assert panel.endswith(",fps=30[cnv]") and panel.count("drawtext=") == 6, panel
+    # Nur Fussband, Markenzug und Alarm laufen im Sendetakt.
+    assert teile[-1].startswith("[sb]") and teile[-1].count("drawtext=") == 2, teile[-1]
+    # overlay rechnet in yuva420p: RGBA hineinzureichen kostet je Sendebild eine
+    # Wandlung (gemessen beim Pausenbild 0,22 statt 0,10 Kerne).
+    assert "[1:v]scale=-1:170,format=yuva420p[sav]" in k and "[2:v]format=yuva420p[vcb]" in k
+
+    if not _sh.which("ffmpeg"):
+        ok("v5.30: Studio in Schichten (rein); ffmpeg fehlt — Bildvergleich uebersprungen")
+        return
+    R, zurueck = _v530_bauer()
+    if R is None:
+        ok("v5.30: Studio in Schichten (rein); keine Schrift — Bildvergleich uebersprungen")
+        return
+    try:
+        RS.LAYOUT["mode"] = "studio"
+        cmd = R.build("https://q/x.flv", "rtmp://x/app", "k", transcode=True, rid=1,
+                      only_target="rtmp://x/app/k", avatar_feed=("/x/av", 350, 360, 12))
+        assert "color=c=0x05070d:s=1280x720:r=12," in cmd[cmd.index("-filter_complex") + 1], \
+            "das Panel laeuft nicht im Takt der Figur"
+        files = R._restream_overlay_files(1)
+        font = R.schriftart(None) if R.RESTREAM_FONT is None else R.RESTREAM_FONT
+        teile, lab = F.studio_chain(files, font, 1280, 720, 30, avatar_idx=1)
+        # Die Referenz: dieselben Bausteine in EINER Schicht im Sendetakt —
+        # Leinwand, Video, Deko mit dem Fussband ueber die volle Breite, Figur,
+        # Texte. So stand es bis v5.29.
+        M = F.studio_masse(1280, 720)
+        texte = _re.findall(r"drawtext=.*?(?=,drawtext=|,drawbox=|,fps=|\[)", ";".join(teile))
+        assert len(texte) == 9, len(texte)
+        deko = _re.findall(r"drawbox=[^,;\[]+", teile[0])[:3]
+        ref = ";".join([
+            "color=c=0x05070d:s=1280x720:r=30[cnv]",
+            "[0:v]scale=%d:720:force_original_aspect_ratio=decrease:force_divisible_by=2,"
+            "setsar=1[vsrc]" % (M["vreg"] - 56),
+            "[cnv][vsrc]overlay=x='(%d-w)/2':y='(H-h)/2':shortest=1[sb]" % M["vreg"],
+            "[sb]" + ",".join(deko + [
+                "drawbox=x=0:y=668:w=1280:h=52:color=0x04060a@0.88:t=fill",
+                "drawbox=x=0:y=668:w=1280:h=2:color=0x00ff9c@0.4:t=fill"]) + "[vd]",
+            "[1:v]scale=-1:170,format=yuva420p[av]",
+            "[vd][av]overlay=x=W-w-%d:y=H-72-h+6*sin(2*PI*t/6):eof_action=repeat:shortest=0[va]"
+            % M["rand"],
+            "[va]" + ",".join(texte) + "[v]"])
+        eingang = ["-f", "lavfi", "-i", "testsrc2=s=360x640:r=30:d=1",
+                   "-f", "lavfi", "-i", "color=c=red@0.5:s=200x200:r=30,format=rgba"]
+
+        def bilder(kette, label):
+            r = _sp.run(["ffmpeg", "-v", "error"] + eingang + ["-filter_complex", kette, "-map",
+                         "[%s]" % label, "-frames:v", "7", "-f", "rawvideo", "-pix_fmt",
+                         "yuv420p", "-"], capture_output=True, timeout=120)
+            n = 1280 * 720 * 3 // 2
+            assert r.returncode == 0 and len(r.stdout) == 7 * n, r.stderr[-400:]
+            return [_hl.sha256(r.stdout[i * n:(i + 1) * n]).hexdigest() for i in range(7)]
+
+        neu, alt_ = bilder(";".join(teile), lab), bilder(ref, "v")
+        # Die Figur schwebt im Panel-Takt: verglichen wird, wo beide dieselbe
+        # Zeit zeigen — das erste Bild jedes Panel-Takts (0, 3, 6).
+        assert [neu[i] for i in (0, 3, 6)] == [alt_[i] for i in (0, 3, 6)], (neu, alt_)
+        assert len(set(neu)) == 7, "das Video laeuft weiter im Sendetakt"
+    finally:
+        zurueck()
+    ok("v5.30: das Studio-Bild in Schichten ist Bild fuer Bild das alte, Deko einmal gezeichnet")
+
+
+def _test_v530_quellwechsel_verzerrt_nicht():
+    """v5.30-W18, beim Nachmessen gefunden: wechselt hinter der Sendebruecke die
+    FORM der Quelle (Pausenbild hochkant, der naechste Streamer quer), lief das
+    neue Bild gestaucht hinaus — ffmpegs `scale` rechnet seine Zielgroesse nur
+    am ersten Bild. Alle drei Layouts, mit dem Kommando der Produktion."""
+    import ast as _ast
+    import functools as _ft
+    import io as _io
+    import os as _os
+    import shutil as _sh
+    import subprocess as _sp
+    import types as _ty
+    from nc import ffmpeg_filters as F
+    from nc import restreamstate as RS
+    from nc.sendebruecke import TsUmschreiber
+    import pruefhilfen as _ph
+
+    assert F.leinwand(None) == F.QUADRAT and "eval" not in F.QUADRAT
+    assert "scale=720:1280:" in F.leinwand((721, 1281)) and "pad=720:1280:" in F.leinwand((721, 1281))
+
+    # JEDE Stufe rechnet je Bild. Unter ffmpeg 6.1 und 9.0 genuegte die erste,
+    # zugesagt ist es in der Doku aber nur mit eval=frame.
+    files = {k: "/x/%s.txt" % k for k in ("title", "source", "caption", "chat", "goal",
+                                           "follow", "react", "brand", "alert")}
+    quelle = next(t for t in F.studio_chain(files, "/f.ttf", 1280, 720, 30)[0] if t.startswith("[0:v]"))
+    assert quelle.count("scale=") == quelle.count("eval=frame") == 2, quelle
+    assert F.leinwand((720, 1280)).count("eval=frame") == 3, F.leinwand((720, 1280))
+
+    # Die Masse der Flaeche: Studio bringt seine mit; ohne Quelle das Pausenbild.
+    baum = _ast.parse(open("bot.py", encoding="utf-8").read())
+    fn = next(n for n in baum.body if getattr(n, "name", "") == "_bruecke_leinwand")
+    gefragt, modus = [], {"m": "studio"}
+    ns = {"_HTMLOV": {}, "RESTREAM_OVERLAY": True, "_restream_layout_mode": lambda: modus["m"],
+          "_nc_rscmd": _ty.SimpleNamespace(FUELLER_MASSE=(720, 1280)),
+          "_probe_video_size": lambda u: gefragt.append(u) or (1920, 1080)}
+    exec(compile(_ast.Module([fn], []), "bot.py", "exec"), ns)
+    lw = ns["_bruecke_leinwand"]
+    assert lw(True, 1, "https://q") is None and lw(False, 4, "https://q") is None and gefragt == [], "ffprobe umsonst vor jedem Sendestart"
+    ns["_HTMLOV"][1] = {}
+    assert lw(True, 1, "https://q") == (1920, 1080), "HTML-Overlay ersetzt das Studio und braucht die Flaeche"
+    assert lw(True, 1, None) == (720, 1280) and gefragt == ["https://q"]
+    modus["m"] = "burnin"
+    assert lw(True, 2, None) == (720, 1280)
+    assert lw(False, 2, "https://q") is None and len(gefragt) == 1, "ohne Bruecke umsonst gefragt"
+    ns["RESTREAM_OVERLAY"], modus["m"] = False, "studio"
+    assert lw(True, 3, "https://q") == (1920, 1080), "ohne Overlay gibt es keine Studio-Leinwand"
+
+    if not (_sh.which("ffmpeg") and _sh.which("ffprobe")):
+        ok("v5.30: feste Leinwand (rein); ffmpeg fehlt — echter Wechsel uebersprungen")
+        return
+    R, zurueck = _v530_bauer()
+    if R is None:
+        ok("v5.30: feste Leinwand (rein); keine Schrift — echter Wechsel uebersprungen")
+        return
+    d = _ph.verzeichnis()
+    ts = _os.path.join(d, "wechsel.ts")
+    um = TsUmschreiber()
+    with open(ts, "wb") as aus:
+        for i, groesse in enumerate(("360x640", "640x360")):
+            roh = _sp.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                           "color=c=white:s=%s:r=30:d=1.5" % groesse, "-f", "lavfi", "-i",
+                           "anullsrc=r=44100:cl=stereo", "-t", "1.5", "-c:v", "libx264",
+                           "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-f",
+                           "mpegts", "-"], capture_output=True, check=True, timeout=60).stdout
+            um.abschnitt(int(i * 1.5 * 90000))
+            for paket in iter(_ft.partial(_io.BytesIO(roh).read, 188), b""):
+                aus.write(um.paket(paket) or b"")
+    try:
+        def letztes_bild(**kw):
+            cmd = R.build("bruecke", "rtmp://127.0.0.1/app", "k", transcode=True, rid=1,
+                          bruecke=True, only_target="rtmp://127.0.0.1/app/k", **kw)
+            i = max(n for n, v in enumerate(cmd) if v == "-f")
+            datei = _os.path.join(d, "aus.mkv")
+            with open(ts, "rb") as ein:
+                r = _sp.run(cmd[:i] + ["-t", "2.6", "-y", "-f", "matroska", datei], stdin=ein,
+                            capture_output=True, timeout=120)
+            assert r.returncode == 0, r.stderr[-600:]
+            r = _sp.run(["ffmpeg", "-v", "error", "-ss", "2.3", "-i", datei, "-frames:v", "1",
+                         "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True,
+                        timeout=60)
+            m = _sp.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries",
+                         "stream=width,height", "-of", "csv=p=0", datei], capture_output=True,
+                        text=True, timeout=60).stdout.strip().split(",")
+            return r.stdout, int(m[0]), int(m[1])
+
+        def hoehe(bild, b, h, x):
+            """Wie viele Zeilen der Spalte x sind weiss (das Quellbild)?"""
+            return sum(1 for y in range(h) if bild[y * b + x] > 200)
+
+        # Quer 16:9 in der linken Region des Studios (588-56 = 532 breit): 299 hoch.
+        RS.LAYOUT["mode"] = "studio"
+        bild, b, h = letztes_bild()
+        assert (b, h) == (1280, 720)
+        z = hoehe(bild, b, h, 60)
+        assert 290 <= z <= 304, ("Studio: Querformat gestaucht", z)
+        # Ohne Studio: die Flaeche der ersten Quelle, das Querbild mit Rand darin.
+        RS.LAYOUT["mode"] = "burnin"
+        for ov in (True, False):
+            R.RESTREAM_OVERLAY = ov
+            bild, b, h = letztes_bild(leinwand=(360, 640))
+            assert (b, h) == (360, 640), (b, h)
+            z = hoehe(bild, b, h, 350)
+            assert 196 <= z <= 206, ("ohne Studio: Querformat gestaucht", ov, z)
+        # HTML-Overlay: dieselbe Stufe steht vor scale2ref.
+        cmd = R.build("bruecke", "rtmp://x/app", "k", transcode=True, rid=1, bruecke=True,
+                      only_target="rtmp://x/app/k", html_ov_fifo="/x/ov", leinwand=(360, 640))
+        assert "[0:v]%s[src]" % F.leinwand((360, 640)) in cmd[cmd.index("-filter_complex") + 1]
+        # Ohne Bruecke wechselt die Quelle nicht — dort bleibt alles, wie es war.
+        cmd = R.build("https://q/x.flv", "rtmp://x/app", "k", transcode=True, rid=1,
+                      only_target="rtmp://x/app/k", leinwand=(360, 640))
+        assert "pad=" not in " ".join(cmd)
+    finally:
+        zurueck()
+    ok("v5.30: nach einem Quellwechsel von hochkant auf quer steht das Bild mit Rand, nicht gestaucht")
+
+
+def _test_v530_x264_feinheit():
+    """v5.30-W18: `-tune zerolatency` schaltet x264 auf Slice-Threads. Das spart
+    rund 70 ms Verzoegerung und kostet dauerhaft Rechenzeit (veryfast 0,88 ->
+    0,76 Kerne bei gleicher Guete). Und superfast mit subme=2 statt 1: 0,58."""
+    import ast as _ast
+    import nc.restreamcmd as R
+    alt = R.RESTREAM_X264_SLICES
+    try:
+        R.RESTREAM_X264_SLICES = False
+        assert R.x264_feinheit("superfast", 0) == ["-x264-params", "sliced-threads=0:subme=2"]
+        # Unter der Drossel zaehlt jede Rechenzeit, und ein anderes Preset
+        # bringt seine eigene Suche mit — veryfast sinkt sonst auf subme=2.
+        assert R.x264_feinheit("superfast", 1) == ["-x264-params", "sliced-threads=0"]
+        for p in ("ultrafast", "veryfast", "medium"):
+            assert R.x264_feinheit(p, 0) == ["-x264-params", "sliced-threads=0"], p
+        R.RESTREAM_X264_SLICES = True
+        assert R.x264_feinheit("superfast", 0) == ["-x264-params", "subme=2"]
+        assert R.x264_feinheit("veryfast", 0) == []
+    finally:
+        R.RESTREAM_X264_SLICES = alt
+    R2, zurueck = _v530_bauer()
+    if R2 is not None:
+        try:
+            R2.RESTREAM_X264_PRESET = "superfast"
+            cmd = R2.build("https://q/x.flv", "rtmp://x/app", "k", transcode=True,
+                           only_target="rtmp://x/app/k")
+            # ffmpeg liest -x264-params NACH -tune; davor gewaenne zerolatency.
+            assert cmd.index("-tune") < cmd.index("-x264-params"), cmd
+            assert cmd[cmd.index("-x264-params") + 1] == "sliced-threads=0:subme=2"
+        finally:
+            zurueck()
+    src = open("bot.py", encoding="utf-8").read()
+    zuw = {_ast.unparse(n.targets[0]): _ast.unparse(n.value) for n in _ast.parse(src).body
+           if isinstance(n, _ast.Assign)}
+    assert "'superfast'" in zuw["RESTREAM_X264_PRESET"], zuw["RESTREAM_X264_PRESET"]
+    assert "RESTREAM_X264_SLICES" in zuw["_nc_rscmd.RESTREAM_X264_SLICES"]
+    vorlage = open(".env.example", encoding="utf-8").read()
+    for z in ("RESTREAM_X264_PRESET=superfast", "RESTREAM_X264_SLICES=0",
+              "RESTREAM_FUELLER_RUHE_S=10", "RESTREAM_OVERLAY_SCHRITT=1"):
+        assert "# " + z in vorlage, z
+    ok("v5.30: x264 ohne Slice-Threads, superfast mit feinerer Suche, beides abschaltbar")
+
+
+def _test_v530_pausenbild_ruht():
+    """v5.30-W18: das Pausenbild lief immer mit, auch wenn die Quelle sendete und
+    niemand es sah — mit bewegtem AZRAEL 0,34 Kerne rund um die Uhr. Jetzt haelt
+    es an, und zwar ohne Signal: die Bruecke liest seine Leitung nicht mehr.
+
+    Gefaehrlich ist die Rueckkehr. Bleibt das Tor zu, steht die Sendung ohne
+    Bild; kommt der alte Rest der Leitung mit hinaus, laeuft der Strom der Uhr
+    voraus (gemessen 33,3 s Bild in 30,6 s)."""
+    import os as _os
+    import select as _sel
+    import shutil as _sh
+    import subprocess as _sp
+    import threading as _th
+    import time as _t
+    from nc import fifoschreiber as FS
+    from nc import restreamcfg as C
+    from nc import restreamcmd as R
+    from nc import sendebruecke as SB
+    import pruefhilfen as _ph
+
+    # (1) Der Schalter.
+    alt = _os.environ.pop("RESTREAM_FUELLER_RUHE_S", None)
+    try:
+        assert C.fueller_ruhe() == 10.0
+        _os.environ["RESTREAM_FUELLER_RUHE_S"] = "0"
+        assert C.fueller_ruhe() == 0.0
+    finally:
+        _os.environ.pop("RESTREAM_FUELLER_RUHE_S", None)
+        if alt is not None:
+            _os.environ["RESTREAM_FUELLER_RUHE_S"] = alt
+
+    # (2) Wann es ruhen darf — an der Uhr, ohne Prozesse.
+    uhr = [100.0]
+    r, w = _os.pipe()
+    b = SB.Bruecke(w, ["f"], None, None, name="#ruhe", uhr=lambda: uhr[0], fueller_ruhe_s=10)
+    try:
+        b._fueller_ruhen()
+        assert not b.fueller_ruht(), "ruht, bevor je eine Quelle sendete"
+        b.aktiv = b._wunsch = SB.QUELLE
+        b._quelle_seit, b._zuletzt[SB.QUELLE] = 100.0, 109.5
+        uhr[0] = 109.9
+        b._fueller_ruhen()
+        assert not b.fueller_ruht(), "ruht vor Ablauf von fueller_ruhe_s"
+        uhr[0] = 110.0
+        b._fueller_ruhen()
+        assert b.fueller_ruht() and b.lage()["fueller_ruht"] is True
+        # Die Quelle stockt: es laeuft wieder an, lange vor luecke_s (3 s).
+        uhr[0] = 109.5 + SB.Bruecke.QUELLE_STOCKT_S
+        b._fueller_ruhen()
+        assert not b.fueller_ruht() and SB.Bruecke.QUELLE_STOCKT_S < b.luecke_s - SB.Bruecke.FUELLER_TAKT_S
+        assert b._frisch_ab == uhr[0] + b.REST_VERWERFEN_S, "der alte Rest der Leitung ginge mit hinaus"
+        # Ein offenes Tor ein zweites Mal zu oeffnen verwirft nichts.
+        uhr[0] += 5
+        b._tor_auf()
+        assert b._frisch_ab < uhr[0]
+        # Der Rueckfall wartet nicht auf den naechsten Takt der Wache.
+        b._zuletzt[SB.QUELLE] = uhr[0]
+        b._fueller_ruhen()
+        assert b.fueller_ruht()
+        b._fallback("Probe")
+        assert not b.fueller_ruht(), "das Pausenbild wird gebraucht und das Tor ist zu"
+        # Abgeschaltet: nie.
+        b.aktiv = b._wunsch = SB.QUELLE
+        b.fueller_ruhe_s, vorher = 0.0, b.fueller_ruhe_s
+        b._fueller_ruhen()
+        assert not b.fueller_ruht()
+        # Der Leser: zu heisst nicht lesen; beim Oeffnen wird der alte Rest der
+        # Leitung verworfen und danach alles weitergereicht.
+        b.fueller_ruhe_s = vorher
+        b._zuletzt[SB.QUELLE] = uhr[0]
+        b._fueller_ruhen()
+        assert b.fueller_ruht()
+        fr, fw = _os.pipe()
+        gesehen = []
+        b.daten = lambda wer, p: gesehen.append(p[1])
+        proz = type("P", (), {"stdout": _os.fdopen(fr, "rb"), "poll": lambda self: None})()
+        leser = _th.Thread(target=b._lies, args=(SB.FUELLER, proz), daemon=True)
+        leser.start()
+        _os.write(fw, (b"\x47\x01" + b"\0" * 186) * 50)
+        _t.sleep(0.4)
+        assert _sel.select([fr], [], [], 0)[0] and not gesehen, "das ruhende Pausenbild wird gelesen"
+        b._tor_auf()
+        ende = _t.monotonic() + 3
+        while _sel.select([fr], [], [], 0)[0] and _t.monotonic() < ende:
+            _t.sleep(0.02)
+        _t.sleep(0.1)
+        assert gesehen == [], ("der alte Rest der Leitung geht hinaus", len(gesehen))
+        uhr[0] += b.REST_VERWERFEN_S
+        _os.write(fw, (b"\x47\x02" + b"\0" * 186) * 5)
+        ende = _t.monotonic() + 3
+        while len(gesehen) < 5 and _t.monotonic() < ende:
+            _t.sleep(0.02)
+        assert gesehen == [2] * 5, gesehen
+        _os.close(fw)
+        leser.join(3)
+        assert not leser.is_alive()
+        proz.stdout.close()
+        b._fueller_ruhen()
+        assert b.fueller_ruht() is (uhr[0] - b._zuletzt[SB.QUELLE] < b.QUELLE_STOCKT_S)
+        b._tor.clear()
+    finally:
+        b.stop()
+        _os.close(r)
+    assert not b.fueller_ruht(), "nach stop() meldet die Bruecke weiter Ruhe"
+
+    # (3) Der Avatar-Feeder des Pausenbilds schreibt waehrend der Ruhe nichts
+    # und holt danach nichts nach.
+    d = _ph.verzeichnis()
+    if hasattr(_os, "mkfifo"):
+        fifo = _os.path.join(d, "av.fifo")
+        _os.mkfifo(fifo)
+        stop, lage = _th.Event(), {"ruht": False}
+        zahl = [0]
+
+        def bild():
+            zahl[0] += 1
+            return b"x"
+        f = _th.Thread(target=FS.schreiben, args=(fifo, stop, 0.02, bild),
+                       kwargs={"ruht": lambda: lage["ruht"]}, daemon=True)
+        f.start()
+        lese = _os.open(fifo, _os.O_RDONLY)
+        try:
+            _t.sleep(0.3)
+            lage["ruht"] = True
+            _t.sleep(0.1)
+            n = zahl[0]
+            _t.sleep(0.6)
+            assert n > 3 and zahl[0] - n <= 1, ("schreibt waehrend der Ruhe", n, zahl[0])
+            lage["ruht"] = False
+            n = zahl[0]
+            _t.sleep(0.5)
+            dazu = zahl[0] - n
+            assert 3 <= dazu <= 30, ("0,6 s Ruhe wurden nachgeholt oder er kam nicht wieder", dazu)
+        finally:
+            stop.set()
+            _t.sleep(0.05)
+            _os.close(lese)
+            f.join(2)
+        assert not f.is_alive()
+
+    # (4) Jeder Fueller zaehlt mit `realtime` und im eigenen Takt, keiner mit -re.
+    alt_fps = R.RESTREAM_FPS
+    R.RESTREAM_FPS = 30
+    try:
+        for kw, fps in (({}, R.FUELLER_FPS), ({"bild": "/x/p.png"}, R.FUELLER_FPS),
+                        ({"avatar": ("/x/f", 350, 360, 12)}, 12),
+                        ({"avatar": ("/x/f", 350, 360, 12), "bild": "/x/p.png"}, 12)):
+            cmd = R.fueller(**kw)
+            text = " ".join(cmd)
+            assert "-re" not in cmd and text.count("realtime") == 1, (kw, cmd)
+            assert cmd[cmd.index("-g") + 1] == str(int(fps * R.BRUECKE_GOP_S)), (kw, cmd)
+            assert ("r=%d" % fps in text) or ("fps=%d" % fps in text), (kw, cmd)
+    finally:
+        R.RESTREAM_FPS = alt_fps
+
+    if not (_sh.which("ffmpeg") and _os.path.isdir("/proc")):
+        ok("v5.30: Pausenbild ruht (rein); ffmpeg oder /proc fehlt — echter Lauf uebersprungen")
+        return
+
+    # (5) Der ganze Weg mit dem ffmpeg des Servers: die Quelle sendet, das
+    # Pausenbild kostet nichts mehr; die Quelle endet, es ist sofort da.
+    q = _os.path.join(d, "q.ts")
+    _sp.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=360x640:r=25",
+             "-f", "lavfi", "-i", "sine=r=44100", "-t", "7", "-c:v", "libx264", "-preset",
+             "ultrafast", "-g", "12", "-c:a", "aac", "-ac", "2", "-f", "mpegts", q],
+            check=True, timeout=60)
+    r, w = _os.pipe()
+    daten, ankunft, halt = bytearray(), [], _th.Event()
+
+    def lesen():
+        while not halt.is_set():
+            try:
+                stueck = _os.read(r, 65536)
+            except OSError:
+                return
+            if not stueck:
+                return
+            daten.extend(stueck)
+            ankunft.append((_t.monotonic(), len(daten)))
+    _th.Thread(target=lesen, daemon=True).start()
+    R.RESTREAM_FPS = 30
+    fue = R.fueller()
+    R.RESTREAM_FPS = alt_fps
+    # Eine laute Flaeche: 300k fuellen die Leitung in Sekunden statt in acht.
+    fue = [x.replace("color=c=" + R.FUELLER_GRUND + ":", "testsrc2=") if x.startswith("color=") else x
+           for x in fue]
+    fue[fue.index("-b:v") + 1] = "2500k"
+    b = SB.Bruecke(w, fue, lambda u, t, n: ["ffmpeg", "-v", "error", "-re", "-i", u, "-c", "copy",
+                                            "-f", "mpegts", "-"],
+                   lambda: (None, "offline"), erste_url=q, luecke_s=2, offline_s=60,
+                   name="#ruhe2", fueller_ruhe_s=1)
+
+    def cpu():
+        teile = open("/proc/%d/stat" % b._fue.pid).read().rsplit(")", 1)[1].split()
+        return int(teile[11]) + int(teile[12])
+    try:
+        start = _t.monotonic()
+        b.start()
+        while not b.fueller_ruht() and _t.monotonic() - start < 6:
+            _t.sleep(0.05)
+        assert b.fueller_ruht(), "die Quelle sendet und das Pausenbild laeuft weiter"
+        _t.sleep(1.2)
+        vor = cpu()
+        _t.sleep(1.5)
+        assert cpu() - vor <= 3, ("das ruhende Pausenbild rechnet weiter", cpu() - vor)
+        while b.aktiv != SB.FUELLER and _t.monotonic() - start < 14:
+            _t.sleep(0.02)
+        assert b.aktiv == SB.FUELLER and not b.fueller_ruht(), "kein Pausenbild nach dem Quellende"
+        n = len(daten)
+        _t.sleep(1.5)
+        assert len(daten) > n + 5000, "das Pausenbild ist gewaehlt, aber es kommt nichts"
+        gelaufen = _t.monotonic() - start
+    finally:
+        b.stop()
+        halt.set()
+    probe = _sp.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                     "packet=pts_time", "-of", "csv=p=0", "-"], input=bytes(daten),
+                    capture_output=True, timeout=60)
+    zeiten = [float(x.strip(",")) for x in probe.stdout.decode().split()
+              if x.strip(",") not in ("", "N/A")]
+    assert zeiten and all(b_ > a_ for a_, b_ in zip(zeiten, zeiten[1:])), "Zeitstempel rueckwaerts"
+    spanne = zeiten[-1] - zeiten[0]
+    assert spanne <= gelaufen + 0.7, ("der Strom laeuft der Uhr voraus — alter Rest der Leitung",
+                                      spanne, gelaufen)
+    ok("v5.30: das Pausenbild ruht, solange die Quelle sendet, und ist beim Abriss sofort da")
+
+
+def _test_v530_ein_bildsatz_fuer_beide():
+    """v5.30-W18: Sender und Pausenbild hielten je einen eigenen Satz derselben
+    AZRAEL-Bilder im Speicher (gemessen 62 und 80 MB). Jetzt teilen sie ihn —
+    aber nur, wenn es wirklich derselbe ist: nach einem Figurwechsel oder einem
+    Generatorlauf stehen andere Bilder dahinter."""
+    import ast as _ast
+    import os as _os
+    import types as _ty
+    import pruefhilfen as _ph
+    baum = _ast.parse(open("bot.py", encoding="utf-8").read())
+    fn = {n.name: n for n in baum.body if isinstance(n, _ast.FunctionDef)}
+    d = _ph.verzeichnis()
+    schleife = _os.path.join(d, "ruhe.webm")
+    open(schleife, "w").close()
+    geladen, art = [], {"m": "auto"}
+    br = {"ruht": True}
+    ns = {"os": _os, "_nc_mund": _ty.SimpleNamespace(modus=lambda: art["m"]), "_AVATARFEED": {},
+          "RESTREAM_AVATAR_LOOP": schleife, "RESTREAM_AVATAR_ALPHA": "", "RESTREAM_AVATAR_TALK": "",
+          "RESTREAM_AVATAR_AFK": "", "RESTREAM_AVATAR_MUND": "",
+          "_RESTREAM_MGR": _ty.SimpleNamespace(_procs={
+              7: {"bruecke": _ty.SimpleNamespace(fueller_ruht=lambda: br["ruht"])}, 8: {}})}
+    exec(compile(_ast.Module([fn["_avatar_satz_kennung"], fn["_avatar_satz_holen"],
+                              fn["_pause_ruht"]], []), "bot.py", "exec"), ns)
+
+    def laden(wer):
+        satz = {"kennung": ns["_avatar_satz_kennung"](), "wer": wer}
+        geladen.append(satz)
+        return satz
+    ns["_avatar_satz_laden"] = laden
+    holen, feed = ns["_avatar_satz_holen"], ns["_AVATARFEED"]
+    eins = holen("7")
+    feed["7"] = {"zug": {"satz": eins}}
+    assert holen("pause:7") is eins and len(geladen) == 1, "zweiter Satz im Speicher"
+    # Ein Figurwechsel liegt bereit, aber der Writer hat ihn noch nicht genommen.
+    ns["RESTREAM_AVATAR_LOOP"] = _os.path.join(d, "3d.webm")
+    zwei = laden("Figurwechsel")
+    feed["7"]["zug"]["neu"] = zwei
+    assert holen("pause:7") is zwei, "der alte Satz nach dem Figurwechsel"
+    # Neuer Generatorlauf unter demselben Namen; andere Mundart.
+    ns["RESTREAM_AVATAR_LOOP"] = schleife
+    feed["7"]["zug"].pop("neu")
+    _os.utime(schleife, (5, 5))
+    assert holen("x") is not eins, "alte Bilder nach dem Generatorlauf"
+    feed["7"] = {"zug": {"satz": holen("x")}}
+    art["m"] = "schleife"
+    n = len(geladen)
+    holen("x")
+    assert len(geladen) == n + 1, "der Satz haengt an der Mundart (ohne Mundblatt geladen)"
+    feed["alt"] = {}      # ein Eintrag ohne Zug bricht nichts
+    holen("x")
+    # Der Pausen-Feeder fragt die Bruecke SEINES Restreams.
+    assert ns["_pause_ruht"](7) is True
+    br["ruht"] = False
+    assert ns["_pause_ruht"](7) is False and ns["_pause_ruht"](8) is False \
+        and ns["_pause_ruht"](99) is False
+    start = fn["_restream_avatar_feeder_start"]
+    ruf = next(c for c in _ast.walk(start) if isinstance(c, _ast.Call)
+               and _ast.unparse(c.func) == "_nc_fifoschreiber.schreiben")
+    ruht = next(_ast.unparse(k.value) for k in ruf.keywords if k.arg == "ruht")
+    assert ruht == "None if rolle == 'sender' else lambda: _pause_ruht(rid)", \
+        ("der Feeder des SENDERS darf nie ruhen", ruht)
+    laden_src = _ast.unparse(fn["_avatar_satz_laden"])
+    assert laden_src.index("_avatar_satz_kennung()") < laden_src.index("_avatar_frames_laden("), \
+        "die Kennung muss den Stand VOR dem Lesen tragen"
+    ok("v5.30: Sender und Pausenbild teilen sich einen Bildsatz, der Pausen-Feeder ruht mit")
+
+
+def _test_v530_overlay_im_schrittbetrieb():
+    """v5.30-W18: Chromium animierte die Overlay-Seite mit 60 Bildern je Sekunde,
+    geholt wird eines — 1,1 bis 1,3 Kerne, davon 98 % fuer niemanden. Jetzt geht
+    die Seite nur noch weiter, wenn ein Bild geholt wird.
+
+    Das darf nichts am Bild aendern: Bewegungen stehen da, wo sie nach der Uhr
+    staenden, und eine Einblendung endet wirklich."""
+    import os as _os
+    import shutil as _sh
+    import threading as _th
+    import time as _t
+    from nc import overlaybrowser as O
+    import pruefhilfen as _ph
+
+    alt = _os.environ.pop("RESTREAM_OVERLAY_SCHRITT", None)
+    try:
+        assert O.schrittbetrieb() is True
+        _os.environ["RESTREAM_OVERLAY_SCHRITT"] = "0"
+        assert O.schrittbetrieb() is False
+    finally:
+        _os.environ.pop("RESTREAM_OVERLAY_SCHRITT", None)
+        if alt is not None:
+            _os.environ["RESTREAM_OVERLAY_SCHRITT"] = alt
+
+    # Die Reihenfolge ohne Browser: Skript VOR der Navigation, Schritt VOR dem Bild.
+    rufe = []
+
+    class _V:
+        generation, tabs, sperre, letzter_start = 1, set(), _th.RLock(), 0.0
+
+        def lebt(self):
+            return True
+
+        def aufruf(self, methode, daten=None, frist=None, sitzung=None):
+            rufe.append((methode, daten or {}))
+            wert = 0 if "responseStatus" in str(daten) else "complete"
+            return {"targetId": "T", "sessionId": "S", "data": "QUJD", "result": {"value": wert}}
+
+    for an in ("1", "0"):
+        rufe.clear()
+        alt = _os.environ.get("RESTREAM_OVERLAY_SCHRITT")
+        _os.environ["RESTREAM_OVERLAY_SCHRITT"] = an
+        try:
+            halter = O.Dauerbrowser("/x/chrome", "http://x/", "100,100", nice=0)
+            halter._v = _V()
+            assert halter.schuss(timeout=5) == b"ABC"
+        finally:
+            _os.environ.pop("RESTREAM_OVERLAY_SCHRITT", None)
+            if alt is not None:
+                _os.environ["RESTREAM_OVERLAY_SCHRITT"] = alt
+        namen = [m for m, _d in rufe]
+        if an == "1":
+            assert namen.index("Page.addScriptToEvaluateOnNewDocument") < namen.index("Page.navigate"), namen
+            assert namen[-1] == "Page.captureScreenshot" and "__ncSchritt()" in rufe[-2][1]["expression"], rufe
+        else:
+            assert "Page.addScriptToEvaluateOnNewDocument" not in namen \
+                and not any("__ncSchritt" in str(x) for _m, x in rufe), rufe
+    chrom = next((p for p in (_sh.which(n) for n in ("chromium", "chromium-browser",
+                                                     "google-chrome")) if p), None)
+
+    if not chrom:
+        ok("v5.30: Schrittbetrieb (rein); kein Chromium — echter Lauf uebersprungen")
+        return
+    d = _ph.verzeichnis()
+    seite = _os.path.join(d, "s.html")
+    with open(seite, "w", encoding="utf-8") as f:
+        f.write("""<body style='margin:0;background:#000'><style>
+@keyframes g{from{left:0}to{left:800px}} @keyframes d{from{opacity:0}to{opacity:1}}
+#e{position:absolute;top:10px;width:9px;height:9px;background:red;animation:g 8s linear infinite}
+#f{position:absolute;top:50px;color:#fff;animation:d .8s 1 forwards}</style>
+<div id=e></div><div id=f>FERTIG</div><script>
+window.zeiten=[];window.ende=0;
+document.getElementById('f').addEventListener('animationend',()=>window.ende++);
+const z=t=>{zeiten.push(t);requestAnimationFrame(z)};requestAnimationFrame(z);
+const weg=requestAnimationFrame(()=>{window.falsch=1});cancelAnimationFrame(weg);
+document.getElementById('f').animate([{color:'red'},{color:'blue'}],700).onfinish=()=>{window.fertig=1};
+</script>""")
+    b = O.Dauerbrowser(chrom, "file://" + seite, "900,120", nice=0)
+    try:
+        b.starten()
+
+        def frage(js):
+            return b._v.aufruf("Runtime.evaluate", {"expression": js, "returnByValue": True},
+                               frist=_t.monotonic() + 10, sitzung=b._sitzung)["result"].get("value")
+        ort = "document.getElementById('e').getBoundingClientRect().left"
+        bilder, lagen = [], []
+        for _ in range(3):
+            bilder.append(b.schuss(timeout=20))
+            lagen.append((_t.monotonic(), frage(ort), frage("zeiten.length")))
+            _t.sleep(0.6)
+        # Zwischen den Bildern steht die Seite — sonst ist nichts gespart.
+        x1, n1 = frage(ort), frage("zeiten.length")
+        _t.sleep(0.4)
+        assert (frage(ort), frage("zeiten.length")) == (x1, n1) and x1 == lagen[-1][1], \
+            "die Seite laeuft zwischen den Bildern weiter"
+        assert len({hash(x) for x in bilder}) == 3, "die Bewegung steht"
+        # 100 px je Sekunde, nach der Uhr und nicht nach der Zahl der Bilder.
+        for (t0, x0, z0), (t1, x1_, z1) in zip(lagen, lagen[1:]):
+            assert abs((x1_ - x0) - 100 * (t1 - t0)) < 25, (lagen, "Bewegung nicht im Takt der Uhr")
+            assert 3 <= z1 - z0 <= 8, ("requestAnimationFrame in Teilschritten", z1 - z0)
+        assert frage("zeiten.every((t,i)=>!i||t>zeiten[i-1])") is True, "Zeit laeuft rueckwaerts"
+        assert frage("window.ende") == 1, "die Einblendung meldet ihr Ende nicht (animationend)"
+        assert frage("getComputedStyle(document.getElementById('f')).opacity") == "1"
+        assert frage("window.fertig") == 1, "animate().onfinish kommt nie — darauf wartende Skripte haengen"
+        assert frage("window.falsch") is None, "cancelAnimationFrame wirkt nicht"
+    finally:
+        b.beenden()
+    ok("v5.30: die Overlay-Seite bewegt sich nur fuer das geholte Bild, und zwar nach der Uhr")
 
 
 def _test_v5114_tg1_telegram_start_wiederholt():
@@ -48022,7 +48747,9 @@ def _test_v513_dauersendung_pausenbild():
         assert kette.index("scale=") < kette.index("loop=loop=-1") < kette.index("realtime"), kette
         assert "force_original_aspect_ratio=decrease" in kette and "pad=720:1280" in kette
         ohne = RCMD.fueller()
-        assert "color=c=" in " ".join(ohne) and "-re" in ohne and "-vf" not in ohne
+        # ANKER GEWANDERT (v5.30-W18): `realtime` statt -re, siehe fueller().
+        assert "color=c=" in " ".join(ohne) and "-re" not in ohne \
+            and ohne[ohne.index("-vf") + 1].endswith(",realtime")
         assert T.hat_tonspur(mit) and T.hat_tonspur(ohne)
     finally:
         RCMD.RESTREAM_FPS = alt_fps
@@ -48062,6 +48789,7 @@ def _test_v513_dauersendung_pausenbild():
     cfg = _ty.SimpleNamespace(bruecke=lambda tc, unabhaengig=False: (an["v"], True),
                               bruecke_luecke=lambda: 1.0,
                               bruecke_offline=lambda: float("inf"),
+                              fueller_ruhe=lambda: 10.0,
                               dauersendung=lambda: True)
 
     async def _ewig(*a, **k):
@@ -48074,7 +48802,11 @@ def _test_v513_dauersendung_pausenbild():
         return None, "offline"
 
     async def _ablauf():
+        bau = []
         m, spur, warten = _rst_start_manager(baum, {"_nc_bruecke": _ty.SimpleNamespace(Bruecke=_Br),
+                                                    "_bruecke_leinwand": lambda br, rid, src: ("masse", br, rid, src),
+                                                    "_build_restream_cmd": lambda *a, **k: (
+                                                        bau.append(k), ["ffmpeg", "-i", "x"])[1],
                                                     "_nc_rscfg": cfg,
                                                     "_restream_fueller_cmd": lambda rid=None: ["FUELLER"]})
         pings = []
@@ -48086,6 +48818,9 @@ def _test_v513_dauersendung_pausenbild():
         assert erg.get("ok"), erg
         assert gebaut[-1]["erste_url"] is None and gebaut[-1]["fueller_sofort"] is True, gebaut
         assert gebaut[-1]["fueller"] == ["FUELLER"]
+        # v5.30-W18: die Ruhe des Pausenbilds und die feste Flaeche kommen an.
+        assert gebaut[-1]["fueller_ruhe_s"] == 10.0, gebaut[-1]
+        assert bau[-1]["leinwand"] == ("masse", True, 7, None), bau[-1]
         assert spur["status"][-1] == "live" and RS.pausiert(7) and pings == [], (spur, pings)
         assert 7 in m._srcwatch, "ohne Quellen-Waechter keine Uebergabe an den naechsten Nutzer"
         # Interner Neustart (Waechter/Wiederanlauf): die Pause lebt weiter.
@@ -48266,7 +49001,8 @@ def _test_v513_dauersendung_pausenbild():
                     capture_output=True, timeout=60)
     zeiten = [float(x.strip(",")) for x in probe.stdout.decode().split()
               if x.strip(",") not in ("", "N/A")]
-    assert len(zeiten) > 150, len(zeiten)
+    # ANKER GEWANDERT (v5.30-W18): 10 statt 30 Bilder je Sekunde.
+    assert len(zeiten) > 5 * RCMD.FUELLER_FPS, len(zeiten)
     assert all(b > a for a, b in zip(zeiten, zeiten[1:])), "Zeitstempel laufen rueckwaerts"
     ok("v5.13: 24/7-Sendung — Pausenbild (eigenes > AZRAEL > Flaeche) ohne Quelle, Pause "
        "ueberlebt Reparatur-Neustarts, Uebergabe nur an einen ANDEREN live Nutzer, Scheduler "
@@ -51290,12 +52026,16 @@ def _test_v517_bot_einbau():
     reaktion = {}
     tts = {}
     mund_laden = {"wert": mund}
+    feed = {}
     d = _ph.verzeichnis()
     try:
         # v5.19: die Bilder laedt _avatar_satz_laden (der Figurwechsel braucht ihn).
-        ns = ausfuehren(["_avatar_mundlage", "_avatar_satz_laden",
+        ns = ausfuehren(["_avatar_mundlage", "_avatar_satz_laden", "_avatar_satz_holen",
+                         "_avatar_satz_kennung", "_pause_ruht",
                          "_restream_avatar_feeder_start"], {
-            "_restream_avatar_feeder_stop": lambda r: None,
+            # Wie in bot.py: der alte Feeder verschwindet aus der Registry —
+            # sonst naehme der neue dessen Bildsatz (v5.30-W18).
+            "_restream_avatar_feeder_stop": lambda r: feed.pop(r, None),
             "_nc_fifoschreiber": _ty.SimpleNamespace(wieder_oeffnen=lambda r: False,
                                                      schreiben=schreiben),
             "_avatar_frames_laden": lambda p, m: ((ruhe, w, h) if p == "R" else
@@ -51309,7 +52049,7 @@ def _test_v517_bot_einbau():
             "RECORDINGS_DIR": d, "os": os, "threading": _th, "_time_mod": _time,
             "_nc_avloop": L, "_nc_mund": M, "log": log, "_loop_fehler": lambda *a: None,
             "_nc_channels": _ty.SimpleNamespace(letzte_zeit=lambda: None),
-            "_AZRAEL_REACTION": reaktion, "_KICK_MOD": None, "_AVATARFEED": {},
+            "_AZRAEL_REACTION": reaktion, "_KICK_MOD": None, "_AVATARFEED": feed,
             "_restream_tts": tts, "_azrael_spricht": lambda: lage["schleife"]})
 
         def starten():
@@ -51994,7 +52734,8 @@ def _test_v519_figurknopf():
         d = _ph.verzeichnis()
         echt_mkfifo = getattr(os, "mkfifo", None)
         feed = {}
-        ns = ausfuehren(["_avatar_satz_laden", "_restream_avatar_feeder_start"], {
+        ns = ausfuehren(["_avatar_satz_laden", "_avatar_satz_holen", "_avatar_satz_kennung",
+                         "_pause_ruht", "_restream_avatar_feeder_start"], {
             "_restream_avatar_feeder_stop": lambda r: stopps.append(r),
             "_nc_fifoschreiber": _ty.SimpleNamespace(wieder_oeffnen=lambda r: False,
                                                      schreiben=schreiben),
@@ -56159,6 +56900,12 @@ def main():
     _test_v529_client_ohne_tls()
     _test_v529_ranglisten_eindeutig()
     _test_v529_textmodule_im_extraktor()
+    _test_v530_studio_schichten()
+    _test_v530_quellwechsel_verzerrt_nicht()
+    _test_v530_x264_feinheit()
+    _test_v530_pausenbild_ruht()
+    _test_v530_ein_bildsatz_fuer_beide()
+    _test_v530_overlay_im_schrittbetrieb()
     _test_v5114_tg1_telegram_start_wiederholt()
     _test_v5114_tg2_untrack_wie_stoppknopf()
     _test_v5114_dc5_schleifen_ueberleben_neustartfenster()

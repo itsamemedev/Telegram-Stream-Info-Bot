@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.29.0"
-CODENAME = "Ernstfall"
+VERSION = "5.30.0"
+CODENAME = "Sparflamme"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,22 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.30.0",
+        "date": "2026-12",
+        "title": "Sparflamme",
+        # Erst gemessen, dann gebaut: jede Zahl ist CPU-Zeit je Sekunde Sendung
+        # auf derselben Maschine, alt und neu im Wechsel.
+        "highlights": [
+            "Der Restream im Studio-Layout braucht rund 30 Prozent weniger Prozessor: Rahmen und Flaechen werden einmal gezeichnet statt dreissigmal je Sekunde, und der Encoder arbeitet mit billigeren Threads — die gezeichnete Oberflaeche ist Bild fuer Bild dieselbe",
+            "Das Pausenbild ruht, solange die Quelle sendet: 0,37 Kerne mit bewegtem AZRAEL werden 0, und endet die Quelle, ist es ohne Luecke wieder da",
+            "Der Browser hinter dem HTML-Overlay rechnet nur noch fuer das Bild, das wirklich geholt wird: 1,2 Kerne werden 0,13, die Bewegungen laufen weiter nach der Uhr",
+            "Behoben: wechselte die Quelle zwischen Hoch- und Querformat, ging das neue Bild verzerrt hinaus, in allen Layouts — jetzt behaelt es seine Form",
+            "Die Figur liegt nur noch einmal im Speicher statt zweimal, das spart 60 bis 80 MB",
+            "Die Drosselstufen rechnen mit neu gemessenen Kosten: Stufe 1 spart 15 Prozent, nicht 32 — wer am Limit startet, bekommt gleich die passende Stufe",
+            "Das Release-Archiv galt immer als „unfestgeschriebene Aenderungen“, weil der Release-Text im Arbeitsbaum lag — die Warnung im Deck war falsch",
+        ],
+    },
     {
         "version": "5.29.0",
         "date": "2026-12",

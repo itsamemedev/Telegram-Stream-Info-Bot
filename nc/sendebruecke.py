@@ -367,6 +367,9 @@ class Bruecke:
                    für eine Pausen-Sendung ohne Quelle (24/7). Dort gibt es
                    keine Quelle, auf deren Bildgröße zu warten wäre, und
                    Warten hiesse 20 s ohne ein Byte zur Plattform.
+    fueller_ruhe_s v5.30: so lange muss die Quelle auf Sendung sein, bevor das
+                   Pausenbild ruht (siehe _fueller_ruhen). 0 = es laeuft
+                   durch wie bis v5.29.
     """
 
     def __init__(self, schreib_fd, fueller_cmd, zubringer_cmd, quelle,
@@ -374,7 +377,7 @@ class Bruecke:
                  name="", uhr=time.monotonic, popen=subprocess.Popen,
                  neustart_min_s=1.0, neustart_max_s=30.0, unklar_s=600.0,
                  start_warten_s=20.0, anlauf_s=20.0, start_warten_max_s=45.0,
-                 fueller_sofort=False):
+                 fueller_sofort=False, fueller_ruhe_s=10.0):
         self._fd = schreib_fd
         self._fueller_cmd = fueller_cmd
         self._zubringer_cmd = zubringer_cmd
@@ -401,6 +404,14 @@ class Bruecke:
         self._fueller_pause = float(neustart_min_s)
         self._fueller_tausch = False
         self.fueller_neustarts = 0
+
+        # v5.30-W18: offen = der Leser holt das Pausenbild ab. Geschlossen laeuft
+        # die Leitung voll, und der Fueller haelt von selbst an.
+        self.fueller_ruhe_s = float(fueller_ruhe_s)
+        self._tor = threading.Event()
+        self._tor.set()
+        self._frisch_ab = 0.0        # davor Gelesenes ist Rest von vor der Ruhe
+        self._quelle_seit = None     # seit wann die Quelle auf Sendung ist
 
         self._sperre = threading.Lock()
         self._startsperre = threading.Lock()
@@ -453,6 +464,7 @@ class Bruecke:
             return {"aktiv": self.aktiv, "wechsel": self.wechsel,
                     "fueller_s": round(f, 1), "grund": self.grund,
                     "fueller_neustarts": self.fueller_neustarts,
+                    "fueller_ruht": self.fueller_ruht(),
                     "tonlos": self._tonlos, "neukodieren": self._neukodieren,
                     "ende": self.ende}
 
@@ -466,6 +478,7 @@ class Bruecke:
             self._fueller_frei = True
         if self.aktiv == FUELLER and wer != FUELLER:
             self.fueller_s += self._uhr() - self._fueller_seit
+        self._quelle_seit = self._uhr() if wer == QUELLE else None
         if wer == FUELLER:
             self._fueller_seit = self._uhr()
         self.aktiv = wer
@@ -605,6 +618,13 @@ class Bruecke:
         lesen = getattr(proc.stdout, "read1", proc.stdout.read)
         try:
             while not self._halt.is_set():
+                if (wer == FUELLER and not self._tor.is_set()
+                        and proc.poll() is None):
+                    # Ruhe: nicht lesen. Ein beendeter Fueller wird trotzdem zu
+                    # Ende gelesen — sonst wartete die Fueller-Wache beim
+                    # Neustart auf einen Leser, der auf das Tor wartet.
+                    self._tor.wait(0.25)
+                    continue
                 d = lesen(65536)
                 if not d:
                     break
@@ -616,6 +636,8 @@ class Bruecke:
                     d = d[s:]
                 n = len(d) // TS * TS
                 rest = d[n:]
+                if wer == FUELLER and self._uhr() < self._frisch_ab:
+                    continue     # Rest von vor der Ruhe, siehe _tor_auf
                 for i in range(0, n, TS):
                     if d[i] == _SYNC:
                         self.daten(wer, d[i:i + TS])
@@ -730,7 +752,10 @@ class Bruecke:
     BEENDEN_FRIST_S = 3.0
 
     @staticmethod
-    def _beende(p):
+    def _beende(p, hart=False):
+        """hart: gleich SIGKILL. Fuer den Fueller — er hat nichts abzuschliessen,
+        und ein ruhender haengt in write() und ueberhoert SIGTERM die volle
+        Frist lang."""
         if p is None:
             return
         g = Bruecke._gruppe(p)
@@ -738,7 +763,9 @@ class Bruecke:
             Bruecke._reste_beenden(p)
             return
         try:
-            if g is not None:
+            if hart and g is not None:
+                Bruecke._killpg(g, signal.SIGKILL)
+            elif g is not None:
                 Bruecke._killpg(g, signal.SIGTERM)
             else:
                 p.terminate()
@@ -786,11 +813,64 @@ class Bruecke:
         while not self._halt.wait(self.FUELLER_TAKT_S):
             try:
                 self._fueller_pruefen()
+                self._fueller_ruhen()
             except Exception as e:
                 laut, weg = _meldetakt.melden("sendebruecke-fueller", "wache", self._uhr())
                 if laut:
                     log.error("Sendebrücke %s: Füller-Wache gestört (%s: %s)%s", self.name,
                               type(e).__name__, e, _meldetakt.zusatz(weg))
+
+    # ---- v5.30-W18: das Pausenbild ruht, solange die Quelle sendet ----------
+    #
+    # Der Fueller lief immer durch, auch wenn niemand sein Bild sah: gemessen
+    # 0,15 Kerne fuer die Flaeche und 0,34 mit bewegtem AZRAEL, rund um die Uhr
+    # weggeworfen. Angehalten wird er ohne Signal: die Bruecke liest seine
+    # Leitung nicht mehr, sie laeuft voll (64 KB), und ffmpeg wartet in write().
+    # SIGSTOP taete dasselbe, liesse aber nach einem Absturz des Bots einen
+    # eingefrorenen ffmpeg stehen, der seine tote Leitung nie bemerkt.
+    #
+    # Danach rechnet der realtime-Filter neu ab da, statt Stunden nachzuholen —
+    # deshalb traegt ihn jeder Fueller, und keiner mehr `-re`.
+    QUELLE_STOCKT_S = 1.0
+    # Was beim Aufwachen noch in der Leitung steht, ist alt und kommt auf einen
+    # Schlag: 64 KB sind bei der Flaeche acht Sekunden Bild. Weitergereicht lief
+    # der Strom danach der Uhr um diese Sekunden voraus (gemessen 33,3 s Bild in
+    # 30,6 s), und jeder Wechsel legte nach. Der Rest ist in Millisekunden
+    # gelesen; so lange wird verworfen. Der naechste Keyframe folgt nach
+    # hoechstens einem GOP (0,5 s).
+    REST_VERWERFEN_S = 0.25
+
+    def _tor_auf(self):
+        if not self._tor.is_set():
+            self._frisch_ab = self._uhr() + self.REST_VERWERFEN_S
+            self._tor.set()
+
+    def _fueller_darf_ruhen(self) -> bool:
+        """Sendet die Quelle seit fueller_ruhe_s, ohne zu stocken? Geprueft
+        wird ohne Datensperre: daten() haelt sie waehrend os.write."""
+        seit, zuletzt = self._quelle_seit, self._zuletzt[QUELLE]
+        if (self.fueller_ruhe_s <= 0 or self._halt.is_set() or seit is None
+                or zuletzt is None or self.aktiv != QUELLE or self._wunsch != QUELLE):
+            return False
+        jetzt = self._uhr()
+        return jetzt - seit >= self.fueller_ruhe_s and jetzt - zuletzt < self.QUELLE_STOCKT_S
+
+    def _fueller_ruhen(self):
+        """Tor schliessen oder oeffnen. Stockt die Quelle, laeuft das Pausenbild
+        schon wieder an, bevor luecke_s vorbei ist."""
+        if not self._fueller_darf_ruhen():
+            self._tor_auf()
+            return
+        self._tor.clear()
+        # Kam _fallback zwischen Pruefung und clear(), bliebe das Tor zu und
+        # die Sendung bis zum naechsten Takt ohne Bild. Deshalb noch einmal.
+        if not self._fueller_darf_ruhen():
+            self._tor_auf()
+
+    def fueller_ruht(self) -> bool:
+        """Auch der Avatar-Feeder des Pausenbilds fragt das: solange es ruht,
+        schreibt er nichts (seine Bilder stapelten sich sonst im Eingang)."""
+        return not self._tor.is_set()
 
     def _fueller_pruefen(self) -> bool:
         """Ist das Pausenbild gestorben (oder getauscht), neu starten. -> gestartet?
@@ -855,7 +935,7 @@ class Bruecke:
             # meldete dessen ersten Absturz später als „neues Pausenbild".
             self._fueller_tausch = fue is not None
             self._fueller_wieder = 0.0
-        self._beende(fue)
+        self._beende(fue, hart=True)
         return True
 
     def stop(self):
@@ -866,9 +946,10 @@ class Bruecke:
             # daten() waehrend os.write, und ein Sender, der nicht liest,
             # liesse stop() dann ewig warten.
             self._halt.set()
+            self._tor_auf()
             zub = self._zub
         self._beende(zub)
-        self._beende(self._fue)
+        self._beende(self._fue, hart=True)
         self._schliessen()
         self._leitungen_zu(zub)
         self._leitungen_zu(self._fue)
@@ -1208,6 +1289,7 @@ class Bruecke:
         with self._sperre:
             self._wunsch = FUELLER
             self._wunsch_grund = grund
+            self._tor_auf()
             if self.aktiv != FUELLER:
                 # Der Füller läuft durchgehend, sein nächster Keyframe kommt
                 # spätestens nach seinem GOP. Bis dahin schweigt die Weiche.

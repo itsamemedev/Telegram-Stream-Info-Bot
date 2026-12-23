@@ -9,6 +9,54 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.30.0] — 2026-12-23 · „Sparflamme" (dieselbe Sendung mit weniger Rechenzeit)
+
+Erst gemessen, wohin die Rechenzeit geht, dann die größten Verbraucher gesenkt.
+Alle Zahlen sind CPU-Kerne auf derselben Maschine, alt und neu im Wechsel.
+
+### Gemessen und gesenkt
+
+- **Restream im Studio-Layout: 1,47 → 1,06.** Rahmen, Balken und Flächen wurden
+  dreißigmal je Sekunde neu gezeichnet, obwohl sie sich nie ändern; jetzt einmal.
+  Das Panel läuft im Takt der Figur (10 Bilder je Sekunde), nur das Quellbild im
+  Sendetakt. Ein Vertrag vergleicht die Bilder mit der alten Kette, Hash für Hash.
+- **Encoder:** `-tune zerolatency` schaltet Slice-Threads ein, die dauerhaft mehr
+  kosten; sie sind jetzt aus (`RESTREAM_X264_SLICES=1` holt sie zurück). Die
+  Vorgabe von `RESTREAM_X264_PRESET` ist `superfast` mit der Bewegungssuche von
+  `veryfast`: gemessen höchstens 0,13 dB schlechter. Wer den Wert in der `.env`
+  gesetzt hat, behält ihn.
+- **Pausenbild: 0,37 → 0, solange die Quelle sendet.** Es lief immer mit, auch
+  wenn es niemand sah. Jetzt ruht es zehn Sekunden nach Quellbeginn
+  (`RESTREAM_FUELLER_RUHE_S`, 0 = wie bisher) und ist ohne Lücke zurück, wenn die
+  Quelle endet oder stockt. Sichtbar kostet es rund 0,1 statt 0,37.
+- **Browser hinter dem HTML-Overlay: 1,2 → 0,13.** Chromium zeichnete die
+  Animationen durchgehend, geholt wurde ein Bild je Sekunde. Die Seite rechnet
+  jetzt nur für dieses Bild, und zwar nach der Uhr
+  (`RESTREAM_OVERLAY_SCHRITT=0` schaltet es ab).
+- Sender und Pausenbild teilen sich AZRAELs Bilder: 60 bis 80 MB weniger.
+- Die Kostentabelle der Drossel ist neu gemessen, in beiden Layouts und mit
+  beiden Presets. Stufe 1 spart 15 %, nicht 32 %.
+
+Nachgemessen und so gelassen: Bot im Leerlauf (0,006 Kerne), Paketarbeit der
+Sendebrücke (0,0035), Ton (0,03), Chat-Einbrennen in Aufnahmen.
+
+### Behoben
+
+- **Wechselte die Quelle hinter der Sendebrücke die Form, ging das Bild verzerrt
+  hinaus** — vom Pausenbild (hochkant) zu einem Streamer im Querformat, in allen
+  Layouts. ffmpegs `scale` rechnet seine Zielgröße nur am ersten Bild. Jetzt je
+  Bild, auf einer festen Fläche.
+- **Jedes veröffentlichte Archiv galt als „unfestgeschriebene Änderungen“.** Der
+  Release-Text lag im Arbeitsbaum, bevor das Archiv gebaut wurde.
+
+### Verträge
+
+- Sechs neue Verträge, davon vier mit echtem ffmpeg beziehungsweise Chromium.
+  52 Mutationsproben, alle gefangen; sieben entwischten zuerst und zeigten
+  fehlende Zusicherungen.
+
+---
+
 ## [5.29.0] — 2026-12-23 · „Ernstfall" (alles gegen echte MariaDB, Sicherung mit Rückweg)
 
 v5.28 hat MariaDB einmal von Hand geprüft. Seit dieser Fassung tut es die CI bei

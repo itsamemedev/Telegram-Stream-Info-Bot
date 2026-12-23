@@ -23,6 +23,24 @@ import re
 # Mehrkosten (2,64 gegen 2,63 CPU-s, Median aus fuenf Laeufen, ffmpeg 6.1).
 # Die Breite gerade: libx264 mit yuv420p lehnt ungerade Masse ab.
 QUADRAT = "scale=trunc(iw*sar/2)*2:ih,setsar=1"
+# Dasselbe je Bild gerechnet — nur, wo dahinter eine feste Leinwand steht.
+# Ohne sie erreichte die neue Groesse den Encoder, und der bricht daran ab.
+QUADRAT_JE_BILD = "scale=trunc(iw*sar/2)*2:ih:eval=frame,setsar=1"
+
+
+def leinwand(masse):
+    """v5.30-W18: die Quelle auf eine FESTE Flaeche (Breite, Hoehe) setzen.
+
+    Fuer HTML- und Text-Layout hinter der Sendebruecke: ohne Studio-Leinwand
+    bestimmt dort das erste Bild die Ausgabegroesse, und jede spaetere Quelle
+    mit anderer Form lief hineingestaucht hinaus. Passt die Form, aendert die
+    Stufe kein Bild; sonst bekommt es Rand. Ohne Masse gilt QUADRAT."""
+    if not masse:
+        return QUADRAT
+    b, h = int(masse[0]) // 2 * 2, int(masse[1]) // 2 * 2
+    return (f"{QUADRAT_JE_BILD},scale={b}:{h}:force_original_aspect_ratio=decrease:"
+            f"force_divisible_by=2:eval=frame,setsar=1,"
+            f"pad={b}:{h}:(ow-iw)/2:(oh-ih)/2:eval=frame")
 
 
 def anzeige_groesse(ffprobe_csv):
@@ -49,9 +67,13 @@ def avatar_kette(avatar_idx, alpha_idx, hoehe, label):
     Bewegung steckt also im WebM, die Deckung in einem einzelnen Graustufen-
     bild — alphamerge fuegt beides pro Frame wieder zusammen. Ohne diesen
     Schritt liegt ein undurchsichtiger Kasten im Sendebild.
+
+    v5.30-W18: `format=yuva420p` gleich beim Skalieren. overlay rechnet darin,
+    und ohne die Angabe wandelte ffmpeg das grosse RGBA-Bild in einem zweiten
+    Schritt um — im Pausenbild gemessen 0,22 statt 0,10 Kerne, bitgleich.
     """
     if alpha_idx is None:
-        return [f"[{avatar_idx}:v]scale=-1:{hoehe}[{label}]"], label
+        return [f"[{avatar_idx}:v]scale=-1:{hoehe},format=yuva420p[{label}]"], label
     return ([f"[{avatar_idx}:v]scale=-1:{hoehe}[{label}f]",
              f"[{alpha_idx}:v]scale=-1:{hoehe}[{label}d]",
              f"[{label}f][{label}d]alphamerge[{label}]"], label)
@@ -180,8 +202,37 @@ def chat_kasten(canvas_w, canvas_h):
     return M["px"], M["chat_y"], M["panel_b"], M["chat_h"]
 
 
+# v5.30-W18 — DAS PANEL WIRD NICHT MEHR JE SENDEBILD GEZEICHNET.
+#
+# Bis hierher lief die ganze Kette im Sendetakt: fuenf drawbox (einer davon
+# ueber 1038x1080 Punkte), Avatar, Chat und neun drawtext, 30-mal je Sekunde —
+# fuer eine Flaeche, die sich hoechstens zehnmal je Sekunde aendert (der Takt
+# des Avatars) und deren Deko sich nie aendert. Gemessen (1920x1080@30, vier
+# Kerne, ffmpeg 6.1): 0,93 Kerne Filter gegen 0,6 Kerne Encoder. Die Filter
+# kosteten also mehr als das Kodieren.
+#
+# Jetzt zwei Takte. Die Deko entsteht EINMAL (trim + loop), Avatar, Chat und
+# Texte kommen im Panel-Takt darauf, und erst das fertige Panel wird auf die
+# Bildrate der Sendung wiederholt (fps-Filter: das sind Verweise, keine
+# Kopien). Im Sendetakt bleibt, was sich wirklich je Bild aendert oder ueber
+# dem Video liegt: das Quellbild, das Fussband ueber seinem unteren Rand, der
+# Markenzug und der pulsierende Alarm.
+PANEL_FPS = 10            # Takt des Avatar-Feeders (RESTREAM_AVATAR_FPS)
+PANEL_FPS_TEXT = 5        # ohne Avatar aendern sich nur Texte und der Chat
+
+
+def panel_takt(fps, avatar, avatar_fps=None):
+    """Wie oft je Sekunde das Panel gezeichnet wird -> int, nie ueber `fps`.
+
+    Mit Avatar mindestens dessen Takt: darunter wuerfe die Kette fertige
+    Avatarbilder weg, und die Figur ruckelte."""
+    if not avatar:
+        return max(1, min(fps, PANEL_FPS_TEXT))
+    return max(1, min(fps, int(avatar_fps or 0) or PANEL_FPS))
+
+
 def studio_chain(files, font, canvas_w, canvas_h, fps, avatar_idx=None,
-                 avatar_alpha_idx=None, avatar_h=170, chat_idx=None):
+                 avatar_alpha_idx=None, avatar_h=170, chat_idx=None, avatar_fps=None):
     """F92: STUDIO-LAYOUT als filter_complex-Kette. Komponiert eine 16:9-Leinwand:
        Quell-Video links (aspect-fit, funktioniert für Hochkant-TikTok UND 16:9),
        rechts ein Info-Panel mit LIVE-CHAT (TikTok+Kick), Titel, Quelle, Ziel,
@@ -191,11 +242,15 @@ def studio_chain(files, font, canvas_w, canvas_h, fps, avatar_idx=None,
 
        v5.9-W205 `chat_idx`: der Eingang mit dem Chat-Kasten aus Chromium
        (Emoji farbig). Dann entfaellt der drawtext-Chat, und das Bild liegt an
-       derselben Stelle (chat_kasten) — nach dem Avatar, also vorn wie er."""
+       derselben Stelle (chat_kasten) — nach dem Avatar, also vorn wie er.
+
+       v5.30-W18: Panel und Sendebild haben eigene Takte, siehe PANEL_FPS.
+       Reihenfolge im Panel wie seit W54: Deko -> Avatar -> Chat -> Texte."""
     f = files
     M = studio_masse(canvas_w, canvas_h)               # v4.2-W54: eine Quelle
     W, H, VREG, PX = M["W"], M["H"], M["vreg"], M["px"]
-    fps = max(15, min(60, fps))
+    fps = max(15, min(60, int(fps)))
+    takt = panel_takt(fps, avatar_idx is not None, avatar_fps)
     INK, CY, GRN, AMB, MAG = "0x05070d", "0x00e5ff", "0x00ff9c", "0xffb000", "0xff2e88"
 
     def esc(p):
@@ -208,21 +263,16 @@ def studio_chain(files, font, canvas_w, canvas_h, fps, avatar_idx=None,
         return (f"drawtext=fontfile='{esc(font)}':textfile='{esc(path)}':"
                 f"reload=1:expansion=none:{opts}")
 
-    parts = [
-        f"color=c={INK}:s={W}x{H}:r={fps}[cnv]",
-        # Video aspect-fit in die linke Region — Hochkant bleibt Hochkant.
-        (f"[0:v]{QUADRAT},scale={VREG - 56}:{H}:force_original_aspect_ratio=decrease:"
-         f"force_divisible_by=2,setsar=1[vsrc]"),
-        # shortest=1: Leinwand ist endlos — Ausgabe endet mit dem Quell-Video.
-        f"[cnv][vsrc]overlay=x='({VREG}-w)/2':y='(H-h)/2':shortest=1[sb]",
-    ]
     deco = [
         # Panel-Grund + Neon-Trennlinie + Header-Linie + Footer-Band
         f"drawbox=x={VREG}:y=0:w={W - VREG}:h={H}:color=0x070b12@0.94:t=fill",
         f"drawbox=x={VREG}:y=0:w=3:h={H}:color={CY}@0.55:t=fill",
         f"drawbox=x={PX - 14}:y=118:w={W - PX - 26}:h=2:color={CY}@0.35:t=fill",
-        f"drawbox=x=0:y={H - 52}:w={W}:h=52:color=0x04060a@0.88:t=fill",
-        f"drawbox=x=0:y={H - 52}:w={W}:h=2:color={GRN}@0.4:t=fill",
+        # Nur der Teil unter dem Panel — die linke Haelfte liegt ueber dem
+        # Video und kommt in `vorn`. Beides hier und dort faerbte die Raender
+        # neben einem Hochkant-Video zweimal: die gruene Linie sprang.
+        f"drawbox=x={VREG}:y={H - 52}:w={W - VREG}:h=52:color=0x04060a@0.88:t=fill",
+        f"drawbox=x={VREG}:y={H - 52}:w={W - VREG}:h=2:color={GRN}@0.4:t=fill",
     ]
     texts = [
         dt(f["title"],   fontcolor=CY,  fontsize=30, x=PX, y=34),  # Panel-Breite: W-PX-40 px
@@ -243,6 +293,13 @@ def studio_chain(files, font, canvas_w, canvas_h, fps, avatar_idx=None,
         # 3 Zeilen, der Block sitzt immer sauber ueber dem Marken-Schriftzug.
         dt(f["react"],   fontcolor="0xf2fffa", fontsize=22, x=PX, y=f"{H}-th-58",
            borderw=3, bordercolor="0x03060a@0.92"),
+    ]
+    # Ueber dem Video, also im Sendetakt: das Fussband der linken Region, der
+    # Markenzug (er laeuft ueber die Mitte, also auch ueber das Video) und der
+    # Alarm.
+    vorn = [
+        f"drawbox=x=0:y={H - 52}:w={VREG}:h=52:color=0x04060a@0.88:t=fill",
+        f"drawbox=x=0:y={H - 52}:w={VREG}:h=2:color={GRN}@0.4:t=fill",
         dt(f["brand"],   fontcolor=GRN, fontsize=17, x="(w-tw)/2", y=H - 37, borderw=0),
         # Alert pulsiert ÜBER dem Video (Kontur statt Box — kein Leer-Blob, s. B73)
         dt(f["alert"],   fontcolor=MAG, fontsize=28, x=f"({VREG}-tw)/2", y=f"{H}*0.30",
@@ -258,7 +315,13 @@ def studio_chain(files, font, canvas_w, canvas_h, fps, avatar_idx=None,
     # Er MUSS nach der Deko kommen (die drawboxen sind fast deckend und
     # wuerden ihn sonst uebermalen) und VOR den Texten. Also drei Ketten
     # statt einer.
-    parts.append("[sb]" + ",".join(deco) + "[vdeco]")
+    #
+    # v5.30-W18: die Deko nur EINMAL zeichnen, dann dasselbe Bild wiederholen.
+    # setpts zaehlt im Panel-Takt weiter — ohne das truege jedes wiederholte
+    # Bild die Zeit des ersten, und overlay hielte die Kette an.
+    parts = [f"color=c={INK}:s={W}x{H}:r={takt}," + ",".join(deco)
+             + f",trim=end_frame=1,loop=loop=-1:size=1:start=0,"
+               f"setpts=N/({takt}*TB)[vdeco]"]
     vlabel = "vdeco"
     if avatar_idx is not None:
         # v4.2-W30: unten rechts im Panel statt oben — nach der Deko, sonst
@@ -290,9 +353,24 @@ def studio_chain(files, font, canvas_w, canvas_h, fps, avatar_idx=None,
         x, y, _b, _h = chat_kasten(W, H)
         # eof_action=repeat + shortest=0: ein Bild-Eingang, der stockt oder
         # endet, darf das Sendebild nicht beenden (wie beim HTML-Overlay).
-        parts.append(f"[{vlabel}][{chat_idx}:v]overlay=x={x}:y={y}:"
+        parts.append(f"[{chat_idx}:v]format=yuva420p[vcb]")
+        parts.append(f"[{vlabel}][vcb]overlay=x={x}:y={y}:"
                      f"eof_action=repeat:shortest=0[vchat]")
         vlabel = "vchat"
-    # ... und JETZT die Texte, ueber den Avatar.
-    parts.append(f"[{vlabel}]" + ",".join(texts) + "[vstudio]")
+    # ... und JETZT die Texte, ueber den Avatar. Danach erst der Sendetakt.
+    parts.append(f"[{vlabel}]" + ",".join(texts) + f",fps={fps}[cnv]")
+    # Video aspect-fit in die linke Region — Hochkant bleibt Hochkant.
+    # (hstack statt overlay gemessen: 2 % weniger, dafuer braeuchten beide
+    # Seiten dieselbe Bildrate und eine feste Groesse. Das lohnt nicht.)
+    #
+    # QUELLWECHSEL (v5.30-W18): eval=frame. scale rechnet seine Zielgroesse sonst
+    # EINMAL, am ersten Bild. Hinter der Sendebruecke wechselt die Quelle aber
+    # mitten im Strom ihre Form (Pausenbild hochkant, der naechste Streamer
+    # quer), und ein 1280x720-Bild lief in 608x1080 gestaucht hinaus.
+    parts.append(f"[0:v]{QUADRAT_JE_BILD},scale={VREG - 56}:{H}:"
+                 f"force_original_aspect_ratio=decrease:force_divisible_by=2:eval=frame,"
+                 f"setsar=1[vsrc]")
+    # shortest=1: das Panel ist endlos — die Ausgabe endet mit dem Quell-Video.
+    parts.append(f"[cnv][vsrc]overlay=x='({VREG}-w)/2':y='(H-h)/2':shortest=1[sb]")
+    parts.append("[sb]" + ",".join(vorn) + "[vstudio]")
     return parts, "vstudio"
