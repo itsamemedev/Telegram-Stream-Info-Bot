@@ -15,10 +15,15 @@ Konfiguration kommt per configure(), nicht per os.getenv() auf Modul-Ebene.
 CLAUDE.md: ".env wird teils erst nach den ersten Imports geladen" — eine
 Modul-Konstante haette hier die leere Vorgabe eingefroren.
 """
+import logging
 import os as _os
 import socket as _socket
 import time as _time
 from urllib.parse import urlparse as _urlparse
+
+from nc import meldetakt as _nc_meldetakt
+
+log = logging.getLogger("TikTokBot")
 
 # Der Bot fror diese Werte ebenfalls beim Import ein; hier passiert nichts
 # anderes, nur an einer Stelle, die man ueberschreiben kann.
@@ -220,8 +225,14 @@ def ai_alive(timeout=1.5):
         from brain import get_brain
         if get_brain().llm.alive():
             return True
-    except Exception:
-        pass
+    except Exception as e:
+        # v5.28: alive() gab es nicht, und ein stilles `except` hat das seit
+        # v4.2-W4 verdeckt. Hier darf nichts werfen; wenn doch, ist es ein
+        # Fehler im Code und kein „Modell aus".
+        laut, weg = _nc_meldetakt.melden("ai-alive", type(e).__name__, _time.monotonic())
+        if laut:
+            log.warning("Lokales Modell nicht abfragbar (%s: %s)%s", type(e).__name__, e,
+                        _nc_meldetakt.zusatz(weg))
     try:
         from nc import freeai as _freeai
         return _freeai.alive_sync(timeout=max(2.0, timeout))

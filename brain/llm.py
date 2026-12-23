@@ -498,6 +498,13 @@ class LLMRuntime:
 
     _MODELS_TTL = 60.0
 
+    def alive(self) -> bool:
+        """Antwortet das lokale llama.cpp? v5.28: nc.systemprobe.ai_alive() ruft
+        das seit v4.2-W4 auf, und es gab es nicht — der AttributeError ging in
+        ein stilles `except`. Ein laufendes lokales Modell zaehlte in /health
+        und im Selbsttest deshalb nie; ohne Netz stand dort „kein LLM"."""
+        return bool(self._probe("llamacpp").get("up"))
+
     def models(self) -> list:
         """Modelle des lokalen Servers (OpenAI-kompatibel: /v1/models).
 

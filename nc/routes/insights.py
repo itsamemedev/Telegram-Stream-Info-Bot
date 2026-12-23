@@ -12,6 +12,7 @@ from nc import fehlertext as _nc_fehlertext
 from nc import stats as _nc_stats   # v5.10-W207: Trefferquote, geteilt mit dem Leitstand
 from nc.textmore import _parse_iso
 from nc.dbwrap import db_conn
+from nc.stats import ERFOLG_SQL as _ERFOLG_SQL   # v5.28: eine Definition fuer jede Quote
 
 from nc import ctx as _ctx
 
@@ -80,7 +81,7 @@ def api_insights_reliability():
         with db_conn() as conn:
             rows = conn.execute(
                 "SELECT username, COUNT(*) AS total, "
-                "SUM(CASE WHEN outcome='ok' THEN 1 ELSE 0 END) AS ok "
+                "SUM(CASE WHEN " + _ERFOLG_SQL + " THEN 1 ELSE 0 END) AS ok "
                 "FROM recording_attempts GROUP BY username "
                 "HAVING COUNT(*) >= 1").fetchall()
         out = []
@@ -186,8 +187,13 @@ def api_insights_leaderboard():
         with db_conn() as conn:
             rows = conn.execute(
                 "SELECT username, COUNT(*) AS total, "
-                "SUM(CASE WHEN outcome='ok' THEN 1 ELSE 0 END) AS ok "
+                "SUM(CASE WHEN " + _ERFOLG_SQL + " THEN 1 ELSE 0 END) AS ok "
                 "FROM recording_attempts GROUP BY username").fetchall()
+            # v5.28: das Deck hat eine Spalte „Aufnahmen", geliefert wurde sie
+            # nie — sie zeigte in jeder Zeile „—". Ohne Papierkorb (ARC-9).
+            aufn = {r["username"]: int(r["n"]) for r in conn.execute(
+                "SELECT username, COUNT(*) AS n FROM recordings "
+                "WHERE deleted_at IS NULL GROUP BY username").fetchall()}
             data = []
             max_act = 1
             max_pop = 1
@@ -198,7 +204,8 @@ def api_insights_leaderboard():
                 max_act = max(max_act, total)
                 max_pop = max(max_pop, pop)
                 data.append({"username": r["username"], "attempts": total,
-                             "ok": ok, "followers": pop})
+                             "ok": ok, "followers": pop,
+                             "recordings": aufn.get(r["username"], 0)})
         out = []
         for d in data:
             rel = (d["ok"] / d["attempts"]) if d["attempts"] else 0.0

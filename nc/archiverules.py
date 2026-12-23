@@ -196,7 +196,23 @@ def _archiviere_eine(src: str, archive_dir: str, rule_name: str,
 # Die Saetze, die ein gescheiterter Lauf nach aussen meldet. Bewusst ohne den
 # Wortlaut der Ausnahme (s. run_archive_rules) — der steht im Log.
 FEHLER_LISTE = "Aufnahmeliste nicht lesbar — kein Lauf, Einzelheiten im Log"
+FEHLER_REGEL = "Regel nicht lesbar — loeschen und neu anlegen, Einzelheiten im Log"
 FEHLER_ARCHIV = "Archivliste nicht lesbar — Lauf abgebrochen, Einzelheiten im Log"
+
+
+def _regel_teile(rule):
+    """(Bedingung, Aktion) einer Regel; (None, None), wenn eine nicht lesbar ist.
+    v5.28: im Lauf stand dafuer ein stilles `continue` — die Regel lief nie,
+    und der Lauf meldete Erfolg."""
+    try:
+        teile = [json.loads(rule[k] or "{}") for k in ("condition_json", "action_json")]
+        if not all(isinstance(t, dict) for t in teile):
+            raise ValueError("Bedingung oder Aktion ist kein JSON-Objekt")
+    except ValueError as e:
+        log.warning("Archivregel „%s\" (id %s) uebersprungen — nicht lesbar: %s",
+                    rule["name"], rule["id"], e)
+        return None, None
+    return teile
 
 
 def run_archive_rules(rule_id: Optional[int] = None, archive_dir: str = "",
@@ -228,10 +244,10 @@ def run_archive_rules(rule_id: Optional[int] = None, archive_dir: str = "",
     results = []
     for rule in rules:
         if not rule["enabled"]: continue
-        try:
-            cond = json.loads(rule["condition_json"] or "{}")
-            act = json.loads(rule["action_json"] or "{}")
-        except Exception:
+        cond, act = _regel_teile(rule)
+        if cond is None:
+            results.append({"rule_id": rule["id"], "rule_name": rule["name"], "matched": 0,
+                            "archived": 0, "skipped": 0, "error": FEHLER_REGEL})
             continue
         action_kind = (act.get("action") or "").lower()
         matched = []

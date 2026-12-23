@@ -32,6 +32,8 @@ import threading
 import time
 import urllib.parse
 
+from nc import fremdantwort as _nc_antwort   # v5.28: Fehlerstatus ist keine Aussage
+
 log = logging.getLogger("TikTokBot")
 
 # Scopes, die der Flow anfragt:
@@ -220,16 +222,16 @@ async def exchange_code(code, state, aiohttp):
                     # sonst lehnt Twitch mit "redirect mismatch" ab.
                     "redirect_uri": _state.get("last_redirect") or _state["redirect_uri"]},
                     timeout=aiohttp.ClientTimeout(total=15)) as r:
-                j = await r.json(content_type=None)
+                j = await _nc_antwort.lesen(r)
     except Exception as e:
         return False, f"Netzwerkfehler: {e}"
     rt = j.get("refresh_token")
     at = j.get("access_token")
     if not rt:
-        return False, "Twitch gab keinen Refresh-Token (%s)" % j.get("message", j.get("error", "?"))
+        return False, "Twitch gab keinen Refresh-Token (%s)" % (_nc_antwort.grund(j) or "?")
     _state["refresh"] = rt
     _state["access"] = at or ""
-    _state["access_exp"] = time.time() + int(j.get("expires_in", 3600)) - 120
+    _state["access_exp"] = time.time() + _nc_antwort.dauer(j.get("expires_in")) - 120
     # v5.12.1: Dateizugriff im Thread — stand im Log 1,0 s auf dem Event-Loop.
     await asyncio.to_thread(_save)
     return True, "Twitch verbunden — Refresh-Token gespeichert, Follower-Zaehler aktiv"
@@ -249,7 +251,7 @@ async def login_name(aiohttp):
             async with s.get(VALIDATE,
                              headers={"Authorization": "OAuth " + tok},
                              timeout=aiohttp.ClientTimeout(total=10)) as r:
-                j = await r.json(content_type=None)
+                j = await _nc_antwort.objekt(r, "Twitch")
         _state["login"] = (j.get("login") or "").strip().lower()
         return _state["login"] or None
     except Exception as e:
@@ -272,10 +274,11 @@ async def timeout_user(aiohttp, login, minutes, reason=""):
         async with aiohttp.ClientSession() as s:
             hdr = {"Client-Id": cid, "Authorization": "Bearer " + tok}
             # broadcaster-ID (= eigener Account) + Ziel-User-ID auflösen
-            bid = await _user_id(s, hdr, await login_name(aiohttp))
-            tid = await _user_id(s, hdr, login)
+            bid = await _user_id(s, hdr)
+            tid = await _user_id(s, hdr, login) if login else None
             if not (bid and tid):
-                return False, "User-ID nicht auflösbar"
+                return False, ("@%s gibt es auf Twitch nicht (mehr)" % login if bid
+                               else "der eigene Twitch-Name ist nicht auflösbar")
             body = {"data": {"user_id": tid,
                              "duration": max(1, min(int(minutes) * 60, 1209600)),
                              "reason": (reason or "")[:500]}}
@@ -286,24 +289,25 @@ async def timeout_user(aiohttp, login, minutes, reason=""):
                     timeout=aiohttp.ClientTimeout(total=15)) as r:
                 if r.status in (200, 201):
                     return True, "getimeoutet"
-                j = await r.json(content_type=None)
-                return False, "Twitch %s: %s" % (r.status, j.get("message", "?"))
+                j = await _nc_antwort.lesen(r)
+                return False, "Twitch %s: %s" % (r.status, _nc_antwort.grund(j) or "?")
     except Exception as e:
         return False, str(e)
 
 
-async def _user_id(session, hdr, login):
-    if not login:
-        return None
-    try:
-        async with session.get("https://api.twitch.tv/helix/users",
-                               params={"login": login}, headers=hdr,
-                               timeout=session._timeout) as r:
-            j = await r.json(content_type=None)
-        d = j.get("data") or []
-        return d[0]["id"] if d else None
-    except Exception:
-        return None
+async def _user_id(session, hdr, login=None):
+    """Die Twitch-ID zu einem Namen, ohne Namen die des Token-Inhabers (B142).
+    None heisst: diesen Namen gibt es nicht. Jede Ablehnung wirft ApiFehler.
+
+    v5.28: hier stand `except Exception: return None` — ein abgelaufener Token
+    (401) und ein Ratenlimit (429) hiessen damit „User-ID nicht auflösbar", und
+    der Betreiber suchte beim Namen statt bei der Verbindung."""
+    async with session.get("https://api.twitch.tv/helix/users",
+                           params={"login": login} if login else None, headers=hdr,
+                           timeout=session._timeout) as r:
+        j = await _nc_antwort.objekt(r, "Twitch")
+    d = j.get("data") or []
+    return d[0]["id"] if d else None
 
 
 async def access_token(aiohttp):
@@ -323,7 +327,7 @@ async def access_token(aiohttp):
                     "refresh_token": rt, "grant_type": "refresh_token"},
                     timeout=aiohttp.ClientTimeout(total=15)) as r:
                 _status = r.status
-                j = await r.json(content_type=None)
+                j = await _nc_antwort.lesen(r)
     except Exception as e:
         log.warning("twitchoauth: Refresh-Netzwerkfehler: %s", e)
         return None
@@ -356,27 +360,13 @@ async def access_token(aiohttp):
         forget()
         return None
     _state["access"] = at
-    _state["access_exp"] = now + int(j.get("expires_in", 3600)) - 120
+    _state["access_exp"] = now + _nc_antwort.dauer(j.get("expires_in")) - 120
     # Twitch rotiert den Refresh-Token bei jedem Refresh mit
     if j.get("refresh_token"):
         _state["refresh"] = j["refresh_token"]
         # v5.12.1: Dateizugriff im Thread — stand im Log 1,0 s auf dem Event-Loop.
         await asyncio.to_thread(_save)
     return at
-
-
-async def _own_broadcaster_id(session, hdr):
-    """B142: Eigene broadcaster_id (= autorisierter Account). GET /helix/users
-       ohne login liefert den Token-Inhaber."""
-    try:
-        async with session.get("https://api.twitch.tv/helix/users",
-                               headers=hdr,
-                               timeout=session._timeout) as r:
-            j = await r.json(content_type=None)
-        d = j.get("data") or []
-        return d[0]["id"] if d else None
-    except Exception:
-        return None
 
 
 async def search_category(aiohttp, query):
@@ -396,7 +386,7 @@ async def search_category(aiohttp, query):
             async with s.get("https://api.twitch.tv/helix/search/categories",
                              params={"query": q, "first": 20}, headers=hdr,
                              timeout=aiohttp.ClientTimeout(total=15)) as r:
-                j = await r.json(content_type=None)
+                j = await _nc_antwort.objekt(r, "Twitch")
         data = j.get("data") or []
         if not data:
             return None, None
@@ -405,7 +395,7 @@ async def search_category(aiohttp, query):
         pick = exact or data[0]
         return pick.get("id"), pick.get("name")
     except Exception as e:
-        log.debug("twitchoauth: search_category-Fehler: %s", e)
+        log.warning("Twitch-Kategorie „%s\" nicht nachschlagbar: %s", q, e)   # je Klick einmal
         return None, None
 
 
@@ -429,7 +419,7 @@ async def update_channel(aiohttp, title=None, game_id=None):
         return False, "nichts zu ändern"
     try:
         async with aiohttp.ClientSession() as s:
-            bid = await _own_broadcaster_id(s, hdr)
+            bid = await _user_id(s, hdr)
             if not bid:
                 return False, "broadcaster_id nicht auflösbar"
             async with s.patch("https://api.twitch.tv/helix/channels",
@@ -468,7 +458,7 @@ async def create_clip(aiohttp):
     hdr = {"Authorization": f"Bearer {tok}", "Client-Id": cid}
     try:
         async with aiohttp.ClientSession() as s:
-            bid = await _own_broadcaster_id(s, hdr)
+            bid = await _user_id(s, hdr)
             if not bid:
                 return False, "broadcaster_id nicht auflösbar"
             async with s.post("https://api.twitch.tv/helix/clips",

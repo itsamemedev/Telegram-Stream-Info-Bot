@@ -14,6 +14,8 @@ von Bot-Abhängigkeiten und ist damit isoliert testbar.
 
 import re
 
+from nc.sqlutil import seit_iso as _seit_iso
+
 # ---- konfigurierbare Kurse (Defaults = Bot-Defaults) ------------------------
 _USD_EUR = 0.92
 _BITS_EUR = 0.01           # 100 Bits ≈ 1 USD
@@ -206,18 +208,12 @@ def unknown_count(conn, days=30):
     """v4.0-W59 (conn-injiziert): Wie viele Spenden-Zeilen haben keine verwertbare
        Herkunft (Plattform leer/NULL) im Zeitfenster? Damit der Betreiber eine
        gesunkene Summe einordnen kann — die Zeilen sind nicht weg, zählen nur nicht
-       mehr als eigene Einnahme. Enthält den SQLite-/andere-DB-Fallback und den
-       robusten Row-Zugriff. Jeder Fehler → 0."""
+       mehr als eigene Einnahme. Mit robustem Row-Zugriff. Jeder Fehler → 0."""
     try:
         cur = conn.cursor()
-        try:
-            cur.execute("SELECT COUNT(*) n FROM overlay_events "
-                        "WHERE kind='donation' AND (platform IS NULL OR platform='') "
-                        "AND ts >= datetime('now', ?)", ("-%d days" % days,))
-        except Exception:
-            cur.execute("SELECT COUNT(*) n FROM overlay_events "
-                        "WHERE kind='donation' AND (platform IS NULL OR platform='') "
-                        "AND ts >= (NOW() - INTERVAL %d DAY)" % days)
+        cur.execute("SELECT COUNT(*) n FROM overlay_events "
+                    "WHERE kind='donation' AND (platform IS NULL OR platform='') "
+                    "AND ts >= ?", (_seit_iso(days),))
         r = cur.fetchone()
         return int((r["n"] if hasattr(r, "keys") else r[0]) or 0)
     except Exception:

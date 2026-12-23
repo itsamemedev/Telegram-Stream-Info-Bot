@@ -14,6 +14,7 @@ import subprocess
 from flask import Blueprint, jsonify, request
 from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 from nc.dbwrap import db_conn
+from nc import dbgesundheit as _nc_dbgesund   # v5.28: Groesse in beiden Backends
 from flask import current_app
 from nc import i18n as _nc_i18n
 from nc import restrend as _nc_restrend
@@ -337,14 +338,9 @@ def api_ops_db_stats():
                     counts[t] = conn.execute(f"SELECT COUNT(*) AS n FROM {t}").fetchone()["n"]
                 except Exception:
                     counts[t] = None
+            db_size = _nc_dbgesund.groesse_b(conn, _c().cfg["DB_BACKEND"], _c().cfg["DB_PATH"])
     except Exception as e:
         return jsonify(ok=False, error=_fehler_text(e, "api_ops_db_stats")), 500
-    db_size = None
-    try:
-        if _c().cfg["DB_BACKEND"] != "mariadb" and os.path.exists(_c().cfg["DB_PATH"]):
-            db_size = os.path.getsize(_c().cfg["DB_PATH"])
-    except Exception:
-        pass
     return jsonify(ok=True, backend=_c().cfg["DB_BACKEND"], table_rows=counts,
                    db_size_mb=round(db_size / 1024 / 1024, 2) if db_size else None)
 
@@ -375,10 +371,9 @@ def api_ops_disk_breakdown():
         if not os.path.isdir(logs_dir):
             logs_dir = "logs"
         out["logs_mb"] = round(_dir_bytes(logs_dir) / 1024 / 1024, 1)
-        db_mb = 0
-        if _c().cfg["DB_BACKEND"] != "mariadb" and os.path.exists(_c().cfg["DB_PATH"]):
-            db_mb = os.path.getsize(_c().cfg["DB_PATH"]) / 1024 / 1024
-        out["db_mb"] = round(db_mb, 2)
+        with db_conn() as conn:
+            db_b = _nc_dbgesund.groesse_b(conn, _c().cfg["DB_BACKEND"], _c().cfg["DB_PATH"])
+        out["db_mb"] = round((db_b or 0) / 1024 / 1024, 2)
         usage = shutil.disk_usage(_c().recordings_dir if os.path.isdir(_c().recordings_dir) else ".")
         out["free_gb"] = round(usage.free / 1024 / 1024 / 1024, 1)
         out["total_gb"] = round(usage.total / 1024 / 1024 / 1024, 1)

@@ -9,6 +9,7 @@ stellen muss, kommt ueber nc.ctx statt ueber einen Import aus bot.py.
 from datetime import datetime, timezone
 from flask import Blueprint, Response, jsonify, request
 from nc.dbwrap import db_conn
+from nc.sqlutil import seit_iso as _seit_iso
 from nc import i18n as _nc_i18n
 from nc import revenue as _nc_revenue
 from nc import fehlertext as _nc_fehlertext
@@ -174,20 +175,11 @@ def api_donations_summary():
     try:
         with db_conn() as conn:
             cur = conn.cursor()
-            try:
-                cur.execute(
-                    "SELECT platform, COUNT(*) n FROM overlay_events "
-                    "WHERE kind='donation' AND platform IN"
-                    + _nc_revenue.sql_in() +
-                    " AND ts >= datetime('now', ?) "
-                    "GROUP BY platform", ("-%d days" % days,))
-            except Exception:
-                cur.execute(
-                    "SELECT platform, COUNT(*) n FROM overlay_events "
-                    "WHERE kind='donation' AND platform IN"
-                    + _nc_revenue.sql_in() +
-                    (" AND ts >= (NOW() - INTERVAL %d DAY) "
-                     "GROUP BY platform" % days))
+            cur.execute(
+                "SELECT platform, COUNT(*) n FROM overlay_events "
+                "WHERE kind='donation' AND platform IN"
+                + _nc_revenue.sql_in() +
+                " AND ts >= ? GROUP BY platform", (_seit_iso(days),))
             rows = cur.fetchall()
             # Alle vier Plattformen zeigen, auch mit 0 — macht sichtbar, was
             # verbunden ist und was (noch) nicht.

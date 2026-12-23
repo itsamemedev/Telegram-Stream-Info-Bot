@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.27.0"
-CODENAME = "Gegenstelle"
+VERSION = "5.28.0"
+CODENAME = "Bestandsaufnahme"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,24 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.28.0",
+        "date": "2026-12",
+        "title": "Bestandsaufnahme",
+        # Vollstaendige Programmanalyse: dieselben Daten gegen SQLite UND
+        # MariaDB, 57 kaputte Antworten gegen jede fremde API, Deck im Browser.
+        "highlights": [
+            "Der Datenbank-Export geht unter MariaDB: er brach dort nach dem Kopf ab — 608 Bytes, „UNVOLLSTAENDIG“, HTTP 200 —, weil der Huelle fetchmany und description fehlten; Hin- und Rueckweg jetzt gegen einen echten Server geprueft, 47 Tabellen und 957 Zeilen gleich",
+            "Die Systemsicherung enthaelt unter MariaDB wieder das Gedaechtnis der KI: brain.db ist immer SQLite und fehlte in jedem Archiv ohne eine Zeile; der naechtliche Dump sperrt die Tabellen nicht mehr und kennt mariadb-dump",
+            "Ein gescheiterter Update-Lauf blockiert den naechsten nicht mehr: bis dahin hiess jeder weitere Klick „Es laeuft bereits ein Update“, bis zum Neustart",
+            "Twitch, YouTube und Kick: ein Fehlerstatus hiess „nicht live, 0 Zuschauer“ — jetzt steht der Grund da, auch bei leerem Kontingent, und beim Verbinden mit YouTube passt der Rat zum Fehler statt immer „Zugriff entziehen“ zu sagen",
+            "Geplante Ankuendigungen werden bis 15 Minuten nachgeholt, wenn der Bot in ihrer Minute neu startete, auch ueber Mitternacht — und genau einmal",
+            "AZRAELs Stimme, Modell, Tempo und Schalter aus dem Deck ueberstehen den Neustart; der Test-Knopf sagt denselben Satz auch zweimal",
+            "Die KI-Formulierung der Website-News und der Marketing-Satz sind nie erschienen (das Paar aus Text und Fehler galt als Text) — sie tun es jetzt, und der Code prueft vorher auf Aufnahme-Hinweise, erfundene Zahlen und Adressen",
+            "„Die letzten 7 Tage“ meint in beiden Datenbanken dasselbe, neue Trackings landen bei Gleichstand immer in derselben Gruppe, und /health, /diag und die Speicheranzeige kennen MariaDB",
+            "Ein laufendes lokales Modell zaehlt in /health und im Selbsttest: die Frage danach rief eine Methode, die es nicht gab",
+        ],
+    },
     {
         "version": "5.27.0",
         "date": "2026-12",

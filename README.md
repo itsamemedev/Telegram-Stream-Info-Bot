@@ -120,8 +120,8 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 Slash-Commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>Live-Erkennung + Chat"]:::ein --> BOT
-    BOT["bot.py<br/>Monolith · 29.346 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
-    BOT -->|configure| NC["nc/ — 243 Fachmodule<br/>41 Blueprints"]:::lib
+    BOT["bot.py<br/>Monolith · 29.348 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
+    BOT -->|configure| NC["nc/ — 246 Fachmodule<br/>41 Blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — eigene brain.db<br/>Regeln · Gedächtnis · Wissensgraph<br/>19 Wächter-Agenten"]:::brain
     BOT --> DB[("SQLite oder MariaDB<br/>+ Einstellungen")]:::db
@@ -560,8 +560,8 @@ python3 -m pytest -k w145          # eine Welle einzeln
 python3 tools/ncpatch.py find "donations"      # wo steht etwas in bot.py?
 ```
 
-`bot.py` hat 29.346 Zeilen und wird nie ganz gelesen — die Navigationskarte
-`.claude/INDEX.md` kennt 397 Routen und 713 Funktionen mit Zeilennummer. Vor
+`bot.py` hat 29.348 Zeilen und wird nie ganz gelesen — die Navigationskarte
+`.claude/INDEX.md` kennt 397 Routen und 714 Funktionen mit Zeilennummer. Vor
 jedem Pull Request läuft die vollständige Prüfkette aus
 **[`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md)**: Lint, Templates, Doku-Zahlen,
 Sperren gegen stille Fehlerpfade und Riesenfunktionen, Übersetzungskatalog,
@@ -577,6 +577,20 @@ deploy/      Prometheus, Grafana, Alarmregeln      docs/      Anleitungen, Chang
 ```
 
 ---
+
+## 🆕 Neu in v5.28
+
+**„Bestandsaufnahme“ (5.28.0)** — eine vollständige Programmanalyse: dieselben
+Daten gegen SQLite **und** MariaDB, 57 kaputte Antworten gegen jede Funktion,
+die mit Twitch, YouTube und Kick spricht, das Deck im Browser. Der Betrieb
+läuft auf MariaDB, die Tests liefen fast nur auf SQLite — dort lagen die
+teuersten Funde: der Datenbank-Export brach nach dem Kopf ab, und jede
+Systemsicherung ging ohne das Gedächtnis der KI raus. Dazu blockierte ein
+gescheitertes Update jedes weitere bis zum Neustart, ein Fehlerstatus der
+Plattformen hieß „nicht live, 0 Zuschauer“, geplante Ankündigungen fielen aus,
+wenn der Bot in ihrer Minute neu startete, und AZRAELs Stimme aus dem Deck
+überlebte keinen Neustart. Fünf Funktionen waren nie gelaufen, weil ein stilles
+`except` den Programmfehler darin verdeckte.
 
 ## 🆕 Neu in v5.27
 
@@ -1076,10 +1090,10 @@ Alle Wellen einzeln: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Aktuelle Version | **5.27.0** — „Gegenstelle“ (2026.12) |
+| Aktuelle Version | **5.28.0** — „Bestandsaufnahme“ (2026.12) |
 | Flask-Routen | 397 (34 in `bot.py` · 363 in `nc/routes/`) |
 | Discord-Slash-Commands | 67 |
-| Fachmodule | 243 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
+| Fachmodule | 246 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
 | Sentinel-Agenten | 19 |
 | Konfigurationsvariablen | ~660 |
 | Sprachen | Deutsch (Quelle), Englisch, Spanisch |

@@ -1245,7 +1245,7 @@ def api_ai_report():
             topfail = conn.execute(
                 "SELECT outcome, COUNT(*) AS n FROM recording_attempts "
                 "WHERE outcome NOT IN ('ok','stall_killed_partial','running','cancelled') "
-                "AND started_at >= ? GROUP BY outcome ORDER BY n DESC LIMIT 1", (cut,)).fetchone()
+                "AND started_at >= ? GROUP BY outcome ORDER BY n DESC, outcome LIMIT 1", (cut,)).fetchone()
         att, ok_n, done = int(a["att"] or 0), int(a["ok"] or 0), int(a["done"] or 0)
         rate = round(100.0 * ok_n / done, 1) if done else 0.0
         stats = {"period": period, "attempts": att, "successes": ok_n,

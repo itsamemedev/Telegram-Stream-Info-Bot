@@ -66,7 +66,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 comandos"]:::ein --> BOT
     TT["🎥 TikTok<br/>detección en directo + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolito · 29.346 líneas"]:::core
+    BOT["bot.py<br/>monolito · 29.348 líneas"]:::core
     BOT -->|configure| NC["nc/ — 185 módulos<br/>39 blueprints"]:::lib
     BOT --> BRAIN["brain/ — 19 agentes vigilantes"]:::brain
     BOT --> DB[("SQLite o MariaDB<br/>+ ajustes")]:::db
@@ -322,6 +322,21 @@ En Telegram, `/quelle ‹nombre›` mide cada vía hacia la dirección del strea
 Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
+
+## 🆕 Novedades en v5.28
+
+**“Inventario” (5.28.0)** — un análisis completo del programa: los mismos datos
+contra SQLite **y** MariaDB, 57 respuestas rotas contra cada función que habla
+con Twitch, YouTube y Kick, y el panel en el navegador. La producción funciona
+con MariaDB y las pruebas corrían casi solo con SQLite; ahí estaban los
+hallazgos más caros: la exportación de la base de datos se cortaba tras la
+cabecera y cada copia de seguridad del sistema salía sin la memoria de la IA.
+Además, una actualización fallida bloqueaba todas las siguientes hasta el
+reinicio, un estado de error de las plataformas se leía como «sin directo, 0
+espectadores», los anuncios programados se perdían si el bot se reiniciaba en su
+minuto y la voz de AZRAEL ajustada en el panel no sobrevivía a un reinicio.
+Cinco funciones nunca habían funcionado porque un `except` silencioso ocultaba
+el error de programación que llevaban dentro.
 
 ## 🆕 Novedades en v5.27
 
@@ -646,7 +661,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.27.0** — “Contraparte” (2026.12) |
+| Versión actual | **5.28.0** — “Inventario” (2026.12) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |

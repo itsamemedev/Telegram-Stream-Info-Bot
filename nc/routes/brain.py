@@ -36,6 +36,7 @@ from nc import version as _nc_version
 from nc import fehlertext as _nc_fehlertext
 from nc import i18n as _nc_i18n
 from nc.dbwrap import db_conn
+from nc.sqlutil import seit_iso as _seit_iso
 from nc.stats import get_tiktok_status_distribution
 
 from nc import ctx as _ctx
@@ -166,14 +167,9 @@ def api_brain_growth():
     try:
         with db_conn() as conn:
             cur = conn.cursor()
-            try:
-                cur.execute(
-                    "SELECT ts, triples, vectors, users, sessions FROM brain_growth "
-                    "WHERE ts >= datetime('now', ?) ORDER BY ts", ("-%d days" % days,))
-            except Exception:
-                cur.execute(
-                    "SELECT ts, triples, vectors, users, sessions FROM brain_growth "
-                    "WHERE ts >= (NOW() - INTERVAL %d DAY) ORDER BY ts" % days)
+            cur.execute(
+                "SELECT ts, triples, vectors, users, sessions FROM brain_growth "
+                "WHERE ts >= ? ORDER BY ts", (_seit_iso(days),))
             for r in cur.fetchall():
                 out["points"].append({
                     "ts": r["ts"], "triples": r["triples"], "vectors": r["vectors"],

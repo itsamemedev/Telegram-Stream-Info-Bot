@@ -143,8 +143,11 @@ def parse_error(data):
     err = (data or {}).get("error") if isinstance(data, dict) else None
     if not err:
         return ""
-    reason = ((err.get("errors") or [{}])[0].get("reason") or "").lower()
+    if not isinstance(err, dict):          # v5.28: OAuth-Form {"error": "invalid_grant"}
+        return str(err)[:120]
+    erste = (err.get("errors") or [{}])[0]
+    reason = str((erste.get("reason") if isinstance(erste, dict) else "") or "").lower()
     if reason in ("quotaexceeded", "dailylimitexceeded", "ratelimitexceeded"):
         return f"Kontingent erschöpft ({reason}) — kein Rechteproblem, frei nach Mitternacht US-Pazifik"
-    msg = (err.get("message") or "")[:120]
+    msg = str(err.get("message") or "")[:120]
     return f"{reason or 'fehler'}: {msg}" if msg else (reason or "fehler")

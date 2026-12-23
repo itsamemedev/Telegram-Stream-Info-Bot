@@ -36,6 +36,7 @@ from nc import revenue as _nc_revenue
 from nc import einstellungen as _nc_einst
 from nc import fehlertext as _nc_fehlertext
 from nc import spendenziel as _nc_spendenziel  # v4.2-W173: ein Ziel fuer alle Anzeigen
+from nc import overlayeinst as _nc_overlayeinst  # v5.28: uebersteht den Neustart
 from nc import overlaytext as _nc_ovtext       # BH-2: was gehoert in welches Sendebild
 from nc import restreamstate as _nc_rsstate    # BH-2: Registry aller aktiven Restreams
 from nc.dbwrap import db_conn
@@ -259,17 +260,7 @@ def api_overlay_state():
         },
         azrael=_azrael_overlay_state(nutzer),
         quelle=quelle,                   # BH-2: nur mit ?rid= gesetzt
-        voice={
-            "enabled": bool(ov.get("voice_enabled")),
-            "engine": ov.get("voice_engine", "browser"),
-            "lang": ov.get("voice_lang", "de-DE"),
-            "name": ov.get("voice_name", ""),
-            "rate": ov.get("voice_rate", 1.0),
-            "pitch": ov.get("voice_pitch", 1.0),
-            "volume": ov.get("voice_volume", 1.0),
-            "reactions": bool(ov.get("voice_reactions", True)),
-            "mod": bool(ov.get("voice_mod", False)),
-        })
+        voice=_nc_overlayeinst.zustand())
 
 
 # GELD-1: Plattformen, von denen eine Spende ueber diese Route kommen darf —
@@ -326,26 +317,20 @@ def api_overlay_event():
 
 @bp.route("/api/overlay/config", methods=["POST"])
 def api_overlay_config():
-    """Sendername + Spendenziel setzen (persistiert über Laufzeit)."""
+    """Sendername, Stimme und Spendenziel setzen — uebersteht den Neustart
+    (v5.28: nc/overlayeinst.py; das Ziel seit v4.2-W173 ueber nc/einstellungen)."""
     d = request.get_json(silent=True) or {}
     ov = _nc_azrael.OVERLAY
-    if "title" in d: ov["title"] = (_nc_koerper.text(d, "title") or "Azrael Sentinel")[:60]
-    if "azrael_show" in d: ov["azrael_show"] = bool(d["azrael_show"])
-    if "voice_enabled" in d: ov["voice_enabled"] = bool(d["voice_enabled"])
-    if "voice_engine" in d: ov["voice_engine"] = (_nc_koerper.text(d, "voice_engine") or "browser").lower()
-    if "piper_model" in d: ov["piper_model"] = _nc_koerper.text(d, "piper_model")[:300]
-    if "piper_length" in d:
-        try: ov["piper_length"] = max(0.5, min(2.0, float(d["piper_length"])))
-        except (TypeError, ValueError): pass
-    if "voice_lang" in d: ov["voice_lang"] = (_nc_koerper.text(d, "voice_lang") or "de-DE")[:20]
-    if "voice_name" in d: ov["voice_name"] = _nc_koerper.text(d, "voice_name")[:80]
-    if "voice_reactions" in d: ov["voice_reactions"] = bool(d["voice_reactions"])
-    if "voice_mod" in d: ov["voice_mod"] = bool(d["voice_mod"])
-    for _k, _lo, _hi in (("voice_rate", 0.5, 2.0), ("voice_pitch", 0.0, 2.0),
-                         ("voice_volume", 0.0, 1.0)):
-        if _k in d:
-            try: ov[_k] = max(_lo, min(_hi, float(d[_k])))
-            except (TypeError, ValueError): pass
+    try:
+        _nc_overlayeinst.setzen(d)
+    except _nc_koerper.FeldFalsch:
+        raise                              # 400 mit Feldname, s. nc/koerper.py
+    except Exception as e:
+        _log.error("Overlay-Einstellungen nicht gespeichert (%s: %s) — sie gelten bis "
+                   "zum Neustart.", type(e).__name__, e)
+        return jsonify(ok=False, error=_nc_i18n.t(
+            "Gilt ab sofort, ist aber nicht gespeichert — nach einem Neustart gilt der "
+            "alte Stand. Das Log nennt den Grund.")), 503
     try:
         _ziel_speichern(d)
     except _nc_einst.Abgelehnt as e:

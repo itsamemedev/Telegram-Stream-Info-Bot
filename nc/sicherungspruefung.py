@@ -110,7 +110,12 @@ def mysqldump(programm, ziel, db, host, port, user, passwort, timeout=600, lauf=
     mit einer Meldung, die nach aussen darf. `lauf` ist fuer Vertraege."""
     import subprocess
     lauf = lauf or subprocess.run
-    argv = [programm, "-h", str(host), "-P", str(int(port)), "-u", str(user), str(db)]
+    # v5.28: --single-transaction. Die Vorgabe (--opt) setzt LOCK TABLES … READ
+    # auf ALLE Tabellen, und bei InnoDB wartet dann jeder Schreibzugriff des
+    # Bots, bis der Dump fertig ist — jede Nacht. So liest der Dump aus einem
+    # Schnappschuss: genauso konsistent, ohne Sperre (alle Tabellen sind InnoDB).
+    argv = [programm, "--single-transaction",
+            "-h", str(host), "-P", str(int(port)), "-u", str(user), str(db)]
     env = dict(os.environ)
     env.pop("MYSQL_PWD", None)      # kein geerbtes Passwort eines anderen Kontos
     if passwort:

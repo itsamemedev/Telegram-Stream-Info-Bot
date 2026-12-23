@@ -45,6 +45,7 @@ die Struktur testbar und ein Fehler kann die Website nicht mit Muell fluten.
 
 import asyncio
 import os
+import re
 import time as _time_mod
 from dataclasses import dataclass
 import hashlib
@@ -806,8 +807,27 @@ def absaetze(text) -> str:
     return "\n\n".join(a for a in absaetze if a)
 
 
+# Was der Auftrag an die KI verbietet, prueft der Code nach (v5.28).
+_NICHT_OEFFENTLICH = re.compile(r"aufnahme|aufnehm|aufgenommen|nimmt\b.*\bauf\b|aufzeichn|"
+                                r"aufgezeichnet|mitschnitt|mitschneid|record", re.I)
+
+
+def abgelehnt(text, fakten) -> str:
+    """Warum dieser KI-Text nicht auf die Website darf; "" heisst: er darf.
+
+    Bis v5.28 kam hier nie einer an (s. phrase_impl) — die Regeln standen nur im
+    Auftrag. Eine Bitte ist aber kein Riegel, und die Seite ist oeffentlich."""
+    if not text:
+        return "leere Antwort"
+    if _NICHT_OEFFENTLICH.search(text):
+        return "erwaehnt Aufnahmen"
+    fremd = set(re.findall(r"\d+", text)) - set(re.findall(r"\d+", fakten))
+    return "nennt Zahlen, die nicht in den Fakten stehen: %s" % ", ".join(sorted(fremd)) if fremd else ""
+
+
 async def phrase_impl(cat, facts) -> "str | None":
-    """Optionale KI-Formulierung aus den ECHTEN Fakten (kein Erfinden). self-gated."""
+    """Optionale KI-Formulierung aus den ECHTEN Fakten (kein Erfinden). self-gated.
+    None: dann steht der sachliche Text aus _static_body auf der Seite."""
     if os.getenv("NEWS_AI_FLAVOR", "1").strip().lower() not in ("1", "true", "yes", "on"):
         return None
     try:
@@ -830,10 +850,19 @@ async def phrase_impl(cat, facts) -> "str | None":
                  "sprich ausschliesslich von Live-Begleitung, Restream und Moderation."},
                 {"role": "user", "content": f"Formuliere eine ausfuehrliche oeffentliche News ueber {label} "
                  f"aus diesen Fakten, ohne neue Zahlen zu erfinden: {base}"}]
-        out = await asyncio.wait_for(_nc_freeai.chat(msgs, timeout=20), timeout=24)
+        # v5.28: chat() liefert (text, fehler). Hier ging das Paar als Text
+        # weiter, absaetze() warf, und ein stilles `except` machte daraus
+        # „keine KI" — die Formulierung ist nie erschienen.
+        out, fehler = await asyncio.wait_for(_nc_freeai.chat(msgs, timeout=20), timeout=24)
         out = absaetze(out)
-        return out[:1600] or None
-    except Exception:
+        grund = str(fehler) if fehler and not out else abgelehnt(out, base)
+        if grund:
+            log.info("News %s: KI-Text verworfen (%s) — es gilt der sachliche Text.", cat, grund)
+            return None
+        return out[:1600]
+    except Exception as e:
+        log.warning("News %s: keine KI-Formulierung (%s: %s) — es gilt der sachliche Text.",
+                    cat, type(e).__name__, e)
         return None
 
 

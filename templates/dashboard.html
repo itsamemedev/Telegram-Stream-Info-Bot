@@ -6863,12 +6863,13 @@ async function whAdd(){
 async function loadRules(){
   const d=await apiGet('/api/auto-archive-rules');
   const el=$('#op_rules');
-  const rules=(d&&d.rules)||[];
+  if(!d||d.ok===false){ el.innerHTML='<div class="empty">Regeln nicht lesbar — das Log nennt den Grund.</div>'; return; }
+  const rules=d.rules||[];
   if(!rules.length){ el.innerHTML='<div class="empty">Noch keine Regel — oben eine anlegen.</div>'; return; }
   el.innerHTML=rules.map(r=>{
-    const cond=Object.entries(r.condition).map(([k,v])=>`${k}=${v}`).join(', ');
+    const cond=r.condition?Object.entries(r.condition).map(([k,v])=>`${k}=${v}`).join(', '):T('unlesbar');
     return `<div class="flexc mb" style="padding:6px;border:1px solid var(--border)">
-      <div><b class="cyan">${esc(r.name)}</b><div class="faint mono" style="font-size:9.5px">WENN ${esc(cond)} → ${esc(r.action.action||'?')}</div>
+      <div><b class="cyan">${esc(r.name)}</b><div class="faint mono" style="font-size:9.5px">WENN ${esc(cond)} → ${esc((r.action&&r.action.action)||'?')}</div>
         ${r.last_run?`<div class="faint" style="font-size:9px">zuletzt ${ago(r.last_run)} · ${r.last_match_count} Treffer</div>`:''}</div>
       <div class="btnrow"><span class="btn sm cyan" onclick="runRule(${r.id})">Anwenden</span><span class="btn sm danger" onclick="delRule(${r.id})" title="Regel löschen">✕</span></div>
     </div>`;
@@ -6880,7 +6881,7 @@ async function delRule(id){
 async function runRule(id){
   toast('RUNNING RULE …');
   const d=await apiPost('/api/auto-archive-rules/run',{rule_id:id});
-  if(d.ok){ const r=(d.results||[])[0]; toast(r?(T('getroffen: ')+r.matched+T(' · archiviert: ')+r.archived):T('fertig')); loadRules(); }
+  if(d.ok){ const r=(d.results||[])[0]; if(r&&r.error) toast(r.error,'err'); else toast(r?(T('getroffen: ')+r.matched+T(' · archiviert: ')+r.archived):T('fertig')); loadRules(); }
   else toast(d.error||'failed','err');
 }
 </script>
@@ -10405,7 +10406,7 @@ async function voiceCfg(){
     voice_volume:parseFloat($('#v_vol')?.value||'1'),
     piper_model:($('#v_piper_model')?.value||'').trim(),
     piper_length:parseFloat($('#v_plen')?.value||'1')});
-  if(!(d&&d.ok)) toast('Stimme-Config-Fehler','err');
+  if(!(d&&d.ok)) toast((d&&d.error)||T('Stimme-Config-Fehler'),'err');
 }
 async function voiceLoad(){
   try{
@@ -11496,7 +11497,7 @@ async function loadArchive(reset){
   if(!d||d.__neterr){ el.innerHTML='<div class="empty">Archiv nicht erreichbar</div>'; return; }
   if(d.configured===false){ el.innerHTML='<div class="empty">Kein Archiv konfiguriert (ARCHIVE_DIR)</div>'; if(more)more.innerHTML=''; return; }
   const cnt=$('#arc_count'); if(cnt) cnt.textContent=(d.total_filtered??d.total??0)+T(' Dateien');
-  const dk=$('#arc_disk'); if(dk&&d.disk) dk.textContent=`Speicher: ${d.disk.used_gb} / ${d.disk.total_gb} GB belegt (${d.disk.percent}%) · ${d.disk.free_gb} GB frei`;
+  const dk=$('#arc_disk'), dp=(d.stats||{}).disk; if(dk&&dp) dk.textContent=`${T('Speicher')}: ${dp.used_gb} / ${dp.total_gb} GB ${T('belegt')} (${dp.percent}%) · ${dp.free_gb} GB ${T('frei')}`;
   const rows=d.entries||[];
   const bigOnly=window._arcBigOnly;
   const rowsF=bigOnly?rows.filter(r=>(r.size_bytes||0)>=104857600):rows;
