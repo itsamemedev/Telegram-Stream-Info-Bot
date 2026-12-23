@@ -120,8 +120,8 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>68 Slash-Commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>Live-Erkennung + Chat"]:::ein --> BOT
-    BOT["bot.py<br/>Monolith · 29.560 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
-    BOT -->|configure| NC["nc/ — 250 Fachmodule<br/>42 Blueprints"]:::lib
+    BOT["bot.py<br/>Monolith · 29.536 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
+    BOT -->|configure| NC["nc/ — 253 Fachmodule<br/>42 Blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — eigene brain.db<br/>Regeln · Gedächtnis · Wissensgraph<br/>19 Wächter-Agenten"]:::brain
     BOT --> DB[("SQLite oder MariaDB<br/>+ Einstellungen")]:::db
@@ -183,8 +183,17 @@ Schritt für Schritt, mit OAuth und lokalem LLM: **[`docs/INSTALL.md`](docs/INST
 
 **Code einspielen** geht über die Update-Funktion — im Deck (Übersicht →
 Software-Stand) oder per Telegram `/update`. Sie holt den Stand aus diesem
-Repository und spielt ihn Datei für Datei ein; danach den Dienst neu starten
-(Knopf im Deck). Bis dahin meldet `/healthz` den Stand als `veraltet`.
+Repository, startet ihn in einem eigenen Ordner zur Probe und spielt ihn erst
+dann ein; danach den Dienst neu starten (Knopf im Deck). Bis dahin meldet
+`/healthz` den Stand als `veraltet`.
+
+**Zurück** geht es im Deck, mit `/update zurueck` oder, wenn der Bot nicht mehr
+startet, auf dem Server:
+
+```bash
+python3 tools/zurueck.py             # zeigen, wohin es zurückgeht, und fragen
+sudo systemctl restart tiktok-bot
+```
 
 **Fehlendes nachinstallieren** macht `tools/update.sh`:
 
@@ -514,9 +523,10 @@ curl -s localhost:8050/healthz | python3 -m json.tool
 
 | Weg | Wann |
 |---|---|
-| **Update-Funktion** (Deck, `/update`) | der normale Weg — holt den Stand aus GitHub, danach neu starten |
+| **Update-Funktion** (Deck, `/update`) | der normale Weg — holt den Stand aus GitHub, startet ihn zur Probe, danach neu starten |
+| **`tools/zurueck.py`** | der Weg zurück, wenn der Bot nach einem Update nicht mehr startet |
 | **`tools/deploy.sh <build.zip>`** | Archiv aus `tools/build_release.py`; prüft im Nebenverzeichnis, schwenkt erst bei Grün um und spielt bei Fehlern das Backup zurück |
-| **Totmann-Meldung** | `OnFailure=nightcrawler-notify@%n.service` — stirbt der Prozess, kommt eine Nachricht mit den letzten Logzeilen |
+| **Totmann-Meldung** | `OnFailure=nightcrawler-notify@%n.service` — stirbt der Prozess, kommt eine Nachricht mit den letzten Logzeilen, danach höchstens alle 30 Minuten eine mit der Zahl der Versuche |
 
 Ausführlich: **[`docs/DEPLOY.md`](docs/DEPLOY.md)** · **[`docs/START_HIER.txt`](docs/START_HIER.txt)**.
 
@@ -561,8 +571,8 @@ python3 -m pytest -k w145          # eine Welle einzeln
 python3 tools/ncpatch.py find "donations"      # wo steht etwas in bot.py?
 ```
 
-`bot.py` hat 29.560 Zeilen und wird nie ganz gelesen — die Navigationskarte
-`.claude/INDEX.md` kennt 402 Routen und 725 Funktionen mit Zeilennummer. Vor
+`bot.py` hat 29.536 Zeilen und wird nie ganz gelesen — die Navigationskarte
+`.claude/INDEX.md` kennt 402 Routen und 727 Funktionen mit Zeilennummer. Vor
 jedem Pull Request läuft die vollständige Prüfkette aus
 **[`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md)**: Lint, Templates, Doku-Zahlen,
 Sperren gegen stille Fehlerpfade und Riesenfunktionen, Übersetzungskatalog,
@@ -578,6 +588,24 @@ deploy/      Prometheus, Grafana, Alarmregeln      docs/      Anleitungen, Chang
 ```
 
 ---
+
+## 🆕 Neu in v5.33
+
+**„Generalprobe“ (5.33.0)** — ein Update kann den Bot nicht mehr still kaputt
+machen. Bevor eine Datei geschrieben wird, startet der neue Stand in einem
+eigenen Ordner auf diesem Rechner: alle Module, die Datenbank, eine Seite des
+Decks. Scheitert das, bleibt alles, wie es ist, und das Deck nennt den Grund und,
+wenn ein Paket fehlt, den Befehl dazu.
+
+- Vor dem Einspielen steht da, was sich geändert hat und ob die Prüfungen bei
+  GitHub bestanden sind. „Trotzdem einspielen“ gilt nur für genau den Stand, dessen
+  Befund angezeigt wurde.
+- Ist die Platte voll, bleibt der alte Stand vollständig. Bisher war er danach halb
+  ersetzt.
+- „Zurückrollen“ geht Schritt für Schritt weiter zurück und nennt vorher das Ziel.
+  Startet der Bot gar nicht mehr, hilft `python3 tools/zurueck.py`.
+- Die Totmann-Meldung kommt sofort und dann höchstens alle 30 Minuten. Bisher kam
+  sie bei jedem Startversuch, also alle zehn Sekunden.
 
 ## 🆕 Neu in v5.32
 
@@ -1150,10 +1178,10 @@ Alle Wellen einzeln: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Aktuelle Version | **5.32.0** — „Weitergesagt“ (2026.12) |
+| Aktuelle Version | **5.33.0** — „Generalprobe“ (2026.12) |
 | Flask-Routen | 402 (34 in `bot.py` · 363 in `nc/routes/`) |
 | Discord-Slash-Commands | 68 |
-| Fachmodule | 250 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
+| Fachmodule | 253 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
 | Sentinel-Agenten | 19 |
 | Konfigurationsvariablen | ~663 |
 | Sprachen | Deutsch (Quelle), Englisch, Spanisch |

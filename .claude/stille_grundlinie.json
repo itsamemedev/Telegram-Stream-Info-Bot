@@ -71,6 +71,7 @@
     "nc/persona.py": 1,
     "nc/piper_voices.py": 1,
     "nc/preflight.py": 1,
+    "nc/probearbeiter.py": 1,
     "nc/procdiag.py": 5,
     "nc/proxyutil.py": 3,
     "nc/qrsvg.py": 2,
@@ -134,7 +135,7 @@
     "nc/tiktokcheck.py": 3,
     "nc/trackingdb.py": 7,
     "nc/twitchoauth.py": 5,
-    "nc/updater.py": 18,
+    "nc/updater.py": 15,
     "nc/usage.py": 5,
     "nc/util.py": 1,
     "nc/videoteil.py": 7,
@@ -144,5 +145,5 @@
     "nc/ytoauth.py": 4,
     "telegramversand.py": 11
   },
-  "summe": 995
+  "summe": 993
 }

@@ -31,6 +31,15 @@
 #   4) Testen — MUSS eine Nachricht ausloesen:
 #        systemctl start nightcrawler-notify@tiktok-bot.service
 #
+# WIE OFT (v5.33-W21)
+# systemd ruft das bei JEDEM gescheiterten Versuch auf, nicht erst beim letzten:
+# mit Restart=always geht die Unit zwischen zwei Versuchen kurz auf „failed", und
+# schon das loest OnFailure= aus (gemessen an systemd 255). Ein Bot, der nicht
+# hochkommt, schickte damit alle paar Sekunden eine Nachricht, die ganze Nacht
+# lang. Seither: die erste sofort, solange es weitergeht alle 30 Minuten eine
+# (NOTIFY_RUHE_S), mit der Zahl der Versuche dazwischen. Liegen fuenf Minuten
+# ohne Ausfall dazwischen, ist es ein neuer Vorfall und wird sofort gemeldet.
+#
 # Nutzt BOT_TOKEN + ALLOWED_USER_IDS bzw. DISCORD_WEBHOOK_URL aus der .env —
 # also die Namen, die dort ohnehin stehen. Nichts zusaetzlich einzutragen.
 # Faellt ein Kanal aus, wird der andere trotzdem versucht.
@@ -39,6 +48,7 @@ set -uo pipefail   # bewusst KEIN -e: eine gescheiterte Meldung darf die
                    # zweite nicht verhindern.
 
 EINHEIT="${1:-tiktok-bot.service}"
+WURZEL="$(cd "$(dirname "$0")/.." && pwd)"
 WANN="$(date '+%F %H:%M:%S %Z')"
 RECHNER="$(hostname)"
 
@@ -60,6 +70,53 @@ if [ -z "$TG_CHAT" ]; then
 fi
 DC_HOOK="${DISCORD_WEBHOOK:-${DISCORD_WEBHOOK_URL:-}}"
 
+# ── Drossel ──────────────────────────────────────────────────────────────
+# Laeuft der Dienst gerade, hat jemand den Melder von Hand gestartet (Test aus
+# der Einrichtung oben) — dann geht die Nachricht immer raus. Laesst sich der
+# Merker nicht schreiben, ebenso: lieber eine zu viel als keine.
+VERSUCHE=""
+MERKER=""
+merken() { printf '%s %s %s %s\n' "$BEGINN" "$GESENDET" "$JETZT" "$ZAHL" 2>/dev/null > "$MERKER"; }
+LAGE="$(systemctl show -p ActiveState --value "$EINHEIT" 2>/dev/null || echo '?')"
+if [ "$LAGE" != "active" ]; then
+  MERKER="$WURZEL/logs/.notify_$(printf '%s' "$EINHEIT" | tr -c 'A-Za-z0-9_.@-' '_')"
+  JETZT="$(date +%s)"
+  BEGINN=0; GESENDET=0; LETZTER=0; ZAHL=0
+  [ -r "$MERKER" ] && read -r BEGINN GESENDET LETZTER ZAHL < "$MERKER"
+  # Vier Zahlen oder nichts: bei voller Platte bleibt eine halbe Zeile stehen.
+  [[ "$BEGINN $GESENDET $LETZTER $ZAHL" =~ ^[0-9]+\ [0-9]+\ [0-9]+\ [0-9]+$ ]] || LETZTER=0
+  # Fuenf Minuten Ruhe sind ein neuer Vorfall. Ein Merker aus der Zukunft auch:
+  # die Uhr wurde zurueckgestellt, und bis sie ihn einholt, bliebe es stumm.
+  if [ $((JETZT - LETZTER)) -ge 300 ] || [ "$LETZTER" -gt "$JETZT" ]; then
+    BEGINN=$JETZT; GESENDET=0; ZAHL=0
+  fi
+  ZAHL=$((ZAHL + 1))
+  if merken; then
+    if [ $((JETZT - GESENDET)) -lt "${NOTIFY_RUHE_S:-1800}" ]; then
+      echo "Ausfall $ZAHL seit $(date -d "@$BEGINN" '+%H:%M' 2>/dev/null || echo "$BEGINN") — schon gemeldet."
+      exit 0
+    fi
+  else
+    echo "Merker $MERKER nicht schreibbar — es wird jedes Mal gemeldet." >&2
+  fi
+  [ "$ZAHL" -gt 1 ] && VERSUCHE="
+Versuche: ${ZAHL}, seit $(date -d "@$BEGINN" '+%F %H:%M' 2>/dev/null || echo '?')"
+fi
+
+# Lag der Ausfall kurz nach einer Aktualisierung, ist der Weg zurueck die
+# wichtigste Zeile der Meldung. Deck und Telegram-Befehle sind jetzt weg.
+RUECK="$(python3 - "$WURZEL" <<'PY' 2>/dev/null
+import json, sys, time
+st = json.load(open(sys.argv[1] + "/.nc_update.json", encoding="utf-8"))
+if st.get("backup") and 0 <= time.time() - float(st.get("applied_at") or 0) < 86400:
+    print("Letzte Aktualisierung: %s %s" % (
+        time.strftime("%d.%m. %H:%M", time.localtime(st["applied_at"])), st.get("message") or ""))
+    print("Zurück:    python3 %s/tools/zurueck.py --ja" % sys.argv[1])
+PY
+)"
+[ -n "$RUECK" ] && RUECK="
+$RUECK"
+
 # Die letzten Zeilen sind das Wertvollste an der Meldung — ohne sie weiss man
 # nur DASS etwas kaputt ist, nicht WAS.
 LOG="$(journalctl -u "$EINHEIT" -n 25 --no-pager 2>/dev/null | tail -c 1200)"
@@ -69,7 +126,7 @@ TEXT="🔴 NIGHTCRAWLER AUSGEFALLEN
 Dienst:  ${EINHEIT}
 Rechner: ${RECHNER}
 Zeit:    ${WANN}
-Grund:   ${STATUS}
+Grund:   ${STATUS}${VERSUCHE}${RUECK}
 
 Letzte Logzeilen:
 ${LOG}
@@ -112,4 +169,11 @@ if [ "$gesendet" = "0" ]; then
   echo "KEIN Meldeweg konfiguriert oder alle fehlgeschlagen — in der .env " \
        "BOT_TOKEN + ALLOWED_USER_IDS (Telegram) oder DISCORD_WEBHOOK_URL pruefen." >&2
   exit 1
+fi
+
+# Erst jetzt zaehlt sie als gesendet. Vorher vermerkt, schwiege der Melder nach
+# einem Netzausfall eine halbe Stunde lang ueber eine Nachricht, die nie ankam.
+if [ -n "$MERKER" ]; then
+  GESENDET=$JETZT
+  merken || true
 fi

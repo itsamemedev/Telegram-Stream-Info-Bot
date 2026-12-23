@@ -420,7 +420,11 @@ def api_update_check():
         log.error("Update-Pruefung fehlgeschlagen: %s", e, exc_info=True)
         return jsonify(ok=False, error=f"Update-Pruefung: {_fehler_text(e, 'api_update_check')}"), 500
     res["job"] = _nc_updater.job_state()
-    res["backups"] = _nc_updater.list_backups()[:5]
+    sicherungen = _nc_updater.list_backups()
+    res["backups"] = sicherungen[:5]
+    # Wohin „Zurueckrollen" vom laufenden Stand fuehrt, None ohne Weg zurueck.
+    name = _nc_updater.rueckweg(sicherungen)
+    res["zurueck"] = next((b for b in sicherungen if b["name"] == name), None)
     res["local_version"] = _c().cfg.get("BOT_VERSION", "")
     res["build"] = _c().cfg.get("BUILD_STAMP", "")
     return jsonify(**res)
@@ -435,13 +439,14 @@ def api_update_status():
 
 @bp.route("/api/update/start", methods=["POST"])
 def api_update_start():
-    """Update anstossen. dry_run=true rechnet nur durch und schreibt nichts."""
+    """Update anstossen. dry_run=true rechnet nur durch und schreibt nichts.
+       trotzdem=<sha> spielt genau diesen Stand auch gegen Probestart und CI ein."""
     body = request.get_json(silent=True) or {}
     dry = bool(body.get("dry_run"))
     if not dry and not _c().cfg["UPDATE_ENABLED"]:
         return jsonify(ok=False,
                        error=_t("Update-Schreiben ist abgeschaltet (UPDATE_ENABLED=0).")), 403
-    res = _nc_updater.start_update(dry_run=dry)
+    res = _nc_updater.start_update(dry_run=dry, trotzdem=_nc_koerper.text(body, "trotzdem"))
     return (jsonify(**res), 200 if res.get("ok") else 409)
 
 
@@ -452,14 +457,12 @@ def api_update_backups():
 
 @bp.route("/api/update/rollback", methods=["POST"])
 def api_update_rollback():
-    """Ein Backup zurueckspielen. Ohne Namen das neueste."""
+    """Einen Schritt zurueck. Mit `backup` nur, wenn es genau dieses noch ist."""
     body = request.get_json(silent=True) or {}
-    name = _nc_koerper.text(body, "backup")
+    name = _nc_koerper.text(body, "backup") or _nc_updater.rueckweg()
     if not name:
-        bl = _nc_updater.list_backups()
-        if not bl:
-            return jsonify(ok=False, error=_t("Kein Backup vorhanden.")), 404
-        name = bl[0]["name"]
+        return jsonify(ok=False, error=_t(
+            "Kein Weg zurück: für den laufenden Stand gibt es keine Sicherung.")), 404
     try:
         res = _nc_updater.rollback(name)
     except Exception as e:
@@ -477,6 +480,9 @@ def api_update_restart():
     Bewusst opt-in: ein Neustart-Kommando, das der Bot selbst kennt, ist ein
     Fernsteuer-Knopf auf das System. Ohne gesetzte Variable nennt die Antwort
     nur das Kommando, das der Operator selbst absetzt."""
+    if _nc_updater.job_state()["running"]:
+        return jsonify(ok=False, error=_t(
+            "Gerade läuft eine Aktualisierung. Bitte erst danach neu starten.")), 409
     if not _c().cfg["UPDATE_RESTART_CMD"]:
         return jsonify(ok=False, needs_manual=True,
                        hint="sudo systemctl restart tiktok-bot",

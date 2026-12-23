@@ -2715,6 +2715,14 @@ tbody tr:hover td{ background: color-mix(in srgb, var(--neon) 4%, transparent); 
 .ls-terminal{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:10px;padding:7px 10px;
   background:var(--sunken-2,var(--sunken));border:1px solid var(--border);font-size:11px}
 .ls-terminal .sysdiag{margin:0;gap:4px 10px}
+/* v5.33: .btn setzt display und schlaegt damit das hidden-Attribut. Bis dahin
+   standen „Zurueckrollen" und „Dienst neu starten" immer da, auch ohne Backup. */
+.btn[hidden]{display:none}
+.up-neu{list-style:none;margin:0 0 10px;padding:0;font-size:var(--fs-sm)}
+.up-neu li{padding:3px 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+.up-sperre{padding:10px 12px;border:1px solid var(--red);font-size:var(--fs-sm)}
+.up-code{margin:8px 0;padding:8px 10px;background:var(--bg);border:1px solid var(--border);
+  font-size:var(--fs-2xs);white-space:pre-wrap;overflow-wrap:anywhere}
 .ls-terminal .sysdiag .sd{padding:0;border:0;background:none}
 .ls-prompt{color:var(--neon)}
 /* Der Prompt ist Zierde, kein Text — im CSS, damit er nicht im Uebersetzungskatalog landet. */
@@ -2851,12 +2859,9 @@ html[data-theme="kontrast"] .ls-netz-svg line.fluss{animation:none;stroke-dashar
 #pnl_ls_sendung{--ls-c:var(--text-faint)}
 #pnl_ls_sendung .head .tag{color:var(--ls-c)}
 /* v5.19: der Figur-Knopf im Kopf. Umbrechen statt quetschen — bei 390 px
-   stuenden Titel, Lage und Knopf sonst in einer Zeile uebereinander. Und
-   [hidden] ausdruecklich: .btn setzt display:inline-flex und schlaegt damit
-   das hidden-Attribut, der Knopf stuende vor der ersten Antwort leer da. */
+   stuenden Titel, Lage und Knopf sonst in einer Zeile uebereinander. */
 #pnl_ls_sendung .head{flex-wrap:wrap}
 #pnl_ls_sendung .head h3{flex:1 0 auto}
-#ls_figur[hidden]{display:none}
 #ls_figur[aria-busy="true"]{opacity:.6;cursor:progress}
 .ls-sg-reihe{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:10px}
 .ls-sg-gross{display:flex;flex-direction:column;gap:3px;padding:6px 8px;border-left:2px solid var(--neon)}
@@ -3314,9 +3319,11 @@ document.addEventListener("DOMContentLoaded",function(){
             <span class="sd"><span class="sd-l">Hier</span><span class="sd-v mono" id="up_local">–</span></span>
             <span class="sd"><span class="sd-l">Im Repo</span><span class="sd-v mono" id="up_remote">–</span></span>
             <span class="sd"><span class="sd-l">Stand vom</span><span class="sd-v" id="up_date">–</span></span>
+            <span class="sd"><span class="sd-l">CI</span><span class="sd-v" id="up_ci">–</span></span>
           </div>
           <div id="up_msg" class="faint" style="font-size:var(--fs-sm);margin-bottom:10px">
             Verbindung zum Repo wird geprüft …</div>
+          <ul class="up-neu" id="up_neu" hidden></ul>
           <div class="bar cyan" id="up_bar" hidden role="progressbar" aria-valuemin="0"
                aria-valuemax="100" aria-valuenow="0" aria-label="Fortschritt der Aktualisierung"><i style="width:0"></i></div>
           <div id="up_detail"></div>
@@ -6622,8 +6629,8 @@ async function inspectStream(username){
       ${ut.m3u8_segments!=null?`<tr><th>M3U8 Segments</th><td class="mono">${ut.m3u8_segments}</td></tr>`:''}
     </table>${urlBlock}`);
 }
-function copyClip(text, btn){
-  const ok=()=>{ if(btn){ const o=btn.textContent; btn.textContent='✓ COPIED'; setTimeout(()=>btn.textContent=o,1400); } toast('URL kopiert'); };
+function copyClip(text, btn, meldung){
+  const ok=()=>{ if(btn){ const o=btn.textContent; btn.textContent='✓ COPIED'; setTimeout(()=>btn.textContent=o,1400); } toast(meldung||T('URL kopiert')); };
   if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(text).then(ok,()=>toast('Copy fehlgeschlagen','err')); }
   else { try{ const ta=document.createElement('textarea'); ta.value=text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); ok(); }catch(e){ toast('Copy fehlgeschlagen','err'); } }
 }
@@ -14341,11 +14348,27 @@ var UPD_POLL=null, UPD_LAST=null, UPD_SHOWN=0;   /* UPD_SHOWN: Zeitstempel des
 function updEl(id){ return document.getElementById(id); }
 function updSet(id,txt,cls){ var e=updEl(id); if(!e) return;
   e.textContent=(txt==null||txt==='')?'–':txt;
-  e.className=(e.id==='up_ver'||e.id==='up_date')?('sd-v'+(cls?' '+cls:'')):('sd-v mono'+(cls?' '+cls:'')); }
+  e.className=(e.id==='up_ver'||e.id==='up_date'||e.id==='up_ci')?('sd-v'+(cls?' '+cls:'')):('sd-v mono'+(cls?' '+cls:'')); }
 
 function updBusy(on){
   ['up_dry','up_go','up_rb','up_rs'].forEach(function(id){
     var b=updEl(id); if(b) b.disabled=!!on; });
+}
+/* Nur die Anzeige. Was ein Update aufhaelt, entscheidet nc/updater.py. */
+function updCi(lage){
+  return lage==='gruen'?[T('bestanden'),'ok']:lage==='laeuft'?[T('läuft noch'),'warn']
+    :lage==='rot'?[T('fehlgeschlagen'),'bad']:['–',''];
+}
+/* v5.33: was zwischen dem Stand hier und dem im Repo liegt, bzw. welche
+   Dateien der letzte Lauf schuldig blieb. */
+function updListe(d){
+  var ul=updEl('up_neu'); if(!ul) return;
+  var z=d.teilweise?(d.fehlgeschlagen||[]).map(function(f){return '<li class="mono">'+esc(f)+'</li>';})
+    :(d.update_available?(d.neu||[]):[]).map(function(a){
+      return '<li><span class="mono faint">'+esc((a.date||'').slice(0,10))+'</span> <span data-i18n-skip>'+esc(a.message)+'</span></li>';});
+  ul.hidden=!z.length;
+  ul.innerHTML=z.slice(0,8).join('')
+    +(z.length>8?`<li class="faint">${T('… und {0} weitere').replace('{0}',z.length-8)}</li>`:'');
 }
 function updBar(pct,show){
   var bar=updEl('up_bar'); if(!bar) return;
@@ -14375,11 +14398,18 @@ async function updCheck(manual){
     var r=d.remote||{};
     updSet('up_remote', r.short||'–');
     updSet('up_date', (r.date||'').slice(0,10)||'–');
-    if(d.update_available){
+    var ci=updCi((d.ci||{}).lage);
+    updSet('up_ci', ci[0], ci[1]);
+    if(d.teilweise){
+      if(tag){ tag.textContent=T('unvollständig'); tag.style.color='var(--red)'; }
+      updSet('up_local', d.local.short||'unbekannt', 'bad');
+      if(msg) msg.textContent=T('Die letzte Aktualisierung ist unvollständig. Diese Dateien fehlen noch: bitte erneut einspielen oder zurückrollen.');
+    } else if(d.update_available){
       if(tag){ tag.textContent='Aktualisierung verfügbar'; tag.style.color='var(--amber)'; }
       updSet('up_remote', r.short||'–', 'warn');
-      if(msg) msg.innerHTML='<b>Neuer Stand im Repo.</b> '+esc(r.message||'')
-        +' <span class="faint">— erst Trockenlauf, dann einspielen.</span>';
+      /* Mit der Liste darunter stuende die Nachricht zweimal da. */
+      if(msg) msg.textContent=T('Neuer Stand im Repo.')+' '+(d.neu&&d.neu.length?'':(r.message||'')+' ')
+        +T('Vor dem Einspielen wird er auf diesem Rechner zur Probe gestartet.');
     } else if(d.local_known){
       if(tag){ tag.textContent='aktuell'; tag.style.color='var(--neon)'; }
       updSet('up_remote', r.short||'–', 'ok');
@@ -14390,8 +14420,9 @@ async function updCheck(manual){
         +'der Trockenlauf rechnet durch, was sich ändern würde, und schreibt nichts.';
     }
   }
+  updListe(d);
   var rb=updEl('up_rb');
-  if(rb) rb.hidden=!(d.backups&&d.backups.length);
+  if(rb) rb.hidden=!d.zurueck;
   var go=updEl('up_go');
   if(go) go.disabled=(d.enabled===false);
   if(go&&d.enabled===false) go.title='Update-Schreiben ist abgeschaltet (UPDATE_ENABLED=0)';
@@ -14402,8 +14433,8 @@ async function updCheck(manual){
   return d;
 }
 
-async function updStart(dry){
-  var d=await apiPost('/api/update/start',{dry_run:!!dry});
+async function updStart(dry, trotzdem){
+  var d=await apiPost('/api/update/start',{dry_run:!!dry,trotzdem:trotzdem||''});
   if(!d||!d.ok){ if(typeof toast==='function') toast((d&&d.error)||'Start fehlgeschlagen','err'); return; }
   updBusy(true); updBar(0,true);
   var msg=updEl('up_msg');
@@ -14420,7 +14451,7 @@ function updPollStart(){
     var j=(d&&d.job)||{};
     updBar(j.percent||0, true);
     var msg=updEl('up_msg');
-    if(msg&&j.running) msg.textContent=(j.phase||'')+' · '+(j.percent||0)+'% '+(j.text||'');
+    if(msg&&j.running) msg.textContent=(j.percent||0)+'% · '+T(j.text||j.phase||'');
     if(j.running) return;
     clearInterval(UPD_POLL); UPD_POLL=null;
     updBusy(false); updBar(100,false);
@@ -14440,12 +14471,18 @@ function updRender(r, finished){
   if(!r){ det.innerHTML=''; return; }
   if(finished && finished<=UPD_SHOWN) return;   // schon gezeigt
   UPD_SHOWN=Math.max(UPD_SHOWN, finished||0);
-  if(!r.ok){
-    det.innerHTML='<div class="empty">'+esc(r.error||r.summary||'Fehlgeschlagen')+'</div>';
-    if(typeof toast==='function') toast(r.error||'Aktualisierung fehlgeschlagen','err');
+  /* `written`: auch ein halber Lauf hat ok=false, gehoert aber mit Backup,
+     Dateiliste und Neustart gezeigt. Bis v5.32 blieb davon nur der Satz. */
+  if(!r.ok && !r.written){
+    var grund=T(r.error||r.summary||'Fehlgeschlagen');
+    det.innerHTML='<div class="up-sperre"><b>'+esc(grund)+'</b>'
+      +(r.unveraendert?' '+esc(T('Es wurde nichts geändert.')):'')+updSperre(r)+'</div>';
+    if(typeof toast==='function') toast(grund,'err');
     return;
   }
   var p=r.plan||{}, rows=[];
+  if(r.sperre&&!r.written) rows.push('<div class="up-sperre"><b>'+esc(T(r.sperre.text))+'</b>'+updSperre(r)+'</div>');
+  else rows.push(updProbe(r));
   function grp(title,arr,cls){
     if(!arr||!arr.length) return '';
     var head='<div style="margin-top:8px"><span class="tag" style="color:var(--'+cls+')">'
@@ -14469,10 +14506,45 @@ function updRender(r, finished){
   if(r.backup) rows.push('<div class="faint mt" style="font-size:var(--fs-2xs)">Backup: <span class="mono">'
     +esc(r.backup)+'</span></div>');
   det.innerHTML=rows.join('');
-  if(msg) msg.textContent=r.summary||'';
+  var satz=updSatz(r);
+  if(msg) msg.textContent=satz;
   var rs=updEl('up_rs');
   if(rs) rs.hidden=!r.restart_needed;
-  if(typeof toast==='function') toast(r.summary||'Fertig', r.restart_needed?'warn':'ok');
+  if(typeof toast==='function') toast(satz, r.restart_needed?'warn':'ok');
+}
+
+/* Was der Lauf getan hat, in der Sprache des Decks (`summary` ist fuers Log). */
+function updSatz(r){
+  var p=r.plan||{}, z=function(s,a,b){return s.replace('{0}',a).replace('{1}',b);};
+  if(r.dry_run) return z(T('Trockenlauf: {0} neu, {1} geändert, nichts geschrieben.'),(p['new']||[]).length,(p.changed||[]).length);
+  if(!r.written) return T('Alles aktuell, keine Datei zu ersetzen.');
+  if(r.failed&&r.failed.length) return z(T('Unvollständig: {0} Datei(en) geschrieben, {1} nicht.'),r.written,r.failed.length);
+  return z(T('{0} Datei(en) eingespielt. Neustart nötig.'),r.written);
+}
+/* Warum der neue Stand nicht genommen wird, was hilft, und der Weg trotzdem. */
+function updSperre(r){
+  var s=r.sperre; if(!s) return '';
+  return (s.detail?'<pre class="up-code" data-i18n-skip>'+esc(s.detail)+'</pre>':'')
+    +updBefehl(s.abhilfe, T('Vermutlich fehlt ein Paket. Auf dem Server ausführen, dann erneut versuchen:'))
+    +'<div class="btnrow mt"><button class="btn sm danger" onclick="updTrotzdem()">'+esc(T('Trotzdem einspielen'))+'</button></div>';
+}
+function updBefehl(befehl, satz){
+  return befehl?'<div class="mt">'+esc(satz)+'</div><pre class="up-code" data-i18n-skip>'+esc(befehl)+'</pre>'
+    +'<button class="btn sm" data-befehl="'+esc(befehl)+'" onclick="updKopieren(this)">'+esc(T('Befehl kopieren'))+'</button>':'';
+}
+function updKopieren(b){ copyClip(b.dataset.befehl, b, T('Befehl kopiert')); }
+function updProbe(r){
+  var p=r.probe||{}, k=p.pakete||{}, namen=(k.fehlt||[]).concat(k.zu_alt||[]), z='';
+  if(p.lage==='bestanden') z='<div style="color:var(--neon)">'+esc(T('✓ Probestart bestanden: der neue Stand startet auf diesem Rechner.'))+'</div>';
+  if(p.lage==='offen') z='<div style="color:var(--amber)">'+esc(T('Ohne Probestart:'))+' '+esc(T(p.text))+'</div>';
+  return z+(namen.length?updBefehl(k.befehl, T('Der neue Stand braucht neuere Pakete:')+' '+namen.join(', ')):'');
+}
+function updTrotzdem(){
+  var j=UPD_LAST&&UPD_LAST.job&&UPD_LAST.job.result, s=j&&j.sperre;
+  if(!s) return;
+  if(!confirm(T('Trotzdem einspielen?')+'\n\n'+T(s.text)+'\n\n'
+    +T('Startet der Bot danach nicht mehr, hilft auf dem Server: python3 tools/zurueck.py'))) return;
+  updStart(false, j.remote.sha);
 }
 
 async function updApply(){
@@ -14480,19 +14552,25 @@ async function updApply(){
   var rem=(d.remote&&d.remote.short)||'dem Repo-Stand';
   if(!confirm(T('Bestand aktualisieren?')+'\n\n'+rem+'\n\n'
     +'• '+T('Betriebsdaten (.env, Datenbank, Logs, Aufnahmen) bleiben unangetastet.')+'\n'
+    +'• '+T('Startet der neue Stand hier zur Probe nicht, wird nichts geschrieben.')+'\n'
     +'• '+T('Jede ersetzte Datei wandert vorher in ein Backup.')+'\n'
     +'• '+T('Danach ist ein Neustart des Dienstes nötig.'))) return;
   updStart(false);
 }
 
 async function updRollback(){
+  var z=(UPD_LAST||{}).zurueck; if(!z) return;
+  var s=z.stand||{}, ziel=[s.short,(s.date||'').slice(0,10),s.message].filter(Boolean).join(' · ');
   if(!confirm(T('Letztes Backup zurückspielen?')+'\n\n'
-    +T('Damit gilt wieder der Stand von vor der letzten Aktualisierung.')+' '
+    +T('Damit gilt wieder der Stand von vor der letzten Aktualisierung.')+(ziel?'\n'+ziel:'')+'\n\n'
     +T('Ein Neustart ist danach nötig.'))) return;
   updBusy(true);
-  var d=await apiPost('/api/update/rollback',{});
+  /* Der Name geht mit: zurueckgespielt wird, was die Rueckfrage genannt hat. */
+  var d=await apiPost('/api/update/rollback',{backup:z.name});
   updBusy(false);
-  if(typeof toast==='function') toast(d&&d.ok?(d.summary||'Zurückgespielt'):((d&&d.error)||'Rollback fehlgeschlagen'), d&&d.ok?'warn':'err');
+  if(typeof toast==='function') toast(d&&d.ok?T('Zurückgespielt. Neustart nötig.'):T((d&&d.error)||'Rollback fehlgeschlagen'), d&&d.ok?'warn':'err');
+  /* Das Ergebnis des zurueckgenommenen Laufs gilt nicht mehr. */
+  var det=updEl('up_detail'); if(det&&d&&d.ok) det.innerHTML='';
   var rs=updEl('up_rs'); if(rs&&d&&d.restart_needed) rs.hidden=false;
   updCheck(false);
 }

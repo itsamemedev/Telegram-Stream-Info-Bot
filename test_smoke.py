@@ -127,6 +127,102 @@ def bot_laden():
     return m
 
 
+def _w21_update(m, client, tghtml):
+    """v5.33-W21: /update und die Update-Routen am echten Bot, vor einem
+    nachgebauten Updater. Der echte schriebe in DIESEN Bestand."""
+    import asyncio
+    import types as ty
+    U = m._nc_updater
+    namen = ("check", "start_update", "job_state", "rollback", "rueckweg", "list_backups")
+    alt = {n: getattr(U, n) for n in namen}
+    alt_cfg, alt_recht = dict(vars(U._CFG)), m._betreiber_pruefen
+    rufe, stand = [], {"running": False, "result": None}
+    U._CFG.root = _ph.verzeichnis("nc_smoke_upd_")     # doppelt gesichert
+
+    async def ja(_u):
+        return True
+
+    def start(dry_run=False, trotzdem=""):
+        rufe.append(("start", dry_run, trotzdem))
+        if stand["running"]:
+            return {"ok": False, "error": "Es laeuft bereits ein Update."}
+        stand["result"] = stand["naechstes"]
+        return {"ok": True, "started": True}
+
+    class Frage:
+        def __init__(self):
+            self.texte = []
+
+        async def reply_text(self, text, *a, **k):
+            self.texte.append(text)
+            return self
+
+        async def edit_text(self, text, *a, **k):
+            self.texte.append(text)
+
+    def senden(*worte):
+        frage = Frage()
+
+        async def lauf():
+            await m.update_cmd(ty.SimpleNamespace(message=frage), ty.SimpleNamespace(args=list(worte)))
+            while [t for t in m._background_tasks if t.get_name() == "update-lauf"]:
+                await asyncio.sleep(0.02)
+        asyncio.run(lauf())
+        for t in frage.texte:
+            assert tghtml.pruefen(t) == "", (tghtml.pruefen(t), t)
+        return frage.texte[-1]
+    sperre = {"art": "probe", "text": "Der neue Stand startet auf diesem Rechner nicht.",
+              "detail": "ImportError: <x>", "abhilfe": ""}
+    zu = {"ok": False, "error": sperre["text"], "unveraendert": True, "sperre": sperre,
+          "remote": {"sha": "S1"}, "plan": {}}
+    gut = {"ok": True, "written": 1, "remote": {"sha": "S1"}, "backup": "nc_update_x.zip", "restart_needed": True,
+           "plan": {"new": [], "changed": ["a"], "count": 1}}
+    b = {"name": "nc_update_x.zip", "stand": {"short": "abc", "message": "m", "date": ""}}
+    m._betreiber_pruefen = ja
+    U.start_update, U.job_state, U.list_backups = start, lambda: dict(stand), lambda: [b]
+    U.rueckweg = lambda *_a: b["name"]
+    U.rollback = lambda n: rufe.append(("rollback", n)) or {"ok": True, "restored": 1, "backup": n}
+    U.check = lambda: {"ok": True, "local": {"short": "abc"}, "remote": {"short": "S1", "date": ""},
+                       "update_available": True, "neu": [{"message": "v9 <3"}], "ci": {"lage": "gruen"}}
+    echt_sleep, asyncio.sleep = asyncio.sleep, lambda s, *a: echt_sleep(min(s, 0.01), *a)
+    try:
+        assert "v9 &lt;3" in senden() and not rufe, "eine Statusabfrage hat etwas ausgeloest"
+        stand["naechstes"] = zu
+        t = senden("jetzt")
+        assert rufe == [("start", False, "")] and "startet auf diesem Rechner nicht" in t and "trotzdem" in t, (rufe, t)
+        stand["naechstes"] = gut
+        t = senden("jetzt", "trotzdem")
+        assert rufe[-1] == ("start", False, "S1") and "eingespielt" in t and "systemctl restart" in t, (rufe, t)
+        # Ohne Befund davor gibt es nichts freizugeben.
+        senden("jetzt", "trotzdem")
+        assert rufe[-1] == ("start", False, ""), rufe
+        senden("pruefen")
+        assert rufe[-1] == ("start", True, ""), rufe
+        assert "zurückgespielt" in senden("zurueck") and rufe[-1] == ("rollback", "nc_update_x.zip"), rufe
+
+        kopf = {"X-Requested-With": "XMLHttpRequest"}
+        d = client.get("/api/update/check").get_json()
+        assert d["zurueck"]["stand"]["short"] == "abc" and d["neu"], d
+        assert client.post("/api/update/start", json={"trotzdem": "S1"}, headers=kopf).get_json()["ok"]
+        assert rufe[-1] == ("start", False, "S1"), rufe
+        assert client.post("/api/update/start", json={"trotzdem": ["S1"]}, headers=kopf).status_code == 400
+        assert client.post("/api/update/rollback", json={}, headers=kopf).status_code == 200
+        assert rufe[-1] == ("rollback", "nc_update_x.zip"), rufe
+        U.rueckweg = lambda *_a: ""
+        assert client.post("/api/update/rollback", json={}, headers=kopf).status_code == 404
+        assert "Kein Weg zurück" in senden("zurueck") and client.get("/api/update/check").get_json()["zurueck"] is None
+        # Kein Neustart mitten im Schreiben.
+        stand["running"] = True
+        r = client.post("/api/update/restart", json={}, headers=kopf)
+        assert r.status_code == 409 and "läuft" in r.get_json()["error"], r.get_json()
+    finally:
+        asyncio.sleep, m._betreiber_pruefen = echt_sleep, alt_recht
+        for n, f in alt.items():
+            setattr(U, n, f)
+        vars(U._CFG).update(alt_cfg)
+    ok("W21: /update und Routen — Freigabe nur nach gezeigtem Befund, Rueckweg, kein Neustart im Lauf")
+
+
 def _w20_fundclip(m, client, tghtml, Nachricht, rid):
     """v5.32-W20: der Suchtreffer als Clip, am echten Bot — vom Knopf unter
     /suche bis zu send_video, und derselbe Weg aus dem Deck."""
@@ -1764,6 +1860,7 @@ def main():
     assert "<b>Zugspitze</b>" in _frag("zugspitze", "@w19_nora") and "&lt;b&gt;" in _antw19[-1], _antw19[-1]
     assert "Suchwort fehlt" in _frag() and "Keine Treffer." in _frag("kommtnichtvor")
     _w20_fundclip(m, client, _tg19, _Msg19, _rid)
+    _w21_update(m, client, _tg19)
     if _modus is None:
         os.environ.pop("AUFNAHME_CHAT", None)
     else:

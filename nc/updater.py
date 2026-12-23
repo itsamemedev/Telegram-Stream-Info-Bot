@@ -9,7 +9,7 @@ vorherigem Backup und moeglichem Rueckrollen. Bedient wird das aus dem
 Dashboard (Uebersicht, ganz vorn) und per Telegram-Kommando.
 
 ════════════════════════════════════════════════════════════════════════
-DIE DREI REGELN, DIE HIER ALLES TRAGEN
+DIE VIER REGELN, DIE HIER ALLES TRAGEN
 ════════════════════════════════════════════════════════════════════════
 1. **Betriebsdaten sind unantastbar.** `.env`, Datenbanken, Logs, Aufnahmen,
    das Archiv und die vom News-Agenten geschriebene `website/news.json` werden
@@ -21,7 +21,12 @@ DIE DREI REGELN, DIE HIER ALLES TRAGEN
    und Notizen weg, und das faellt erst Wochen spaeter auf.
 3. **Nichts wird geschrieben, bevor das Backup steht.** Jede Datei, die
    ersetzt wird, liegt vorher im Backup-ZIP. `rollback()` stellt genau diesen
-   Stand wieder her.
+   Stand wieder her — auch ohne laufenden Bot, ueber `tools/zurueck.py`.
+4. **Ein Stand, der hier nicht startet, kommt nicht auf die Platte** (v5.33).
+   Vor dem Backup laedt `nc/probestart.py` ihn in einem eigenen Ordner. Und
+   geschrieben wird in zwei Schritten: erst jede Datei fertig neben ihr Ziel,
+   dann alle umbenennen. Eine volle Platte faellt damit im ersten Schritt auf,
+   wenn noch nichts ersetzt ist.
 
 ════════════════════════════════════════════════════════════════════════
 WARUM BOT-FREI
@@ -33,11 +38,13 @@ dass eine einzige Datei angefasst wird, und die Fallstricke (Zip-Slip,
 absolute Pfade) sind ohne laufenden Bot testbar.
 """
 
+import functools
 import hashlib
 import io
 import json
 import os
 import posixpath
+import shutil
 import threading
 import time
 import urllib.error
@@ -47,6 +54,7 @@ from dataclasses import dataclass, field
 
 from nc import sicherpfad as _nc_sicherpfad   # v4.2-W2: ein Riegel fuer alle
 from nc import laufstand as _nc_laufstand     # v5.11.4: Marke fuer „teilweise"
+from nc import probestart as _nc_probestart   # v5.33: startet der neue Stand hier?
 
 # ───────────────────────────────────────────────────────────────────────
 # Vorgaben
@@ -63,6 +71,20 @@ USER_AGENT = "NIGHTCRAWLER-Updater"
 # nicht, und ein voller Datentraeger legt den Bot lahm.
 MAX_FILE_BYTES = 40 * 1024 * 1024
 MAX_TOTAL_BYTES = 200 * 1024 * 1024
+
+NEU = ".ncnew"                # fertig geschrieben, noch nicht an seinem Platz
+
+
+def _t(text):
+    """Markiert Benutzertext fuer tools/i18n_extract.py; uebersetzt wird in der
+       Route und in Telegram."""
+    return text
+
+
+# Steht hinter jedem Fehler mit `unveraendert`: der Bestand ist noch der alte.
+NICHTS = _t("Es wurde nichts geändert.")
+CI_ROT_TEXT = _t("Die Prüfungen dieses Stands sind bei GitHub fehlgeschlagen.")
+NICHT_DRAN = _t("Dieses Backup gehört nicht zum laufenden Stand. Zurück geht es nur Schritt für Schritt.")
 
 # ───────────────────────────────────────────────────────────────────────
 # Was NIE ueberschrieben wird
@@ -405,6 +427,69 @@ def remote_head() -> dict:
             "url": d.get("html_url") or ""}
 
 
+# Der Stand eines Commits aendert sich nicht mehr, sobald alle Pruefungen
+# durch sind. Gemerkt, weil das Deck bei jedem Laden fragt und GitHub ohne
+# Token 60 Abrufe je Stunde und Adresse erlaubt.
+_GEMERKT = {}
+CI_GRUEN, CI_ROT, CI_LAEUFT, CI_UNBEKANNT = "gruen", "rot", "laeuft", "unbekannt"
+_ROT = ("failure", "timed_out", "startup_failure")
+MAX_STAENDE = 20
+
+
+def ci_lage(sha: str) -> dict:
+    """{lage, fehlgeschlagen} — was GitHubs Pruefungen zu diesem Commit sagen.
+
+    Ein Fehler bei der Abfrage ist „unbekannt" und haelt nichts auf: ob das
+    Update taugt, entscheidet der Probestart, nicht die Erreichbarkeit einer
+    zweiten Schnittstelle."""
+    if not sha:
+        return {"lage": CI_UNBEKANNT, "fehlgeschlagen": []}
+    if ("ci", sha) in _GEMERKT:
+        return _GEMERKT[("ci", sha)]
+    url = f"https://api.github.com/repos/{_CFG.repo}/commits/{sha}/check-runs?per_page=100"
+    try:
+        with _open(url, "application/vnd.github+json") as r:
+            laeufe = json.loads(r.read().decode("utf-8", "replace")).get("check_runs") or []
+    except Exception as e:
+        _log("info", "Update: Pruefungen zu %s nicht abfragbar: %s", short_sha(sha), e)
+        return {"lage": CI_UNBEKANNT, "fehlgeschlagen": []}
+    rot = sorted({str(x.get("name")) for x in laeufe if x.get("conclusion") in _ROT})
+    offen = any(x.get("status") != "completed" for x in laeufe)
+    lage = CI_ROT if rot else CI_LAEUFT if offen else CI_GRUEN if laeufe else CI_UNBEKANNT
+    aus = {"lage": lage, "fehlgeschlagen": rot}
+    if laeufe and not offen:
+        _GEMERKT[("ci", sha)] = aus
+    return aus
+
+
+def aenderungen(basis: str, kopf: str):
+    """[{sha, date, message}, …], das Neueste zuerst: was zwischen dem Stand hier
+       und dem im Repo liegt. None, wenn es sich nicht sagen laesst — auch dann,
+       wenn `basis` unter den letzten MAX_STAENDE nicht vorkommt."""
+    if not basis or not kopf:
+        return None
+    if ("neu", basis, kopf) in _GEMERKT:
+        return _GEMERKT[("neu", basis, kopf)]
+    url = f"https://api.github.com/repos/{_CFG.repo}/commits?sha={kopf}&per_page={MAX_STAENDE}"
+    try:
+        with _open(url, "application/vnd.github+json") as r:
+            liste = json.loads(r.read().decode("utf-8", "replace"))
+        aus = []
+        for c in liste:
+            if c["sha"] == basis:
+                break
+            zeilen = (c["commit"]["message"] or "").strip().splitlines()
+            aus.append({"sha": short_sha(c["sha"]), "message": zeilen[0] if zeilen else "",
+                        "date": (c["commit"].get("author") or {}).get("date") or ""})
+        else:
+            aus = None
+    except Exception as e:
+        _log("info", "Update: Aenderungen seit %s nicht abfragbar: %s", short_sha(basis), e)
+        return None
+    _GEMERKT[("neu", basis, kopf)] = aus
+    return aus
+
+
 def zip_url() -> str:
     return f"https://codeload.github.com/{_CFG.repo}/zip/refs/heads/{_CFG.branch}"
 
@@ -481,6 +566,9 @@ def check() -> dict:
     # Teilweise eingespielt heisst: es gibt etwas einzuspielen, auch wenn der
     # Ziel-SHA schon der aktuelle ist — die fehlenden Dateien.
     out["update_available"] = bool(teilweise or (sha and rem.get("sha") and sha != rem["sha"]))
+    if out["update_available"]:
+        out["ci"] = ci_lage(rem.get("sha") or "")
+        out["neu"] = aenderungen(sha, rem.get("sha") or "")
     out["summary"] = describe(out)
     return out
 
@@ -539,8 +627,24 @@ def _backup(paths, tag: str, neu=(), vorstand=None) -> str:
     bdir = os.path.join(_root(), BACKUP_DIR)
     os.makedirs(bdir, exist_ok=True)
     name = f"nc_update_{tag}.zip"
+    # v5.33: erst fertig, dann unter dem Namen, den list_backups() sieht. Ein
+    # bei voller Platte abgebrochenes Backup war sonst das neueste — ein
+    # gueltiges ZIP mit einer von 22 Dateien und ohne Manifest —, und
+    # „Zurueckrollen" spielte genau das ein und meldete Erfolg.
     path = os.path.join(bdir, name)
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+    halb = path + NEU
+    try:
+        _backup_schreiben(halb, paths, neu, vorstand)
+        os.replace(halb, path)
+    except BaseException:
+        _entfernen(halb)
+        raise
+    _prune_backups()
+    return name
+
+
+def _backup_schreiben(ziel, paths, neu, vorstand):
+    with zipfile.ZipFile(ziel, "w", zipfile.ZIP_DEFLATED) as z:
         saved = []
         for rel in paths:
             try:
@@ -559,8 +663,15 @@ def _backup(paths, tag: str, neu=(), vorstand=None) -> str:
             {"created": time.time(), "files": saved, "root": _root(),
              "neu": list(neu), "vorstand": vorstand},
             ensure_ascii=False, indent=2))
-    _prune_backups()
-    return name
+
+
+def _entfernen(p):
+    try:
+        os.remove(p)
+    except FileNotFoundError as e:
+        _log("debug", "Update: nichts wegzuraeumen: %s", e)
+    except OSError as e:
+        _log("warning", "Update: %s bleibt liegen: %s", p, e)
 
 
 def _prune_backups():
@@ -584,17 +695,44 @@ def list_backups() -> list:
             if not (f.startswith("nc_update_") and f.endswith(".zip")):
                 continue
             p = os.path.join(bdir, f)
+            n, vor = 0, None
             try:
                 with zipfile.ZipFile(p) as z:
                     n = len([i for i in z.infolist()
                              if not i.is_dir() and i.filename != "_manifest.json"])
-            except Exception:
-                n = 0
+                    vor = json.loads(z.read("_manifest.json")).get("vorstand")
+            except Exception as e:
+                _log("warning", "Update: Backup %s nicht vollstaendig lesbar: %s", f, e)
+            vor = vor if isinstance(vor, dict) else {}
+            # `stand`: wohin dieses Backup zurueckfuehrt — steht in der Rueckfrage.
             out.append({"name": f, "size": os.path.getsize(p),
-                        "mtime": os.path.getmtime(p), "files": n})
+                        "mtime": os.path.getmtime(p), "files": n,
+                        "stand": {"short": short_sha(vor.get("sha")),
+                                  "message": vor.get("message") or "",
+                                  "date": vor.get("date") or ""}})
     except Exception:
         pass
     return out
+
+
+def rueckweg(sicherungen=None) -> str:
+    """Das Backup, das vom LAUFENDEN Stand einen Schritt zurueckfuehrt, sonst "".
+
+    Bis v5.32 nahm „Zurueckrollen" immer das neueste. Ein Backup enthaelt nur,
+    was sein Update ersetzt hat: zweimal geklickt kam zweimal dasselbe, und ein
+    aelteres direkt einzuspielen haette zwei Staende gemischt. Jeder Stand
+    merkt sich deshalb sein eigenes (`backup` in .nc_update.json)."""
+    st = local_state()
+    # neuestes zuerst
+    namen = [b["name"] for b in (list_backups() if sicherungen is None else sicherungen)]
+    if st.get("backup"):
+        return st["backup"] if st["backup"] in namen else ""
+    if not os.path.isfile(_state_path()):
+        return ""                 # nie aktualisiert oder schon ganz zurueck
+    # Staende von vor v5.33 ohne diesen Eintrag: das neueste, das nicht gerade
+    # erst zurueckgespielt wurde.
+    schon = st.get("zurueckgespielt") or ""
+    return next((n for n in namen if not schon or n < schon), "")
 
 
 def ausfuehrbar_im_archiv(info) -> bool:
@@ -603,8 +741,9 @@ def ausfuehrbar_im_archiv(info) -> bool:
     return bool(((getattr(info, "external_attr", 0) or 0) >> 16) & 0o111)
 
 
-def _write_file(rel: str, data: bytes, ausfuehrbar=None):
-    """Atomar schreiben — und das Ausfuehrungsrecht NICHT verlieren.
+def _bereitlegen(rel: str, data: bytes, ausfuehrbar=None):
+    """Fertig neben das Ziel schreiben — und das Ausfuehrungsrecht NICHT
+    verlieren. -> (bereitgelegte Datei, Ziel); ersetzt wird hier noch nichts.
 
     v4.2-W148. Bis hierher entstand jede Datei mit den Vorgaberechten (644):
     nach dem ersten Update ueber das Deck waren installer.sh und
@@ -620,15 +759,72 @@ def _write_file(rel: str, data: bytes, ausfuehrbar=None):
         raise ValueError("Pfad verlaesst die Wurzel: %s" % rel)
     os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
     alt = os.stat(p).st_mode if os.path.exists(p) else None
-    tmp = p + ".ncnew"
-    with open(tmp, "wb") as f:
-        f.write(data)
+    tmp = p + NEU
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+            f.flush()
+            # Sonst steht nach einem Stromausfall hinter dem Umbenennen eine
+            # leere Datei: der Name ist dann schneller auf der Platte als der
+            # Inhalt.
+            os.fsync(f.fileno())
+    except BaseException:
+        _entfernen(tmp)
+        raise
     if ausfuehrbar is None:
         ausfuehrbar = bool(alt is not None and alt & 0o111)
     modus = (alt & 0o777) if alt is not None else (0o666 & ~_umask())
     modus = (modus | ((modus & 0o444) >> 2)) if ausfuehrbar else (modus & ~0o111)
     os.chmod(tmp, modus)
+    return tmp, p
+
+
+def _einsetzen(tmp: str, p: str):
     os.replace(tmp, p)                  # atomar: nie eine halbe .py auf Platte
+
+
+class NichtBereit(Exception):
+    """Eine Datei liess sich nicht bereitlegen. Ersetzt ist noch nichts."""
+
+
+def _alle_schreiben(dateien, merken, note=None):
+    """[(rel, lesen, ausfuehrbar)] -> (geschrieben, [(rel, grund)]).
+
+    Erst alles fertig neben sein Ziel, dann umbenennen. Eine volle Platte oder
+    ein fehlendes Recht zeigt sich im ersten Schritt; der raeumt hinter sich auf
+    und wirft NichtBereit, und der alte Stand ist unberuehrt. Vorher endete
+    dieselbe Lage in einem Gemisch aus altem und neuem Stand (gemessen: 2 von 22
+    geschrieben, 20 angefangene Dateien blieben liegen).
+
+    `merken()` laeuft dazwischen und haelt fest, dass der Bestand ab jetzt
+    gemischt ist. Stirbt der Prozess beim Umbenennen, steht der Rueckweg damit
+    schon in .nc_update.json."""
+    bereit = []
+    rel = STATE_FILE
+    try:
+        for i, (rel, lesen, ausfuehrbar) in enumerate(dateien):
+            bereit.append((rel, *_bereitlegen(rel, lesen(), ausfuehrbar)))
+            if note:
+                note(i + 1, len(dateien))
+        rel = STATE_FILE
+        merken()
+    except Exception as e:
+        for _rel, tmp, _p in bereit:
+            _entfernen(tmp)
+        raise NichtBereit(f"{rel}: {e}") from e
+    geschrieben, fehl = [], []
+    for rel, tmp, p in bereit:
+        try:
+            _einsetzen(tmp, p)
+            geschrieben.append(rel)
+        except OSError as e:
+            # Laut werden: ein stiller Fehlschlag hier hinterlaesst einen halb
+            # aktualisierten Baum, und genau das faellt erst beim naechsten
+            # Start als ImportError auf.
+            _log("error", "Update: %s nicht geschrieben: %s", rel, e)
+            _entfernen(tmp)
+            fehl.append((rel, str(e)))
+    return geschrieben, fehl
 
 
 def _umask() -> int:
@@ -665,9 +861,120 @@ def rechte_angleichen(raw) -> list:
     return aus
 
 
-def run_update(dry_run: bool = False, progress=None) -> dict:
+def _probe(zf, raw, plan):
+    """Den neuen Stand neben dem laufenden starten (nc/probestart.py)."""
+    if not _nc_probestart.noetig(plan.touched()):
+        return {"lage": _nc_probestart.ENTFAELLT, "text": "", "detail": "",
+                "abhilfe": "", "pakete": None}
+
+    def ziel(ordner, rel):
+        p = os.path.normpath(os.path.join(ordner, rel))
+        if not p.startswith(ordner + os.sep):
+            raise ValueError("Pfad verlaesst den Ordner: %s" % rel)
+        return p
+
+    def entpacken(ordner):
+        for rel, size, _sha, info in raw:
+            n = normalize(rel)
+            if not n or size > MAX_FILE_BYTES:
+                continue
+            p = ziel(ordner, n)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "wb") as f:
+                f.write(zf.read(info))
+
+    def zuruecksetzen(ordner):
+        for rel in plan.changed:
+            shutil.copyfile(_abs(rel), ziel(ordner, rel))
+        for rel in plan.new:
+            _entfernen(ziel(ordner, rel))
+
+    return _nc_probestart.pruefen(entpacken, zuruecksetzen,
+                                  os.path.join(_root(), "requirements.txt"))
+
+
+def _sperre(ci: dict, probe: dict):
+    """Was gegen das Einspielen spricht: {art, text, detail, abhilfe} oder None.
+
+    Nur ein Beweis haelt auf. Eine Pruefung, die nicht ging, tut es nicht."""
+    if probe["lage"] == _nc_probestart.GESCHEITERT:
+        return {"art": "probe", "text": probe["text"], "detail": probe["detail"],
+                "abhilfe": probe["abhilfe"]}
+    if ci["lage"] == CI_ROT:
+        return {"art": "ci", "text": CI_ROT_TEXT,
+                "detail": ", ".join(ci["fehlgeschlagen"]), "abhilfe": ""}
+    return None
+
+
+def _holen(note):
+    """-> (remote, zipfile, eintraege). Wirft ValueError mit dem Grund."""
+    note("check", 2, _t("Stand bei GitHub wird abgefragt …"))
+    try:
+        rem = remote_head()
+    except Exception as e:
+        raise ValueError(f"GitHub nicht erreichbar: {e}") from e
+    note("download", 8, _t("Archiv wird geladen …"))
+    try:
+        data = download_zip(lambda got, tot: note(
+            "download", 8 + (44 * got / tot if tot else 20),
+            _t("Archiv wird geladen …")), sha=rem.get("sha") or "")
+    except Exception as e:
+        raise ValueError(f"Download fehlgeschlagen: {e}") from e
+    note("compare", 53, _t("Dateien werden verglichen …"))
+    try:
+        zf, raw = _read_archive(data)
+    except Exception as e:
+        raise ValueError(f"Archiv unlesbar: {e}") from e
+    if sum(size for _rel, size, _sha, _info in raw) > MAX_TOTAL_BYTES:
+        raise ValueError("Archiv entpackt groesser als erlaubt — abgebrochen.")
+    return rem, zf, raw
+
+
+def _einspielen(zf, raw, plan, rem, note) -> dict:
+    """Backup, schreiben, Stand merken. -> die Felder fuers Ergebnis."""
+    note("backup", 70, _t("Backup wird angelegt …"))
+    try:
+        backup = _backup(plan.changed, time.strftime("%Y%m%d-%H%M%S"), neu=plan.new,
+                         vorstand=local_state() if os.path.isfile(_state_path()) else None)
+    except Exception as e:
+        # Ohne Backup wird NICHT geschrieben — sonst gibt es keinen Weg zurueck.
+        return {"ok": False, "error": f"Backup fehlgeschlagen, Update abgebrochen: {e}",
+                "unveraendert": True}
+    by_name = {normalize(rel): info for rel, _size, _sha, info in raw}
+    dateien = [(rel, functools.partial(zf.read, by_name[rel]),
+                ausfuehrbar_im_archiv(by_name[rel])) for rel in plan.touched()]
+    for rel in by_name:                 # Reste eines abgebrochenen Laufs
+        rest = _abs(rel) + NEU if rel and not is_protected(rel) else ""
+        if rest and os.path.isfile(rest):
+            _entfernen(rest)
+    try:
+        written, failed = _alle_schreiben(
+            dateien, lambda: _gemischt(backup, plan.touched(), rem.get("sha") or ""),
+            lambda i, n: note("write", 74 + 24 * i / n, _t("Dateien werden geschrieben …")))
+    except NichtBereit as e:
+        # Das Backup fuehrt zu einem Stand, der gar nicht verlassen wurde.
+        _entfernen(os.path.join(_root(), BACKUP_DIR, backup))
+        _log("error", "Update abgebrochen, der alte Stand ist unveraendert: %s", e)
+        return {"ok": False, "error": str(e), "unveraendert": True}
+    _remember(rem, written, backup, failed=[f for f, _e in failed])
+    _log("info", "Update eingespielt: %s (%d Dateien)", short_sha(rem.get("sha")), len(written))
+    return {"ok": not failed, "backup": backup, "written": len(written),
+            "failed": [{"file": f, "error": e} for f, e in failed],
+            "restart_needed": bool(written),
+            "summary": f"{len(written)} Datei(en) eingespielt"
+                       + (f", {len(failed)} fehlgeschlagen" if failed else "")
+                       + f" — Backup {backup}. Neustart noetig."}
+
+
+def run_update(dry_run: bool = False, progress=None, trotzdem: str = "") -> dict:
     """Ein kompletter Durchlauf. Blockiert — der Aufrufer entscheidet ueber
-       den Thread. `progress(phase, prozent, text)` optional."""
+       den Thread. `progress(phase, prozent, text)` optional.
+
+    `trotzdem` ist der SHA eines Stands, der eingespielt wird, obwohl der
+    Probestart oder die CI dagegen spricht. Ohne diesen Ausweg koennte ein
+    Fehler in der Probe selbst nie mehr per Update behoben werden. Ein SHA und
+    kein Ja/Nein: bestaetigt ist der Stand, dessen Befund der Betreiber gesehen
+    hat, nicht einer, der inzwischen nachkam."""
     def note(phase, pct, text=""):
         if progress:
             try:
@@ -679,104 +986,65 @@ def run_update(dry_run: bool = False, progress=None) -> dict:
         return {"ok": False, "error": "Update-Schreiben ist abgeschaltet "
                                       "(UPDATE_ENABLED=0)."}
     started = time.time()
-    note("check", 2, "Stand bei GitHub abfragen …")
     try:
-        rem = remote_head()
-    except Exception as e:
-        return {"ok": False, "error": f"GitHub nicht erreichbar: {e}"}
-
-    note("download", 8, "Archiv laden …")
-    try:
-        data = download_zip(lambda got, tot: note(
-            "download", 8 + (52 * got / tot if tot else 20),
-            f"{got // 1024} KB geladen"), sha=rem.get("sha") or "")
-    except Exception as e:
-        return {"ok": False, "error": f"Download fehlgeschlagen: {e}"}
-
-    note("compare", 62, "Dateien vergleichen …")
-    try:
-        zf, raw = _read_archive(data)
-    except Exception as e:
-        return {"ok": False, "error": f"Archiv unlesbar: {e}"}
-    entries = _entries_with_hash(zf, raw)
-    plan = build_plan(entries, _local_hash_fn())
+        rem, zf, raw = _holen(note)
+    except ValueError as e:
+        return {"ok": False, "error": str(e)}
+    plan = build_plan(_entries_with_hash(zf, raw), _local_hash_fn())
 
     result = {"ok": True, "dry_run": bool(dry_run), "remote": rem,
               "remote_short": short_sha(rem.get("sha")),
               "plan": plan.as_dict(), "backup": None, "written": 0,
               "restart_needed": False, "restart_cmd": _CFG.restart_cmd,
-              "duration_s": 0.0}
+              "probe": None, "ci": None, "sperre": None, "duration_s": 0.0}
 
-    if not dry_run:
+    def fertig():
+        result["duration_s"] = round(time.time() - started, 1)
+        note("done", 100, result.get("summary") or result.get("error") or "")
+        return result
+
+    def rechte():
         try:
             result["rechte"] = rechte_angleichen(raw)
         except OSError as e:
             _log("warning", "Update: Ausfuehrungsrechte nicht angeglichen: %s", e)
 
     if not plan.touched():
+        if not dry_run:
+            rechte()
+            _remember(rem, [], None)
         result["summary"] = "Alles aktuell — keine Datei zu ersetzen."
         if result.get("rechte"):
             result["summary"] += " Ausfuehrungsrecht gesetzt: %s." % ", ".join(result["rechte"])
-        result["duration_s"] = round(time.time() - started, 1)
-        if not dry_run:
-            _remember(rem, [], None)
-        note("done", 100, result["summary"])
-        return result
+        return fertig()
+
+    note("probe", 56, _t("Probestart des neuen Stands …"))
+    result["ci"] = ci_lage(rem.get("sha") or "")
+    result["probe"] = _probe(zf, raw, plan)
+    result["sperre"] = sperre = _sperre(result["ci"], result["probe"])
 
     if dry_run:
         result["summary"] = (f"Trockenlauf: {len(plan.new)} neu, "
                              f"{len(plan.changed)} geaendert — nichts geschrieben.")
-        result["duration_s"] = round(time.time() - started, 1)
-        note("done", 100, result["summary"])
-        return result
+        return fertig()
 
-    note("backup", 68, "Backup anlegen …")
-    tag = time.strftime("%Y%m%d-%H%M%S")
-    try:
-        result["backup"] = _backup(plan.changed, tag, neu=plan.new,
-                                   vorstand=local_state() if os.path.isfile(_state_path()) else None)
-    except Exception as e:
-        # Ohne Backup wird NICHT geschrieben — sonst gibt es keinen Weg zurueck.
-        return {"ok": False, "error": f"Backup fehlgeschlagen, Update abgebrochen: {e}"}
+    if sperre and trotzdem != rem.get("sha"):
+        _log("warning", "Update auf %s nicht eingespielt: %s %s",
+             short_sha(rem.get("sha")), sperre["text"], sperre["detail"])
+        result.update(ok=False, error=sperre["text"], unveraendert=True)
+        return fertig()
 
-    note("write", 74, "Dateien schreiben …")
-    by_name = {}
-    for rel, _size, _sha, info in raw:
-        n = normalize(rel)
-        if n:
-            by_name[n] = info
-    written, failed = [], []
-    todo = plan.touched()
-    for i, rel in enumerate(todo):
-        info = by_name.get(rel)
-        if info is None:
-            failed.append((rel, "im Archiv nicht gefunden"))
-            continue
-        try:
-            _write_file(rel, zf.read(info), ausfuehrbar_im_archiv(info))
-            written.append(rel)
-        except Exception as e:
-            # Laut werden: ein stiller Fehlschlag hier hinterlaesst einen
-            # halb aktualisierten Baum, und genau das faellt erst beim
-            # naechsten Start als ImportError auf.
-            _log("error", "Update: %s nicht geschrieben: %s", rel, e)
-            failed.append((rel, str(e)))
-        if todo:
-            note("write", 74 + 24 * (i + 1) / len(todo), f"{i + 1}/{len(todo)}")
+    result.update(_einspielen(zf, raw, plan, rem, note))
+    if result["written"]:
+        rechte()
+    return fertig()
 
-    result["written"] = len(written)
-    result["failed"] = [{"file": f, "error": e} for f, e in failed]
-    result["restart_needed"] = bool(written)
-    result["ok"] = not failed
-    result["summary"] = (
-        f"{len(written)} Datei(en) eingespielt"
-        + (f", {len(failed)} fehlgeschlagen" if failed else "")
-        + f" — Backup {result['backup']}. Neustart noetig.")
-    _remember(rem, written, result["backup"], failed=[f for f, _e in failed])
-    result["duration_s"] = round(time.time() - started, 1)
-    note("done", 100, result["summary"])
-    _log("info", "Update eingespielt: %s (%d Dateien)", short_sha(rem.get("sha")), len(written))
-    return result
+
+def _gemischt(backup, dateien, ziel=""):
+    """Festhalten: der Bestand ist ab jetzt weder der alte noch der neue."""
+    alt = local_state()
+    _write_state({**alt, "sha": alt.get("sha") or "", "teilweise": True, "ziel_sha": ziel,
+                  "fehlgeschlagen": list(dateien)[:200], "backup": backup})
 
 
 def _remember(rem: dict, written, backup, failed=()):
@@ -792,6 +1060,11 @@ def _remember(rem: dict, written, backup, failed=()):
          "applied_at": time.time(), "files": list(written)[:500],
          "file_count": len(written), "backup": backup,
          "repo": _CFG.repo, "branch": _CFG.branch}
+    if not written and not failed:
+        # Ein Lauf ohne Aenderung legt kein Backup an. Wann zuletzt wirklich
+        # eingespielt wurde und wohin es zurueckgeht, bleibt das Bisherige.
+        d.update({k: v for k, v in local_state().items()
+                  if k in ("applied_at", "files", "file_count", "backup")})
     if failed:
         alt = local_state()
         d.update(sha=alt.get("sha") or "", date=alt.get("date") or "",
@@ -820,10 +1093,15 @@ def rollback(name: str) -> dict:
         vorher = dict(_JOB)
         _JOB.update(running=True, phase="rollback", text="Backup wird zurueckgespielt …")
     try:
-        return _zurueckspielen(name)
+        res = _zurueckspielen(name)
+        if res["ok"]:
+            # Sonst zeigte das Deck beim naechsten Laden „eingespielt" fuer das
+            # Update, das eben zurueckgenommen wurde.
+            vorher.update(result=None, finished=0.0)
+        return res
     finally:
         with _JOB_LOCK:
-            # Der Stand des letzten Updates bleibt fuer das Deck lesbar.
+            # Das Ergebnis des letzten Laufs bleibt fuer das Deck lesbar.
             _JOB.update(vorher)
 
 
@@ -858,6 +1136,10 @@ def _zurueckspielen(name: str) -> dict:
         return {"ok": False, "error": "Unbekanntes Backup."}
     if not os.path.isfile(path):
         return {"ok": False, "error": f"Backup {safe} nicht gefunden."}
+    if safe != rueckweg():
+        _log("warning", "Rollback %s abgelehnt: vom laufenden Stand fuehrt %s zurueck",
+             safe, rueckweg() or "kein Backup")
+        return {"ok": False, "error": NICHT_DRAN}
     restored, failed, entfernt = [], [], []
     manifest = {}
     try:
@@ -867,18 +1149,19 @@ def _zurueckspielen(name: str) -> dict:
             except (KeyError, ValueError) as e:
                 _log("warning", "Rollback %s: kein lesbares Manifest (%s) — neu "
                      "angelegte Dateien und der Vorstand bleiben unberuehrt.", safe, e)
+            dateien = []
             for info in z.infolist():
-                if info.is_dir() or info.filename == "_manifest.json":
-                    continue
                 rel = normalize(info.filename)
-                if not rel or is_protected(rel):
+                if info.is_dir() or rel == "_manifest.json" or not rel or is_protected(rel):
                     continue
-                try:
-                    _write_file(rel, z.read(info), ausfuehrbar_im_archiv(info))
-                    restored.append(rel)
-                except Exception as e:
-                    _log("error", "Rollback: %s nicht geschrieben: %s", rel, e)
-                    failed.append(rel)
+                dateien.append((rel, functools.partial(z.read, info),
+                                ausfuehrbar_im_archiv(info)))
+            restored, fehl = _alle_schreiben(
+                dateien, lambda: _gemischt(safe, [rel for rel, _l, _a in dateien]))
+            failed = [rel for rel, _grund in fehl]
+    except NichtBereit as e:
+        _log("error", "Rollback %s abgebrochen, der Stand ist unveraendert: %s", safe, e)
+        return {"ok": False, "error": str(e), "unveraendert": True}
     except Exception as e:
         return {"ok": False, "error": f"Backup unlesbar: {e}"}
     # v5.11.4 (UPD-2): was das Update NEU angelegt hat, gab es vorher nicht —
@@ -921,7 +1204,8 @@ def _vorstand_zuruecklegen(manifest, backup, failed):
             d = {"sha": ""}
         if failed:
             # Rollback halb: wieder gemischt, und das soll man sehen (UPD-1).
-            d.update(teilweise=True, fehlgeschlagen=list(failed)[:200])
+            # Der naechste Versuch gilt demselben Backup, nicht dem davor.
+            d.update(teilweise=True, fehlgeschlagen=list(failed)[:200], backup=backup)
         if not d:
             # Vorher gab es keinen Update-Stand: Datei weg, dann gilt wieder
             # git bzw. AUSLIEFERUNG.json — wie vor dem Update.
@@ -957,7 +1241,7 @@ def _set(**kw):
         _JOB.update(kw)
 
 
-def start_update(dry_run: bool = False) -> dict:
+def start_update(dry_run: bool = False, trotzdem: str = "") -> dict:
     """Startet den Lauf im Hintergrund. Zweiter Start waehrend eines Laufs
        wird abgelehnt — zwei Updates gleichzeitig schreiben sich gegenseitig
        kaputt."""
@@ -977,7 +1261,7 @@ def start_update(dry_run: bool = False) -> dict:
         # Neustart „Es laeuft bereits ein Update.", ohne eine Logzeile.
         res = {"ok": False, "error": "Abbruch ohne Ergebnis"}
         try:
-            res = run_update(dry_run=dry_run,
+            res = run_update(dry_run=dry_run, trotzdem=trotzdem,
                              progress=lambda p, pct, t="": _set(
                                  phase=p, percent=int(max(0, min(100, pct))), text=t))
         except Exception as e:

@@ -536,7 +536,13 @@ Danach Dienst neu starten.
 WENN ETWAS SCHIEFGEHT
 ────────────────────────────────────────────────────────────────────
 
-Backup aus Schritt 1 zurückspielen:
+Nach der Update-Funktion (Deck oder /update), auch wenn der Bot nicht
+mehr startet:
+
+       python3 ~/tiktok-bot/tools/zurueck.py
+       sudo systemctl restart tiktok-bot
+
+Nach einem ZIP-Deploy das Backup aus Schritt 1 zurückspielen:
 
        sudo systemctl stop tiktok-bot
        cd ~/tiktok-bot && tar xzf ../nightcrawler_backup_<datum>.tgz

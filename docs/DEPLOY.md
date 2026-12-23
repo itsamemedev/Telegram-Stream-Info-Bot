@@ -394,6 +394,17 @@ der Name steht daneben; leeres alt laesst Screenreader es ueberspringen).
 
 ## 9. Rollback
 
+Nach der Update-Funktion (Deck oder `/update`), auch wenn der Bot nicht mehr
+startet:
+
+    python3 ~/tiktok-bot/tools/zurueck.py      # zeigt das Ziel und fragt
+    sudo systemctl restart tiktok-bot
+
+`--liste` zeigt alle Sicherungen, `--ja` fragt nicht. Noch einmal aufgerufen geht
+es einen Schritt weiter zurueck.
+
+Nach einem ZIP-Deploy:
+
     sudo systemctl stop tiktok-bot
     cd ~/tiktok-bot && tar xzf ../nightcrawler_backup_<stamp>.tgz
     sudo systemctl start tiktok-bot

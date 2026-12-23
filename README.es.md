@@ -114,8 +114,16 @@ no se puede analizar), 4 núcleos y 4 GB de RAM (recomendado 8 núcleos, 16 GB).
 
 **El código nuevo** se instala con la función de actualización — en el panel
 (Resumen → estado del software) o con `/update` en Telegram. Trae el estado de
-este repositorio archivo por archivo; después hay que reiniciar el servicio
-(botón en el panel).
+este repositorio, lo arranca a modo de prueba en una carpeta aparte y solo entonces
+lo instala; después hay que reiniciar el servicio (botón en el panel).
+
+**Volver atrás**: en el panel, con `/update zurueck` o, si el bot ya no arranca, en
+el servidor:
+
+```bash
+python3 tools/zurueck.py             # muestra a dónde se vuelve y pregunta
+sudo systemctl restart tiktok-bot
+```
 
 **Lo que falta** lo instala `tools/update.sh`:
 
@@ -323,6 +331,24 @@ En Telegram, `/quelle ‹nombre›` mide cada vía hacia la dirección del strea
 Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
+
+## 🆕 Novedades en v5.33
+
+**“Ensayo general” (5.33.0)** — una actualización ya no puede romper el bot en
+silencio. Antes de escribir un solo archivo, la nueva versión arranca en una
+carpeta aparte en este equipo: todos los módulos, la base de datos y una página del
+panel. Si falla, todo queda como estaba, y el panel dice el motivo y, si falta un
+paquete, la orden para instalarlo.
+
+- Antes de instalar se ve qué ha cambiado y si las comprobaciones de GitHub han
+  pasado. “Instalar de todos modos” vale solo para la versión cuyo resultado se
+  mostró.
+- Con el disco lleno, la versión anterior queda completa. Hasta ahora quedaba a
+  medio reemplazar.
+- “Revertir” retrocede paso a paso y dice antes a dónde. Si el bot no arranca,
+  ayuda `python3 tools/zurueck.py`.
+- El aviso de caída llega al momento y después, como máximo, cada 30 minutos.
+  Hasta ahora llegaba con cada intento, es decir, cada diez segundos.
 
 ## 🆕 Novedades en v5.32
 
@@ -719,7 +745,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.32.0** — “Pásalo” (2026.12) |
+| Versión actual | **5.33.0** — “Ensayo general” (2026.12) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |
