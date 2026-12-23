@@ -36,6 +36,7 @@ import types
 from datetime import datetime, timedelta, timezone
 
 import nc.community as _community
+from nc import dbgesundheit as _nc_dbgesund    # v5.28: DB-Groesse in beiden Backends
 from nc import dcspar as _nc_dcspar            # v5.2-W193: Discord ohne volle Mitgliederliste
 from nc import azraelstate as _nc_azrael
 from nc import badwords as _nc_badwords
@@ -2894,10 +2895,8 @@ async def _discord_run_once():
                 lv = conn.execute("SELECT COUNT(*) AS c FROM trackings WHERE last_live=1").fetchone()["c"]
                 rc = conn.execute("SELECT COUNT(*) AS c FROM recordings WHERE created_at >= ?",
                                   (today,)).fetchone()["c"]
-            try:
-                dbsz = round(os.path.getsize(DB_PATH) / (1024 * 1024), 1) if DB_BACKEND != "mariadb" else None
-            except Exception:
-                dbsz = None
+                dbsz = _nc_dbgesund.groesse_b(conn, DB_BACKEND, DB_PATH)
+            dbsz = round(dbsz / (1024 * 1024), 1) if dbsz is not None else None
             emb = discord.Embed(title="🦇 Azrael Sentinel Botstats", colour=discord.Colour(0x00FF9C))
             emb.add_field(name="Uptime", value=f"{d}d {h}h {m}m", inline=True)
             emb.add_field(name="Trackings", value=f"{tr} ({lv} live)", inline=True)

@@ -17,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 
 from nc.dbwrap import db_conn
 from nc.persona import _learn_param
+from nc.stats import ERFOLG_SQL as _ERFOLG_SQL   # v5.28: eine Definition fuer jede Quote
 from nc.textmore import _parse_iso  # bereits bot-freies nc/-Modul
 
 # Outcomes die WEDER Erfolg NOCH Aufnahme-Fehler sind (nicht in den Nenner).
@@ -32,6 +33,45 @@ def _evo_prev_param(conn, key, default=None):
         return json.loads(row["v"])
     except Exception:
         return default
+
+
+def _resolver_wege(conn, win_cut, learned, insights, proposals):
+    """Welcher Weg liefert die Stream-Adressen? Ergaenzt die drei Sammler von analyze()."""
+    # log_event speichert 'via' als JSON in event_log.payload (nc/reccmd.py).
+    # v5.28: hier stand `detail` — die Spalte gibt es nicht, der
+    # OperationalError fiel in das `except: pass` darunter, und gelernt
+    # wurde hier nie etwas. Dazu die juengsten 200 statt irgendwelcher.
+    via_rows = conn.execute(
+        "SELECT payload FROM event_log WHERE kind='stream.resolve.ok' "
+        "AND ts >= ? ORDER BY id DESC LIMIT 200", (win_cut,)).fetchall()
+    via_counts: dict = {}
+    for row in via_rows:
+        try:
+            d = json.loads(row["payload"] or "{}")
+            via = d.get("via") or "unknown"
+            via_counts[via] = via_counts.get(via, 0) + 1
+        except Exception:
+            pass
+    if via_counts:
+        total_via = sum(via_counts.values())
+        best_via = max(via_counts, key=via_counts.get)
+        learned["resolver.best_path"] = (
+            best_via, min(1.0, total_via / 30.0), total_via, "resolver")
+        if total_via >= 10:
+            breakdown = ", ".join(
+                f"{v}:{round(100*c/total_via)}%"
+                for v, c in sorted(via_counts.items(), key=lambda x: -x[1]))
+            insights.append(f"Resolver-Wege ({total_via} Resolves): {breakdown}.")
+            if best_via.startswith("html_") and via_counts.get(best_via, 0) / total_via > 0.5:
+                proposals.append({
+                    "category": "resolver",
+                    "title": f"HTML-Fallback dominiert ({best_via}) — API-Probleme?",
+                    "rationale": ("Mehr als 50% aller Resolves laufen über den langsamen "
+                                  "HTML-Scraping-Pfad. Das deutet auf API-Blockierung hin. "
+                                  "Cookies prüfen, ggf. frischer UA oder Proxy-Pool nötig."),
+                    "confidence": min(1.0, total_via / 30.0),
+                    "impact": "Latenz",
+                })
 
 
 def analyze(*, db_conn, _evolution_llm_note, EVOLUTION_WINDOW_DAYS):
@@ -174,10 +214,10 @@ def analyze(*, db_conn, _evolution_llm_note, EVOLUTION_WINDOW_DAYS):
             now = datetime.now(timezone.utc)
             cutoff = (now - timedelta(days=7)).isoformat()
             recent = conn.execute(
-                "SELECT COUNT(*) AS t, SUM(CASE WHEN outcome='ok' THEN 1 ELSE 0 END) AS o "
+                "SELECT COUNT(*) AS t, SUM(CASE WHEN " + _ERFOLG_SQL + " THEN 1 ELSE 0 END) AS o "
                 "FROM recording_attempts WHERE started_at >= ?", (cutoff,)).fetchone()
             older = conn.execute(
-                "SELECT COUNT(*) AS t, SUM(CASE WHEN outcome='ok' THEN 1 ELSE 0 END) AS o "
+                "SELECT COUNT(*) AS t, SUM(CASE WHEN " + _ERFOLG_SQL + " THEN 1 ELSE 0 END) AS o "
                 "FROM recording_attempts WHERE started_at < ?", (cutoff,)).fetchone()
             rt, ro = int(recent["t"] or 0), int(recent["o"] or 0)
             ot, oo = int(older["t"] or 0), int(older["o"] or 0)
@@ -205,7 +245,7 @@ def analyze(*, db_conn, _evolution_llm_note, EVOLUTION_WINDOW_DAYS):
         # ---- Chronisch scheiternde Streamer ----
         try:
             worst = conn.execute(
-                "SELECT username, COUNT(*) AS t, SUM(CASE WHEN outcome='ok' THEN 1 ELSE 0 END) AS o "
+                "SELECT username, COUNT(*) AS t, SUM(CASE WHEN " + _ERFOLG_SQL + " THEN 1 ELSE 0 END) AS o "
                 "FROM recording_attempts WHERE started_at >= ? "
                 "GROUP BY username HAVING COUNT(*) >= 4", (win_cut,)).fetchall()
             bad = []
@@ -218,7 +258,7 @@ def analyze(*, db_conn, _evolution_llm_note, EVOLUTION_WINDOW_DAYS):
                         "SELECT outcome, COUNT(*) AS n FROM recording_attempts "
                         "WHERE username=? AND started_at >= ? "
                         "AND outcome NOT IN ('ok','stall_killed_partial','running','cancelled') "
-                        "GROUP BY outcome ORDER BY n DESC LIMIT 1", (w["username"], win_cut)).fetchone()
+                        "GROUP BY outcome ORDER BY n DESC, outcome LIMIT 1", (w["username"], win_cut)).fetchone()
                     reason = dr["outcome"] if dr else "?"
                     bad.append((w["username"], round(rate, 0), t, reason))
             if bad:
@@ -269,13 +309,13 @@ def analyze(*, db_conn, _evolution_llm_note, EVOLUTION_WINDOW_DAYS):
         try:
             top_rows = conn.execute(
                 "SELECT username, COUNT(*) AS n FROM recording_attempts "
-                "WHERE outcome='ok' GROUP BY username ORDER BY n DESC LIMIT 5").fetchall()
+                "WHERE " + _ERFOLG_SQL + " GROUP BY username ORDER BY n DESC LIMIT 5").fetchall()
             for top in top_rows:
                 if not top or int(top["n"]) < 4:
                     continue
                 u = top["username"]
                 hrows = conn.execute(
-                    "SELECT started_at FROM recording_attempts WHERE username=? AND outcome='ok'",
+                    "SELECT started_at FROM recording_attempts WHERE username=? AND " + _ERFOLG_SQL,
                     (u,)).fetchall()
                 buckets = [0] * 24
                 for hr in hrows:
@@ -298,40 +338,9 @@ def analyze(*, db_conn, _evolution_llm_note, EVOLUTION_WINDOW_DAYS):
 
         # ---- Resolver-Performance tracken (neu: lernt welcher Resolver am besten klappt) ----
         try:
-            # log_event speichert 'via' im detail JSON bei jedem erfolgreichen Resolve
-            via_rows = conn.execute(
-                "SELECT detail FROM event_log WHERE kind='stream.resolve.ok' "
-                "AND ts >= ? LIMIT 200", (win_cut,)).fetchall()
-            via_counts: dict = {}
-            for row in via_rows:
-                try:
-                    d = json.loads(row["detail"] or "{}")
-                    via = d.get("via") or "unknown"
-                    via_counts[via] = via_counts.get(via, 0) + 1
-                except Exception:
-                    pass
-            if via_counts:
-                total_via = sum(via_counts.values())
-                best_via = max(via_counts, key=via_counts.get)
-                learned["resolver.best_path"] = (
-                    best_via, min(1.0, total_via / 30.0), total_via, "resolver")
-                if total_via >= 10:
-                    breakdown = ", ".join(
-                        f"{v}:{round(100*c/total_via)}%"
-                        for v, c in sorted(via_counts.items(), key=lambda x: -x[1]))
-                    insights.append(f"Resolver-Wege ({total_via} Resolves): {breakdown}.")
-                    if best_via.startswith("html_") and via_counts.get(best_via, 0) / total_via > 0.5:
-                        proposals.append({
-                            "category": "resolver",
-                            "title": f"HTML-Fallback dominiert ({best_via}) — API-Probleme?",
-                            "rationale": ("Mehr als 50% aller Resolves laufen über den langsamen "
-                                          "HTML-Scraping-Pfad. Das deutet auf API-Blockierung hin. "
-                                          "Cookies prüfen, ggf. frischer UA oder Proxy-Pool nötig."),
-                            "confidence": min(1.0, total_via / 30.0),
-                            "impact": "Latenz",
-                        })
-        except Exception:
-            pass
+            _resolver_wege(conn, win_cut, learned, insights, proposals)
+        except Exception as e:
+            log.warning("Evolution: Resolver-Wege nicht auswertbar: %s: %s", type(e).__name__, e)
 
     return {"insights": insights, "proposals": proposals, "learned": learned}
 

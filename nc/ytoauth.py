@@ -47,6 +47,9 @@ import threading
 import time
 import urllib.parse
 
+from nc import fremdantwort as _nc_antwort   # v5.28: Fehlerstatus ist keine Aussage
+from nc import meldetakt as _nc_meldetakt
+
 log = logging.getLogger("TikTokBot")
 
 # Scopes:
@@ -227,6 +230,15 @@ def authorize_url(csrf, redirect_uri=None, prompt="select_account consent"):
     return AUTHORIZE + "?" + q
 
 
+# Googles OAuth-Fehlercodes beim Code-Tausch -> was zu tun ist.
+_TAUSCH_RAT = {
+    "invalid_client": "YOUTUBE_CLIENT_ID und YOUTUBE_CLIENT_SECRET gehören nicht "
+                      "zusammen — beide aus demselben OAuth-Client der Google-Konsole nehmen.",
+    "redirect_uri_mismatch": "Die Redirect-URI fehlt in der Google-Konsole beim OAuth-Client.",
+    "invalid_grant": "Der Code ist abgelaufen oder schon benutzt — erneut verbinden.",
+}
+
+
 async def exchange_code(code, state, aiohttp):
     """Schritt 2: ?code gegen Access+Refresh tauschen. -> (ok, meldung)."""
     # v4.0-W118 (SEC): frueher `if state and _state["csrf"] and ...` — die
@@ -259,23 +271,26 @@ async def exchange_code(code, state, aiohttp):
                     "redirect_uri": (_state.get("last_redirect")
                                      or _state["redirect_uri"])},
                     timeout=aiohttp.ClientTimeout(total=15)) as r:
-                j = await r.json(content_type=None)
+                j = await _nc_antwort.lesen(r)
     except Exception as e:
         return False, f"Netzwerkfehler: {e}"
     rt = j.get("refresh_token")
     at = j.get("access_token")
+    if not rt and at:
+        # Die App wurde schon einmal autorisiert und prompt=consent fehlte.
+        # Das explizit sagen, statt den Google-Fehlertext durchzureichen.
+        return False, ("Google gab keinen Refresh-Token — die App war schon "
+                       "autorisiert. Unter myaccount.google.com/permissions den "
+                       "Zugriff entziehen und erneut verbinden.")
     if not rt:
-        # Haeufigster Fall: die App wurde schon einmal autorisiert und
-        # prompt=consent fehlte. Das explizit sagen, statt den Google-
-        # Fehlertext durchzureichen — der hilft hier niemandem.
-        detail = j.get("error_description") or j.get("error") or "?"
-        return False, ("Google gab keinen Refresh-Token (%s). Meist heisst das: "
-                       "die App war schon autorisiert. Unter "
-                       "myaccount.google.com/permissions den Zugriff entziehen "
-                       "und erneut verbinden." % detail)
+        # v5.28: derselbe Rat kam bei JEDER Ablehnung. Bei einem falschen
+        # Client-Secret entzieht man sich damit den Zugriff und verbindet
+        # wieder — und landet beim selben Fehler, weil er in der .env steht.
+        return False, "Google lehnt ab (%s). %s" % (
+            _nc_antwort.grund(j) or "?", _TAUSCH_RAT.get(str(j.get("error")), "Erneut verbinden."))
     _state["refresh"] = rt
     _state["access"] = at or ""
-    _state["access_exp"] = time.time() + int(j.get("expires_in", 3600)) - 120
+    _state["access_exp"] = time.time() + _nc_antwort.dauer(j.get("expires_in")) - 120
     # v5.12.1: Dateizugriff im Thread — stand im Log 1,0 s auf dem Event-Loop.
     await asyncio.to_thread(_save)
     return True, ("YouTube verbunden — Refresh-Token gespeichert. "
@@ -301,9 +316,9 @@ async def access_token(aiohttp):
                     "refresh_token": _state["refresh"],
                     "grant_type": "refresh_token"},
                     timeout=aiohttp.ClientTimeout(total=15)) as r:
-                j = await r.json(content_type=None)
+                j = await _nc_antwort.lesen(r)
     except Exception as e:
-        log.debug("ytoauth: Refresh-Fehler: %s", e)
+        _refresh_melden("%s: %s" % (type(e).__name__, e))
         return None
     at = j.get("access_token")
     if not at:
@@ -335,11 +350,23 @@ async def access_token(aiohttp):
             # KEIN Loeschen: eine Stoerung bei Google (5xx, Zeitablauf,
             # Netzwerk) ist kein toter Token. Wer hier aufraeumt, wirft eine
             # funktionierende Verbindung wegen eines Schluckaufs weg.
-            log.debug("ytoauth: kein Access-Token (%s)", err)
+            _refresh_melden(_nc_antwort.grund(j) or str(err))
         return None
+    _nc_meldetakt.zuruecksetzen("ytoauth-refresh")
     _state["access"] = at
-    _state["access_exp"] = now + int(j.get("expires_in", 3600)) - 120
+    _state["access_exp"] = now + _nc_antwort.dauer(j.get("expires_in")) - 120
     return at
+
+
+def _refresh_melden(grund):
+    """v5.28: stand auf log.debug. Bei falschem Client-Secret (invalid_client)
+    ging damit auf YouTube nichts mehr — kein Titel, kein Chat, keine Zahlen —,
+    das Panel sagte „verbunden", und im Log stand kein Wort."""
+    laut, weg = _nc_meldetakt.melden("ytoauth-refresh", grund, time.monotonic())
+    if laut:
+        log.warning("YouTube: Token nicht erneuert (%s) — die Verbindung bleibt gespeichert, "
+                    "bis dahin geht auf YouTube nichts. Bei invalid_client stimmen "
+                    "YOUTUBE_CLIENT_ID/SECRET in der .env nicht.%s", grund, _nc_meldetakt.zusatz(weg))
 
 
 async def upload_clip(aiohttp, dateipfad, titel, beschreibung=""):
@@ -397,7 +424,7 @@ async def upload_clip(aiohttp, dateipfad, titel, beschreibung=""):
                              timeout=aiohttp.ClientTimeout(total=120)) as r2:
                 if r2.status not in (200, 201):
                     return False, f"Upload HTTP {r2.status}: {(await r2.text())[:200]}"
-                j = await r2.json(content_type=None)
+                j = await _nc_antwort.lesen(r2)
     except Exception as e:
         return False, str(e)
     vid = j.get("id")

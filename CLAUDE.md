@@ -26,7 +26,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **29.346 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **29.348 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -42,7 +42,7 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
 `find` antwortet aus `.claude/INDEX.md` — 397 Routen (34 in `bot.py`, 363 in
-`nc/routes/`), 67 Slash-Commands, 713 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`nc/routes/`), 67 Slash-Commands, 714 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -71,7 +71,7 @@ Auf diesem Windows-Rechner heißt der Interpreter **`python`** (3.13.12);
     brain_bridge.py      Adapter Bot ↔ brain/ (M2)
     brain/               KI-Kern: state, rules, router, agents, memory,
                          semantic, knowledge, scheduler, llm, report
-    nc/                  243 Fachmodule: db, scraping, restream, oauth, ledger,
+    nc/                  246 Fachmodule: db, scraping, restream, oauth, ledger,
                          i18n, …
     nc/routes/           41 Flask-Blueprints mit 363 weiteren API-Routen
     locales/             de.json, en.json, es.json — der Übersetzungskatalog
@@ -276,13 +276,13 @@ es gibt keinen stillen `except`, sondern ein **stilles `return`**.
 und drei ganz ohne Zeile; `_whisper_transcribe` verschluckte jeden Fehler auf
 `debug`. Ein `log.debug` erscheint in einem INFO- oder ERROR-Log **nie** —
 für den Betreiber ist ein Fehlerpfad auf `debug` dasselbe wie `pass`.
-`tools/blindstellen.py` misst diese Klasse, Bestand **531** (v5.6-W197: drei
+`tools/blindstellen.py` misst diese Klasse, Bestand **525** (v5.6-W197: drei
 verschwanden mit totem Code; v5.8-W200: sechs begründet dazu; v5.9-W202: vier;
 v5.11-W209: eine, s. u.; v5.11.4: eine weniger — die Upload-Schlange liest
 streng statt still `[]` zu liefern; v5.12.1: zwei, s. u.; v5.14: zwölf, s. u.;
 v5.17: zehn, s. u.; v5.20: vier, s. u.; v5.23: zwei, s. u.; v5.24: eine
 weniger — der orjson-Provider mit seinem `return False` ist weg; v5.27:
-eine, s. u.), und wie bei
+eine, s. u.; v5.28: sechs weniger, s. u.), und wie bei
 W65/W66 wird nur das Wachstum gesperrt. Die zehn aus v4.2-W130 sind keine
 Fehlerpfade, sondern der TS-Paketleser der Sendebrücke: `None` heißt dort
 „dieses Paket trägt keinen Zeitstempel", rund 4000-mal je Sekunde. Eine
@@ -386,6 +386,10 @@ Rückgabewert, und `bot._safe_send` meldet ihn laut, gedrosselt und mit
 Textanfang — dort zu loggen hieße jede Ablehnung zweimal. Den zweiten Fang,
 `int()` auf die Emoji-Kennung, ersetzt ein strenges Muster nach tdlibs
 `to_integer_safe`: `int()` nahm „007“ und „+5“, Telegram nicht.
+v5.28 senkte beide: `blindstellen` 531 → 525 und `stillecheck` 1015 → 999,
+weil Kick, Twitch und News den Grund jetzt weitergeben. Dazugekommen ist genau
+ein stiller Fang, `nc/fremdantwort._koerper()`: „kein JSON“ ist dort das
+Ergebnis, und beide Aufrufer machen einen Grund daraus.
 
 **ffprobe öffnet jeden Decoder — und gibt auf, wenn einer nicht aufgeht.**
 Am 26./27.11. scheiterten Discord- und Telegram-Uploads in Serie: „Alle Teile
@@ -1119,7 +1123,7 @@ Die größte Funktion steht ohnehin nicht in `bot.py`:
 `discordbot.py` wurde in v4.2-W15 aus `bot.py` herausgelöst, genau gegen dieses
 Problem. Die Masse zog um, statt zu schrumpfen. `tools/monolith.py` misst deshalb den **ganzen**
 Produktionscode und zählt, wie viele Funktionen über einer Stufe liegen —
-seit v5.22 sind das 60 über 100, 15 über 200, 8 über 300 und 1 über 500
+seit v5.28 sind das 58 über 100, 15 über 200, 8 über 300 und 1 über 500
 Zeilen, dazu 18 über 50, 1 über 100 und keine über 150 Verzweigungen (v5.22:
 `nc/evolution.write_build` fiel von 52 auf 50, als das Schreiben nach
 `json_atomar` zog). Gezählt
@@ -1798,6 +1802,33 @@ losen `<` ganz, und `_safe_send` sagte das auf `warning`: ein Live-Hinweis mit
 Telegram baut, maskiert **vor** dem Messen und **nach** dem Schneiden — und
 `pre_table` maskiert selbst, also Werte roh übergeben. W11 gilt eine Ebene
 tiefer: die Attrappe muss ablehnen, was die Gegenseite ablehnt.
+
+**Die Suiten sahen die Datenbank des Betriebs nie.** v5.28 hat dieselben Daten
+in SQLite und MariaDB gelegt und jede Antwort verglichen. Der Export brach unter
+MariaDB nach 608 Bytes ab (HTTP 200), weil der Hülle um PyMySQL zwei
+Cursor-Namen fehlten, und `brain.db` fehlte in jeder Systemsicherung, weil der
+Dump an `DB_BACKEND` hing — dabei ist sie immer SQLite. Eine Attrappe hätte
+beides nicht gezeigt. **Wer am Cursor etwas Neues benutzt, ergänzt die Hülle in
+`nc/dbwrap.py`; wer etwas an `DB_BACKEND` hängt, fragt, um welche der beiden
+Datenbanken es geht;** und eine Zeitgrenze kommt aus `nc.sqlutil.seit_iso()`,
+nie aus `datetime('now')` oder `NOW()`. Der erste Fix am Export war übrigens nur
+halb — gefunden hat das der zweite Lauf gegen den echten Server.
+
+**Ein Fehlerstatus ist keine Auskunft.** `(await r.json()).get("data") or []`
+macht aus einer 429 „nicht live, 0 Zuschauer". Fremde Antworten gehen seit v5.28
+durch `nc/fremdantwort.py`: `objekt()` wirft `ApiFehler` mit dem Grund der
+Gegenseite, `lesen()` liefert immer ein Wörterbuch, `dauer()` nimmt `expires_in`
+auch als `null`. Der Rat dazu hängt am Fehler, nicht an der Funktion: „Zugriff
+entziehen und neu verbinden" bei falschem Client-Secret schickt den Betreiber im
+Kreis.
+
+**Ein stilles `except` verdeckt auch Code, der nie laufen konnte.** Eine Methode,
+die es nicht gab (`llm.alive()`), eine Spalte, die es nicht gab (`detail`,
+`tracking_id`), ein Paar, das als Text galt (`freeai.chat()`) — fünf Funktionen,
+die seit Wochen „keine KI" oder 0 meldeten. Kein Vertrag fiel, weil jeder das
+leere Ergebnis erwartete. Und als die News-Formulierung zum ersten Mal wirklich
+erschien, standen ihre Regeln nur im Auftrag an die KI: **wer eine tote Funktion
+zum Leben erweckt, prüft, was sie ab jetzt nach außen gibt.**
 
 **Einmal-`await` ohne Supervisor.** Jeder Long-Running-Client braucht Reconnect
 mit Backoff **und** ein Abbruchkriterium für deterministische Fehler.

@@ -34,6 +34,7 @@ aktualisiert aber den Zeitstempel — der naechste Auto-Post haelt wieder Abstan
 
 import asyncio
 import os
+import re
 import time as _time_mod
 from dataclasses import dataclass, field
 
@@ -289,10 +290,20 @@ async def ai_flavor(cfg) -> "str | None":
                  "Antworte mit GENAU EINEM kurzen deutschen Satz, ohne Hashtags, ohne Emojis."},
                 {"role": "user", "content": f"Schreibe einen einladenden Ein-Satz-Aufruf, "
                  f"unseren Livestream auf {names} und unsere Website zu besuchen."}]
-        out = await asyncio.wait_for(_nc_freeai.chat(msgs, timeout=8), timeout=10)
-        out = (out or "").strip().replace("\n", " ")
-        return out[:200] or None
-    except Exception:
+        # v5.28: chat() liefert (text, fehler) — das Paar wurde als Text
+        # behandelt, warf still, und die KI-Zeile kam nie.
+        out, fehler = await asyncio.wait_for(_nc_freeai.chat(msgs, timeout=8), timeout=10)
+        out = " ".join((out or "").split())
+        # Der Satz geht ungelesen hinaus: eine erfundene Adresse, ein
+        # Platzhalter wie „[Link]" oder ein halber Satz gehoert nicht hinein.
+        if not out or len(out) > 200 or re.search(r"https?:|www\.|[\[\]{}<>@#]", out):
+            log.info("Marketing: KI-Zeile verworfen (%s) — es gilt die Vorlage.",
+                     fehler if not out else "zu lang, Adresse oder Platzhalter")
+            return None
+        return out
+    except Exception as e:
+        log.warning("Marketing: keine KI-Zeile (%s: %s) — es gilt die Vorlage.",
+                    type(e).__name__, e)
         return None
 
 

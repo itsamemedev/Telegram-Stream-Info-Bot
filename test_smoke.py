@@ -1161,6 +1161,263 @@ def main():
     ok("W15: /logs misst die maskierte Zeile — bleibt unter 4096 und abgeschnitten "
        "steht ausserhalb von <pre>")
 
+    # v5.28-W16: Kanalstatus von Twitch, YouTube und Kick. Ein Fehlerstatus hat
+    # kein `data`/`items`, und das hiess „nicht live, 0 Zuschauer" — der
+    # Plattform-Waechter (v5.14) sah nie einen Ausfall, das Deck auch nicht.
+    import json as _js
+
+    class _Fremd:
+        """aiohttp-Sitzung: je Adress-Teil eine Antwort (status, Rohtext)."""
+
+        def __init__(self, *paare, sonst=(200, "{}")):
+            self.paare, self.sonst = paare, sonst
+
+        def get(self, url, **k):
+            st, roh = next((a for teil, a in self.paare if teil in url), self.sonst)
+
+            class _R:
+                status, headers = st, {}
+
+                async def json(self, content_type="application/json", **kw):
+                    return _js.loads(roh) if roh.strip() else None
+
+                async def text(self, *a, **kw):
+                    return roh
+
+                async def __aenter__(self):
+                    return self
+
+                async def __aexit__(self, *a):
+                    return False
+            return _R()
+        post = get
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+    _antwort_von = {"s": None, "tok": "t"}
+
+    async def _sitzung():
+        return _antwort_von["s"]
+
+    async def _token():
+        return _antwort_von["tok"]
+    _echt16 = {n: getattr(m, n) for n in ("_get_ai_session", "_yt_access_token", "_kick_slug")}
+    _env16 = {k: os.environ.get(k) for k in ("TWITCH_CHANNEL", "TWITCH_CLIENT_ID",
+                                             "TWITCH_EVENTSUB_TOKEN", "YOUTUBE_HANDLE")}
+    _cache16 = dict(m._YT_API_CACHE)
+    m._get_ai_session, m._yt_access_token = _sitzung, _token
+    m._kick_slug = lambda: "ich"
+    os.environ.update(TWITCH_CHANNEL="ich", TWITCH_CLIENT_ID="c", TWITCH_EVENTSUB_TOKEN="t",
+                      YOUTUBE_HANDLE="")
+    try:
+        def _frage16(fn, *a, s):
+            _antwort_von["s"] = s
+            m._YT_API_CACHE.update(data=None, ts=0)
+            return asyncio.run(fn(*a))
+        for _st, _roh in ((429, '{"message":"Too many requests"}'), (503, "<html>"), (502, ""),
+                          (200, "null"), (401, '{"message":"Invalid OAuth token"}')):
+            _s = _Fremd(sonst=(_st, _roh))
+            _t = _frage16(m._twitch_channel_status, s=_s)
+            assert _t.get("error") and "is_live" not in _t, (_st, _t)
+            _zahl, _grund = _frage16(m._zuschauer_holen, "twitch", s=_s)
+            assert _zahl is None and _grund, (_st, _grund)
+            _zahl, _grund = _frage16(m._zuschauer_holen, "kick", s=_s)
+            assert _zahl is None and _grund, ("kick", _st, _grund)
+        _t = _frage16(m._twitch_channel_status, s=_Fremd(
+            ("helix/streams", (200, '{"data":[{"viewer_count":7,"title":"T"}]}')), sonst=(503, "")))
+        assert _t["is_live"] and _t["viewers"] == 7 and not _t.get("error"), _t   # Beiwerk faellt leise
+        # Kick liefert statt einer Zahl auch Text: ein Grund, kein Absturz der Schleife.
+        _zahl, _grund = _frage16(m._zuschauer_holen, "kick",
+                               s=_Fremd(sonst=(200, '{"livestream":{"viewer_count":"1.2K"}}')))
+        assert _zahl is None and "1.2K" in _grund, _grund
+
+        _quota = '{"error":{"code":403,"message":"q","errors":[{"reason":"quotaExceeded"}]}}'
+        m._nc_meldetakt.zuruecksetzen("yt-status")
+        _f = _Fang()
+        m.log.addHandler(_f)
+        try:
+            for _ in range(3):
+                _y = _frage16(m._youtube_channel_status, s=_Fremd(sonst=(403, _quota)))
+        finally:
+            m.log.removeHandler(_f)
+        assert "Kontingent" in _y["error"] and "neu verbinden" not in _y["error"], _y
+        _warn = [t for lv, t in _f.zeilen if lv >= _lg.WARNING and "YouTube-Kanalstatus" in t]
+        assert len(_warn) == 1 and "Kontingent" in _warn[0], _f.zeilen
+        try:
+            _frage16(m._yt_live_chat_id, "t", s=_Fremd(sonst=(403, _quota)))
+        except RuntimeError as _e:
+            assert "Kontingent" in str(_e), _e
+        else:
+            raise AssertionError("abgelehnte Frage hiess weiter: es laeuft keine Sendung")
+        assert _frage16(m._yt_live_chat_id, "t", s=_Fremd(sonst=(200, '{"items":[]}'))) is None
+        # 401 verwirft den Token, damit der naechste Versuch einen neuen holt
+        m._YT_SEND["token_exp"] = 9e9
+        _j, _grund = _frage16(m._yt_api_get, "t", "https://x", {}, s=_Fremd(sonst=(401, "{}")))
+        assert _j is None and "neu verbinden" in _grund and m._YT_SEND["token_exp"] == 0, _grund
+    finally:
+        for _n, _v in _echt16.items():
+            setattr(m, _n, _v)
+        for _k, _v in _env16.items():
+            os.environ.pop(_k, None) if _v is None else os.environ.__setitem__(_k, _v)
+        m._YT_API_CACHE.clear()
+        m._YT_API_CACHE.update(_cache16)
+    ok("W16: Kanalstatus — ein Fehlerstatus von Twitch/YouTube/Kick ist ein Grund, "
+       "nicht \u201enicht live, 0 Zuschauer\"")
+
+    # v5.28-W16: die Systemsicherung unter MariaDB. brain.db ist IMMER SQLite;
+    # sie fehlte dort in jedem Archiv, ohne eine Zeile. Und neuere Debian-Pakete
+    # bringen nur noch `mariadb-dump` mit.
+    import shutil as _sh16
+    import sqlite3 as _sq16
+    import tarfile as _tf16
+    _haus = os.path.join(_ph.verzeichnis(), "w16")
+    os.makedirs(os.path.join(_haus, "ziel"))
+    _bdb = os.path.join(_haus, "brain.db")
+    with _cl.closing(_sq16.connect(_bdb)) as _c:
+        _c.execute("CREATE TABLE gedaechtnis (t TEXT)")
+        _c.execute("INSERT INTO gedaechtnis VALUES ('kaja mag schach')")
+        _c.commit()
+    _echt16 = {n: getattr(m, n) for n in ("__file__", "DB_BACKEND", "LOCAL_BACKUP", "LOCAL_BACKUP_DIR",
+                                          "S3_BACKUP")}
+    _which, _dump = _sh16.which, m._nc_sicherung.mysqldump
+    _brain16 = os.environ.get("BRAIN_DB")
+    _progs = []
+
+    def _falscher_dump(programm, ziel, *a, **k):
+        _progs.append(programm)
+        ziel.write("CREATE TABLE t (a INT);\nINSERT INTO t VALUES (1);\n-- Dump completed on 2026\n")
+    try:
+        m.__file__ = os.path.join(_haus, "bot.py")
+        m.DB_BACKEND, m.LOCAL_BACKUP, m.S3_BACKUP = "mariadb", True, False
+        m.LOCAL_BACKUP_DIR = os.path.join(_haus, "ziel")
+        m._nc_sicherung.mysqldump = _falscher_dump
+        _sh16.which = lambda n, *a, **k: "/usr/bin/mariadb-dump" if n == "mariadb-dump" else None
+        os.environ["BRAIN_DB"] = _bdb
+        _r = m._system_backup()
+    finally:
+        for _n, _v in _echt16.items():
+            setattr(m, _n, _v)
+        _sh16.which, m._nc_sicherung.mysqldump = _which, _dump
+        os.environ.pop("BRAIN_DB", None) if _brain16 is None else os.environ.__setitem__("BRAIN_DB", _brain16)
+    assert _r.get("ok") and _progs == ["/usr/bin/mariadb-dump"], (_r, _progs)
+    with _tf16.open(os.path.join(_haus, "ziel", "system", _r["file"])) as _tar:
+        _da = _tar.getnames()
+        _bd = [n for n in _da if n.startswith("db/brain_")]
+        assert len(_bd) == 1 and "brain.db" not in _da, _da
+        assert b"kaja mag schach" in _tar.extractfile(_bd[0]).read()
+    ok("W16: Systemsicherung unter MariaDB nimmt brain.db als Dump mit und kennt mariadb-dump")
+
+    # v5.28-W16: der Test-Knopf der Stimme — zweimal derselbe Satz ist dort Absicht.
+    async def _koko(text, rate, user):
+        return "/api/tts/x.wav"
+    _echt16 = (m._stimme_schon_gesagt, m._nc_kokorodienst.an, m._kokoro_sagen)
+    m._stimme_schon_gesagt, m._nc_kokorodienst.an, m._kokoro_sagen = (lambda t: True), (lambda: True), _koko
+    try:
+        assert asyncio.run(m._piper_say("Hallo Welt")) is None
+        assert asyncio.run(m._piper_say("Hallo Welt", probe=True)) == "/api/tts/x.wav"
+    finally:
+        m._stimme_schon_gesagt, m._nc_kokorodienst.an, m._kokoro_sagen = _echt16
+    import ast as _ast16
+    with open(os.path.join(ROOT, "nc", "routes", "azrael.py"), encoding="utf-8") as _fh:
+        _fn = next(n for n in _ast16.walk(_ast16.parse(_fh.read()))
+                   if isinstance(n, _ast16.FunctionDef) and "tts_test" in n.name)
+    assert any(isinstance(k, _ast16.keyword) and k.arg == "probe" for k in _ast16.walk(_fn)), \
+        "der Test-Knopf ruft ohne probe=True"
+    ok("W16: der Test-Knopf der Stimme darf denselben Satz zweimal sagen, der Chat nicht")
+
+    # v5.28-W16: Auskuenfte, die eine Tabelle falsch lasen oder an einer Zeile starben.
+    _jetzt = "2026-12-20T10:00:00+00:00"
+    with _dbw.db_conn() as _c:
+        for _g, _u in ((-900, "w16b"), (-901, "w16c"), (-900, "w16a")):
+            _c.execute("INSERT INTO trackings (group_id, username, created_at) VALUES (?,?,?)",
+                       (_g, _u, _jetzt))
+        _tid = _c.execute("SELECT id FROM trackings WHERE username='w16a'").fetchone()["id"]
+        _rids = [_c.execute("INSERT INTO recordings (username, filepath, created_at, deleted_at) "
+                            "VALUES ('w16a',?,?,?)", ("/x/%d.mp4" % i, _jetzt, weg)).lastrowid
+                 for i, weg in enumerate((None, None, _jetzt))]
+        # Eine Notiz bei jemand anderem: sie darf hier nicht mitzaehlen.
+        _fremd16 = _c.execute("INSERT INTO recordings (username, filepath, created_at) "
+                              "VALUES ('w16b','/x/9.mp4',?)", (_jetzt,)).lastrowid
+        for _rid in (_rids[0], _rids[1], _fremd16):
+            _c.execute("INSERT INTO recording_notes (recording_id, note) VALUES (?, 'n')", (_rid,))
+        _c.execute("INSERT INTO tracking_priority (tracking_id, priority_level, updated_at) "
+                   "VALUES (?, NULL, ?)", (_tid, _jetzt))
+        for _o in ("ok", "ok", "stall_killed_partial", "error"):
+            _c.execute("INSERT INTO recording_attempts (username, started_at, outcome) VALUES ('w16a',?,?)",
+                       (_jetzt, _o))
+        _c.execute("INSERT INTO auto_archive_rules (name, condition_json, action_json, created_at) "
+                   "VALUES ('w16kaputt', '{kaputt', '[1]', ?)", (_jetzt,))
+        _c.execute("INSERT INTO scheduled_tasks (kind, at_hhmm, payload, enabled, created_at) "
+                   "VALUES ('push', '18:00', 'w16', 0, ?)", (_jetzt,))
+        _task = _c.execute("SELECT id FROM scheduled_tasks WHERE payload='w16'").fetchone()["id"]
+
+    def _hol(pfad):
+        _a = client.get(pfad)
+        assert _a.status_code == 200, (pfad, _a.status_code, _a.get_data(as_text=True)[:200])
+        return _a.get_json()
+    assert _hol("/api/trackings/%d/settings" % _tid)["note_count"] == 2
+    assert _hol("/api/streamer/priority/w16a")["level"] == 0
+    _lb = next(z for z in _hol("/api/insights/leaderboard")["leaderboard"] if z["username"] == "w16a")
+    assert (_lb["recordings"], _lb["ok"]) == (2, 3), _lb
+    _regel = next(z for z in _hol("/api/auto-archive-rules")["rules"] if z["name"] == "w16kaputt")
+    assert _regel["condition"] is None and _regel["action"] is None, _regel
+    for _an in (True, False):
+        assert client.post("/api/scheduler/toggle", json={"id": _task, "enabled": _an}).status_code == 200
+        with _dbw.db_conn() as _c:
+            _z = _c.execute("SELECT enabled, created_at FROM scheduled_tasks WHERE id=?", (_task,)).fetchone()
+        assert _z["enabled"] == int(_an) and _z["created_at"] > _jetzt, dict(_z)
+    # Gleichstand: MariaDB liefert die Gruppen dann in beliebiger Reihenfolge, und
+    # neue Trackings aus dem Deck landeten mal hier, mal dort. SQLite zeigt das
+    # nicht, deshalb zaehlt hier der Schluessel in der Abfrage selbst.
+    import re as _re16
+    _lose = []
+    for _ort, _, _dat in os.walk(os.path.join(ROOT, "nc")):
+        for _d in _dat:
+            if not _d.endswith(".py") or "_vendor" in _ort:
+                continue
+            with open(os.path.join(_ort, _d), encoding="utf-8") as _fh:
+                for _n in _ast16.walk(_ast16.parse(_fh.read())):
+                    if isinstance(_n, _ast16.Constant) and isinstance(_n.value, str) and _re16.search(
+                            r"GROUP BY group_id ORDER BY n DESC\s*$|ORDER BY n DESC LIMIT 1$", _n.value):
+                        _lose.append("%s:%d" % (_d, _n.lineno))
+    assert not _lose, "Gleichstand ohne zweiten Sortierschluessel: %s" % _lose
+
+    # Der Zeitplan laeuft einmal wirklich: verpasste Minute nachgeholt, genau einmal.
+    import datetime as _dt16
+    _vor5 = (_dt16.datetime.now() - _dt16.timedelta(minutes=5))
+    _push = []
+
+    async def _merk(titel, text, *a, **k):
+        _push.append(text)
+    with _dbw.db_conn() as _c:
+        _c.execute("UPDATE scheduled_tasks SET enabled=1, at_hhmm=?, created_at='2026-01-01T00:00:00+00:00' "
+                   "WHERE id=?", (_vor5.strftime("%H:%M"), _task))
+    _runden = []
+
+    async def _schlaf(sek, *a):
+        _runden.append(sek)
+        if len(_runden) > 3:
+            raise asyncio.CancelledError
+    _echt16 = (m._push_notify, m.asyncio.sleep)
+    m._push_notify, m.asyncio.sleep = _merk, _schlaf
+    try:
+        asyncio.run(m._scheduler_loop())
+    except asyncio.CancelledError:
+        pass
+    finally:
+        m._push_notify, m.asyncio.sleep = _echt16
+    assert _push == ["w16"], _push
+    with _dbw.db_conn() as _c:
+        _z = _c.execute("SELECT last_run_date FROM scheduled_tasks WHERE id=?", (_task,)).fetchone()
+        assert _z["last_run_date"] == _vor5.date().isoformat(), dict(_z)
+        _c.execute("DELETE FROM scheduled_tasks WHERE id=?", (_task,))
+        _c.execute("DELETE FROM trackings WHERE username LIKE 'w16%'")
+    ok("W16: Notizen, Prioritaet, Rangliste, Archivregeln und Zeitplan lesen, was wirklich dasteht")
+
     print("test_smoke OK \u2014 %d Vertraege gruen" % PASS)
 
 

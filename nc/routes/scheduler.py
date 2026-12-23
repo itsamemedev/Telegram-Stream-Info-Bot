@@ -108,8 +108,14 @@ def api_scheduler_toggle():
         return jsonify(ok=False, error=_t("id (Zahl) fehlt oder ungültig")), 400
     try:
         with db_conn() as conn:
-            conn.execute("UPDATE scheduled_tasks SET enabled=? WHERE id=?",
-                         (1 if d.get("enabled") else 0, tid))
+            if d.get("enabled"):
+                # v5.28: zaehlt ab jetzt. Sonst holte der Nachlauf
+                # (nc/zeitplan.py) einen Termin nach, der beim Einschalten
+                # schon vorbei war.
+                conn.execute("UPDATE scheduled_tasks SET enabled=1, created_at=? WHERE id=?",
+                             (datetime.now(timezone.utc).isoformat(), tid))
+            else:
+                conn.execute("UPDATE scheduled_tasks SET enabled=0 WHERE id=?", (tid,))
         return jsonify(ok=True)
     except Exception as e:
         return jsonify(ok=False, error=_fehler_text(e, "api_scheduler_toggle")), 500

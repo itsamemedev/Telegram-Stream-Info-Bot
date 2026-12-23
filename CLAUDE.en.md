@@ -16,7 +16,7 @@ route.
 
 ## The one rule
 
-`bot.py` has **29,346 lines / 1.4 MB ≈ 290,000 tokens**. That file is **never**
+`bot.py` has **29,348 lines / 1.4 MB ≈ 290,000 tokens**. That file is **never**
 read in full and **never** searched blindly. First ask where something is, then
 fetch the excerpt:
 
@@ -283,6 +283,28 @@ push path sends rejected text as plain text. Whoever builds HTML for Telegram
 escapes **before** measuring and **after** cutting — and `pre_table` escapes by
 itself, so pass values raw. W11 holds one level deeper: the stub must reject
 what the remote end rejects.
+
+**The suites never saw the production database.** v5.28 put the same data into
+SQLite and MariaDB and compared every answer. Under MariaDB the export stopped
+after 608 bytes (HTTP 200) because the wrapper around PyMySQL lacked two cursor
+names, and `brain.db` was missing from every system backup because the dump
+depended on `DB_BACKEND` — although it is always SQLite. **Whoever uses
+something new on the cursor adds it to the wrapper in `nc/dbwrap.py`; whoever
+ties something to `DB_BACKEND` asks which of the two databases is meant;** and a
+time limit comes from `nc.sqlutil.seit_iso()`, never from `datetime('now')` or
+`NOW()`.
+
+**An error status is not an answer.** `(await r.json()).get("data") or []` turns
+a 429 into “not live, 0 viewers”. Since v5.28 foreign replies go through
+`nc/fremdantwort.py`: `objekt()` raises `ApiFehler` with the remote end's
+reason, `lesen()` always returns a dict, `dauer()` accepts `expires_in: null`.
+
+**A silent `except` also hides code that could never run.** A method that did
+not exist (`llm.alive()`), a column that did not exist (`detail`,
+`tracking_id`), a tuple treated as text (`freeai.chat()`) — five features that
+reported “no AI” or 0 for weeks. No contract fell, because each expected the
+empty result. **Whoever brings a dead feature to life checks what it publishes
+from now on.**
 
 **A one-shot `await` without a supervisor.** Every long-running client needs
 reconnect with backoff **and** an abort criterion for deterministic errors.

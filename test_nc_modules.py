@@ -15986,7 +15986,11 @@ def _test_v42_w88_archivregeln():
                                          {"action": "loeschen"})
         vorher = sorted(os.listdir(archiv))
         erg3 = A.run_archive_rules(archive_dir=archiv)
-        ids = [r["rule_id"] for r in erg3["results"]]
+        # v5.28: die kaputte Regel steht jetzt im Ergebnis, aber als Fehler —
+        # bis dahin meldete der Lauf Erfolg, und sie lief nie.
+        ids = [r["rule_id"] for r in erg3["results"] if not r.get("error")]
+        assert [r["matched"] for r in erg3["results"] if r["rule_id"] == kaputt
+                and r.get("error") == A.FEHLER_REGEL] == [0], erg3
         assert regel not in ids, \
             "eine abgeschaltete Regel ist gelaufen — der Schalter im " \
             "Dashboard waere wirkungslos: %r" % (erg3,)
@@ -54640,6 +54644,683 @@ def _test_v527_tghtml():
        "Leere); pre_table maskiert selbst, scoring nicht mehr doppelt")
 
 
+def _w528_antwort(status, koerper):
+    """Eine aiohttp-Sitzung, die auf jede Anfrage dasselbe antwortet. `koerper`
+    ist roher Text — ein 502 traegt HTML oder gar nichts, und genau daran
+    starben die Fehlerpfade (v5.28)."""
+    import json
+
+    class _R:
+        def __init__(self):
+            self.status, self.headers = status, {}
+
+        async def json(self, content_type="application/json", **k):
+            return json.loads(koerper) if koerper.strip() else None
+
+        async def text(self, *a, **k):
+            return koerper
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+    class _S:
+        _timeout = None
+
+        def __init__(self, *a, **k):
+            self.rufe = []
+
+        def get(self, url, **k):
+            self.rufe.append((url, k))
+            return _R()
+        post = patch = put = delete = get
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+    return _S
+
+
+import logging as _w528_logging              # noqa: E402
+
+
+class _W528Fang(_w528_logging.Handler):
+    """Faengt die Logzeilen des Bots ab: [(stufe, text)]."""
+
+    def __init__(self):
+        super().__init__(_w528_logging.DEBUG)
+        self.zeilen = []
+
+    def emit(self, r):
+        self.zeilen.append((r.levelno, r.getMessage()))
+
+    def __enter__(self):
+        self.log = _w528_logging.getLogger("TikTokBot")
+        self._alt = self.log.level
+        self.log.setLevel(_w528_logging.DEBUG)
+        self.log.addHandler(self)
+        return self
+
+    def __exit__(self, *a):
+        self.log.removeHandler(self)
+        self.log.setLevel(self._alt)
+
+    def laut(self, wort, stufe=_w528_logging.WARNING):
+        return [t for lv, t in self.zeilen if lv >= stufe and wort in t]
+
+
+def _test_v528_fremdantwort():
+    """v5.28-W16: eine Ablehnung ist keine Aussage. Gemessen mit 57 kaputten
+    Antworten gegen jede Funktion, die mit Twitch, YouTube und Kick spricht:
+    ein 429 hiess „nicht live, 0 Zuschauer", ein 502 ohne JSON warf im
+    Fehlerpfad selbst, `expires_in: null` warf NACH der Uebernahme des Tokens."""
+    import asyncio
+    from nc import fremdantwort as F
+    from nc import youtube_api as YA
+
+    def lesen(st, k):
+        return asyncio.run(F.lesen(_w528_antwort(st, k)().get("x")))
+
+    def objekt(st, k):
+        return asyncio.run(F.objekt(_w528_antwort(st, k)().get("x"), "Twitch"))
+
+    assert lesen(200, '{"a":1}') == {"a": 1}
+    for k in ("null", "[]", '"text"', "<h1>502", "", "7"):
+        assert lesen(502, k) == {"error": "HTTP 502 ohne JSON"}, k
+        try:
+            objekt(200, k)
+        except F.ApiFehler as e:
+            assert e.status == 200 and "ohne JSON" in str(e), str(e)
+        else:
+            raise AssertionError("objekt() nahm %r als Antwort" % k)
+    assert objekt(200, '{"data":[]}') == {"data": []}
+    try:
+        objekt(429, '{"error":"Too Many Requests","message":"slow down"}')
+    except F.ApiFehler as e:
+        assert str(e) == "Twitch HTTP 429: Too Many Requests: slow down", str(e)
+        assert isinstance(e, RuntimeError) and e.dienst == "Twitch"
+    else:
+        raise AssertionError("429 ging als Antwort durch")
+    assert F.grund({"error": "invalid_client", "error_description": "Unauthorized"}) == \
+        "invalid_client: Unauthorized"
+    assert "Kontingent" in F.grund({"error": {"message": "q", "errors": [{"reason": "quotaExceeded"}]}})
+    assert F.grund(None) == F.grund([]) == F.grund({}) == ""
+    for wert, soll in ((3600, 3600), ("120", 120), (12.7, 12), (None, 99), ("abc", 99), (0, 99),
+                       (-5, 99), (float("nan"), 99), (float("inf"), 99), ({}, 99), ("²", 99)):
+        assert F.dauer(wert, 99) == soll, (wert, F.dauer(wert, 99))
+    # parse_error: Google schickt je nach Endpunkt ein Objekt oder einen Text
+    for j in ({"error": "invalid_grant"}, {"error": {"errors": [None]}}, {"error": {"errors": None}},
+              {"error": {"message": None, "errors": []}}, {"error": []}, None):
+        assert isinstance(YA.parse_error(j), str), j
+    assert YA.parse_error({"error": "invalid_grant"}) == "invalid_grant"
+    ok("v5.28-W16: ein Fehlerstatus ist ein Grund, keine Auskunft; kein JSON und expires_in=null werfen nicht")
+
+
+def _test_v528_oauth_auskunft():
+    """v5.28-W16: Twitch, YouTube und Kick nennen den Grund, den die Gegenseite
+    nennt — und raten nicht am Problem vorbei."""
+    import asyncio
+    import time
+    import types
+    from nc import kickapi as K
+    from nc import meldetakt as MT
+    from nc import twitchoauth as T
+    from nc import ytoauth as Y
+
+    def aio(st, k):
+        S = _w528_antwort(st, k)
+        return types.SimpleNamespace(ClientSession=S, ClientTimeout=lambda **kw: None)
+    env = {k: os.environ.get(k) for k in ("TWITCH_CLIENT_ID", "TWITCH_CLIENT_SECRET",
+                                          "YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET",
+                                          "KICK_CHANNEL_URL")}
+    os.environ.update(dict.fromkeys(env, "https://kick.com/abc"))
+    alt_t, alt_y, alt_kick = dict(T._state), dict(Y._state), dict(K._conf)
+    alt_app, alt_bid = dict(K.APP_TOKEN), dict(K.BID_CACHE)
+    save_t, save_y = T._save, Y._save
+    T._save = Y._save = lambda: None
+    try:
+        # ── Twitch: die Ablehnung kommt an, statt „User-ID nicht aufloesbar" ──
+        T._state.update(refresh="r", access="t", access_exp=time.time() + 999, login="ich")
+        for fn in (lambda a: T.timeout_user(a, "boese", 60, "x"),
+                   lambda a: T.update_channel(a, title="neu"), T.create_clip):
+            gut, grund = asyncio.run(fn(aio(429, '{"message":"slow"}')))
+            assert gut is False and "429" in grund and "slow" in grund, grund
+        gut, grund = asyncio.run(T.timeout_user(aio(200, '{"data":[]}'), "weg", 60, "x"))
+        assert gut is False and "User-ID" not in grund, grund
+        for k in ("null", "", "[]", '"x"', "<html>"):
+            T._state.update(csrf="s", access="", access_exp=0)
+            gut, grund = asyncio.run(T.exchange_code("c", "s", aio(502, k)))
+            assert gut is False and "502" in grund, (k, grund)
+            assert asyncio.run(T.access_token(aio(502, k))) is None
+        T._state.update(csrf="s", access="", access_exp=0)
+        asyncio.run(T.access_token(aio(200, '{"access_token":"neu","expires_in":null}')))
+        assert T._state["access"] == "neu" and T._state["access_exp"] > time.time() + 3000
+
+        # ── YouTube: der Rat passt zum Fehler ───────────────────────────
+        def tausch(st, k):
+            Y._state.update(csrf="s", refresh="", access="", access_exp=0)
+            return asyncio.run(Y.exchange_code("c", "s", aio(st, k)))
+        gut, grund = tausch(401, '{"error":"invalid_client","error_description":"Unauthorized"}')
+        assert not gut and "invalid_client" in grund and "YOUTUBE_CLIENT_SECRET" in grund, grund
+        assert "permissions" not in grund, "der alte Rat schickt den Betreiber im Kreis"
+        gut, grund = tausch(200, '{"access_token":"t"}')
+        assert not gut and "schon autorisiert" in grund.replace('"\n"', "") and "permissions" in grund, grund
+        for k in ("null", "", "<html>", '{"error":{"message":null}}'):
+            assert tausch(502, k)[0] is False, k
+
+        # ── YouTube-Refresh: laut, gedrosselt, und die Verbindung bleibt ────
+        MT.zuruecksetzen("ytoauth-refresh")
+        Y._state.update(refresh="r", access="", access_exp=0)
+        with _W528Fang() as f:
+            for _ in range(5):
+                assert asyncio.run(Y.access_token(aio(401, '{"error":"invalid_client"}'))) is None
+        assert len(f.laut("nicht erneuert")) == 1 and "invalid_client" in f.laut("nicht erneuert")[0], f.zeilen
+        assert Y._state["refresh"] == "r", "die Verbindung darf daran nicht verloren gehen"
+        assert asyncio.run(Y.access_token(aio(200, '{"access_token":"t","expires_in":"abc"}'))) == "t"
+        assert Y._state["access_exp"] > time.time() + 3000
+
+        # ── Kick ───────────────────────────────────────────────────────
+        async def ses():
+            return ses.s
+        K.configure(log=_w528_logging.getLogger("TikTokBot"), time_mod=time,
+                    broadcaster_id_env=0, client_id="c", client_secret="s", get_session=ses)
+        K.BID_CACHE.update(id=0, ts=0)
+        MT.zuruecksetzen("kick-bid")
+        ses.s = _w528_antwort(403, "<html>")()
+        with _W528Fang() as f:
+            assert asyncio.run(K.broadcaster_id()) == asyncio.run(K.broadcaster_id()) == 0
+        assert len(f.laut("KICK_BROADCASTER_ID")) == 1 and "403" in f.laut("KICK_BROADCASTER_ID")[0], f.zeilen
+        K.APP_TOKEN.update(token="", exp=0.0)
+        assert asyncio.run(K.app_token(_w528_antwort(
+            200, '{"access_token":"t","expires_in":null}')())) == "t"
+    finally:
+        T._save, Y._save = save_t, save_y
+        for ziel, alt in ((T._state, alt_t), (Y._state, alt_y), (K._conf, alt_kick),
+                          (K.APP_TOKEN, alt_app), (K.BID_CACHE, alt_bid)):
+            ziel.clear()
+            ziel.update(alt)
+        for k, v in env.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    ok("v5.28-W16: Twitch, YouTube und Kick nennen den Grund der Gegenseite, der Rat passt zum Fehler")
+
+
+def _test_v528_mariadb_huelle():
+    """v5.28-W16: der DB-Export brach unter MariaDB — dem Betrieb — nach dem Kopf
+    ab: 608 Bytes, „UNVOLLSTAENDIG", HTTP 200. Der Huelle fehlten `fetchmany`
+    und `description`; die Tests liefen nur ueber SQLite. Hier geht derselbe
+    Export durch die ECHTE Huelle, mit einem pymysql-Nachbau darunter."""
+    import sqlite3
+    from nc import dbexport as D
+    from nc import dbwrap as W
+
+    roh = sqlite3.connect(":memory:")
+    roh.executescript("CREATE TABLE alpha (id INTEGER, txt TEXT); CREATE TABLE leer (id INTEGER);")
+    zeilen = [(i, "Wert %d \\" % i) for i in range(1, 451)]
+    roh.executemany("INSERT INTO alpha VALUES (?,?)", zeilen)
+
+    # Der Nachbau nimmt nur die Abfragen an, die der Export stellen darf, und
+    # fuehrt die eigene Fassung aus — nie die hereingereichte Zeichenkette.
+    abfragen = {q: q for q in (
+        "SELECT * FROM alpha LIMIT 0", "SELECT * FROM leer LIMIT 0",
+        "SELECT `id`, `txt` FROM alpha",
+        "SELECT COUNT(*) FROM alpha", "SELECT COUNT(*) FROM leer")}
+
+    class _Cur:                        # pymysql.cursors.DictCursor, nur was es gibt
+        def __init__(self):
+            self._c = roh.cursor()
+            self.lastrowid = None
+
+        def execute(self, sql, params=None):
+            assert params is None, "der Export bindet nichts"
+            assert sql in abfragen, "unerwartete Abfrage: %s" % sql
+            self._c.execute(abfragen[sql])
+
+        def _d(self, r):
+            return dict(zip([d[0] for d in self._c.description], r))
+
+        def fetchone(self):
+            r = self._c.fetchone()
+            return self._d(r) if r else None
+
+        def fetchall(self):
+            return [self._d(r) for r in self._c.fetchall()]
+
+        def fetchmany(self, n):
+            return [self._d(r) for r in self._c.fetchmany(n)]
+        rowcount = property(lambda self: self._c.rowcount)
+        description = property(lambda self: self._c.description)
+
+        def close(self):
+            self._c.close()
+
+    class _Conn:
+        def cursor(self, *a):
+            return _Cur()
+
+        def commit(self):
+            pass
+        rollback = close = commit
+
+    import contextlib
+
+    @contextlib.contextmanager
+    def db():
+        yield W._MariaDBConnWrap(_Conn())
+    echt = D.db_conn, D._tables, D._columns
+    D.db_conn, D._tables = db, lambda conn: ["alpha", "leer"]
+    try:
+        for dialekt in ("sqlite", "mariadb"):
+            text = "".join(D.db_export_sql(dialekt))
+            assert text.rstrip().endswith("-- Export vollstaendig: 2 Tabellen, 450 Zeilen"), text[-200:]
+            assert text.count("INSERT INTO alpha") == 3, "in Bloecken zu 200"
+    finally:
+        D.db_conn, D._tables, D._columns = echt
+
+    # Alles, was der Export an einem Cursor benutzt, muss die Huelle kennen.
+    import ast
+    import inspect
+    benutzt = {n.attr for n in ast.walk(ast.parse(inspect.getsource(D)))
+               if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "cur"}
+    fehlt = {a for a in benutzt if not hasattr(W._MariaDBCursorWrap(_Cur()), a)}
+    assert {"fetchmany", "description"} <= benutzt and not fehlt, fehlt
+
+    # FOUND_ROWS: rowcount heisst „getroffen", wie in SQLite. Ohne den Schalter
+    # zaehlt MariaDB nur GEAENDERTE Zeilen, und ein UPDATE auf denselben Wert
+    # sah aus wie „gibt es nicht" -> der INSERT danach brach am Schluessel.
+    import types
+    gesehen = {}
+    W._mariadb_neue_verbindung(types.SimpleNamespace(
+        _DictCursor=object, _pymysql=types.SimpleNamespace(connect=lambda **kw: gesehen.update(kw))))
+    assert int(gesehen.get("client_flag") or 0) & 2, gesehen
+    ok("v5.28-W16: der Export geht durch die MariaDB-Huelle, rowcount zaehlt getroffene Zeilen")
+
+
+def _test_v528_export_backslash():
+    """v5.28-W16: ein Wert, der auf einen Backslash endet, machte einen
+    SQLite-Export unlesbar: der Zerleger las `\\'` als escaptes Hochkomma — das
+    ist es nur in MariaDB — und zwei Anweisungen wurden eine."""
+    from nc import dbexport as D
+    werte = ["ende\\", "a;b\\", "O'Neil\\", "x\\'; DROP TABLE t", "\\\\", "zeile\nneu -- kein Kommentar", "';"]
+    for dialekt in ("sqlite", "mariadb"):
+        for w in werte:
+            sql = "INSERT INTO t VALUES (%s);\nINSERT INTO u VALUES (1);" % D._lit(w, dialekt)
+            assert len(D._split_statements(sql, dialekt)) == 2, (dialekt, w)
+    # … und so schreibt mysqldump ein Hochkomma: dort bleibt der Backslash ein Escape.
+    fremd = "INSERT INTO t VALUES ('O\\'Neil; x');\nINSERT INTO u VALUES (1);"
+    assert D._split_statements(fremd, "mariadb")[1:] == ["INSERT INTO u VALUES (1)"], \
+        D._split_statements(fremd, "mariadb")
+    with _ArcDb():
+        with db_conn() as c:
+            c.execute("CREATE TABLE w528_bs (k INTEGER, v TEXT)")
+            for i, w in enumerate(werte):
+                c.execute("INSERT INTO w528_bs VALUES (?,?)", (i, w))
+        echt = D._tables
+        D._tables = lambda conn: ["w528_bs"]
+        try:
+            text = "".join(D.db_export_sql("sqlite"))
+            with db_conn() as c:
+                c.execute("DELETE FROM w528_bs")
+            rep = D.db_import_sql(text, expect_dialect="sqlite")
+            assert rep["ok"], rep
+            with db_conn() as c:
+                da = [r["v"] for r in c.execute("SELECT v FROM w528_bs ORDER BY k").fetchall()]
+            assert da == werte, da
+        finally:
+            D._tables = echt
+    ok("v5.28-W16: der Backslash ist nur in MariaDB ein Escape, Hin- und Rueckweg gleich")
+
+
+def _test_v528_updater_haengt_nicht():
+    """v5.28-W16: nach EINEM gescheiterten Update-Lauf hiess jeder weitere Klick
+    „Es laeuft bereits ein Update.", bis zum Neustart. Der Fehlerpfad starb
+    selbst: `_log("error", …, exc_info=True)` warf TypeError, und
+    `running=False` stand dahinter."""
+    import time
+    from nc import updater as U
+    zeilen = []
+
+    class _Log:
+        def error(self, msg, *a, **kw):
+            zeilen.append((msg % a, kw))
+        info = warning = debug = error
+    alt_log, alt_run, alt_job = U._LOG, U.run_update, U.job_state()
+    U._LOG = _Log()
+
+    def kaputt(*a, **k):
+        raise OSError("Platte voll")
+    U.run_update = kaputt
+    try:
+        for _ in range(2):             # der zweite Klick muss wieder durchkommen
+            erg = U.start_update(dry_run=True)
+            assert erg.get("ok"), erg
+            ende = time.time() + 5
+            while U.job_state()["running"] and time.time() < ende:
+                time.sleep(0.01)
+            st = U.job_state()
+            assert st["running"] is False and st["phase"] == "done", st
+            assert "Platte voll" in st["result"]["error"] and "Platte voll" in st["text"], st
+        assert len([1 for z, kw in zeilen if "Platte voll" in z and kw.get("exc_info")]) == 2, zeilen
+    finally:
+        U._LOG, U.run_update = alt_log, alt_run
+        U._set(**alt_job)
+    ok("v5.28-W16: ein gescheiterter Lauf gibt den naechsten frei und steht mit Traceback im Log")
+
+
+def _test_v528_zeitgrenze():
+    """v5.28-W16: „die letzten N Tage" galt je Backend etwas anderes. SQLite
+    verglich „2026-12-16 11:00" mit „2026-12-16T09:00…" ('T' > ' ', der ganze
+    Grenztag lag im Fenster), MariaDB rechnete in Ortszeit gegen UTC."""
+    import ast
+    from datetime import datetime, timedelta, timezone
+    from nc.sqlutil import seit_iso
+    jetzt = datetime(2026, 12, 23, 11, 0, 0, tzinfo=timezone.utc)
+    g = seit_iso(7, jetzt)
+    assert g == "2026-12-16T11:00:00", g
+    assert not "2026-12-16T09:00:00+00:00" >= g and "2026-12-16T11:00:00+00:00" >= g
+    assert abs(datetime.fromisoformat(seit_iso(1)).replace(tzinfo=timezone.utc)
+               - (datetime.now(timezone.utc) - timedelta(days=1))) < timedelta(seconds=5)
+    # Kein Modul rechnet die Grenze mehr in SQL — das trifft immer nur EIN Backend.
+    import glob
+    treffer = []
+    for pfad in glob.glob("nc/**/*.py", recursive=True) + ["bot.py", "discordbot.py"]:
+        if "_vendor" in pfad:
+            continue
+        with open(pfad, encoding="utf-8") as fh:
+            for n in ast.walk(ast.parse(fh.read())):
+                if isinstance(n, ast.Constant) and isinstance(n.value, str) and "SELECT" in n.value \
+                        and re.search(r"datetime\('now'|NOW\(\) - INTERVAL", n.value):
+                    treffer.append("%s:%d" % (pfad, n.lineno))
+    assert not treffer, treffer
+    ok("v5.28-W16: die letzten N Tage meinen in beiden Backends dasselbe")
+
+
+def _test_v528_zeitplan():
+    """v5.28-W16: eine geplante Ankuendigung lief nur, wenn die Schleife genau
+    in ihrer Minute hinsah. Ein Neustart zur falschen Zeit, und sie fiel fuer
+    den ganzen Tag aus — ohne Fehler."""
+    from datetime import datetime
+    from nc import zeitplan as Z
+
+    def lauf(at, jetzt, letzter=None, angelegt="2026-01-01T00:00:00+00:00", **k):
+        z = {"id": 1, "at_hhmm": at, "last_run_date": letzter, "created_at": angelegt}
+        return [t for _z, t in Z.faellig([z], datetime.fromisoformat(jetzt), **k)]
+    heute, gestern = "2026-12-23", "2026-12-22"
+    assert lauf("18:00", heute + "T18:00:05") == [heute]
+    assert lauf("18:00", heute + "T18:07:00") == [heute], "die verpasste Minute wird nachgeholt"
+    assert lauf("18:00", heute + "T18:07:00", letzter=heute) == [], "aber genau einmal"
+    assert lauf("18:00", heute + "T18:15:00") == [], "nach dem Nachlauf nicht mehr"
+    assert lauf("18:00", heute + "T17:59:59") == []
+    assert lauf("18:00", heute + "T18:00:05", letzter=gestern) == [heute]
+    # ueber Mitternacht: der Termin gehoert zu gestern, und heute Abend laeuft er wieder
+    assert lauf("23:59", heute + "T00:02:00") == [gestern]
+    assert lauf("23:59", heute + "T00:02:00", letzter=gestern) == []
+    assert lauf("23:59", heute + "T23:59:10", letzter=gestern) == [heute]
+    # frisch angelegt: um 18:05 fuer 18:00 eingetragen heisst morgen
+    lokal = datetime.fromisoformat(heute + "T18:05:00").astimezone().isoformat()
+    assert lauf("18:00", heute + "T18:06:00", angelegt=lokal) == []
+    lokal = datetime.fromisoformat(heute + "T17:50:00").astimezone().isoformat()
+    assert lauf("18:00", heute + "T18:06:00", angelegt=lokal) == [heute]
+    # in derselben Minute angelegt: gilt sofort (so war es immer)
+    lokal = datetime.fromisoformat(heute + "T18:00:20").astimezone().isoformat()
+    assert lauf("18:00", heute + "T18:00:40", angelegt=lokal) == [heute]
+    for kaputt in ("", None, "25:00", "18:0", "18:000", "x"):
+        assert lauf(kaputt, heute + "T18:00:05") == [], kaputt
+    assert lauf("18:00", heute + "T18:00:05", angelegt="Unsinn") == [heute]
+    ok("v5.28-W16: verpasste Minute nachgeholt, genau einmal, auch ueber Mitternacht")
+
+
+def _test_v528_ki_texte():
+    """v5.28-W16: `freeai.chat()` liefert (text, fehler). News und Marketing
+    behandelten das Paar als Text, warfen, und ein stilles `except` machte
+    daraus „keine KI" — beide Formulierungen sind nie erschienen. Seit sie es
+    tun, prueft der Code, was der Auftrag nur erbittet: die Seite ist
+    oeffentlich."""
+    import asyncio
+    import types
+    from nc import marketing as M
+    from nc import news as N
+    antwort = [None]
+
+    async def chat(msgs, **k):
+        if isinstance(antwort[0], Exception):
+            raise antwort[0]
+        return antwort[0]
+    echt = N._nc_freeai, M._nc_freeai, N._static_body
+    alt_n, alt_m = dict(N._conf), dict(M._conf)
+    N._conf["log"] = M._conf["log"] = _w528_logging.getLogger("TikTokBot")
+    N._nc_freeai = M._nc_freeai = types.SimpleNamespace(chat=chat)
+    N._static_body = lambda cat, facts: "Heute waren 12 Creator live, 3 davon neu."
+    try:
+        def news(a):
+            antwort[0] = a
+            with _W528Fang() as f:
+                return asyncio.run(N.phrase_impl("creators", {})), f
+        gut = "Heute waren 12 Creator live.\n\nDrei Absaetze.\n\nEinordnung."
+        assert news((gut, None))[0] == gut
+        for schlecht, grund in ((("Es waren 47 Creator live.", None), "47"),
+                                (("Die Aufnahmen laufen.", None), "Aufnahmen"),
+                                (("Unser Recorder laeuft.", None), "Aufnahmen"),
+                                ((None, "rate_limit"), "rate_limit"), (("", None), "leere"),
+                                (RuntimeError("weg"), "RuntimeError")):
+            text, f = news(schlecht)
+            assert text is None and f.laut(grund, _w528_logging.INFO), (schlecht, f.zeilen)
+
+        def satz(a):
+            antwort[0] = a
+            return asyncio.run(M.ai_flavor(types.SimpleNamespace(channels={"kick": "u"})))
+        assert satz(("Schau heute\nvorbei!", None)) == "Schau heute vorbei!"
+        for schlecht in (("Mehr auf https://erfunden.example", None), ("Klick hier: [Link]", None),
+                         ("www.x.de", None), ("x" * 201, None), (None, "net"), RuntimeError("weg")):
+            assert satz(schlecht) is None, schlecht
+    finally:
+        N._nc_freeai, M._nc_freeai, N._static_body = echt
+        for ziel, alt in ((N._conf, alt_n), (M._conf, alt_m)):
+            ziel.clear()
+            ziel.update(alt)
+    ok("v5.28-W16: News und Marketing nehmen den KI-Text und pruefen ihn vor der Veroeffentlichung")
+
+
+def _test_v528_llm_erreichbar():
+    """v5.28-W16: /health und der Selbsttest fragten `llm.alive()` — die Methode
+    gab es nicht, der AttributeError fiel in ein stilles `except`. Ein laufendes
+    lokales Modell zaehlte deshalb nie."""
+    import http.server
+    import threading
+    from brain import llm as L
+    from nc import freeai as F
+    from nc import systemprobe as P
+
+    class _H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.HTTPServer(("127.0.0.1", 0), _H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    echt_url, echt_frei = L._llamacpp_url, F.alive_sync
+    F.alive_sync = lambda timeout=3.0: False
+    try:
+        L._llamacpp_url = lambda: "http://127.0.0.1:%d" % srv.server_port
+        assert L.LLMRuntime().alive() is True
+        assert P.ai_alive() is True, "das lokale Modell muss ohne Cloud zaehlen"
+        srv.shutdown()
+        srv.server_close()
+        assert L.LLMRuntime().alive() is False and P.ai_alive() is False
+    finally:
+        L._llamacpp_url, F.alive_sync = echt_url, echt_frei
+    ok("v5.28-W16: ein laufendes lokales Modell zaehlt")
+
+
+def _test_v528_overlay_uebersteht_neustart():
+    """v5.28-W16: AZRAELs Stimme, Modell, Tempo und Schalter lagen nur im
+    Speicher — nach jedem Update sprach er wieder mit der Vorgabe."""
+    from nc import azraelstate as A
+    from nc import cfgstore as C
+    from nc import koerper as KO
+    from nc import overlayeinst as O
+    alt = dict(A.OVERLAY)
+    with _ArcDb():
+        try:
+            vorgabe = {"voice_enabled": False, "voice_engine": "browser", "piper_model": "aus-env.onnx",
+                       "piper_length": 1.0, "title": "T"}
+            A.OVERLAY.update(vorgabe)
+            O.setzen({"voice_enabled": 1, "voice_engine": "PIPER", "piper_length": 9, "title": ""})
+            O.setzen({"voice_volume": 0.4})
+            A.OVERLAY.update(vorgabe, voice_volume=1.0)            # Neustart: .env gilt wieder …
+            assert O.laden() == 5, C.get(O.SCHLUESSEL)
+            ov = A.OVERLAY                                         # … und das Deck geht vor
+            assert (ov["voice_enabled"], ov["voice_engine"], ov["piper_length"], ov["voice_volume"],
+                    ov["title"]) == (True, "piper", 2.0, 0.4, "Azrael Sentinel"), ov
+            assert ov["piper_model"] == "aus-env.onnx", "nicht angefasst: folgt weiter der .env"
+            # Das Formular im Deck darf kein Feld lesen, das der Zustand nicht liefert:
+            # sonst steht es leer, und der naechste Klick speichert die Leere.
+            with open("templates/dashboard.html", encoding="utf-8") as fh:
+                deck = fh.read()
+            i = deck.index("const v=(d&&d.voice)||{};")
+            gelesen = set(re.findall(r"\bv\.([a-z_]+)", deck[i:deck.index("voiceEngineToggle();", i)]))
+            assert {"enabled", "piper_model", "piper_length"} <= gelesen, gelesen
+            assert gelesen <= set(O.zustand()), gelesen - set(O.zustand())
+            for d in ({"voice_rate": "schnell"}, {"title": ["x"]}):
+                try:
+                    O.lesen(d)
+                except KO.FeldFalsch:
+                    pass
+                else:
+                    raise AssertionError("%r ging durch" % d)
+            # Unlesbar: laut, aber der Start laeuft weiter.
+            echt = C.lesen
+            C.lesen = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("locked"))
+            try:
+                with _W528Fang() as f:
+                    assert O.laden() == 0
+                assert f.laut("Overlay-Einstellungen nicht lesbar", _w528_logging.ERROR), f.zeilen
+            finally:
+                C.lesen = echt
+        finally:
+            A.OVERLAY.clear()
+            A.OVERLAY.update(alt)
+    ok("v5.28-W16: AZRAELs Einstellungen aus dem Deck ueberstehen den Neustart")
+
+
+def _test_v528_db_auskunft():
+    """v5.28-W16: Groesse und Erreichbarkeit der Datenbank lasen drei Anzeigen,
+    /health und /diag an der SQLite-Datei ab — unter MariaDB, dem Betrieb, hiess
+    das „0 MB" und „keine Datenbank"."""
+    import contextlib
+    from nc import dbgesundheit as G
+
+    class _C:
+        def execute(self, sql, *a):
+            self.sql = sql
+            return self
+
+        def fetchone(self):
+            return {"n": 3, "b": 4096}
+
+    @contextlib.contextmanager
+    def geht():
+        yield _C()
+
+    def tot():
+        raise OSError("2003 Can't connect")
+    assert G.groesse_b(_C(), "mariadb", "/nicht/da.db") == 4096
+    assert G.groesse_b(None, "sqlite", "/nicht/da.db") is None
+    p = os.path.join(_ph.verzeichnis(), "g.db")
+    with open(p, "wb") as fh:
+        fh.write(b"x" * 77)
+    assert G.groesse_b(None, "sqlite", p) == 77
+    assert G.erreichbar(geht, "mariadb", "/nicht/da.db") is True
+    assert G.erreichbar(geht, "sqlite", p) is True
+    assert G.erreichbar(geht, "sqlite", "/nicht/da.db") is False, "db_conn() legte sie sonst an"
+    with _W528Fang() as f:
+        assert G.erreichbar(tot, "mariadb") is False
+    assert f.laut("antwortet nicht"), f.zeilen
+    ok("v5.28-W16: Groesse und Erreichbarkeit der Datenbank in beiden Backends")
+
+
+def _test_v528_dump_ohne_sperre():
+    """v5.28-W16: der naechtliche Dump sperrte jede Tabelle (LOCK TABLES … READ,
+    die Vorgabe --opt), und jeder Schreibzugriff des Bots wartete mit. Gegen
+    MariaDB 10.11 gemessen: mit --single-transaction keine Sperre."""
+    import types
+    from nc import sicherungspruefung as SP
+    gesehen = []
+
+    def lauf(argv, **k):
+        gesehen.append(argv)
+        return types.SimpleNamespace(returncode=0, stderr=b"")
+    SP.mysqldump("/usr/bin/mariadb-dump", None, "db", "h", 3306, "u", "geheim", lauf=lauf)
+    argv = gesehen[0]
+    assert argv[1] == "--single-transaction" and argv[-1] == "db", argv
+    assert not any("geheim" in str(a) for a in argv)
+    ok("v5.28-W16: der naechtliche Dump sperrt keine Tabelle")
+
+
+def _test_v528_lernen_und_quote():
+    """v5.28-W16: die Evolution las eine Spalte, die es nicht gibt (`detail`
+    statt `payload`), und zaehlte nur 'ok' als Erfolg — das Teilstueck nach
+    einem Stall-Kill nicht, das jede andere Quote seit ARC-9 mitzaehlt."""
+    import ast
+    import json
+    import sqlite3
+    from nc import evolution as E
+    con = sqlite3.connect(":memory:")
+    con.row_factory = sqlite3.Row
+    con.execute("CREATE TABLE event_log (id INTEGER PRIMARY KEY, ts TEXT, kind TEXT, payload TEXT)")
+    for i in range(12):
+        con.execute("INSERT INTO event_log (ts, kind, payload) VALUES ('2026-12-20','stream.resolve.ok',?)",
+                    (json.dumps({"via": "html_sigi" if i < 9 else "webcast"}),))
+    con.execute("INSERT INTO event_log (ts, kind, payload) VALUES ('2026-12-20','stream.resolve.ok','{kaputt')")
+    learned, insights, proposals = {}, [], []
+    E._resolver_wege(con, "2026-12-01", learned, insights, proposals)
+    assert learned["resolver.best_path"][0] == "html_sigi" and learned["resolver.best_path"][2] == 12, learned
+    assert "html_sigi:75%" in insights[0] and proposals and proposals[0]["category"] == "resolver"
+    # Eine Definition fuer „Erfolg": kein outcome='ok' mehr in den Abfragen.
+    for pfad in ("nc/evolution.py", "nc/routes/insights.py"):
+        with open(pfad, encoding="utf-8") as fh:
+            roh = [n for n in ast.walk(ast.parse(fh.read())) if isinstance(n, ast.Constant)
+                   and isinstance(n.value, str) and re.search(r"outcome\s*=\s*'ok'", n.value)]
+        assert not roh, (pfad, [n.lineno for n in roh])
+    ok("v5.28-W16: Resolver-Wege aus payload, eine Definition fuer Erfolg")
+
+
+def _test_v528_kleine_auskuenfte():
+    """v5.28-W16: ohne Cookie-Datei fehlte dem Deck der Knopf „JETZT HOLEN" —
+    genau dann, wenn er gebraucht wird. Und eine Archivregel mit kaputtem JSON
+    lief nie, waehrend der Lauf Erfolg meldete."""
+    from nc import archiverules as AR
+    from nc import cookies as CK
+    alt = dict(CK._KONF)
+    try:
+        CK._KONF.update(datei="/nicht/da/cookies.txt", autofetch_info=lambda: {"enabled": True},
+                        autorefresh_info=lambda: {"x": 1})
+        g = CK.gesundheit()
+        assert g["status"] == "missing" and g["autofetch"] == {"enabled": True} and g["autorefresh"], g
+    finally:
+        CK._KONF.clear()
+        CK._KONF.update(alt)
+    echt = AR.list_archive_rules
+    regel = {"id": 1, "name": "R", "enabled": 1, "condition_json": "{}", "action_json": "{}"}
+    AR.list_archive_rules = lambda: [dict(regel, id=5, condition_json="{kaputt"),
+                                     dict(regel, id=6, action_json="[1]"), regel]
+    try:
+        with _ArcDb(), _W528Fang() as f:
+            erg = AR.run_archive_rules(archive_dir=_ph.verzeichnis())
+        assert erg["ok"] and [r.get("error") for r in erg["results"]] == \
+            [AR.FEHLER_REGEL, AR.FEHLER_REGEL, None], erg
+        assert len(f.laut("uebersprungen")) == 2, f.zeilen
+    finally:
+        AR.list_archive_rules = echt
+    ok("v5.28-W16: Cookie-Automat ohne Datei sichtbar, kaputte Archivregel gemeldet")
+
+
 def main():
     tmp, rid = richte_testdatenbank_ein()
     ok("db_conn aus nc.dbwrap: echtes Schema angelegt, Commit durchgelaufen")
@@ -55179,6 +55860,20 @@ def main():
     _test_v526_brain_tests_in_ci()
     _test_v526_transient_ehrlich()
     _test_v527_tghtml()
+    _test_v528_fremdantwort()
+    _test_v528_oauth_auskunft()
+    _test_v528_mariadb_huelle()
+    _test_v528_export_backslash()
+    _test_v528_updater_haengt_nicht()
+    _test_v528_zeitgrenze()
+    _test_v528_zeitplan()
+    _test_v528_ki_texte()
+    _test_v528_llm_erreichbar()
+    _test_v528_overlay_uebersteht_neustart()
+    _test_v528_db_auskunft()
+    _test_v528_dump_ohne_sperre()
+    _test_v528_lernen_und_quote()
+    _test_v528_kleine_auskuenfte()
     _test_v5114_tg1_telegram_start_wiederholt()
     _test_v5114_tg2_untrack_wie_stoppknopf()
     _test_v5114_dc5_schleifen_ueberleben_neustartfenster()

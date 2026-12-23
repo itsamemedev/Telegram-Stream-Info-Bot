@@ -904,6 +904,9 @@ from nc.textmore import (  # noqa: F401
 from nc.scoring import build_report  # noqa: F401
 from nc import prueflage as _nc_prueflage    # v4.2-W138: Pruefstand je Tracking
 from nc import quellstat as _nc_quellstat    # v4.2-W141: Herkunft der Stream-Adressen
+from nc import overlayeinst as _nc_overlayeinst  # v5.28: Stimme uebersteht den Neustart
+from nc import fremdantwort as _nc_antwort     # v5.28: Fehlerstatus ist keine Aussage
+from nc import zeitplan as _nc_zeitplan        # v5.28: verpasste Aufgaben nachholen
 from nc import dbgesundheit as _nc_dbgesund  # v4.2-W146: Datenbank-Waechter
 from nc import durchreicher as _nc_durch     # v4.2-W148: Restream ohne eigene Adresse
 from nc import quellprobe as _nc_quellprobe  # v4.2-W142: /quelle ‹name›
@@ -6245,7 +6248,7 @@ async def diag(update: Update, context: ContextTypes.DEFAULT_TYPE):
     missing = [c for c in important if c not in cookies]
 
     # 4) DB / paths
-    db_ok = os.path.exists(DB_PATH)
+    db_ok = _nc_dbgesund.erreichbar(db_conn, DB_BACKEND, DB_PATH)   # v5.28
     rec_dir_ok = os.path.isdir(RECORDINGS_DIR)
     log_dir_ok = os.path.isdir(LOG_DIR)
 
@@ -7001,7 +7004,7 @@ async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
         n_recs      = conn.execute("SELECT COUNT(*) FROM recordings").fetchone()[0]
         n_attempts  = conn.execute("SELECT COUNT(*) FROM recording_attempts").fetchone()[0]
         n_attempts_ok = conn.execute(
-            "SELECT COUNT(*) FROM recording_attempts WHERE outcome='ok'").fetchone()[0]
+            "SELECT COUNT(*) FROM recording_attempts WHERE " + _nc_stats.ERFOLG_SQL).fetchone()[0]
         n_checks    = conn.execute("SELECT COUNT(*) FROM tiktok_checks").fetchone()[0]
         n_ai        = conn.execute("SELECT COUNT(*) FROM ai_log").fetchone()[0]
 
@@ -7220,10 +7223,8 @@ async def _zuschauer_holen(plattform):
             async with session.get(f"https://kick.com/api/v2/channels/{slug}",
                                    timeout=aiohttp.ClientTimeout(total=10),
                                    headers={"User-Agent": "Mozilla/5.0"}) as r:
-                if r.status != 200:
-                    return None, "HTTP %s" % r.status
-                j = await r.json(content_type=None)
-            cnt = ((j or {}).get("livestream") or {}).get("viewer_count")
+                j = await _nc_antwort.objekt(r, "Kick")
+            cnt = (j.get("livestream") or {}).get("viewer_count")
             return (int(cnt) if cnt is not None else None), ""
         st = await (_twitch_channel_status() if plattform == "twitch"
                     else _youtube_channel_status())
@@ -7237,7 +7238,11 @@ async def _zuschauer_holen(plattform):
             return None, fehler
         v = st.get("viewers") if st.get("is_live") else None
         return (int(v) if v is not None else None), ""
-    except (asyncio.TimeoutError, aiohttp.ClientError) as e:
+    except (asyncio.TimeoutError, aiohttp.ClientError, _nc_antwort.ApiFehler,
+            ValueError, AttributeError) as e:
+        # v5.28: ValueError/AttributeError dazu — Kick liefert statt einer Zahl
+        # auch „1.2K" oder eine andere Form. Das warf bis in die Schleife und
+        # nahm Twitch und YouTube in derselben Runde mit.
         return None, "%s: %s" % (type(e).__name__, e)
 
 
@@ -12688,7 +12693,7 @@ def health():
     has_ffmpeg = shutil.which("ffmpeg") is not None
     # F43: streamlink-Feld entfernt — dashboard.html erwartet es auch nicht mehr
     return jsonify(
-        database       = os.path.exists(DB_PATH),
+        database       = _nc_dbgesund.erreichbar(db_conn, DB_BACKEND, DB_PATH),   # v5.28
         cookies        = os.path.exists(COOKIE_FILE),                # C6
         ffmpeg         = has_ffmpeg,
         native         = has_ffmpeg,                                  # F15
@@ -22067,11 +22072,11 @@ async def _twitch_channel_status():
         _to = aiohttp.ClientTimeout(total=10)
         async with sess.get("https://api.twitch.tv/helix/streams",
                             params={"user_login": chan}, headers=hdrs, timeout=_to) as r:
-            if r.status in (401, 403):
-                out["error"] = f"Token abgelehnt ({r.status})"
-                return out
-            j = await r.json(content_type=None)
-        d = ((j or {}).get("data") or [])
+            # v5.28: jeder Status ausser 200 wirft. Eine 429 oder 503 hat kein
+            # `data`, und das hiess hier „nicht live, 0 Zuschauer" — der
+            # Plattform-Waechter sah nie einen Ausfall.
+            j = await _nc_antwort.objekt(r, "Twitch")
+        d = j.get("data") or []
         if d:
             out.update(is_live=True, viewers=d[0].get("viewer_count"),
                        category=d[0].get("game_name") or "", title=d[0].get("title") or "")
@@ -22079,15 +22084,13 @@ async def _twitch_channel_status():
             out.update(is_live=False, viewers=0)
         async with sess.get("https://api.twitch.tv/helix/users",
                             params={"login": chan}, headers=hdrs, timeout=_to) as r:
-            ju = await r.json(content_type=None)
-        ud = ((ju or {}).get("data") or [])
+            ju = await _nc_antwort.lesen(r)      # Beiwerk: ohne ID fehlt nur die Followerzahl
+        ud = ju.get("data") or []
         if ud:
             async with sess.get("https://api.twitch.tv/helix/channels/followers",
                                 params={"broadcaster_id": ud[0]["id"], "first": "1"},
                                 headers=hdrs, timeout=_to) as r:
-                if r.status == 200:
-                    jf = await r.json(content_type=None)
-                    out["followers"] = (jf or {}).get("total")
+                out["followers"] = (await _nc_antwort.lesen(r)).get("total")
     except Exception as e:
         out["error"] = str(e)[:120]
     return out
@@ -22116,30 +22119,22 @@ async def _youtube_api_status():
 
     Rueckgabe None = keine OAuth-Konfiguration -> Aufrufer scrapet.
     """
-    import aiohttp
-    tok = await _yt_access_token()
-    if not tok:
-        return None
-    now = _time_mod.monotonic()
-    if _YT_API_CACHE["data"] and now - _YT_API_CACHE["ts"] < 60:
-        return dict(_YT_API_CACHE["data"])
     out = {"configured": True, "source": "api"}
-    hdrs = {"Authorization": f"Bearer {tok}"}
-    _to = aiohttp.ClientTimeout(total=12)
     try:
-        sess = await _get_ai_session()
+        tok = await _yt_access_token()
+        if not tok:
+            return None
+        now = _time_mod.monotonic()
+        if _YT_API_CACHE["data"] and now - _YT_API_CACHE["ts"] < 60:
+            return dict(_YT_API_CACHE["data"])
         # 1) Laeuft gerade ein Broadcast?
-        async with sess.get("https://www.googleapis.com/youtube/v3/liveBroadcasts",
-                            params={"part": "snippet,status",
-                                    "broadcastStatus": "active",
-                                    "broadcastType": "all"},
-                            headers=hdrs, timeout=_to) as r:
-            if r.status in (401, 403):
-                _YT_SEND["token_exp"] = 0        # Token erneuern lassen
-                return {"configured": True, "source": "api",
-                        "error": f"YouTube-Token abgelehnt ({r.status})"}
-            jb = await r.json(content_type=None)
-        items = (jb or {}).get("items") or []
+        jb, grund = await _yt_api_get(tok, "https://www.googleapis.com/youtube/v3/liveBroadcasts",
+                                      {"part": "snippet,status",
+                                       "broadcastStatus": "active",
+                                       "broadcastType": "all"})
+        if grund:
+            return dict(out, error=grund)
+        items = jb.get("items") or []
         out["is_live"] = bool(items)
         vid = ""
         if items:
@@ -22152,12 +22147,11 @@ async def _youtube_api_status():
                 _YT_SEND["lcid_exp"] = _time_mod.time() + 300
         # 2) Exakte Zuschauerzahl (nur waehrend eines Livestreams vorhanden)
         if vid:
-            async with sess.get("https://www.googleapis.com/youtube/v3/videos",
-                                params={"part": "liveStreamingDetails",
-                                        "id": vid},
-                                headers=hdrs, timeout=_to) as r:
-                jv = await r.json(content_type=None)
-            vi = ((jv or {}).get("items") or [{}])[0]
+            jv, grund = await _yt_api_get(tok, "https://www.googleapis.com/youtube/v3/videos",
+                                          {"part": "liveStreamingDetails", "id": vid})
+            if grund:
+                return dict(out, error=grund)
+            vi = (jv.get("items") or [{}])[0]
             det = vi.get("liveStreamingDetails") or {}
             if det.get("concurrentViewers") is not None:
                 try:
@@ -22169,11 +22163,11 @@ async def _youtube_api_status():
             out["viewers"] = 0
         # 3) Abonnenten. hiddenSubscriberCount respektieren — sonst zeigt
         #    das Panel 0 statt "verborgen" und der Operator sucht den Fehler.
-        async with sess.get("https://www.googleapis.com/youtube/v3/channels",
-                            params={"part": "statistics,snippet", "mine": "true"},
-                            headers=hdrs, timeout=_to) as r:
-            jc = await r.json(content_type=None)
-        ci = ((jc or {}).get("items") or [{}])[0]
+        jc, grund = await _yt_api_get(tok, "https://www.googleapis.com/youtube/v3/channels",
+                                      {"part": "statistics,snippet", "mine": "true"})
+        if grund:
+            return dict(out, error=grund)
+        ci = (jc.get("items") or [{}])[0]
         st = ci.get("statistics") or {}
         if st.get("hiddenSubscriberCount"):
             out["followers"] = None
@@ -22216,19 +22210,24 @@ async def _youtube_channel_status():
     if not (yt or YOUTUBE_ENABLED or YOUTUBE_STREAM_KEY or oauth or _YT_SEND.get("fn")):
         return {"configured": False}
     # 1) Data-API (braucht KEIN Handle) — exakte Zahlen, Twitch-Paritaet.
-    try:
-        api = await _youtube_api_status()
-        if api and not api.get("error"):
-            if yt:
-                api.setdefault("url", f"https://www.youtube.com/"
-                                      f"{yt if yt.startswith('@') else '@' + yt}")
-            return api
-        if api and api.get("error"):
-            log.debug("YouTube-API-Status: %s — Fallback", api["error"])
-    except Exception as e:
-        log.debug("YouTube-API-Status: %s — Fallback", e)
+    api = await _youtube_api_status()        # wirft nicht: der Grund steht in `error`
+    api_fehler = str((api or {}).get("error") or "")
+    if api and not api_fehler:
+        _nc_meldetakt.zuruecksetzen("yt-status")
+        if yt:
+            api.setdefault("url", f"https://www.youtube.com/"
+                                  f"{yt if yt.startswith('@') else '@' + yt}")
+        return api
+    if api_fehler:
+        # v5.28: stand auf debug — ein leeres Kontingent war nirgends zu sehen.
+        _laut, _weg = _nc_meldetakt.melden("yt-status", api_fehler, _time_mod.monotonic())
+        if _laut:
+            log.warning("YouTube-Kanalstatus ueber die API nicht lesbar: %s%s%s", api_fehler,
+                        " — es gilt die ungenaue /live-Seite" if yt else "", _nc_meldetakt.zusatz(_weg))
     # 2) Ohne Handle koennen wir nicht scrapen/verlinken — Karte trotzdem ZEIGEN
     #    mit klarem, handlungsleitendem Status statt sie zu verstecken.
+    if not yt and api_fehler:
+        return {"configured": True, "source": "api", "url": None, "error": api_fehler}
     if not yt:
         hint = ("OAuth verbunden, aber gerade kein aktiver Live-Broadcast — "
                 "Zahlen erscheinen, sobald du live bist." if oauth
@@ -22644,14 +22643,17 @@ async def _kokoro_sagen(text, rate, source_user):
     return None
 
 
-async def _piper_say(text, rate=None, source_user=None):
+async def _piper_say(text, rate=None, source_user=None, probe=False):
     """text → WAV via Piper; gibt Overlay-URL (/api/tts/..) zurück oder None.
-       rate: F100-Regie-Faktor (>1 = schneller/hyped, <1 = ruhiger)."""
+       rate: F100-Regie-Faktor (>1 = schneller/hyped, <1 = ruhiger).
+       probe: der Test-Knopf im Deck — derselbe Satz darf zweimal kommen. Bis
+       v5.27 hielt die Wiederholsperre den zweiten Klick innerhalb von 20 s auf,
+       und das Deck meldete „Piper fehlgeschlagen" bei heiler Stimme."""
     import random as _rnd
     text = _stimme_saubern(text)
     if not text:
         return None
-    if _stimme_schon_gesagt(text):
+    if not probe and _stimme_schon_gesagt(text):
         return None
     # v5.16-W4: Kokoro zuerst, wenn eingerichtet; bei jedem Fehlschlag Piper.
     if _nc_kokorodienst.an():
@@ -23334,22 +23336,20 @@ async def _scheduler_loop():
     while True:
         try:
             now = datetime.now()                    # Server-lokale Zeit (im UI so ausgewiesen)
-            hhmm = now.strftime("%H:%M")
-            today = now.date().isoformat()
 
-            def _due(hh=hhmm, td=today):
+            def _due(jetzt=now):
+                # v5.28: mit Nachlauf statt auf die Minute genau (nc/zeitplan.py)
                 try:
                     with db_conn() as conn:
-                        return conn.execute(
-                            "SELECT id, kind, payload FROM scheduled_tasks "
-                            "WHERE enabled=1 AND at_hhmm=? AND (last_run_date IS NULL OR last_run_date<>?)",
-                            (hh, td)).fetchall()
+                        return _nc_zeitplan.faellig(conn.execute(
+                            "SELECT id, kind, payload, at_hhmm, last_run_date, created_at "
+                            "FROM scheduled_tasks WHERE enabled=1").fetchall(), jetzt)
                 except Exception as e:
                     # Stiller Fehlschlag hiess: KEINE faellige Aufgabe gefunden,
                     # also laeuft der Zeitplan nie — und das Log sagt nichts.
                     _loop_fehler("_scheduler_loop/faellige", e)
                     return []
-            for r in await asyncio.to_thread(_due):
+            for r, tag in await asyncio.to_thread(_due):
                 kind, payload = r["kind"], r["payload"] or ""
                 try:
                     if kind == "announce":
@@ -23359,7 +23359,7 @@ async def _scheduler_loop():
                 except Exception as e:
                     _loop_fehler("_scheduler_loop", e)
 
-                def _mark(rid=r["id"], d=today):
+                def _mark(rid=r["id"], d=tag):
                     try:
                         with db_conn() as conn:
                             conn.execute("UPDATE scheduled_tasks SET last_run_date=? WHERE id=?", (d, rid))
@@ -23537,7 +23537,7 @@ def _system_backup():
         # 1) DB → SQL-Dump
         dump_path = os.path.join(tmpdir, f"tiktok_bot_{stamp}.sql")
         if DB_BACKEND == "mariadb":
-            md = _sh.which("mysqldump")
+            md = _sh.which("mysqldump") or _sh.which("mariadb-dump")
             if md:
                 # v5.11.4 (OPS-2): Passwort per MYSQL_PWD statt `-p…` in der
                 # argv, `-P` dazu, und eine Fehlermeldung ohne Kommandozeile —
@@ -23558,9 +23558,14 @@ def _system_backup():
             finally:
                 src.close()
         # V37-P7a: brain.db-Dump (Gedächtnis/Wissensgraph/Entscheidungen)
+        # v5.28: in BEIDEN Backends. brain.db ist immer SQLite, auch wenn die
+        # Haupt-DB MariaDB ist — hier stand trotzdem `DB_BACKEND != "mariadb"`,
+        # und db_skip laesst die Datei selbst aus dem Archiv. Unter MariaDB
+        # fehlte das Gedaechtnis damit in JEDER Sicherung, ohne eine Zeile.
+        _bdump = None
         try:
             _bpath = os.getenv("BRAIN_DB", "brain.db")
-            if DB_BACKEND != "mariadb" and os.path.exists(_bpath):
+            if os.path.exists(_bpath):
                 import sqlite3 as _sq3b
                 _bs = _sq3b.connect(_bpath)
                 try:
@@ -23591,11 +23596,8 @@ def _system_backup():
         tar_tmp = os.path.join(tmpdir, name)
         with tarfile.open(tar_tmp, "w:gz") as tar:
             tar.add(dump_path, arcname=f"db/{os.path.basename(dump_path)}")
-            try:
-                if DB_BACKEND != "mariadb" and os.path.exists(_bdump):
-                    tar.add(_bdump, arcname=f"db/{os.path.basename(_bdump)}")   # V37-P7a
-            except Exception:
-                pass
+            if _bdump and os.path.exists(_bdump):
+                tar.add(_bdump, arcname=f"db/{os.path.basename(_bdump)}")   # V37-P7a
             for root, dirs, files in os.walk(base_dir):
                 dirs[:] = [d for d in dirs if d not in _SYS_SKIP_DIRS and not d.startswith(".git")]
                 ar = os.path.abspath(root)
@@ -24569,6 +24571,38 @@ _YT_API_CACHE = _nc_channels.YT_API_CACHE
 _YT_INGEST_CACHE = _nc_rsstate.YT_INGEST_CACHE   # B138 (v4.1-W22: geteilt)
 
 
+async def _yt_api_get(tok, url, params, sek=12):
+    """(json, grund). grund != "" heisst abbrechen — mit LESBAREM Grund.
+
+    403 ist nicht gleich 403: quotaExceeded ist ein Tageslimit (morgen
+    wieder gut), insufficientPermissions/401 ein Token-Problem (neu
+    verbinden). Vorher landeten beide im selben Satz "Token abgelehnt —
+    neu verbinden"; der Betreiber verbindet dann neu und es aendert sich
+    nichts, weil das Kontingent leer ist. Und jeder andere Statuscode
+    (500/429/404) fiel vorher durch auf "kein Live-Stream angelegt" —
+    ein Serverfehler als Konfigurationsfehler getarnt.
+
+    v5.28: stand als innere Funktion im Ingest-Aufloeser. Kanalstatus und
+    Chat-ID fragten dieselbe API ohne diese Unterscheidung und machten aus
+    jedem Fehler „nicht live" bzw. „kein aktiver Live-Chat"."""
+    import aiohttp
+    sess = await _get_ai_session()
+    async with sess.get(url, params=params, headers={"Authorization": f"Bearer {tok}"},
+                        timeout=aiohttp.ClientTimeout(total=sek)) as resp:
+        body = await _nc_antwort.lesen(resp)
+        if resp.status == 200 and "error" not in body:
+            return body, ""
+    grund = _nc_antwort.grund(body)
+    if grund.startswith("Kontingent"):
+        return None, "YouTube: " + grund
+    if resp.status in (401, 403):
+        _YT_SEND["token_exp"] = 0        # Bot-Cache verwerfen
+        _ytoauth.invalidate_access()     # und den des OAuth-Moduls
+        return None, ("YouTube-Token abgelehnt (%d) — OAuth im "
+                      "Dashboard neu verbinden. %s" % (resp.status, grund))
+    return None, "YouTube-API-Fehler %d: %s" % (resp.status, grund or "?")
+
+
 async def _resolve_youtube_ingest(force=False):
     """(ingest_addr, stream_key, reason) für den YouTube-Restream.
 
@@ -24588,48 +24622,12 @@ async def _resolve_youtube_ingest(force=False):
             and now - _YT_INGEST_CACHE["ts"] < _ttl):
         return (_YT_INGEST_CACHE["addr"], _YT_INGEST_CACHE["key"],
                 _YT_INGEST_CACHE["reason"])
-    import aiohttp
     tok = await _yt_access_token()
     if not tok:
         r = ("", "", "kein Stream-Key — weder YOUTUBE_STREAM_KEY gesetzt noch "
                      "YouTube-OAuth verbunden (Dashboard „YouTube verbinden“)")
         _YT_INGEST_CACHE.update(addr="", key="", ts=now, reason=r[2], source="")
         return r
-    hdrs = {"Authorization": f"Bearer {tok}"}
-    _to = aiohttp.ClientTimeout(total=8)
-
-    async def _yt_get(url, params):
-        """(json, grund). grund != "" heisst abbrechen — mit LESBAREM Grund.
-
-        403 ist nicht gleich 403: quotaExceeded ist ein Tageslimit (morgen
-        wieder gut), insufficientPermissions/401 ein Token-Problem (neu
-        verbinden). Vorher landeten beide im selben Satz "Token abgelehnt —
-        neu verbinden"; der Betreiber verbindet dann neu und es aendert sich
-        nichts, weil das Kontingent leer ist. Und jeder andere Statuscode
-        (500/429/404) fiel vorher durch auf "kein Live-Stream angelegt" —
-        ein Serverfehler als Konfigurationsfehler getarnt.
-        """
-        sess = await _get_ai_session()
-        async with sess.get(url, params=params, headers=hdrs, timeout=_to) as resp:
-            body = await resp.json(content_type=None)
-            if resp.status == 200:
-                return body, ""
-            _err = ((body or {}).get("error") or {})
-            _rsn = ((_err.get("errors") or [{}])[0].get("reason") or "").lower()
-            _msg = (_err.get("message") or "")[:120]
-            if _rsn in ("quotaexceeded", "dailylimitexceeded", "ratelimitexceeded"):
-                return None, ("YouTube-API-Kontingent erschoepft (%s) — KEIN "
-                              "Rechteproblem, neu verbinden hilft nicht; "
-                              "wieder frei nach Mitternacht US-Pazifik" % _rsn)
-            if resp.status in (401, 403):
-                _YT_SEND["token_exp"] = 0        # Bot-Cache verwerfen
-                _ytoauth.invalidate_access()     # und den des OAuth-Moduls
-                return None, ("YouTube-Token abgelehnt (%d/%s) — OAuth im "
-                              "Dashboard neu verbinden. %s"
-                              % (resp.status, _rsn or "?", _msg))
-            return None, ("YouTube-API-Fehler %d (%s) %s"
-                          % (resp.status, _rsn or "?", _msg))
-
     def _fail(grund):
         _YT_INGEST_CACHE.update(addr="", key="", ts=now, reason=grund, source="")
         return ("", "", grund)
@@ -24643,8 +24641,8 @@ async def _resolve_youtube_ingest(force=False):
         #    ohne das fehlt der persistente "Jetzt streamen"-Broadcast.
         bound, btitle = "", ""
         for _bs in ("active", "upcoming"):
-            jb, _e = await _yt_get(
-                "https://www.googleapis.com/youtube/v3/liveBroadcasts",
+            jb, _e = await _yt_api_get(
+                tok, "https://www.googleapis.com/youtube/v3/liveBroadcasts",
                 {"part": "contentDetails,snippet", "broadcastStatus": _bs,
                  "broadcastType": "all", "maxResults": "50"})
             if _e:
@@ -24661,8 +24659,8 @@ async def _resolve_youtube_ingest(force=False):
         #    den persistenten Key — der startet den Broadcast selbst, sobald
         #    ffmpeg verbindet. Das ist ein Rueckfall, kein Normalfall, deshalb
         #    steht es als Warnung im Log.
-        js, _e = await _yt_get(
-            "https://www.googleapis.com/youtube/v3/liveStreams",
+        js, _e = await _yt_api_get(
+            tok, "https://www.googleapis.com/youtube/v3/liveStreams",
             ({"part": "cdn,status", "id": bound} if bound
              else {"part": "cdn,status", "mine": "true"}))
         if _e:
@@ -24774,26 +24772,29 @@ async def _yt_access_token():
                 "client_id": cid, "client_secret": csec,
                 "refresh_token": rtok, "grant_type": "refresh_token"},
                 timeout=aiohttp.ClientTimeout(total=15)) as r:
-            j = await r.json(content_type=None)
+            j = await _nc_antwort.lesen(r)
     tok = j.get("access_token")
     if not tok:
-        log.warning("YouTube-OAuth: kein Token (%s)", j.get("error", "?"))
+        log.warning("YouTube-OAuth: kein Token (%s)", _nc_antwort.grund(j) or "?")
         return None
     _YT_SEND["token"] = tok
-    _YT_SEND["token_exp"] = now + int(j.get("expires_in", 3600)) - 120
+    _YT_SEND["token_exp"] = now + _nc_antwort.dauer(j.get("expires_in")) - 120
     return tok
 
 
 async def _yt_live_chat_id(tok):
+    """Die Chat-ID der laufenden Sendung; None heisst: es laeuft keine.
+    v5.28: lehnt YouTube die Frage ab, wirft das mit dem Grund. Bis dahin war
+    auch das None, und das Deck riet „Stream offline oder Broadcast nicht
+    gestartet", waehrend das Kontingent leer oder der Token tot war."""
     now = _time_mod.time()
     if _YT_SEND["live_chat_id"] and now < _YT_SEND["lcid_exp"]:
         return _YT_SEND["live_chat_id"]
-    async with aiohttp.ClientSession(headers={"Authorization": f"Bearer {tok}"}) as s:
-        async with s.get("https://www.googleapis.com/youtube/v3/liveBroadcasts",
-                         params={"part": "snippet", "broadcastStatus": "active",
-                                 "broadcastType": "all"},
-                         timeout=aiohttp.ClientTimeout(total=15)) as r:
-            j = await r.json(content_type=None)
+    j, grund = await _yt_api_get(tok, "https://www.googleapis.com/youtube/v3/liveBroadcasts",
+                                 {"part": "snippet", "broadcastStatus": "active",
+                                  "broadcastType": "all"}, sek=15)
+    if grund:
+        raise RuntimeError(grund)
     items = j.get("items") or []
     lcid = (items[0].get("snippet", {}).get("liveChatId") if items else "")
     if lcid:
@@ -27993,6 +27994,7 @@ def _init_db_oder_abbruch():
         init_db()
     except DatenbankUnlesbar as e:
         _abbruch_datenbank_unlesbar(e)
+    _nc_overlayeinst.laden()                   # v5.28: Stimme aus dem Deck vor der .env
 
 
 def _abbruch_datenbank_unlesbar(e):

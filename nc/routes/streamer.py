@@ -176,7 +176,7 @@ def api_streamer_priority(username):
             row = conn.execute("SELECT priority_level FROM tracking_priority WHERE tracking_id=?",
                                (tid,)).fetchone()
             return jsonify(ok=True, username=username,
-                           level=int(row["priority_level"]) if row else 0)
+                           level=int(row["priority_level"] or 0) if row else 0)
     except Exception as e:
         return jsonify(ok=False, error=_fehler_text(e, "api_streamer_priority")), 500
 
@@ -310,7 +310,7 @@ def api_streamer_digest(username):
             domfail = conn.execute(
                 "SELECT outcome, COUNT(*) AS n FROM recording_attempts WHERE username=? "
                 "AND outcome NOT IN ('ok','stall_killed_partial','running','cancelled') "
-                "GROUP BY outcome ORDER BY n DESC LIMIT 1", (username,)).fetchone()
+                "GROUP BY outcome ORDER BY n DESC, outcome LIMIT 1", (username,)).fetchone()
         return jsonify(ok=True, username=username, health=health,
                        recordings={"count": int(rec["n"] or 0),
                                    "total_mb": round(rec["mb"] or 0),

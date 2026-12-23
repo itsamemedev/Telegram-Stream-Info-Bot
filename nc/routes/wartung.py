@@ -294,14 +294,26 @@ def api_backup_run():
     return jsonify(haken(50))
 
 
+def _regel_teil(roh):
+    """Bedingung oder Aktion einer Regel; None, wenn der Text kein JSON-Objekt ist.
+    v5.28: ein einziger kaputter Eintrag machte aus der ganzen Liste ein 500 —
+    und ohne Liste gab es im Deck auch keinen Knopf, ihn zu loeschen."""
+    try:
+        teil = json.loads(roh or "{}")
+    except ValueError as e:
+        _c().log.warning("Archivregel mit unlesbarem JSON: %s", e)
+        teil = None
+    return teil if isinstance(teil, dict) else None
+
+
 @bp.route("/api/auto-archive-rules", methods=["GET", "POST"])
 def api_archive_rules():
     if request.method == "GET":
         rows = _nc_arules.list_archive_rules()
         return jsonify(ok=True, rules=[{
             "id": r["id"], "name": r["name"],
-            "condition": json.loads(r["condition_json"] or "{}"),
-            "action": json.loads(r["action_json"] or "{}"),
+            "condition": _regel_teil(r["condition_json"]),
+            "action": _regel_teil(r["action_json"]),
             "enabled": bool(r["enabled"]),
             "last_run": r["last_run"],
             "last_match_count": r["last_match_count"],

@@ -123,7 +123,7 @@ def _dashboard_track_group() -> int:
         with db_conn() as conn:
             meist = [r["group_id"] for r in conn.execute(
                 "SELECT group_id, COUNT(*) AS n FROM trackings "
-                "GROUP BY group_id ORDER BY n DESC").fetchall()]
+                "GROUP BY group_id ORDER BY n DESC, group_id").fetchall()]
     except Exception as e:
         log.warning("Standardgruppe fürs Dashboard: DB-Abfrage fehlgeschlagen: %s", e)
     return _tgf.standardgruppe(_env_int("DASHBOARD_TRACK_GROUP_ID", 0),
@@ -148,7 +148,7 @@ def api_trackings_groups():
         with db_conn() as conn:
             rows = conn.execute(
                 "SELECT group_id, COUNT(*) AS n FROM trackings "
-                "GROUP BY group_id ORDER BY n DESC").fetchall()
+                "GROUP BY group_id ORDER BY n DESC, group_id").fetchall()
         for r in rows:
             gid = int(r["group_id"] or 0)
             groups.append({"group_id": gid, "count": r["n"], "source": _src(gid),
@@ -538,11 +538,12 @@ def api_tracking_settings(tid):
                                      "WHERE tracking_id=?", (tid,)).fetchone()["n"]
             except Exception:
                 ntags = 0
-            try:
-                nnotes = conn.execute("SELECT COUNT(*) AS n FROM recording_notes "
-                                      "WHERE tracking_id=?", (tid,)).fetchone()["n"]
-            except Exception:
-                nnotes = 0
+            # v5.28: `WHERE tracking_id=?` — die Spalte hat recording_notes nicht,
+            # der Fehler wurde zu 0, und das Deck zeigte immer „0 Notizen".
+            # Notizen haengen an Aufnahmen, die Aufnahme am Namen.
+            nnotes = conn.execute(
+                "SELECT COUNT(*) AS n FROM recording_notes n JOIN recordings r "
+                "ON r.id = n.recording_id WHERE r.username=?", (tr["username"],)).fetchone()["n"]
         return jsonify(ok=True, tracking_id=tid, username=tr["username"],
                        live=bool(tr["last_live"]), recording=bool(tr["recording"]),
                        paused=bool(tr["paused"]),

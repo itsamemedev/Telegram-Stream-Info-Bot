@@ -18,6 +18,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 from nc.dbwrap import db_conn
+from nc.sqlutil import seit_iso as _seit_iso
 
 log = logging.getLogger("TikTokBot")
 
@@ -65,8 +66,8 @@ def _classify_stderr(text):
 
 
 def _rows(days, username=None, limit=4000):
-    where = ["started_at >= datetime('now', ?)"]
-    params = ["-%d days" % int(days)]
+    where = ["started_at >= ?"]
+    params = [_seit_iso(days)]
     if username:
         where.append("username = ?")
         params.append(username)
@@ -75,17 +76,8 @@ def _rows(days, username=None, limit=4000):
            + " ORDER BY id DESC LIMIT %d" % int(limit))
     with db_conn() as conn:
         cur = conn.cursor()
-        try:
-            cur.execute(sql, params)
-            return cur.fetchall()
-        except Exception:
-            # MariaDB kennt datetime('now', ...) nicht — dort ohne Zeitfilter
-            # und in Python schneiden waere teuer; stattdessen INTERVAL.
-            sql2 = sql.replace("started_at >= datetime('now', ?)",
-                               "started_at >= (NOW() - INTERVAL %d DAY)" % int(days))
-            params2 = [p for p in params if not str(p).startswith("-")]
-            cur.execute(sql2, params2)
-            return cur.fetchall()
+        cur.execute(sql, params)
+        return cur.fetchall()
 
 
 def _median(xs):

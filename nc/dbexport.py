@@ -89,16 +89,21 @@ def _lit(v, dialect):
     return "'%s'" % s
 
 
-def _split_statements(sql):
+def _split_statements(sql, dialect="mariadb"):
     """SQL-Text in Statements zerlegen.
 
     Naiv auf ';' zu splitten zerreisst jeden Wert, der ein Semikolon enthaelt
     (Chat-Nachrichten, HTML-Entities, Regexe) — deshalb wird hier zeichenweise
     geparst und der String-Zustand mitgefuehrt.
+
+    v5.28: der Backslash ist nur in MariaDB ein Escape (_lit). In einem
+    SQLite-Dump galt er hier trotzdem als einer, und ein Wert, der auf `\\`
+    endet, verschluckte sein schliessendes Hochkomma: aus zwei Anweisungen
+    wurde eine, und der ganze Import scheiterte.
     """
     out, buf = [], []
     in_str = False
-    esc_backslash = False    # nur relevant, wenn der Dump MariaDB-escaped ist
+    esc_backslash = False
     i, n = 0, len(sql)
     while i < n:
         ch = sql[i]
@@ -106,7 +111,7 @@ def _split_statements(sql):
             buf.append(ch)
             if esc_backslash:
                 esc_backslash = False
-            elif ch == "\\":
+            elif ch == "\\" and dialect == "mariadb":
                 esc_backslash = True
             elif ch == "'":
                 if i + 1 < n and sql[i + 1] == "'":   # '' = escaptes Quote
@@ -323,7 +328,7 @@ def db_import_sql(sql_text, expect_dialect=None, dry_run=False):
             "dialect=%s." % (info["dialect"], expect_dialect, expect_dialect))
         return rep
 
-    stmts = _split_statements(sql_text)
+    stmts = _split_statements(sql_text, info.get("dialect") or expect_dialect or "mariadb")
     rep["statements"] = len(stmts)
     if not stmts:
         rep["errors"].append("Keine Statements gefunden — leere oder kaputte Datei?")

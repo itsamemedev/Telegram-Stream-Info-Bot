@@ -563,6 +563,16 @@ class _MariaDBCursorWrap:
     def fetchall(self):
         return [_MariaDBRowProxy(r) for r in self._c.fetchall()]
 
+    @property
+    def description(self):
+        return self._c.description
+
+    def fetchmany(self, n=1):
+        """v5.28: fehlte, wie `description`. nc/dbexport.py braucht beides —
+        der Export im Deck brach unter MariaDB nach dem Kopf ab
+        (gemessen: 608 Bytes, „UNVOLLSTAENDIG", HTTP 200)."""
+        return [_MariaDBRowProxy(r) for r in self._c.fetchmany(n)]
+
     def __iter__(self):
         for r in self._c:
             yield _MariaDBRowProxy(r)
@@ -842,9 +852,24 @@ def _ping(p, conn):
         conn.ping()
 
 
+# CLIENT_FOUND_ROWS aus dem MySQL-Protokoll (mysql_com.h: 2). Als Zahl, weil
+# PyMySQL und mysqlclient die Konstante an verschiedenen Orten fuehren.
+_FOUND_ROWS = 2
+
+
 def _mariadb_neue_verbindung(p):
-    """Eine frische PyMySQL-Verbindung mit den Einstellungen des Pools."""
+    """Eine frische PyMySQL-Verbindung mit den Einstellungen des Pools.
+
+    v5.28: FOUND_ROWS. Ohne die Flagge meldet MariaDB als rowcount die
+    GEAENDERTEN Zeilen, SQLite die GETROFFENEN. Schreibt ein UPDATE denselben
+    Wert noch einmal, ist das 0 — und „0, also gibt es die Zeile nicht" endete
+    in einem INSERT auf den vorhandenen Schluessel (discord_state,
+    schema_stand) oder in „Aufnahme-Lock verloren" (set_recording_file).
+    trackingdb und cfgstore haben das seit B33 einzeln umschifft; hier gilt es
+    fuer jede Stelle. Wer Atomik braucht, steht im WHERE auf dem alten Wert
+    (recording=0, paused=1) — dort sind getroffen und geaendert dasselbe."""
     return p._pymysql.connect(
+        client_flag=_FOUND_ROWS,
         host=MARIADB_HOST, port=MARIADB_PORT,
         user=MARIADB_USER, password=MARIADB_PASSWORD,
         database=MARIADB_DB, charset="utf8mb4",

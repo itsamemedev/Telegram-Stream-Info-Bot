@@ -62,6 +62,22 @@ def zeitfenster_literal(heute=False, jetzt=None) -> str:
     return "'" + (jetzt - timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%S") + "'"
 
 
+def seit_iso(tage, jetzt=None) -> str:
+    """Untergrenze „vor `tage` Tagen" als Bind-Parameter — fuer BEIDE Backends.
+
+    v5.28: vier Abfragen (Spendensumme, Spenden ohne Herkunft, Brain-Wachstum,
+    Abbruch-Diagnose) rechneten in SQL, mit zwei Fehlern. SQLite:
+    `datetime('now', ?)` liefert „2026-12-16 11:00:00", in der Spalte steht
+    „2026-12-16T09:00:00+00:00", und 'T' > ' ' — jeder Eintrag des Grenztags
+    lag damit im Fenster. MariaDB: der Rueckfall `NOW() - INTERVAL` ist die
+    Ortszeit des Servers, die Spalte UTC — das Fenster war um ein bis zwei
+    Stunden verschoben. Die Spalten sind UTC-ISO-Text, also ist die Grenze es
+    auch, und ein Rueckfall eruebrigt sich."""
+    from datetime import datetime, timedelta, timezone
+    jetzt = jetzt or datetime.now(timezone.utc)
+    return (jetzt - timedelta(days=int(tage))).strftime("%Y-%m-%dT%H:%M:%S")
+
+
 def _rule_based_sql(q, jetzt=None):
     """Fallback NL→SQL für häufige Fragen, falls keine LLM verfügbar ist."""
     ql = (q or "").lower()

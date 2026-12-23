@@ -17,7 +17,9 @@ Fehlanzeige, gegen die die Route ueberhaupt gebaut wurde (v4.0-W10).
 import os
 import re
 
+from nc import fremdantwort as _nc_antwort   # v5.28: Fehlerstatus ist keine Aussage
 from nc import httpsitzung as _nc_http
+from nc import meldetakt as _nc_meldetakt
 
 
 class _Conf(dict):
@@ -93,16 +95,22 @@ async def broadcaster_id():
         async with session.get(f"https://kick.com/api/v2/channels/{s}",
                                timeout=aiohttp.ClientTimeout(total=8),
                                headers={"User-Agent": "Mozilla/5.0"}) as r:
-            if r.status != 200:
-                return 0
-            j = await r.json(content_type=None)
+            j = await _nc_antwort.objekt(r, "Kick")
         bid = int(j.get("user_id") or (j.get("user") or {}).get("id") or 0)
         if bid:
+            _nc_meldetakt.zuruecksetzen("kick-bid")
             c.update(id=bid, ts=_time_mod.time())
             log.info("Kick-Broadcaster-ID aus Kanal aufgeloest: %s", bid)
         return bid
     except Exception as e:
-        log.debug("kick broadcaster-id: %s", e)
+        # v5.28: stand auf debug, ein Status ausser 200 sagte gar nichts. Ohne
+        # die ID ist AZRAEL auf Kick stumm — kick.com sperrt Server-IPs gern
+        # mit 403, und die Abhilfe ist dann eine Zeile .env.
+        laut, weg = _nc_meldetakt.melden("kick-bid", str(e)[:120], _time_mod.monotonic())
+        if laut:
+            log.warning("Kick-Kanal „%s\" nicht aufloesbar (%s) — ohne die ID kann der Bot dort "
+                        "weder schreiben noch moderieren. Abhilfe: KICK_BROADCASTER_ID in die "
+                        ".env.%s", s, str(e)[:120], _nc_meldetakt.zusatz(weg))
         return 0
 
 
@@ -124,7 +132,7 @@ async def oauth_exchange(code, pending):
     session = await _conf["get_session"]()
     async with session.post(_ko.TOKEN_URL, data=payload,
                             timeout=aiohttp.ClientTimeout(total=20)) as r:
-        data = await r.json(content_type=None)
+        data = await _nc_antwort.lesen(r)
     tok, err = _ko.parse_token_response(data, _conf["time_mod"].time())
     if not tok:
         return {"ok": False, "error": str(err)}
@@ -182,15 +190,12 @@ async def app_token(session):
                 data={"grant_type": "client_credentials",
                       "client_id": cid, "client_secret": csec},
                 timeout=aiohttp.ClientTimeout(total=15)) as resp:
-            if resp.status != 200:
-                log.warning("Kick OAuth HTTP %s", resp.status)
-                return None
-            d = await resp.json()
+            d = await _nc_antwort.objekt(resp, "Kick-OAuth")
             APP_TOKEN["token"] = d.get("access_token")
-            APP_TOKEN["exp"] = _time_mod.monotonic() + int(d.get("expires_in", 3600))
+            APP_TOKEN["exp"] = _time_mod.monotonic() + _nc_antwort.dauer(d.get("expires_in"))
             return APP_TOKEN["token"]
     except Exception as e:
-        log.warning("Kick OAuth Fehler: %s", e)
+        log.warning("Kick: kein App-Token (%s: %s)", type(e).__name__, e)
         return None
 
 
@@ -412,6 +417,13 @@ async def update_channel(title=None, category_id=None, session=None):
             # B164: Klartext statt nacktem "HTTP 401" — der App-Token darf
             # einen Kanal nicht editieren, und das sieht man ihm nicht an.
             if resp.status in (401, 403):
+                # v5.28: der App-Token war auch dann schuld, wenn laengst der
+                # User-Token benutzt wurde — verbinden half dann nicht, denn
+                # verbunden war schon.
+                if ist_user:
+                    return False, ("Kick lehnt den User-Token ab (HTTP %s) — abgelaufen oder "
+                                   "ohne Scope channel:write: Kick im Dashboard neu verbinden"
+                                   % resp.status)
                 return False, ("Kick: App-Token darf Titel/Kategorie nicht setzen — "
                                "User-OAuth mit Scope channel:write nötig")
             return False, "HTTP %s" % resp.status

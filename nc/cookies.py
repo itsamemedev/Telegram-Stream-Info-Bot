@@ -661,6 +661,10 @@ def gesundheit() -> dict:
             "critical_expired": [],
             "oldest_expiry_days": None,
             "duplicate_domain_cookies": [],
+            # v5.28: gerade OHNE Datei zaehlt der Automat — das Deck zeigt nur
+            # mit `autofetch` den Zeitplan und den Knopf „JETZT HOLEN".
+            "autorefresh": _KONF["autorefresh_info"](),
+            "autofetch": _KONF["autofetch_info"](),
         }
     try:
         st = os.stat(_KONF["datei"])

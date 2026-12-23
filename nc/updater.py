@@ -137,11 +137,11 @@ def settings():
             "restart_cmd": _CFG.restart_cmd, "keep_backups": _CFG.keep_backups}
 
 
-def _log(level, msg, *a):
+def _log(level, msg, *a, **kw):
     if _LOG is None:
         return
     try:
-        getattr(_LOG, level)(msg, *a)
+        getattr(_LOG, level)(msg, *a, **kw)
     except Exception:
         # Der Fehlerkanal selbst bleibt still — Loggen erzeugt hier Rekursion.
         pass
@@ -970,16 +970,23 @@ def start_update(dry_run: bool = False) -> dict:
                     dry_run=bool(dry_run))
 
     def worker():
+        # v5.28: `running=False` steht im finally. Bis dahin starb der Fehlerpfad
+        # selbst: `_log` kannte kein exc_info, der TypeError beendete den Thread
+        # im except-Block, und running blieb True — nach EINEM gescheiterten
+        # Lauf (Netz weg, Platte voll) hiess jeder weitere Klick bis zum
+        # Neustart „Es laeuft bereits ein Update.", ohne eine Logzeile.
+        res = {"ok": False, "error": "Abbruch ohne Ergebnis"}
         try:
             res = run_update(dry_run=dry_run,
                              progress=lambda p, pct, t="": _set(
                                  phase=p, percent=int(max(0, min(100, pct))), text=t))
         except Exception as e:
-            _log("error", "Update-Lauf abgebrochen: %s", e, exc_info=True)
             res = {"ok": False, "error": f"Abbruch: {e}"}
-        _set(running=False, phase="done", percent=100,
-             finished=time.time(), result=res,
-             text=(res.get("summary") or res.get("error") or ""))
+            _log("error", "Update-Lauf abgebrochen: %s", e, exc_info=True)
+        finally:
+            _set(running=False, phase="done", percent=100,
+                 finished=time.time(), result=res,
+                 text=(res.get("summary") or res.get("error") or ""))
 
     threading.Thread(target=worker, name="nc-updater", daemon=True).start()
     return {"ok": True, "started": True, "dry_run": bool(dry_run)}

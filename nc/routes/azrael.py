@@ -287,7 +287,8 @@ def api_azrael_tts_test():
                        error=_t("Piper-CLI nicht gefunden — `pip install piper-tts`")), 502
     d = request.get_json(silent=True) or {}
     text = (_nc_koerper.text(d, "text") or _t("Friede sei mit dir. Ich bin AZRAEL."))[:300]
-    # optionales Override fürs Testen, ohne die Config zu speichern
+    # Der Test spricht mit dem, was im Formular steht. Das gilt sofort auch fuer
+    # die laufende Stimme; gespeichert wird es erst ueber /api/overlay/config.
     if d.get("piper_model"):
         _nc_azrael.OVERLAY["piper_model"] = str(d["piper_model"]).strip()[:300]
     if d.get("piper_length") is not None:
@@ -301,7 +302,7 @@ def api_azrael_tts_test():
     if say is None:
         return jsonify(ok=False, error=_t("Bot-Loop startet noch"), transient=True), 503
     try:
-        url = _c().run_async(say(text), timeout=35)
+        url = _c().run_async(say(text, probe=True), timeout=35)
     except RuntimeError as e:
         return _fehler(e)
     except Exception as e:

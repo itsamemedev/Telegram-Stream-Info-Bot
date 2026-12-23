@@ -9,6 +9,86 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.28.0] — 2026-12-23 · „Bestandsaufnahme" (vollständige Programmanalyse, über 30 Funde)
+
+Der Betrieb läuft auf MariaDB, die Tests liefen fast nur auf SQLite. Diese
+Welle hat dieselben Daten in beide Datenbanken gelegt und jede Antwort
+verglichen (287 je Seite), 57 kaputte Antworten gegen jede Funktion geschickt,
+die mit Twitch, YouTube und Kick spricht, jede SQL-Anweisung und jeden Aufruf
+statisch geprüft und das Deck in Chromium gegen MariaDB geöffnet.
+
+### Datenbank — unter MariaDB kaputt oder anders
+
+- **Der Datenbank-Export brach nach dem Kopf ab:** 608 Bytes, „UNVOLLSTAENDIG",
+  HTTP 200. Der Hülle um PyMySQL fehlten `fetchmany` und `description`. Hin- und
+  Rückweg jetzt gegen MariaDB 10.11 gemessen: 47 Tabellen, 957 Zeilen, gleich.
+- **`brain.db` fehlte in jeder Systemsicherung.** Sie ist immer SQLite, der Dump
+  lief aber nur bei `DB_BACKEND=sqlite` — ohne eine Zeile im Log.
+- Der nächtliche Dump sperrte jede Tabelle, und jeder Schreibzugriff wartete
+  mit: jetzt `--single-transaction`. `mariadb-dump` wird erkannt.
+- `rowcount` meldete geänderte statt getroffener Zeilen: ein UPDATE auf
+  denselben Wert sah aus wie „gibt es nicht", und der INSERT danach brach am
+  Schlüssel.
+- „Die letzten N Tage" rechnete in SQLite einen Tag zu viel mit und in MariaDB
+  in Ortszeit gegen UTC (`nc.sqlutil.seit_iso`).
+- `/health`, `/diag`, `/botstats`, Ops und Speicheranzeige fragten nach der
+  SQLite-Datei: „keine Datenbank", 0 MB.
+- Bei Gleichstand wählte MariaDB die Standardgruppe des Decks beliebig.
+- Ein SQLite-Export mit einem Wert, der auf `\` endet, ließ sich nicht
+  einspielen.
+
+### Fremde APIs — ein Fehlerstatus ist keine Aussage (`nc/fremdantwort.py`)
+
+- 401, 429 und 503 von Twitch, YouTube und Kick hießen „nicht live, 0
+  Zuschauer", „User-ID nicht auflösbar" oder „Stream offline". Jetzt steht der
+  Grund da, und der Plattform-Wächter aus 5.14 sieht den Ausfall.
+- Ein 502 ohne JSON warf im Fehlerpfad selbst; `expires_in: null` warf, nachdem
+  der neue Token schon übernommen war.
+- YouTube verbinden: jede Ablehnung riet „Zugriff entziehen" — auch bei einem
+  falschen Client-Secret, wo das nichts ändert.
+- Der Token-Refresh von YouTube scheiterte auf `debug`: „verbunden", aber kein
+  Titel, kein Chat, keine Zahlen.
+- Kick: der Rat nennt jetzt den Token, der wirklich abgelehnt wurde, und ohne
+  Broadcaster-ID steht die Abhilfe im Log.
+
+### Nie gelaufen, weil ein stilles `except` es verdeckte
+
+- Die KI-Formulierung der Website-News und der Marketing-Satz: `chat()` liefert
+  (Text, Fehler), das Paar galt als Text. Seit sie erscheinen, prüft der Code,
+  was der Auftrag nur erbittet — keine Aufnahme-Hinweise, keine Zahl, die nicht
+  in den Fakten steht, keine Adresse.
+- Der Resolver-Lernweg der Evolution las eine Spalte, die es nicht gibt.
+- `ai_alive()` rief `llm.alive()` — ein laufendes lokales Modell zählte nie.
+- Die Notizenzahl eines Trackings stand immer auf 0.
+
+### Weiter behoben
+
+- **Ein gescheiterter Update-Lauf blockierte jeden weiteren** bis zum Neustart
+  („Es läuft bereits ein Update.").
+- Geplante Ankündigungen liefen nur, wenn die Schleife genau in ihrer Minute
+  hinsah: jetzt 15 Minuten Nachlauf, auch über Mitternacht, genau einmal
+  (`nc/zeitplan.py`).
+- AZRAELs Stimme, Modell, Tempo und Schalter lagen nur im Speicher
+  (`nc/overlayeinst.py`). Der Test-Knopf meldete beim zweiten Klick „Piper
+  fehlgeschlagen" bei heiler Stimme.
+- Ohne Cookie-Datei fehlte dem Deck der Knopf „JETZT HOLEN".
+- Eine Archivregel mit kaputtem JSON machte aus der ganzen Liste ein 500 und
+  lief beim Anwenden still nicht mit. Priorität ohne Wert: 500.
+- Rangliste, Lernteil und `/stats` zählen Erfolg wie alle anderen Quoten; die
+  Spalte „Aufnahmen" der Rangliste ist gefüllt.
+
+### Verträge
+
+- 14 neue Verträge in `test_nc_modules.py`, vier Abschnitte im Rauchtest, 72
+  Mutationsproben, alle gefangen.
+- Grundlinien gesenkt: `stillecheck` 1015 → 999, `blindstellen` 531 → 525,
+  Funktionen über 100 Zeilen 60 → 58.
+- Pillow ist aus `requirements.lock.txt` gestrichen: reines Werkzeug, kein Paket
+  der Liste verlangt es, und CVE-2026-137940 hat noch keine Fassung mit Fix. Der
+  Bot lädt es nie; auf dem Server darf es liegen bleiben.
+
+---
+
 ## [5.27.0] — 2026-12-13 · „Gegenstelle" (Telegram lehnt ab — nachgebaut, nichts geht verloren)
 
 Fast jede Nachricht des Bots geht mit `parse_mode=HTML` raus, und Telegram

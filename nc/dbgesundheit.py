@@ -27,6 +27,37 @@ import time
 
 log = logging.getLogger("TikTokBot")
 
+_MARIADB_GROESSE = ("SELECT COUNT(*) AS n, COALESCE(SUM(data_length + index_length), 0) AS b "
+                    "FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()")
+
+
+def groesse_b(conn, backend, db_path=None):
+    """Belegter Platz in Bytes, in BEIDEN Backends. -> int oder None (unbekannt).
+
+    v5.28: drei Anzeigen (Ops-Zahlen, Speicherbelegung, /botstats) lasen die
+    Groesse nur von der SQLite-Datei und zeigten unter MariaDB — dem Betrieb —
+    nichts oder 0 MB. Wirft, wenn die Datenbank nicht antwortet; der Aufrufer
+    hat schon einen Weg dafuer."""
+    if backend == "mariadb":
+        return int(conn.execute(_MARIADB_GROESSE).fetchone()["b"])
+    return os.path.getsize(db_path) if db_path and os.path.isfile(db_path) else None
+
+
+def erreichbar(db_conn, backend, db_path=None):
+    """Antwortet die Datenbank? v5.28: /health und die Telegram-Diagnose fragten
+    `os.path.exists(DB_PATH)` — unter MariaDB gibt es die Datei nicht, beide
+    meldeten also dauerhaft „keine Datenbank" bei laufendem Betrieb."""
+    if backend != "mariadb" and not (db_path and os.path.exists(db_path)):
+        return False                      # db_conn() legte die Datei sonst an
+    try:
+        with db_conn() as conn:
+            conn.execute("SELECT 1").fetchone()
+        return True
+    except Exception as e:
+        log.warning("Datenbank-Probe: %s antwortet nicht: %s: %s", backend or "sqlite",
+                    type(e).__name__, e)
+        return False
+
 
 def messen(db_conn, backend, db_path=None, schema_stand=None, schema_erwartet=None,
            einst_start=None, uhr=time.perf_counter):
@@ -42,9 +73,7 @@ def messen(db_conn, backend, db_path=None, schema_stand=None, schema_erwartet=No
             conn.execute("SELECT 1").fetchone()
             aus["latenz_ms"] = round((uhr() - t0) * 1000.0, 1)
             if aus["backend"] == "mariadb":
-                r = conn.execute(
-                    "SELECT COUNT(*) AS n, COALESCE(SUM(data_length + index_length), 0) AS b "
-                    "FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()").fetchone()
+                r = conn.execute(_MARIADB_GROESSE).fetchone()
                 aus["tabellen"], aus["groesse_b"] = int(r["n"]), int(r["b"])
                 da = conn.execute("SELECT COUNT(*) AS n FROM information_schema.TABLES "
                                   "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'einstellungen'"
