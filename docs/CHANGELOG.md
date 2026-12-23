@@ -57,7 +57,7 @@ Vergleich von 284 GET-Antworten über dieselben Zeilen in beiden Datenbanken.
 
 - Rund zwanzig Verträge bauten ihre Tabellen von Hand; sie nehmen jetzt das echte
   Schema. Dreizehn prüfen SQLite selbst und stehen mit Grund in `NUR_SQLITE`.
-- Neu `test_mariadb.py`, vier Verträge, ein Abschnitt im Rauchtest, @@
+- Neu `test_mariadb.py`, vier Verträge, ein Abschnitt im Rauchtest, 44
   Mutationsproben, alle gefangen.
 
 ---

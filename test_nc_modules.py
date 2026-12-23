@@ -55269,6 +55269,9 @@ def _test_v529_import_streng():
                 ("abgerissen, Warnzeile", datei(
                     "DELETE FROM trackings;", ende="-- UNVOLLSTAENDIG, nicht einspielen!"),
                  "unvollständig"),
+                ("abgerissen, Marke in einem Chattext", datei(
+                    "DELETE FROM trackings;", neu.replace("bob", X.ENDE_MARK + "x" * 500), ende=""),
+                 "unvollständig"),
                 ("DDL", datei("DELETE FROM trackings;", "DROP TABLE recordings;"), "DROP TABLE"),
                 ("Sperre", datei("DELETE FROM trackings;", "LOCK TABLES trackings WRITE;"), "LOCK"),
                 ("Trigger", datei("CREATE TRIGGER t AFTER INSERT ON trackings BEGIN SELECT 1; END;"),
@@ -55288,18 +55291,40 @@ def _test_v529_import_streng():
         ganz = "".join(X.db_export_sql(dialekt))
         assert X.db_import_sql(ganz, expect_dialect=dialekt)["ok"] and namen() == ["bob"]
 
-        # Eine Tabelle, die sich nicht zaehlen laesst, bricht den Export ab.
-        echt = X._tables
-        X._tables = lambda conn: echt(conn) + ["gibt_es_nicht"]
+        # NUR das Zaehlen scheitert (gesperrt), die Tabelle ist da: der Export
+        # bricht ab. Eine fehlende Tabelle taugt hier nicht — an ihr faellt er
+        # drei Zeilen spaeter ohnehin.
+        import contextlib
+
+        class Zeiger:
+            def __init__(self, cur):
+                self._cur = cur
+
+            def execute(self, sql, *a):
+                if sql == "SELECT COUNT(*) FROM trackings":
+                    raise RuntimeError("gerade gesperrt")
+                return self._cur.execute(sql, *a)
+
+            def __getattr__(self, name):
+                return getattr(self._cur, name)
+
+        class Verbindung:
+            def __init__(self, conn):
+                self.cursor = lambda: Zeiger(conn.cursor())
+
+        @contextlib.contextmanager
+        def gesperrt():
+            with db_conn() as c:
+                yield Verbindung(c)
+        X.db_conn = gesperrt
         try:
-            "".join(X.db_export_sql(dialekt))
-            raise AssertionError("eine unlesbare Tabelle steht als leer im Export")
-        except AssertionError:
-            raise
-        except Exception as e:                 # sqlite3 bzw. PyMySQL
-            assert "gibt_es_nicht" in str(e), e
+            text = "".join(X.db_export_sql(dialekt))
+            raise AssertionError("trackings steht so im Export: %r" % [
+                z for z in text.splitlines() if "trackings" in z][:3])
+        except RuntimeError as e:
+            assert "gesperrt" in str(e), e
         finally:
-            X._tables = echt
+            X.db_conn = db_conn
     finally:
         configure_db(db_path=alt[0], backend=alt[1])
     ok("v5.29-W17: der Import lehnt halbe Exporte und Nicht-Daten ab, der Export verschweigt nichts")
@@ -55349,6 +55374,8 @@ def _test_v529_mariadb_rueckweg():
             return [s for _a, s, _e in self.rufe if s]
     which = M.shutil.which
     M.shutil.which = lambda n: "/usr/bin/" + n
+    geerbt = os.environ.get("MYSQL_PWD")
+    os.environ["MYSQL_PWD"] = "von-woanders"      # root am Socket haette damit keinen Zugang
     try:
         schreibe(gut)
         lauf = Lauf()
@@ -55408,8 +55435,19 @@ def _test_v529_mariadb_rueckweg():
             except M.Abgebrochen as e:
                 assert grund in str(e), (was, e)
             assert not lauf.rufe, (was, lauf.rufe)
+        # --umstellen: nur auf etwas, womit der Bot danach auch starten kann.
+        assert M.benutzbar("x_wh_1", env=env, lauf=Lauf()) == 2
+        for db, lauf in (("x`; DROP", Lauf()), ("leer", Lauf(tabellen=()))):
+            try:
+                M.benutzbar(db, env=env, lauf=lauf)
+                raise AssertionError(db)
+            except M.Abgebrochen:
+                pass
     finally:
         M.shutil.which = which
+        os.environ.pop("MYSQL_PWD")
+        if geerbt is not None:
+            os.environ["MYSQL_PWD"] = geerbt
 
     # Der Dateiweg (auch der Knopf im Deck) nennt den richtigen Befehl, statt
     # „sieht nicht nach einem Systemarchiv-Dump aus".
