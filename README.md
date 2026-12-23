@@ -62,7 +62,7 @@
 | | | |
 |---|---|---|
 | **🔍 Erkennen** — adaptives Polling mit Anti-Flap-Hysterese; jede Zeile im Deck sagt, wann sie zuletzt geprüft wurde | **⏺️ Aufnehmen** — dreistufiger Recorder (ffmpeg → streamlink → yt-dlp) mit Preflight, Tonspur-Prüfung und Hänger-Erkennung | **📡 Weitersenden** — Kick, Twitch und YouTube gleichzeitig, Ziel-Verifikation gegen die Plattform-APIs |
-| **🛡️ Moderieren** — SENTINEL-SHIELD gegen Doxxing und Hass, deterministisch und **vor** jeder KI | **🤖 Mitreden** — AZRAEL antwortet in drei Chats, reagiert aufs Sendebild und steht als Figur im Bild | **📊 Auswerten** — Deck mit 400 API-Routen, Wissensgraph, Einnahmen-Journal mit Hash-Kette, PWA |
+| **🛡️ Moderieren** — SENTINEL-SHIELD gegen Doxxing und Hass, deterministisch und **vor** jeder KI | **🤖 Mitreden** — AZRAEL antwortet in drei Chats, reagiert aufs Sendebild und steht als Figur im Bild | **📊 Auswerten** — Deck mit 402 API-Routen, Wissensgraph, Einnahmen-Journal mit Hash-Kette, PWA |
 
 <details>
 <summary><b>🔎 Vollständige Funktionsliste</b></summary>
@@ -80,7 +80,7 @@
 | **Sentinel-Flotte** | 19 Wächter-Agenten (health, recovery, scout, analytics, learning, sentinel, disk, swap, restream, toxicity, uptime, recording, proxy, datenbank, prometheus, grafana, last, antwort, plattform) mit Telegram-Alarm, einzeln abschaltbar |
 | **Community** | Wiedererkennung von Stammzuschauern · Loyalty-Punkte & Ränge · Discord-XP, Level, Daily-Streak · Live-Ping · Highlight-Share · Community-Events |
 | **Geld** | Spenden-Telemetrie (Schätzwerte) · getrenntes Einnahmen-Journal (`nc/ledger.py`) mit Hash-Kette und CSV-Export fürs Finanzamt |
-| **Dashboard** | 400 Flask-Routen · Live-Panels · Gehirn-Visualisierung mit Lernkurve · Overlay für OBS · installierbare PWA (Android) · QR-Login |
+| **Dashboard** | 402 Flask-Routen · Live-Panels · Gehirn-Visualisierung mit Lernkurve · Overlay für OBS · installierbare PWA (Android) · QR-Login |
 | **Betrieb** | systemd-Dienst · Deploy-Skript mit Vorabprüfung und Auto-Rollback · Selbsttest-Route · Totmann-Meldung bei Prozesstod · CrowdSec-Anbindung · Log-Redaction für Cookies und Stream-Keys |
 | **Datenbank** | SQLite **oder** MariaDB · Umzug per `update.sh --mariadb` mit Nachzählen · zentrales Schema-Modul · Export-Werkzeug · Datenbank-Wächter |
 | **Einstellungen** | Reiter „Einstellungen“ im Deck: alle ~663 Variablen durchsuchbar, gespeichert in der Datenbank, geschützte Schlüssel nur aus der `.env` |
@@ -120,8 +120,8 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>68 Slash-Commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>Live-Erkennung + Chat"]:::ein --> BOT
-    BOT["bot.py<br/>Monolith · 29.508 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
-    BOT -->|configure| NC["nc/ — 249 Fachmodule<br/>42 Blueprints"]:::lib
+    BOT["bot.py<br/>Monolith · 29.560 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
+    BOT -->|configure| NC["nc/ — 250 Fachmodule<br/>42 Blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — eigene brain.db<br/>Regeln · Gedächtnis · Wissensgraph<br/>19 Wächter-Agenten"]:::brain
     BOT --> DB[("SQLite oder MariaDB<br/>+ Einstellungen")]:::db
@@ -299,7 +299,7 @@ Befehle heißen **auf beiden Plattformen gleich**; die früheren
 | `/cleanup` | Alte Aufnahmen aufraeumen |
 | `/quota` | Speicher-Quota |
 | `/teststream` `@user` | Recorder-Selbsttest |
-| `/suche` `‹worte› [@name]` | In allen Aufnahmen suchen: Gesagtes, Chat, Notizen |
+| `/suche` `‹worte› [@name]` | In allen Aufnahmen suchen: Gesagtes, Chat, Notizen; ein Knopf schickt die Stelle als Clip |
 | `/topusers` | Top-Streamer nach Aufnahmen |
 | `/summary` | Tageszusammenfassung |
 | `/aireset` | KI-Kontext zuruecksetzen |
@@ -561,8 +561,8 @@ python3 -m pytest -k w145          # eine Welle einzeln
 python3 tools/ncpatch.py find "donations"      # wo steht etwas in bot.py?
 ```
 
-`bot.py` hat 29.508 Zeilen und wird nie ganz gelesen — die Navigationskarte
-`.claude/INDEX.md` kennt 400 Routen und 722 Funktionen mit Zeilennummer. Vor
+`bot.py` hat 29.560 Zeilen und wird nie ganz gelesen — die Navigationskarte
+`.claude/INDEX.md` kennt 402 Routen und 725 Funktionen mit Zeilennummer. Vor
 jedem Pull Request läuft die vollständige Prüfkette aus
 **[`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md)**: Lint, Templates, Doku-Zahlen,
 Sperren gegen stille Fehlerpfade und Riesenfunktionen, Übersetzungskatalog,
@@ -578,6 +578,19 @@ deploy/      Prometheus, Grafana, Alarmregeln      docs/      Anleitungen, Chang
 ```
 
 ---
+
+## 🆕 Neu in v5.32
+
+**„Weitergesagt“ (5.32.0)** — ein Suchtreffer geht als Clip an Telegram. Unter
+`/suche` steht je Fundstelle ein Knopf: Der Ausschnitt (eineinhalb Minuten ab der
+Stelle) kommt in den Chat, in dem gefragt wurde, mit Streamer, Tag und dem
+gefundenen Satz. Im Deck schickt der Knopf neben dem Video denselben Clip an alle
+Telegram-Gruppen, die den Streamer verfolgen, und sagt, ob er angekommen ist.
+
+- Geschnitten wird als Kopie, ohne den Encoder neben der Sendung zu belasten. Ist
+  der Ausschnitt für Telegram zu groß, wird er kürzer statt schlechter.
+- Höchstens zwei Clips gehen zugleich raus. Derselbe Clip kommt in einem Chat
+  frühestens nach zehn Minuten wieder.
 
 ## 🆕 Neu in v5.31
 
@@ -1137,10 +1150,10 @@ Alle Wellen einzeln: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Aktuelle Version | **5.31.0** — „Fundstelle“ (2026.12) |
-| Flask-Routen | 400 (34 in `bot.py` · 363 in `nc/routes/`) |
+| Aktuelle Version | **5.32.0** — „Weitergesagt“ (2026.12) |
+| Flask-Routen | 402 (34 in `bot.py` · 363 in `nc/routes/`) |
 | Discord-Slash-Commands | 68 |
-| Fachmodule | 249 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
+| Fachmodule | 250 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
 | Sentinel-Agenten | 19 |
 | Konfigurationsvariablen | ~663 |
 | Sprachen | Deutsch (Quelle), Englisch, Spanisch |

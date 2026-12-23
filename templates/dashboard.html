@@ -6286,7 +6286,7 @@ document.addEventListener('click', e=>{
   if(!e.target.closest('.cmdbar')) $('#searchResults').classList.remove('open');
 });
 /* placeholder fns defined later */
-function openRecording(id, um){ if(window._openRecording) window._openRecording(id, um); }
+function openRecording(id, um, marke){ if(window._openRecording) window._openRecording(id, um, marke); }
 </script>
 <script>
 /* views injected next */
@@ -6743,8 +6743,9 @@ function renderCaptures(recs){
 }
 
 /* ---- recording detail modal (inspect, quality, waveform, notes, annotations, bookmark) ---- */
-/* v5.31-W19: `um` = Sekunde einer Fundstelle; das Fenster zeigt sie sofort. */
-window._openRecording = async function(id, um){
+/* v5.31-W19: `um` = Sekunde einer Fundstelle; das Fenster zeigt sie sofort.
+   v5.32-W20: `marke` = welche Zeile dieser Sekunde es war, fuer den Clip. */
+window._openRecording = async function(id, um, marke){
   openModal('CAPTURE #'+id, '<div class="empty">LOADING …</div>');
   const m=await apiGet('/api/recordings/'+id+'/manifest');
   if(!m || !m.ok){ $('#modalBody').innerHTML='<div class="empty">✕ not found</div>'; return; }
@@ -6778,25 +6779,51 @@ window._openRecording = async function(id, um){
       <div class="flex mt"><input class="field" id="rd_annts" placeholder="secs" style="width:80px"><input class="field" id="rd_annlbl" placeholder="label…" style="flex:1"><span class="btn sm cyan" onclick="addAnn(${id})">+ MARK</span></div>
     </div>`;
   $('#modalBody').innerHTML=h;
-  if(um!=null) rdFilm(id, um);
+  if(um!=null) rdFilm(id, um, marke);
 };
 /* Ein Ausschnitt statt der ganzen Datei: aus einer frischen Aufnahme muesste
    der Browser alles bis zur Stelle laden (gemessen, nc/ausschnitt.py). */
-async function rdFilm(id, um){
+async function rdFilm(id, um, marke){
   const box=$('#rd_film'); um=Math.max(0,Math.floor(um||0));
   const src='/api/recordings/'+id+'/ausschnitt?um='+um;
   box.innerHTML=`<video id="rd_video" controls autoplay playsinline src="${src}"></video>
     <div class="btnrow mt mb"><button type="button" class="btn sm" onclick="rdFilm(${id},${um-60})">− 60 s</button>
       <b class="mono" data-i18n-skip>${zeitMarke(um)}</b>
-      <button type="button" class="btn sm" onclick="rdFilm(${id},${um+60})">+ 60 s</button></div>
+      <button type="button" class="btn sm" onclick="rdFilm(${id},${um+60})">+ 60 s</button>
+      <span id="rd_clip"></span></div>
     <div id="rd_text" class="rd-text"></div>`;
   if($('#rd_annts')) $('#rd_annts').value=um;
   $('#rd_video').onerror=()=>rdKeinBild(src);
   const d=await apiGet('/api/recordings/'+id+'/text?um='+um), t=$('#rd_text');
   if(!t||!d||!d.ok||d.um!==um) return;
+  rdClipKnopf(id, um, marke, d);
   t.innerHTML=d.zeilen.map(z=>archZeile(z.art, z.t, z.wer, esc(z.text),
     `rdSprung(${id},${Math.floor(z.t)},${d.ab},${d.dauer})`, Math.abs(z.t-um)<2)).join('');
   const hier=t.querySelector('.hier'); if(hier) t.scrollTop=hier.offsetTop-t.offsetTop-t.clientHeight/3;
+}
+/* v5.32-W20: derselbe Ausschnitt an die Telegram-Gruppen, die den Streamer
+   verfolgen. Verfolgt ihn keine, steht das da statt eines Knopfs ohne Ziel. */
+function rdClipKnopf(id, um, marke, d){
+  const box=$('#rd_clip'); if(!box) return;
+  if(!d.gruppen){ box.innerHTML='<span class="faint" data-i18n-skip>'+esc(T('Keine Telegram-Gruppe verfolgt')+' @'+d.streamer)+'</span>'; return; }
+  const b=document.createElement('button'); b.type='button'; b.className='btn sm cyan';
+  b.textContent='✈ '+T('An Telegram')+(d.gruppen>1?' · '+d.gruppen+' '+T('Gruppen'):'');
+  b.title=T('Schickt diesen Ausschnitt an die Telegram-Gruppen, die den Streamer verfolgen');
+  b.onclick=()=>rdClip(b, id, um, marke);
+  box.replaceChildren(b);
+}
+async function rdClip(b, id, um, marke){
+  const alt=b.textContent; b.disabled=true; b.textContent='✈ '+T('Clip geht raus …');
+  let r=await apiPost('/api/recordings/'+id+'/clip',{um, marke:marke||''}), stumm=0;
+  while(r&&r.ok&&r.stand==='laeuft'&&stumm<5){
+    await new Promise(w=>setTimeout(w,1500));
+    const n=await apiGet('/api/recordings/'+id+'/clip?um='+um);
+    if(n&&n.ok){ r=n; stumm=0; } else stumm++;
+  }
+  const da=!!r&&r.ok&&r.stand==='fertig';
+  if(da) toast(T('Clip an Telegram geschickt')+(r.gekuerzt?' · '+T('gekürzt auf')+' '+r.dauer+' s, '+T('mehr nimmt Telegram nicht'):''));
+  else toast((r&&(r.grund||r.error))||T('Der Bot gibt keine Auskunft über den Clip'),'err');
+  b.textContent=da?'✓ '+T('Geschickt'):alt; b.disabled=da;
 }
 function rdSprung(id, t, ab, dauer){
   const v=$('#rd_video');
@@ -15437,7 +15464,7 @@ function archTreffer(a){
     <span class="score">#${a.id}</span></div>`
     +a.stellen.map(s=>archZeile(s.art, s.t, s.wer,
       s.teile.map(x=>x[1]?'<mark>'+esc(x[0])+'</mark>':esc(x[0])).join(''),
-      `openRecording(${a.id},${s.t==null?'null':s.t})`)).join('')
+      `openRecording(${a.id},${s.t==null?'null':s.t},'${s.marke||''}')`)).join('')
     +(mehr>0?`<button type="button" class="arch-alle" data-i18n-skip onclick="archAlle(${a.id})">+${mehr} ${T('weitere Stellen')}</button>`:'')+'</div>';
 }
 /* Alle Stellen EINER Aufnahme, mit der Frage, die gerade angezeigt wird. */

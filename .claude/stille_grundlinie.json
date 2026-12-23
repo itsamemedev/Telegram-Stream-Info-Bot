@@ -52,7 +52,7 @@
     "nc/geoip.py": 1,
     "nc/i18n.py": 5,
     "nc/inspectcache.py": 1,
-    "nc/intel/library.py": 3,
+    "nc/intel/library.py": 2,
     "nc/intel/transcripts.py": 1,
     "nc/kick_oauth.py": 1,
     "nc/kickapi.py": 5,
@@ -144,5 +144,5 @@
     "nc/ytoauth.py": 4,
     "telegramversand.py": 11
   },
-  "summe": 996
+  "summe": 995
 }

@@ -573,6 +573,7 @@ from nc import paketlage as _nc_paketlage     # v5.24-W12: installierte Fassunge
 from nc import geschuetzt as _nc_geschuetzt  # v4.2-W154: live, aber verschlossen (Abo/18+)
 from nc import aufnahmechat as _nc_aufnahmechat  # v4.2-W158: Chat in die Aufnahme
 from nc import volltext as _nc_volltext  # v5.31-W19: Suche in allem, was gesagt und geschrieben wurde
+from nc import fundclip as _nc_fundclip  # v5.32-W20: eine Fundstelle als Clip an Telegram
 from nc import chatnachtrag as _nc_chatnachtrag  # v4.2-W163: Chat aus dem Stopp nachtragen
 from nc import procdiag as _nc_procdiag       # Phase-1-Zerlegung: Prozess-/Thread-Diagnose
 from nc.loginpage import login_page as _login_page  # noqa: F401  # Phase-1-Zerlegung: Login-Seite
@@ -7643,8 +7644,55 @@ async def suche_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "⚠️ " + _nc_i18n.t("Die Suche ist fehlgeschlagen — das heißt nicht, dass es keine Treffer gibt.")
             + f"\n<i>{safe(str(e))[:300]}</i>", parse_mode=ParseMode.HTML)
         return
-    await update.message.reply_text(_nc_volltext.telegram_html(erg, frage, _nc_i18n.t),
-                                    parse_mode=ParseMode.HTML, disable_web_page_preview=True)
+    text, gezeigt = _nc_volltext.telegram_antwort(erg, frage, _nc_i18n.t)
+    # Discord fuehrt denselben Befehl aus, kann aber keine Knoepfe zeigen.
+    discord = getattr(update, "nc_discord_admin", False)
+    tasten = [InlineKeyboardButton(b, callback_data=d)
+              for b, d in ([] if discord else _nc_fundclip.knoepfe(gezeigt))]
+    if tasten:
+        text += "\n\n<i>" + _nc_i18n.t("Ein Knopf schickt den Ausschnitt als Clip hierher.") + "</i>"
+    await update.message.reply_text(
+        text, parse_mode=ParseMode.HTML, disable_web_page_preview=True,
+        reply_markup=InlineKeyboardMarkup([tasten[i:i + 2] for i in range(0, len(tasten), 2)])
+        if tasten else None)
+
+
+async def _fundclip_senden(chat_id, pfad, username, unterschrift, thema, ergebnis):
+    """v5.32-W20: der Versand hinter nc/fundclip.py."""
+    app = globals().get("bot_app")
+    if app is None:
+        ergebnis["grund"] = _nc_i18n.t("Telegram ist noch nicht verbunden")
+        return
+    await split_and_send_video(chat_id, pfad, app, username, ergebnis=ergebnis,
+                               unterschrift=unterschrift, thema=thema)
+
+
+async def _fundclip_knopf(update, context):
+    """v5.32-W20: ein Knopf unter /suche. Geschnitten und hochgeladen wird
+    neben dem Handler — er haelt sonst jeden anderen Befehl auf, bis 45 MB
+    durch die Leitung sind."""
+    q = update.callback_query
+    was, nachricht = _nc_fundclip.aus_knopf(q.data), q.message
+    if not was or not nachricht:
+        await q.answer(_nc_i18n.t("Ungültig.")); return
+    rid, um, marke = was
+    chat_id = nachricht.chat.id
+    # message_thread_id allein genuegt nicht: ohne Themen traegt sie jede Antwort.
+    thema = (nachricht.message_thread_id or 0) if getattr(nachricht, "is_topic_message", False) else 0
+    auftrag, grund = _nc_fundclip.anmelden(rid, um, chat_id, ruhe_s=_nc_fundclip.RUHE_S)
+    if auftrag:             # vor dem answer(): das wirft bei einer alten Anfrage
+        _spawn(_fundclip_in_den_chat(context.bot, auftrag, chat_id, thema, marke),
+               name=f"fundclip-{auftrag['nr']}")
+    await q.answer(_nc_i18n.t(grund) if grund else
+                   _nc_i18n.t("Der Clip wird geschnitten und hochgeladen …"))
+
+
+async def _fundclip_in_den_chat(bot, auftrag, chat_id, thema, marke):
+    await _nc_fundclip.ausfuehren(auftrag, chat=chat_id, thema=thema, marke=marke)
+    grund = _nc_fundclip.meldung(auftrag, _nc_i18n.t)
+    if grund:
+        await _safe_send(bot, chat_id, "⚠️ " + safe(grund), parse_mode=ParseMode.HTML,
+                         message_thread_id=thema or None)
 
 
 async def topusers(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -8300,6 +8348,8 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"<i>per Schnellaktion · {safe(who_name)}</i>",
                 parse_mode=ParseMode.HTML)
         except Exception: pass
+    elif data.startswith(_nc_fundclip.VORSATZ):
+        await _fundclip_knopf(update, context)
     else:
         await q.answer()
 
@@ -29455,6 +29505,8 @@ def _spawn_from_flask(coro, *, name: str = None):
 
 
 _nc_rsstate.SPAWN["fn"] = _spawn_from_flask   # v4.1-W22: Haken fuer /api/restream
+_nc_fundclip.configure(senden=_fundclip_senden, starten=_spawn_from_flask,
+                       recordings_dir=RECORDINGS_DIR)
 
 
 dashboard_app.register_blueprint(_nc_routes_recordings.bp)

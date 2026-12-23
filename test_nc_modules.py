@@ -46466,17 +46466,417 @@ def _test_v531_deck_zeigt_fremden_text_als_text():
         [esc] + [fn(n) for n in ("archArt", "zeitMarke", "archWann", "archZeile", "archTreffer")]) + r"""
 const B='<img src=x onerror=alert(1)>';
 const h=archTreffer({id:7,username:B,beginn:B,gesamt:9,stellen:[
-  {art:'chat',t:3725,wer:B,teile:[[B,false],[B+'"',true]]},{art:'notiz',t:null,wer:'',teile:[['n',false]]}]});
+  {art:'chat',t:3725,wer:B,marke:'0a1b',teile:[[B,false],[B+'"',true]]},{art:'notiz',t:null,wer:'',teile:[['n',false]]}]});
 console.log(JSON.stringify({h, z:[0,59,60,3600,null,-5].map(zeitMarke)}));
 """
     r = _sp.run(["node", "-e", prog], capture_output=True, text=True, timeout=30)
     assert r.returncode == 0, r.stderr[-800:]
     a = _json.loads(r.stdout.strip().splitlines()[-1])
     assert "<img" not in a["h"] and a["h"].count("&lt;img") == 4, a["h"]
-    assert "openRecording(7,3725)" in a["h"] and "openRecording(7,null)" in a["h"] and "1:02:05" in a["h"]
+    assert "openRecording(7,3725,'0a1b')" in a["h"] and "openRecording(7,null,'')" in a["h"] and "1:02:05" in a["h"]
     assert "archAlle(7)" in a["h"] and "+7 " in a["h"] and '<div class="meta" data-i18n-skip>' in a["h"], a["h"]
     assert a["z"] == ["0:00", "0:59", "1:00", "1:00:00", "0:00", "0:00"], a["z"]
     ok("v5.31: Treffer im Deck — fremder Text bleibt Text, jede Stelle springt an ihre Sekunde")
+
+
+def _v532_fundclip(senden=None):
+    """nc.fundclip mit leeren Auftraegen, einem echten Aufnahmeordner und einem
+    Versand, der mitschreibt. -> (Modul, Ordner, Gesendetes, zuruecksetzen)"""
+    from nc import ausschnitt as S
+    from nc import fundclip as F
+    ordner = _ph.verzeichnis("nc-pruef-v532-")
+    gesendet, alt = [], (dict(F._KONF), S.schneiden)
+    F._AUFTRAEGE.clear()
+
+    async def _los(chat, pfad, wer, text, thema, erg):
+        gesendet.append((chat, os.path.getsize(pfad), wer, text, thema))
+        erg.update(gesendet=1, fehler=0)
+    F.configure(senden=senden or _los, starten=None, recordings_dir=ordner)
+
+    def zurueck():
+        F._KONF.update(alt[0])
+        S.schneiden = alt[1]
+        F._AUFTRAEGE.clear()
+    return F, ordner, gesendet, zurueck
+
+
+def _test_v532_fundclip_auftrag():
+    """v5.32-W20: jeder Klick ist ein Upload neben einer laufenden Sendung.
+    Doppelte und der dritte zugleich werden abgelehnt, mit Grund — und ein
+    Auftrag, der nicht startet oder abbricht, gibt seinen Platz wieder her."""
+    import asyncio as _aio
+    F, _ordner, _ges, zurueck = _v532_fundclip()
+    try:
+        uhr = [1000.0]
+
+        def an(rid, um, wohin=-5, **k):
+            return F.anmelden(rid, um, wohin, uhr=lambda: uhr[0], **k)
+        a, g = an(7, 100)
+        assert a and g == "" and an(7, 100) == (None, F.SCHON)
+        # Derselbe Ausschnitt in einem anderen Chat ist ein eigener Auftrag.
+        b, g = an(7, 100, F.DECK)
+        assert b and b is not a and an(8, 5) == (None, F.VOLL), "kein Deckel: jeder Klick laedt mit hoch"
+        assert F.lage(7, 100, -5)["stand"] == F.LAEUFT and F.lage(8, 5, -5) == {"stand": ""}
+        F.verwerfen(a)
+        assert F.lage(7, 100, -5) == {"stand": ""} and an(8, 5)[0], "ein verworfener Auftrag haelt den Platz"
+
+        # Fertig: in der Gruppe steht er schon, das Deck darf noch einmal.
+        b.update(stand=F.FERTIG, zeit=uhr[0])
+        uhr[0] += F.RUHE_S - 1
+        assert an(7, 100, F.DECK, ruhe_s=F.RUHE_S) == (None, F.DA)
+        b2, g = an(7, 100, F.DECK)
+        assert b2 and g == ""
+        b2.update(stand=F.FEHLER, zeit=uhr[0])
+        b3, _g = an(7, 100, F.DECK, ruhe_s=F.RUHE_S)
+        assert b3, "ein Fehlschlag sperrt den zweiten Versuch"
+        F._AUFTRAEGE.clear()
+        for i in range(F.BEHALTEN + 9):
+            an(i, 0)[0].update(stand=F.FERTIG, zeit=uhr[0] + i)
+        an(999, 0)
+        assert len(F._AUFTRAEGE) == F.BEHALTEN + 1 and F.lage(0, 0, -5) == {"stand": ""} \
+            and F.lage(F.BEHALTEN + 8, 0, -5)["stand"] == F.FERTIG, "vergessen werden die aeltesten"
+
+        # Der Start wirft (Loop noch nicht da): das merkt der Aufrufer.
+        def _nicht(coro, name=None):
+            coro.close()
+            raise RuntimeError("event loop not ready")
+        F._KONF["starten"] = _nicht
+        try:
+            F.starten(F._AUFTRAEGE[(999, 0, -5)])
+            raise AssertionError("ein Start ohne Loop galt als gestartet")
+        except RuntimeError:
+            pass
+
+        # Abbruch beim Herunterfahren: kein Auftrag laeuft ewig.
+        F._AUFTRAEGE.clear()
+        c, _g = an(3, 50)
+
+        async def _haengt(*a, **k):
+            await _aio.sleep(60)
+        F._nachsehen = (lambda alt: lambda *x: ("q.mp4", "anna", [-5], "t"))(echt := F._nachsehen)
+        from nc import ausschnitt as S
+        S.schneiden = _haengt
+
+        async def _lauf():
+            t = _aio.ensure_future(F.ausfuehren(c, chat=-5))
+            await _aio.sleep(0.05)
+            assert F.lage(3, 50, -5)["grund"] == "", "ein laufender Clip nennt schon einen Fehler"
+            t.cancel()
+            try:
+                await t
+            except _aio.CancelledError:
+                return True
+        try:
+            assert _aio.run(_lauf()), "ein Abbruch wurde verschluckt"
+        finally:
+            F._nachsehen = echt
+        assert (c["stand"], c["grund"]) == (F.FEHLER, F.ABGEBROCHEN), c
+        assert F.meldung(c, lambda s: s.upper()) == F.ABGEBROCHEN.upper()
+        assert F.meldung(dict(c, mehr="x"), lambda s: "G") == "G: x" and F.meldung(dict(c, grund="")) == ""
+    finally:
+        zurueck()
+    ok("v5.32: Clip-Auftraege — nicht doppelt, hoechstens zwei zugleich, nie haengend")
+
+
+def _test_v532_fundclip_weg():
+    """v5.32-W20: vom Auftrag bis zum Chat. Wohin er geht, entscheidet dieselbe
+    Regel wie bei ganzen Aufnahmen; zu gross heisst kuerzer, nicht schlechter
+    gerechnet; und die Datei ist danach weg, auch wenn es nicht ging."""
+    import asyncio as _aio
+    from nc import ausschnitt as S
+    from nc import dbwrap as W
+    from nc import volltext as V
+    from nc.videoteil import ZIEL_TEIL_MB
+    alt = _v531_db()
+    F, ordner, gesendet, zurueck = _v532_fundclip()
+    try:
+        def datei(name):
+            p = os.path.join(ordner, name)
+            open(p, "wb").write(b"x")
+            return p
+        with W.db_conn() as c:
+            rid = _v531_aufnahme(c, "anna", pfad=datei("a.mp4"))
+            allein = _v531_aufnahme(c, "ben", pfad=datei("b.mp4"))
+            weg = _v531_aufnahme(c, "anna", pfad=datei("c.mp4"), weg="2026-12-02T00:00:00")
+            fehlt = _v531_aufnahme(c, "anna", pfad=os.path.join(ordner, "gibtsnicht.mp4"))
+            fremd = _v531_aufnahme(c, "anna", pfad=os.path.join(_ph.verzeichnis("nc-pruef-v532-"), "x.mp4"))
+            for g, u, p in ((-1, "anna", 0), (-2, "Anna", 0), (-3, "anna", 1), (-1, "ANNA", 0),
+                            (1521964594653036677, "ben", 0), (1521964594653036677, "anna", 0)):
+                c.execute("INSERT INTO trackings (group_id, username, paused) VALUES (?,?,?)", (g, u, p))
+            V.ablegen(c, rid, chat=[(100, "tim", "eins"), (100, "eva", "<b>zwei</b> & drei"), (101, "x", "spaeter")],
+                      ton=[(100, "", "gesagt")])
+            c.commit()
+            assert F.gruppen(c, "anna") == [-1, -2], "pausiert, doppelt oder Discord bekam den Clip"
+            assert F.gruppen(c, "ben") == [] == F.gruppen(c, "niemand")
+            assert [z["text"] for z in V.zitat(c, rid, 100, hoechstens=9)] == ["eins", "<b>zwei</b> & drei", "gesagt"]
+            assert [z["text"] for z in V.zitat(c, rid, 100, hoechstens=1)] == ["eins"]
+            marke = V.zeilenmarke("chat", 100, "eva", "<b>zwei</b> & drei")
+            assert [z["wer"] for z in V.zitat(c, rid, 100, marke)] == ["eva"]
+            assert len(V.zitat(c, rid, 100, "ffffffff")) == 3, "eine veraltete Marke kostet das Zitat"
+            c.execute("INSERT INTO recording_annotations (recording_id, timestamp_secs, label, created_at) "
+                      "VALUES (?,?,?,?)", (rid, 100, "Marke!", "2026-12-01"))
+            c.commit()
+            assert [z["art"] for z in V.zitat(c, rid, 100, hoechstens=1)] == ["marke"]
+        # Die Marke der Suche ist die, die zitat() wiedererkennt.
+        s = V.suchen(V.zerlegen("zwei"))["treffer"][0]["stellen"][0]
+        assert s["marke"] == marke and V.suchen(V.zerlegen("Marke!"))["treffer"][0]["stellen"][0]["marke"] \
+            == V.zeilenmarke("marke", 100, "", "Marke!")
+
+        schnitte, mb_je_s = [], [0.1]
+
+        async def _schnitt(quelle, ab, nach, dauer=S.DAUER_S):
+            schnitte.append((os.path.basename(quelle), ab, dauer))
+            os.makedirs(os.path.dirname(nach), exist_ok=True)
+            _ph.attrappe(nach, int(dauer * mb_je_s[0] * 1048576))
+        S.schneiden = _schnitt
+
+        def lauf(rid, um, **k):
+            F._AUFTRAEGE.clear()
+            del gesendet[:], schnitte[:]
+            a, g = F.anmelden(rid, um, F.DECK)
+            assert not g, g
+            _aio.run(F.ausfuehren(a, **k))
+            uebrig = os.listdir(S.ordner(ordner)) if os.path.isdir(S.ordner(ordner)) else []
+            assert uebrig == [], uebrig
+            return a
+        a = lauf(rid, 100, marke=marke)
+        assert (a["stand"], a["ziele"], a["gesendet"], a["grund"]) == (F.FERTIG, 2, 2, ""), a
+        assert [g[0] for g in gesendet] == [-1, -2] and schnitte == [("a.mp4", 95, S.DAUER_S)], (gesendet, schnitte)
+        assert gesendet[0][2] == "anna" and gesendet[0][4] is None and "&lt;b&gt;zwei&lt;/b&gt; &amp; drei" in gesendet[0][3]
+        a = lauf(rid, 100, chat=-77, thema=0)
+        assert [(g[0], g[4]) for g in gesendet] == [(-77, 0)], "gefragt hat ein Chat, bekommen hat ihn ein anderer"
+
+        # Ein Megabyte je Sekunde: 90 MB passen nicht, der zweite Schnitt passt.
+        mb_je_s[0] = 1.0
+        a = lauf(rid, 100)
+        assert a["stand"] == F.FERTIG and len(schnitte) == 2 and schnitte[1][2] == a["dauer"] < 45, (a, schnitte)
+        assert all(g[1] <= ZIEL_TEIL_MB * 1048576 for g in gesendet) and F.lage(rid, 100, F.DECK)["gekuerzt"]
+        assert a["dauer"] >= 40, "gekuerzt wird nach der gemessenen Bitrate, nicht auf Verdacht"
+        mb_je_s[0] = 9.0
+        a = lauf(rid, 100)
+        assert (a["stand"], a["grund"]) == (F.FEHLER, F.ZU_GROSS) and not gesendet, a
+
+        mb_je_s[0] = 0.1
+        for wen, grund in ((allein, F.KEINE_GRUPPE), (weg, S.NICHT_DA), (999999, S.NICHT_DA),
+                           (fehlt, S.KEINE_DATEI), (fremd, S.DRAUSSEN)):
+            a = lauf(wen, 100)
+            assert (a["stand"], a["grund"]) == (F.FEHLER, grund) and not gesendet and not schnitte, (wen, a)
+        assert F.lage(fremd, 100, F.DECK, lambda s: "t:" + s)["grund"] == "t:" + S.DRAUSSEN
+
+        # Eine Gruppe nimmt ihn, die andere nicht: das ist kein Erfolg.
+        async def _halb(chat, pfad, wer, text, thema, erg):
+            gesendet.append((chat,))
+            if chat == -1:
+                erg.update(gesendet=0, fehler=1, grund="Telegram: kein Recht in /home/tim/geheim.mp4")
+            else:
+                erg.update(gesendet=1, fehler=0)
+        F._KONF["senden"] = _halb
+        a = lauf(rid, 100)
+        assert (a["stand"], a["gesendet"], a["ziele"]) == (F.FEHLER, 1, 2) and len(gesendet) == 2, a
+        assert F.meldung(a) == F.ABGELEHNT + ": kein Recht in <geheim.mp4>", F.meldung(a)
+
+        async def _kaputt(*a):
+            raise OSError("Platte weg")
+        F._KONF["senden"] = _kaputt
+        a = lauf(rid, 100)
+        assert a["stand"] == F.FEHLER and "Platte weg" in a["grund"], a
+
+        # Wer im Deck weiterklickt, raeumt keinen Clip weg, der gerade hochlaedt;
+        # was ein Neustart liegen liess, geht mit dem naechsten.
+        v = S.ordner(ordner)
+        for n in ("1_0%s1.mp4" % S.VERSAND, "2_0%s2.mp4" % S.VERSAND):
+            open(os.path.join(v, n), "wb").write(b"x")
+        os.utime(os.path.join(v, "2_0%s2.mp4" % S.VERSAND), (1, 1))
+        for i in range(S.BEHALTEN + 2):
+            open(os.path.join(v, "9_%d.mp4" % i), "wb").write(b"x")
+        assert S.aufraeumen(v) == 2 and sum(S.VERSAND in n for n in os.listdir(v)) == 2
+        F._reste_weg(v)
+        assert [n for n in os.listdir(v) if S.VERSAND in n] == ["1_0%s1.mp4" % S.VERSAND]
+        F._reste_weg(os.path.join(ordner, "gibtsnicht"))
+        assert S.vergessen(ordner, 1) == 1, "mit der Aufnahme geht auch ihr Clip"
+    finally:
+        zurueck()
+        W.configure_db(db_path=alt[0], backend=alt[1])
+    ok("v5.32: Clip — an die richtigen Gruppen, unter der Telegram-Grenze, danach aufgeraeumt")
+
+
+def _test_v532_unterschrift_und_knoepfe():
+    """v5.32-W20: eine Bildunterschrift, die Telegram ablehnt, kostet das
+    Video. Und ein Knopf je Clip, nicht je Treffer: drei Stellen in derselben
+    Minute waeren dreimal fast dasselbe Video."""
+    from nc import fundclip as F
+    from nc import tghtml as TG
+    rec = {"username": "a<b", "started_at": "2026-12-01T20:00:00+00:00", "created_at": None}
+    zeile = {"art": "chat", "t": 9, "wer": "<i>x" * 40, "text": "😀<&" * 200}
+    t = F.unterschrift(rec, 3725, [zeile] * 3)
+    assert TG.pruefen(t, grenze=TG.CAPTION_MAX) == "" and "<code>1:02:05</code>" in t, t
+    # Erst kuerzen, dann maskieren: andersherum steht am Ende ein halbes „&l…".
+    assert t.split("\n")[1:] == ["💬 <b>%s…</b>: %s…" % (("&lt;i&gt;x" * 9 + "&lt;i&gt;"), "😀&lt;&amp;" * 73)] * 3 \
+        and "@a&lt;b" in t, t
+    # Sprengt das Zitat die Grenze doch, geht der Clip ohne.
+    kopf = F.unterschrift(rec, 3725, [zeile] * 9)
+    assert kopf == t.split("\n")[0] and TG.pruefen(kopf, grenze=TG.CAPTION_MAX) == ""
+    assert F.unterschrift(dict(rec, started_at=None, created_at="2026-12-05T20:00:00+00:00"), 0, []).count("05.12.2026") == 1
+
+    def st(*zeiten):
+        return [{"t": z, "marke": "0123abcd"} for z in zeiten]
+    k = F.knoepfe([{"id": 12, "stellen": st(None, 10, 60, 94, 95, 400)}, {"id": 2 ** 31, "stellen": st(9999999)},
+                   {"id": 5, "stellen": [{"t": 0}]}])
+    assert [b for b, _d in k] == ["🎬 #12 · 0:10", "🎬 #12 · 1:35", "🎬 #12 · 6:40",
+                                  "🎬 #2147483648 · 2777:46:39", "🎬 #5 · 0:00"], k
+    assert all(len(d.encode()) <= 64 for _b, d in k), "callback_data ueber 64 Bytes: Telegram lehnt die Antwort ab"
+    assert [F.aus_knopf(d) for _b, d in k][::3] == [(12, 10, "0123abcd"), (2 ** 31, 9999999, "0123abcd")]
+    assert F.aus_knopf(k[-1][1]) == (5, 0, "")
+    for falsch in ("", None, "c:", "s:anna", "c:1:2", "c:1:²:", "c:-1:2:", "c:1:\u0662:", "c:1:2:GEHT", "c:1:2:ab:3", "xc:1:2:"):
+        assert F.aus_knopf(falsch) is None, falsch
+    ok("v5.32: Unterschrift nimmt Telegram an, ein Knopf je Clip, fremde Knoepfe sind keine")
+
+
+def _test_v532_clip_versand():
+    """v5.32-W20: der Clip nimmt den Versandweg der Aufnahmen, mit eigener
+    Unterschrift — und in das Thema, in dem gefragt wurde, nicht in das des
+    Streamers. Ist es weg, darf das gemerkte Thema des Streamers bleiben."""
+    import asyncio as _aio
+    import types as _ty
+    _tv = _w175_telegram_stub()
+    sends, texte, vergessen, themen, tot = [], [], [], [], set()
+
+    class _B:
+        weg = kaputt = False
+
+        async def send_video(self, chat_id, datei, **kw):
+            sends.append((chat_id, kw.get("caption"), kw.get("message_thread_id")))
+            if self.kaputt:
+                raise _tv.TelegramError("nein")
+            if self.weg and kw.get("message_thread_id"):
+                raise _tv.BadRequest("message thread not found")
+
+    async def _topic(c, u, b):
+        themen.append(c)
+        return 4711
+
+    async def _safe(b, c, t, **k):
+        texte.append(t)
+        return True
+
+    async def _mig(a, n):
+        raise AssertionError("keine Migration im Spiel")
+    _tv.konfiguriere(chat_migriert=_mig, ensure_topic=_topic, is_dead=lambda c: c in tot,
+                     mark_dead=lambda c: None, safe_send=_safe, topic_forget=lambda c, u: vergessen.append(u))
+    f = os.path.join(_ph.verzeichnis("nc-pruef-v532-"), "a.mp4")
+    _ph.attrappe(f, 1024)
+
+    def los(bot, **k):
+        del sends[:], texte[:], vergessen[:], themen[:]
+        erg = {}
+        _aio.run(_tv.split_and_send_video(-5, f, _ty.SimpleNamespace(bot=bot), "anna", ergebnis=erg, **k))
+        return erg
+    assert los(_B(), unterschrift="<b>U</b>", thema=0) == {"gesendet": 1, "fehler": 0}
+    assert sends == [(-5, "<b>U</b>", None)] and not themen, (sends, themen)
+    los(_B(), unterschrift="U", thema=9)
+    assert sends == [(-5, "U", 9)] and not themen
+    los(_B(), unterschrift="U")
+    assert sends == [(-5, "U", 4711)] and themen == [-5]
+    b = _B()
+    b.weg = True
+    assert los(b, unterschrift="U", thema=9)["gesendet"] == 1 and [s[2] for s in sends] == [9, None] and not vergessen, \
+        "das Thema des Streamers wurde vergessen, weil ein anderes weg ist"
+    assert los(b)["gesendet"] == 1 and vergessen == ["anna"] and "@anna" in sends[0][1], sends
+    b = _B()
+    b.kaputt = True
+    erg = los(b, unterschrift="U", thema=0)
+    assert erg["fehler"] == 1 and "nein" in erg["grund"] and texte == [], "der Knopf meldet den Fehlschlag selbst"
+    assert los(b)["fehler"] == 1 and len(texte) == 1, "eine Aufnahme meldet ihn weiter in den Chat"
+    tot.add(-5)
+    erg = los(_B(), unterschrift="U", thema=0)
+    assert "gesperrt" in erg["grund"] and not sends, erg
+    from nc import uploadschlange as Q
+    assert not Q.angekommen(erg) and "gesperrt" in Q.nach_versuch({}, erg, 0.0)[1]["letzter_fehler"]
+    ok("v5.32: Clip-Versand — eigene Unterschrift, das Thema der Frage, der Grund auch bei totem Chat")
+
+
+def _test_v532_hinter_dem_ende():
+    """v5.32-W20: hinter dem Ende einer Datei springt ffmpeg auf den letzten
+    Keyframe und liefert zwei Sekunden Schluss, mit rc 0. Das Deck zeigte sie
+    unter „2:30:00", und als Clip waeren sie so in die Gruppe gegangen."""
+    import asyncio as _aio
+    import math
+    import shutil as _sh
+    import subprocess as _sp
+    from nc import ausschnitt as S
+    assert S._laenge(b"  Duration: 01:02:03.50, start: 0.0, bitrate: 9 kb/s") == 3723.5
+    assert S._laenge(b"Duration: N/A") == S._laenge(None) == math.inf, "ohne Auskunft wird nicht abgelehnt"
+    c = S.cmd("/rec/a.mp4", 5, "/x.mp4", 33)
+    assert c[c.index("-t") + 1] == "33" and c[c.index("-loglevel") + 1] == "info", c
+    if not _sh.which("ffmpeg"):
+        ok("v5.32: Laenge aus den Meldungen von ffmpeg (ohne ffmpeg-Lauf)")
+        return
+    v = _ph.verzeichnis("nc-pruef-v532-")
+    q, z = os.path.join(v, "q.mp4"), os.path.join(v, "neu", "z.mp4")
+    _sp.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=160x90:r=10:d=30", "-c:v", "libx264",
+             "-preset", "ultrafast", "-g", "20", "-movflags", "+frag_keyframe+empty_moov", q], check=True, timeout=60)
+    _aio.run(S.schneiden(q, 20, z, 5))
+    assert os.path.getsize(z) > S.KLEIN and os.listdir(os.path.dirname(z)) == ["z.mp4"]
+    os.remove(z)
+    for ab, quelle, grund, status in ((30, q, S.ZU_ENDE, 404), (9000, q, S.ZU_ENDE, 404), (0, __file__, S.KEIN_BILD, 502)):
+        try:
+            _aio.run(S.schneiden(quelle, ab, z))
+            raise AssertionError("geschnitten: %s ab %s" % (os.path.basename(quelle), ab))
+        except S.GehtNicht as e:
+            assert (e.grund, e.status) == (grund, status), (ab, e.grund, e.status)
+        assert os.listdir(os.path.dirname(z)) == [], "ein halber Schnitt blieb liegen"
+    ok("v5.32: hinter dem Ende gibt es kein Bild, und das steht da")
+
+
+def _test_v532_deck_clipknopf():
+    """v5.32-W20: der Knopf im Deck sagt, was wirklich geschah — auch wenn der
+    Bot verstummt. Ohne Gruppe steht ein Satz da, kein Knopf ohne Ziel."""
+    import json as _json
+    import re as _re
+    import shutil as _sh
+    import subprocess as _sp
+    html = open("templates/dashboard.html", encoding="utf-8").read()
+    for a in ("function rdClipKnopf(", "async function rdClip(", "rdClipKnopf(id, um, marke, d);", 'id="rd_clip"',
+              "if(um!=null) rdFilm(id, um, marke);", "window._openRecording(id, um, marke)"):
+        assert a in html, "Anker fehlt: " + a
+    if not _sh.which("node"):
+        ok("v5.32: Clip-Knopf im Deck vorhanden (ohne node nicht ausgefuehrt)")
+        return
+
+    def fn(kopf):
+        i = html.index(kopf)
+        return html[i:_re.compile(r"^\}$", _re.M).search(html, i).end()]
+    prog = r"""
+const T=s=>s, esc=s=>String(s).replace(/</g,'&lt;'); let box, rufe, antw, toasts;
+const $=()=>box, toast=(m,a)=>toasts.push([m,a||'']), document={createElement:()=>({})};
+const setTimeout=(f)=>f();
+const apiPost=async(p,b)=>{rufe.push([p,b]);return antw.shift()}, apiGet=async(p)=>{rufe.push([p]);return antw.length>1?antw.shift():antw[0]};
+""" + fn("function rdClipKnopf(") + "\n" + fn("async function rdClip(") + r"""
+async function probe(d, a){ box={kind:null,replaceChildren(b){this.kind=b}}; rufe=[]; toasts=[]; antw=a;
+  rdClipKnopf(7,60,'0a0b',d); const b=box.kind; if(!b) return {html:box.innerHTML};
+  const vor=b.textContent; await b.onclick(); return {vor, nach:b.textContent, zu:!!b.disabled, rufe, toasts}; }
+(async()=>{ const L={ok:true,stand:'laeuft'}, aus={};
+  aus.keine=await probe({gruppen:0,streamer:'<x'},[]);
+  aus.gut=await probe({gruppen:2},[L,L,{ok:true,stand:'fertig',gekuerzt:true,dauer:41}]);
+  aus.voll=await probe({gruppen:1},[{ok:false,error:'voll'}]);
+  aus.nein=await probe({gruppen:1},[L,{ok:true,stand:'fehler',grund:'kein Recht'}]);
+  aus.stumm=await probe({gruppen:1},[L,{ok:false,error:'weg'}]);
+  console.log(JSON.stringify(aus)); })();
+"""
+    r = _sp.run(["node", "-e", prog], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr[-800:]
+    a = _json.loads(r.stdout.strip().splitlines()[-1])
+    assert "&lt;x" in a["keine"]["html"] and "Keine Telegram-Gruppe" in a["keine"]["html"], a["keine"]
+    g = a["gut"]
+    assert "2 Gruppen" in g["vor"] and g["zu"] and "Geschickt" in g["nach"] and "41 s" in g["toasts"][0][0], g
+    assert g["rufe"] == [["/api/recordings/7/clip", {"um": 60, "marke": "0a0b"}],
+                         ["/api/recordings/7/clip?um=60"], ["/api/recordings/7/clip?um=60"]], g["rufe"]
+    for name, text in (("voll", "voll"), ("nein", "kein Recht"), ("stumm", "keine Auskunft")):
+        x = a[name]
+        assert len(x["toasts"]) == 1 and text in x["toasts"][0][0] and x["toasts"][0][1] == "err", (name, x)
+        assert not x["zu"] and x["nach"] == x["vor"], "nach einem Fehlschlag laesst sich nicht noch einmal klicken"
+    assert len(a["stumm"]["rufe"]) == 6, "ein verstummter Bot haelt das Deck ewig im Warten"
+    ok("v5.32: Clip-Knopf im Deck — Ziel vorher, Ergebnis nachher, nie ein endloses Warten")
 
 
 def _test_v5114_tg1_telegram_start_wiederholt():
@@ -57537,6 +57937,12 @@ def main():
     _test_v531_antwort_nimmt_telegram_an()
     _test_v531_befehlsleiste()
     _test_v531_deck_zeigt_fremden_text_als_text()
+    _test_v532_fundclip_auftrag()
+    _test_v532_fundclip_weg()
+    _test_v532_unterschrift_und_knoepfe()
+    _test_v532_clip_versand()
+    _test_v532_hinter_dem_ende()
+    _test_v532_deck_clipknopf()
     _test_v5114_tg1_telegram_start_wiederholt()
     _test_v5114_tg2_untrack_wie_stoppknopf()
     _test_v5114_dc5_schleifen_ueberleben_neustartfenster()

@@ -26,7 +26,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **29.508 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **29.560 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -41,8 +41,8 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py check                          # Templates: doppelte IDs, CSS-Bilanz
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
-`find` antwortet aus `.claude/INDEX.md` — 400 Routen (34 in `bot.py`, 366 in
-`nc/routes/`), 68 Slash-Commands, 722 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`find` antwortet aus `.claude/INDEX.md` — 402 Routen (34 in `bot.py`, 368 in
+`nc/routes/`), 68 Slash-Commands, 725 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -71,9 +71,9 @@ Auf diesem Windows-Rechner heißt der Interpreter **`python`** (3.13.12);
     brain_bridge.py      Adapter Bot ↔ brain/ (M2)
     brain/               KI-Kern: state, rules, router, agents, memory,
                          semantic, knowledge, scheduler, llm, report
-    nc/                  249 Fachmodule: db, scraping, restream, oauth, ledger,
+    nc/                  250 Fachmodule: db, scraping, restream, oauth, ledger,
                          i18n, …
-    nc/routes/           42 Flask-Blueprints mit 366 weiteren API-Routen
+    nc/routes/           42 Flask-Blueprints mit 368 weiteren API-Routen
     locales/             de.json, en.json, es.json — der Übersetzungskatalog
     templates/           dashboard.html, brain.html, overlay.html, PWA
     website/             lafap_index.html (öffentliche Seite)
@@ -393,6 +393,8 @@ ein stiller Fang, `nc/fremdantwort._koerper()`: „kein JSON“ ist dort das
 Ergebnis, und beide Aufrufer machen einen Grund daraus.
 v5.29 senkte `stillecheck` 999 → 996: der Datenbank-Export fing ein Zählen, das
 nicht ging, als leere Tabelle, und schrieb ein DELETE dazu.
+v5.32 senkte es auf 995: der Ausschnitt nennt seinen Grund als Ausnahme
+(`nc.ausschnitt.GehtNicht`) statt als leeren Rückgabewert.
 
 **ffprobe öffnet jeden Decoder — und gibt auf, wenn einer nicht aufgeht.**
 Am 26./27.11. scheiterten Discord- und Telegram-Uploads in Serie: „Alle Teile
@@ -1914,6 +1916,17 @@ Archivs überlebten ihre Aufnahme seit es sie gibt. Seither nimmt
 sind fragmentiert (sie überstehen damit einen Absturz), und ihnen fehlt das
 Verzeichnis: `/download/7#t=5400` lädt alles bis dorthin, bei 2 GB durch den
 Tunnel minutenlang. `nc/ausschnitt.py` kopiert 90 Sekunden heraus (0,4 s).
+
+**Hinter dem Ende einer Datei liefert ffmpeg trotzdem ein Bild.** `-ss 9000` auf
+eine Aufnahme von zehn Minuten springt auf den letzten Keyframe und schreibt zwei
+Sekunden Schluss, mit rc 0. Das Deck zeigte sie als die gesuchte Stelle, und als
+Clip (v5.32) wären sie in die Gruppe gegangen. `duration_secs` hilft nicht, das ist
+die Wanduhr, und die läuft auch, während der Stream steht. **Wer an einer Stelle
+schneidet, fragt die Datei, wie lang sie ist** (`nc.ausschnitt._laenge`).
+
+**`message_thread_id` ist kein Thema.** In einer Gruppe ohne Themen trägt sie jede
+Antwort auf eine Nachricht, und beim Senden gilt der Parameter nur für Foren. Nur
+mit `is_topic_message` ist es das Thema, in dem gefragt wurde.
 
 **Was unter einem Kasten hängt, stirbt an dessen `overflow`.** Die Trefferliste
 der Befehlsleiste war seit W138 unsichtbar: die Suche lief, der Server

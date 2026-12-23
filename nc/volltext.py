@@ -45,6 +45,7 @@ import json
 import re
 import time
 import unicodedata
+import zlib
 from collections import namedtuple
 from datetime import datetime
 
@@ -348,7 +349,8 @@ def _beigaben(conn, teil, begriffe):
         if g and all(b in g for b in begriffe):
             aus.setdefault(rid, []).append(
                 {"art": art, "t": None if t is None else int(t), "wer": "",
-                 "teile": hervorheben(str(text), begriffe)})
+                 "teile": hervorheben(str(text), begriffe),
+                 "marke": "" if t is None else zeilenmarke(art, t, "", text)})
 
     marken = _marken(len(ids))
     for r in conn.execute("SELECT recording_id, note FROM recording_notes "
@@ -414,12 +416,19 @@ def _beste_zeile(zeilen, art, begriffe):
     return zahl.index(max(zahl))
 
 
+def zeilenmarke(art, t, wer, text) -> str:
+    """Erkennt eine Zeile wieder: in einer Sekunde stehen im Chat oft fuenf."""
+    roh = "\0".join((art, str(int(t)), str(wer or ""), str(text or "")))
+    return "%08x" % zlib.crc32(roh.encode("utf-8", "replace"))
+
+
 def _stelle(conn, rid, art, nr, begriffe):
     r = conn.execute("SELECT zeilen FROM " + TABELLE + " WHERE recording_id=? AND art=? "
                      "AND nr=?", (rid, art, nr)).fetchone()
     zeilen = json.loads(r["zeilen"])
     t, wer, text = zeilen[_beste_zeile(zeilen, art, begriffe)]
-    return {"art": art, "t": int(t), "wer": wer, "teile": hervorheben(text, begriffe)}
+    return {"art": art, "t": int(t), "wer": wer, "teile": hervorheben(text, begriffe),
+            "marke": zeilenmarke(art, t, wer, text)}
 
 
 def _aufnahme(conn, r, stellen, beigaben, begriffe, je):
@@ -512,6 +521,22 @@ def nachlesen(conn, recording_id, um, spanne=90, grenze=400) -> list:
     return zeilen
 
 
+def zitat(conn, recording_id, um, marke="", hoechstens=3) -> list:
+    """Was in Sekunde `um` steht, fuer die Unterschrift eines Clips. Mit der
+    `marke` einer Fundstelle genau diese Zeile; ohne (oder wenn der Text
+    seither neu entstand) die ersten dieser Sekunde."""
+    um = int(um)
+    zeilen = [{"art": MARKE, "t": r["timestamp_secs"], "wer": "", "text": r["label"]}
+              for r in conn.execute(
+                  "SELECT timestamp_secs, label FROM recording_annotations WHERE recording_id=? "
+                  "AND timestamp_secs >= ? AND timestamp_secs < ? ORDER BY id",
+                  (int(recording_id), um, um + 1)).fetchall()]
+    zeilen += [z for z in nachlesen(conn, recording_id, um, spanne=1) if int(z["t"]) == um]
+    genau = [z for z in zeilen
+             if marke and zeilenmarke(z["art"], z["t"], z["wer"], z["text"]) == marke]
+    return genau[:1] or zeilen[:hoechstens]
+
+
 def lage(conn) -> dict:
     """Wie viele Aufnahmen ueberhaupt Text haben — die Antwort auf „warum
     findet er nichts?"."""
@@ -541,9 +566,14 @@ def datum(iso) -> str:
 
 
 def telegram_html(erg, frage, uebersetzen=str, grenze=3600) -> str:
-    """Die Antwort auf /suche. Maskiert wird je Stueck VOR dem Zusammensetzen,
-    gekuerzt nur um ganze Aufnahmen — ein halber Tag kostete die ganze
-    Nachricht (nc/tghtml.py)."""
+    """Die Antwort auf /suche, siehe telegram_antwort()."""
+    return telegram_antwort(erg, frage, uebersetzen, grenze)[0]
+
+
+def telegram_antwort(erg, frage, uebersetzen=str, grenze=3600) -> tuple:
+    """-> (HTML, gezeigte Treffer). Maskiert wird je Stueck VOR dem
+    Zusammensetzen, gekuerzt nur um ganze Aufnahmen — ein halber Tag kostete
+    die ganze Nachricht (nc/tghtml.py)."""
     def e(x):
         return html.escape(str(x), quote=False)
 
@@ -571,4 +601,4 @@ def telegram_html(erg, frage, uebersetzen=str, grenze=3600) -> str:
         teile.append("<i>%s %s</i>" % (e(t("Durchsucht bis")), e(datum(erg["bis"]))))
     elif gezeigt < len(erg["treffer"]):
         teile.append("<i>+%d</i>" % (len(erg["treffer"]) - gezeigt))
-    return "\n\n".join(teile)
+    return "\n\n".join(teile), erg["treffer"][:gezeigt]
