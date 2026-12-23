@@ -11146,9 +11146,13 @@ def _test_v42_w68_abhaengigkeiten_haben_untergrenzen():
     # Grund durch: sie faellt nicht, wenn jemand MITGELIEFERT leert. Genau das
     # hat die Mutationsprobe zu W68 gezeigt. Hier steht deshalb ein
     # ungeschuetzter Import, an dem die Liste wirklich haengt.
-    _probe = os.path.join(hier, "nc", "_w68_probe.py")
+    # Die Probedatei liegt ausserhalb: in nc/ kamen sich zwei gleichzeitige
+    # Laeufe der Suite in die Quere (v5.33).
+    _probe = os.path.join(_ph.verzeichnis("nc_w68_"), "w68_probe.py")
+    _dateien = A._dateien
     try:
         io.open(_probe, "w", encoding="utf-8").write("import segno\n")
+        A._dateien = lambda: _dateien() + [_probe]
         _u, _o, _t, _un = A.bericht()
         assert "segno" not in {n for _d, n, _p in _u}, \
             "ein ungeschuetztes `import segno` wird als fehlendes Paket " \
@@ -11164,8 +11168,7 @@ def _test_v42_w68_abhaengigkeiten_haben_untergrenzen():
         finally:
             A.MITGELIEFERT = _alt
     finally:
-        if os.path.exists(_probe):
-            os.unlink(_probe)
+        A._dateien = _dateien
     assert "browser_cookie3" not in _fehlend, \
         "browser_cookie3 wird als fehlend gemeldet — es ist optional und " \
         "der Code faengt sein Fehlen ausdruecklich ab"
@@ -27821,11 +27824,13 @@ def _test_v42_w148_ausfuehrungsrecht():
         U.configure(root=d)
         # (3) Neu und ausfuehrbar laut Archiv -> 755-artig; laut Archiv nicht
         # -> kein x; None -> wie die bisherige Datei.
-        U._write_file("tools/a.sh", b"#!/bin/sh\n", True)
+        def schreibe(*a):
+            U._einsetzen(*U._bereitlegen(*a))
+        schreibe("tools/a.sh", b"#!/bin/sh\n", True)
         assert _os.stat(_os.path.join(d, "tools/a.sh")).st_mode & 0o100, "neu, aber nicht ausfuehrbar"
-        U._write_file("tools/a.sh", b"#!/bin/sh\necho\n", None)
+        schreibe("tools/a.sh", b"#!/bin/sh\necho\n", None)
         assert _os.stat(_os.path.join(d, "tools/a.sh")).st_mode & 0o100, "Recht beim Ueberschreiben verloren"
-        U._write_file("tools/a.sh", b"x\n", False)
+        schreibe("tools/a.sh", b"x\n", False)
         assert not _os.stat(_os.path.join(d, "tools/a.sh")).st_mode & 0o111
         # (4) Gleicher Inhalt, aber 644 auf der Platte und 755 im Archiv: das
         # ist genau der Bestand nach einem Update vor W148.
@@ -27850,7 +27855,7 @@ def _test_v42_w148_ausfuehrungsrecht():
         ze.external_attr = (0o100755 << 16)
         assert U.rechte_angleichen([(".env", 4, "h", ze)]) == []
         assert _stat.S_IMODE(_os.stat(e).st_mode) == 0o600
-        # (4b) Der zweite Riegel in _write_file (normpath + startswith, fuer
+        # (4b) Der zweite Riegel in _bereitlegen (normpath + startswith, fuer
         # CodeQL sichtbar) haelt auch allein: der erste wird abgeschaltet.
         alt_unter = U._nc_sicherpfad.unter
         U._nc_sicherpfad.unter = lambda wurzel, pfad: True
@@ -27861,7 +27866,7 @@ def _test_v42_w148_ausfuehrungsrecht():
             ziel = _os.path.join(_os.path.dirname(d), raus)
             for boese in ("../" + raus, "tools/../../" + raus):
                 try:
-                    U._write_file(boese, b"x", False)
+                    schreibe(boese, b"x", False)
                 except ValueError:
                     pass
                 else:
@@ -27879,14 +27884,18 @@ def _test_v42_w148_ausfuehrungsrecht():
     import ast as _ast
     baum = _ast.parse(open("nc/updater.py", encoding="utf-8").read())
     fn = next(n for n in baum.body if isinstance(n, _ast.FunctionDef) and n.name == "run_update")
+    # v5.33: run_update ruft das ueber sein inneres rechte() — gezaehlt wird,
+    # wo es laeuft, nicht wo es steht.
     aufrufe = [n.lineno for n in _ast.walk(fn) if isinstance(n, _ast.Call)
-               and getattr(n.func, "id", "") == "rechte_angleichen"]
+               and getattr(n.func, "id", "") == "rechte"]
     frueh = [n.lineno for n in _ast.walk(fn) if isinstance(n, _ast.Constant)
              and n.value == "Alles aktuell — keine Datei zu ersetzen."]
-    assert aufrufe and frueh and aufrufe[0] < frueh[0], (aufrufe, frueh)
-    schreib = [n for n in _ast.walk(baum) if isinstance(n, _ast.Call)
-               and getattr(n.func, "id", "") == "_write_file"]
-    assert schreib and all(len(n.args) == 3 for n in schreib), "ein _write_file ohne Archiv-Recht"
+    assert aufrufe and frueh and min(aufrufe) < frueh[0], (aufrufe, frueh)
+    for name in ("_einspielen", "_zurueckspielen"):
+        fn = next(n for n in baum.body if isinstance(n, _ast.FunctionDef) and n.name == name)
+        assert any(isinstance(n, _ast.Tuple) and len(n.elts) == 3 and isinstance(n.elts[2], _ast.Call)
+                   and getattr(n.elts[2].func, "id", "") == "ausfuehrbar_im_archiv" for n in _ast.walk(fn)), \
+            name + " schreibt ohne das Recht aus dem Archiv"
     ok("W148: Ausfuehrungsrecht im Git-Baum, beim Schreiben und fuer unveraenderte Dateien")
 
 

@@ -783,11 +783,6 @@ def _einsetzen(tmp: str, p: str):
     os.replace(tmp, p)                  # atomar: nie eine halbe .py auf Platte
 
 
-def _write_file(rel: str, data: bytes, ausfuehrbar=None):
-    """Eine einzelne Datei schreiben. Mehrere gehoeren durch _alle_schreiben()."""
-    _einsetzen(*_bereitlegen(rel, data, ausfuehrbar))
-
-
 class NichtBereit(Exception):
     """Eine Datei liess sich nicht bereitlegen. Ersetzt ist noch nichts."""
 
