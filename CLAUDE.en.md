@@ -16,7 +16,7 @@ route.
 
 ## The one rule
 
-`bot.py` has **29,412 lines / 1.4 MB ≈ 290,000 tokens**. That file is **never**
+`bot.py` has **29,505 lines / 1.4 MB ≈ 290,000 tokens**. That file is **never**
 read in full and **never** searched blindly. First ask where something is, then
 fetch the excerpt:
 
@@ -324,6 +324,16 @@ back into the pool. **A file you read must not decide how strictly it is read.**
 compares 284 GET answers. A sort by a column that does not exist produced the
 same empty list in both databases, because a silent `except` swallowed the
 error. It now counts every SQL error, caught or not.
+
+**Search text is normalised before storing, not while comparing.** Both databases
+compare byte by byte, and SQLite's `LOWER()` only knows ASCII: “ärger” did not
+find “Ärger” there, but did under MariaDB. Since v5.31 text goes through
+`nc.volltext.falten()` and every LIKE through `muster()` with `ESCAPE '!'`. The
+comparison run in `test_mariadb.py` found it as soon as it called routes **with a
+query** (`FRAGEN`); a new route with parameters belongs there.
+
+**Whoever stores text for a recording deletes it with the recording** —
+`nc.volltext.entfernen()`, called from the one deletion loop.
 
 **A one-shot `await` without a supervisor.** Every long-running client needs
 reconnect with backoff **and** an abort criterion for deterministic errors.

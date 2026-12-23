@@ -66,7 +66,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 comandos"]:::ein --> BOT
     TT["🎥 TikTok<br/>detección en directo + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolito · 29.412 líneas"]:::core
+    BOT["bot.py<br/>monolito · 29.505 líneas"]:::core
     BOT -->|configure| NC["nc/ — 185 módulos<br/>39 blueprints"]:::lib
     BOT --> BRAIN["brain/ — 19 agentes vigilantes"]:::brain
     BOT --> DB[("SQLite o MariaDB<br/>+ ajustes")]:::db
@@ -199,6 +199,7 @@ esquema coincide con el código.
 | `/pause` · `/resume` · `/unpause` | Pausar y reanudar el seguimiento |
 | `/tracklist` · `/recstatus` · `/stoprec` | Cuentas seguidas, grabaciones en curso, detener una grabación |
 | `/cleanup` · `/quota` · `/teststream` | Limpiar grabaciones antiguas, cuota de almacenamiento, autoprueba del grabador |
+| `/suche` `‹palabras› [@nombre]` | Buscar en todas las grabaciones: voz, chat, notas |
 | `/stats` · `/topusers` · `/summary` · `/einnahmen` | Estadísticas, top de streamers, resumen diario, ingresos y donaciones |
 | `/ai` · `/aireset` · `/brain` · `/report` | Preguntar a AZRAEL, reiniciar el contexto de IA, estado del cerebro, informe semanal |
 | `/cookies` · `/sysres` · `/logs` · `/diag` | Cookies, recursos del sistema, últimos errores, diagnóstico completo |
@@ -322,6 +323,23 @@ En Telegram, `/quelle ‹nombre›` mide cada vía hacia la dirección del strea
 Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
+
+## 🆕 Novedades en v5.31
+
+**“Hallazgo” (5.31.0)** — “¿Quién dijo eso, y cuándo?” La vista general tiene
+ahora una búsqueda en todas las grabaciones: lo que se dijo, lo que se escribió
+en el chat y además notas, marcas y capítulos. Un clic en el resultado muestra el
+vídeo desde ese punto, junto al texto del minuto y medio de alrededor. Lo mismo
+existe como `/suche ‹palabras› [@nombre]` en Telegram y Discord.
+
+- Varias palabras deben aparecer en el mismo minuto, «entre comillas»
+  exactamente en ese orden. También valen partes de palabras.
+- En reposo no cuesta nada: no hay ningún índice funcionando al lado; el texto ya
+  existe en la transcripción de AZRAEL y en el registro del chat.
+- Se puede buscar en todo lo grabado a partir de esta versión. La voz está
+  incluida donde AZRAEL escucha en directo. Con `ARCHIVE_INDEX_ENABLED=1` el bot
+  transcribe también las grabaciones anteriores, lo que consume CPU.
+- Al borrar una grabación se borra también su texto.
 
 ## 🆕 Novedades en v5.30
 
@@ -688,7 +706,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.30.0** — “A fuego lento” (2026.12) |
+| Versión actual | **5.31.0** — “Hallazgo” (2026.12) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |

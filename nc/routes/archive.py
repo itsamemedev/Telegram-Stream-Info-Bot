@@ -37,6 +37,7 @@ from nc.textmore import _safe_archive_filename
 from nc.intel import library as _intel_lib
 from nc import archivename as _nc_archivename
 from nc import sicherpfad as _nc_sicherpfad   # v4.2-W2
+from nc import volltext as _nc_volltext   # v5.31-W19
 from nc.sqlutil import _archive_where_clause
 
 bp = Blueprint("archive", __name__)
@@ -832,6 +833,11 @@ def api_archive_delete(eid):
     return jsonify({"ok": False, "error": err}), code
 
 
+def _noch_da(rid) -> bool:
+    rec = recdb.get_recording_by_id(rid)
+    return bool(rec and not rec["deleted_at"])
+
+
 @bp.route("/api/archive/search")
 def api_archive_search():
     """Bedeutungs-Suche über alle transkribierten Aufnahmen."""
@@ -847,6 +853,8 @@ def api_archive_search():
     try:
         with db_conn() as c:
             res = _intel_lib.search(c, be, q, k=k, username=user, paramstyle=_c().intel_ps)
+        # v5.31-W19: der Vektorspeicher vergisst nicht, wenn eine Aufnahme geht.
+        res["hits"] = [h for h in res["hits"] if _noch_da(h["recording_id"])]
         return jsonify(res)
     except Exception as e:
         return jsonify(ok=False, error=_fehler_text(e, "api_archive_search"), hits=[])
@@ -859,6 +867,7 @@ def api_archive_status():
     try:
         with db_conn() as c:
             cov = _intel_lib.coverage(c, be, _c().intel_ps)
+            cov["volltext"] = _nc_volltext.lage(c)
         cov["ok"] = True
         cov["backend_ready"] = be is not None
         cov["indexer_enabled"] = _nc_envnum.env_int("ARCHIVE_INDEX_ENABLED", 0) == 1

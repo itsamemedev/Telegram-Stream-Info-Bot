@@ -1465,6 +1465,153 @@ def main():
         m.log.removeHandler(griff)
     ok("W17: ein nicht gespeicherter Discord-Zustand steht im Log, gedrosselt")
 
+    # v5.31-W19: der ganze Weg am echten Bot. Aufgenommen, geschrieben,
+    # gesprochen, eingetragen, gefunden, angesehen — jede Station ist einzeln
+    # geprueft, aber nur hier haengen sie so zusammen wie im Betrieb.
+    import shutil
+    import subprocess
+    _ac = m._nc_aufnahmechat
+    _modus = os.environ.get("AUFNAHME_CHAT")
+    os.environ["AUFNAHME_CHAT"] = "aus"          # kein Chat im Bild — gesucht wird trotzdem
+    _rd = os.path.abspath(m.RECORDINGS_DIR)
+    os.makedirs(_rd, exist_ok=True)
+    _vid = os.path.join(m.RECORDINGS_DIR, "w19.mp4")
+    if shutil.which("ffmpeg"):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=160x90:r=5:d=120",
+                        "-c:v", "libx264", "-preset", "ultrafast", "-g", "10", "-movflags",
+                        "+frag_keyframe+empty_moov", _vid], check=True, timeout=60)
+    else:
+        open(_vid, "wb").write(b"x" * 4096)
+    _jetzt = time.time()
+    _echt_zeit = m._time_mod.time
+    m._time_mod.time = lambda: _jetzt - 120
+    try:
+        m._aufnahme_chat_beginnen("w19_nora", _vid, None)
+    finally:
+        m._time_mod.time = _echt_zeit
+    assert "w19_nora" not in m._AUFNAHME_CHAT_WAECHTER, "AUFNAHME_CHAT=aus startet einen Chat-Empfang"
+    _ac.notieren("w19_nora", "Tim_1", "<b>Zugspitze</b> & 100%", _jetzt - 50)
+    _wav = os.path.abspath("w19.wav")
+
+    def _gesagt(text, ende):
+        open(_wav, "wb").write(b"x")
+        os.utime(_wav, (ende, ende))
+        asyncio.run(m._gesprochen_notieren("w19_nora", text, _wav))
+        os.remove(_wav)
+    _gesagt("wir waren auf der Zugspitze", _jetzt - 30)
+    _ac.beenden(_vid, _jetzt)
+    _rid = m.add_recording("w19_nora", _vid, file_size=1, duration_secs=120)
+    assert _rid
+    _gesagt("das letzte Wort", _jetzt)           # Whisper war langsamer als das Ende
+
+    def _hol(pfad):
+        r = client.get(pfad)
+        return r.status_code, r.get_json(silent=True)
+    _st, _d = _hol("/api/suche?q=zugspitze")
+    assert _st == 200 and [t["id"] for t in _d["treffer"]] == [_rid] and _d["weiter"] is None, _d
+    assert [(x["art"], x["t"], x["wer"]) for x in _d["treffer"][0]["stellen"]] == [
+        ("chat", 70, "Tim_1"), ("ton", 90 - int(m.WHISPER_CHUNK_SECS), "")], _d["treffer"][0]["stellen"]
+    assert _hol("/api/suche?q=letzte+wort")[1]["treffer"], "der Nachzuegler fehlt in der Suche"
+    for _q, _soll in (("", "Suchwort fehlt"), ("?q=x", "Suchwort zu kurz"), ("?q=wort&art=x", "Unbekannte Art")):
+        _st, _d = _hol("/api/suche" + _q)
+        assert _st == 400 and _d["error"].startswith(_soll), (_q, _st, _d)
+    _st, _d = _hol("/api/recordings/%d/text?um=70" % _rid)
+    assert _st == 200 and _d["ab"] == 65 and _d["zeilen"][0]["text"] == "<b>Zugspitze</b> & 100%", _d
+    assert _hol("/api/recordings/987654/text")[0] == _hol("/api/recordings/987654/ausschnitt")[0] == 404
+    _st, _d = _hol("/api/archive/status")
+    assert _st == 200 and _d["volltext"]["mit_text"] == 1 <= _d["volltext"]["aufnahmen"], _d
+
+    # Der Ausschnitt: aus der Datei, nie von ausserhalb des Ordners.
+    _ctx19 = m._nc_ctx.get()
+    _echt_ra = _ctx19.run_async
+    _ctx19.run_async = lambda c, timeout=None: asyncio.run(c)
+    try:
+        if shutil.which("ffmpeg"):
+            r = client.get("/api/recordings/%d/ausschnitt?um=60" % _rid, headers={"Range": "bytes=0-99"})
+            assert r.status_code == 206 and r.mimetype == "video/mp4" and b"ftyp" in r.data, (r.status_code, r.data[:80])
+            r.close()
+            _st, _d = _hol("/api/recordings/%d/ausschnitt?um=9000" % _rid)
+            assert _st in (200, 502), (_st, _d)
+            assert not [n for n in os.listdir(os.path.join(_rd, ".ausschnitte")) if "halb" in n]
+        _fremd = m.add_recording("w19_nora", os.path.abspath("fremd.mp4"), file_size=1, duration_secs=1)
+        open("fremd.mp4", "wb").write(b"x")
+        assert _hol("/api/recordings/%d/ausschnitt" % _fremd)[0] == 403
+        _weg = m.add_recording("w19_nora", os.path.join(m.RECORDINGS_DIR, "gibtsnicht.mp4"), file_size=1)
+        assert _hol("/api/recordings/%d/ausschnitt" % _weg)[0] == 404
+        # Im Papierkorb: weder finden noch nachlesen noch ansehen.
+        with m.db_conn() as _c:
+            _c.execute("UPDATE recordings SET deleted_at=? WHERE id=?", ("2026-12-01T00:00:00", _rid))
+            _c.commit()
+        assert [_hol("/api/recordings/%d/%s" % (_rid, x))[0] for x in ("text", "ausschnitt")] == [404, 404]
+        assert _hol("/api/suche?q=zugspitze")[1]["treffer"] == []
+        with m.db_conn() as _c:
+            _c.execute("UPDATE recordings SET deleted_at=NULL WHERE id=?", (_rid,))
+            _c.commit()
+    finally:
+        _ctx19.run_async = _echt_ra
+
+    # Kann der Text nicht gespeichert werden, steht die Aufnahme trotzdem —
+    # genau einmal —, und es wird gesagt.
+    _fang19 = []
+    _griff19 = logging.Handler(logging.ERROR)
+    _griff19.emit = lambda r: _fang19.append(r.getMessage())
+    m.log.addHandler(_griff19)
+    _echt_ab = m._nc_volltext.ablegen
+    _ac.beginnen("w19_nora", "w19b.mp4", _jetzt, None)
+    _ac.notieren("w19_nora", "x", "text", _jetzt + 1)
+
+    def _faellt(*a, **k):
+        raise RuntimeError("database is locked")
+    m._nc_volltext.ablegen = _faellt
+    try:
+        assert m.add_recording("w19_nora", "w19b.mp4", file_size=1, duration_secs=1)
+    finally:
+        m._nc_volltext.ablegen = _echt_ab
+        m.log.removeHandler(_griff19)
+        _ac.beenden("w19b.mp4")
+    with _dbw.db_conn() as _c:
+        assert _c.execute("SELECT COUNT(*) AS n FROM recordings WHERE filepath=?",
+                          ("w19b.mp4",)).fetchone()["n"] == 1, "zweimal eingetragen"
+    assert len(_fang19) == 1 and "locked" in _fang19[0] and "Suche findet sie nicht" in _fang19[0], _fang19
+
+    # Eine Datenbank, die nicht antwortet, ist 503 — in beiden Suchen.
+    from nc import suche as _qs
+    from nc import tghtml as _tg19
+    _echt_db = (m._nc_volltext.db_conn, _qs.db_conn)
+    _antw19 = []
+
+    class _Msg19:
+        async def reply_text(self, text, *a, **k):
+            assert _tg19.pruefen(text) == "", (_tg19.pruefen(text), text)
+            _antw19.append(text)
+
+    def _frag(*worte):
+        import types as _ty19
+        _echt_auth = m._is_authorized
+        m._is_authorized = lambda u: True
+        try:
+            asyncio.run(m.suche_cmd(_ty19.SimpleNamespace(message=_Msg19()), _ty19.SimpleNamespace(args=list(worte))))
+        finally:
+            m._is_authorized = _echt_auth
+        return _antw19[-1]
+    m._nc_volltext.db_conn = _qs.db_conn = _faellt
+    try:
+        assert _hol("/api/suche?q=zugspitze")[0] == 503 and _hol("/api/search?q=zugspitze")[0] == 503
+        assert "fehlgeschlagen" in _frag("zugspitze") and "locked" in _antw19[-1]
+    finally:
+        m._nc_volltext.db_conn, _qs.db_conn = _echt_db
+    assert "<b>Zugspitze</b>" in _frag("zugspitze", "@w19_nora") and "&lt;b&gt;" in _antw19[-1], _antw19[-1]
+    assert "Suchwort fehlt" in _frag() and "Keine Treffer." in _frag("kommtnichtvor")
+    if _modus is None:
+        os.environ.pop("AUFNAHME_CHAT", None)
+    else:
+        os.environ["AUFNAHME_CHAT"] = _modus
+    with _dbw.db_conn() as _c:
+        for _t19 in [r["id"] for r in _c.execute("SELECT id FROM recordings WHERE username='w19_nora'").fetchall()]:
+            m._nc_volltext.entfernen(_c, _t19)
+        _c.execute("DELETE FROM recordings WHERE username='w19_nora'")
+    ok("W19: gesagt und geschrieben, eingetragen, gefunden, angesehen — am echten Bot, auch wenn es klemmt")
+
     print("test_smoke OK \u2014 %d Vertraege gruen" % PASS)
 
 

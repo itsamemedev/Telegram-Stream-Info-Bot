@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.30.0"
-CODENAME = "Sparflamme"
+VERSION = "5.31.0"
+CODENAME = "Fundstelle"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,20 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.31.0",
+        "date": "2026-12",
+        "title": "Fundstelle",
+        "highlights": [
+            "Neu in der Uebersicht: die Suche ueber alle Aufnahmen — was gesprochen und was im Chat geschrieben wurde, dazu Notizen, Marken und Kapitel; mehrere Woerter muessen innerhalb einer Minute fallen, in Anfuehrungszeichen genau so hintereinander",
+            "Ein Klick auf den Treffer zeigt das Video ab dieser Stelle und den Text drumherum, nach einer halben Sekunde statt nach dem Laden der ganzen Datei",
+            "Neuer Befehl in Telegram und Discord: /suche ‹worte› [@name]",
+            "Die Suche kostet im Leerlauf nichts: kein Index laeuft mit, und der Text entsteht ohnehin — bisher wurde er nach 40 Zeilen weggeworfen. Durchsuchbar ist, was ab dieser Fassung aufgenommen wird",
+            "Wird eine Aufnahme geloescht, geht ihr Text mit — Transkripte des Archivs blieben bisher fuer immer liegen",
+            "Behoben: die Befehlsleiste oben im Deck suchte, aber ihre Trefferliste war seit November abgeschnitten und unsichtbar",
+            "Behoben: der Archiv-Indexer brach unter SQLite in jeder Runde ab und blieb an der ersten Aufnahme ohne Datei fuer immer haengen; ein Ausfall von Whisper galt als „niemand hat gesprochen“",
+        ],
+    },
     {
         "version": "5.30.0",
         "date": "2026-12",

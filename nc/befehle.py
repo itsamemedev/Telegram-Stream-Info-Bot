@@ -110,6 +110,9 @@ BEFEHLE = (
     _b("cleanup", "aufnahme", _t("Alte Aufnahmen aufraeumen"), "cleanup"),
     _b("quota", "aufnahme", _t("Speicher-Quota"), "quota"),
     _b("teststream", "aufnahme", _t("Recorder-Selbsttest"), "teststream", "@user"),
+    # v5.31-W19: findet, was gesagt und im Chat geschrieben wurde.
+    _b("suche", "aufnahme", _t("In allen Aufnahmen suchen: Gesagtes, Chat, Notizen"),
+       "suche_cmd", "‹worte› [@name]"),
     _b("topusers", "aufnahme", _t("Top-Streamer nach Aufnahmen"), "topusers"),
     _b("summary", "aufnahme", _t("Tageszusammenfassung"), "summary_cmd"),
     _b("aireset", "ki", _t("KI-Kontext zuruecksetzen"), "aireset"),

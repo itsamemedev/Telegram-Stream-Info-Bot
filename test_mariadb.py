@@ -105,6 +105,14 @@ def saeen(pfad, jetzt):
                             "LIKE 'sqlite_%' AND name NOT LIKE '%schema%' ORDER BY name").fetchall():
         if t in ("einstellungen", "revenue_entries"):
             continue
+        if t == "aufnahme_text":         # gefaltet und als JSON: nur der echte Schreibweg taugt
+            from nc import volltext
+            saetze = ["Ärger auf der Straße", "100% SICHER, snake_case", "𝓗𝓪𝓵𝓵𝓸 zoe 😀", "Backslash \\ und 'Quote'"]
+            for rid in range(1, 15):
+                volltext.ablegen(con, rid, ton=[(i * 25, "", saetze[(i + rid) % 4]) for i in range(8)],
+                                 chat=[(i * 9, "ZOE" if i % 2 else "käthe", saetze[i % 4]) for i in range(rid)])
+            zahlen[t] = con.execute("SELECT COUNT(*) FROM aufnahme_text").fetchone()[0]
+            continue
         spalten = con.execute("PRAGMA table_info(%s)" % t).fetchall()
         for i in range(14):
             zeile = {}
@@ -314,6 +322,16 @@ def maschine_festhalten():
     shutil.disk_usage = lambda pfad: platte
 
 
+# Was erst mit einer Frage etwas sagt. Verglichen wird bytegenau und ohne
+# Hilfe der Datenbank — hier zeigt sich, ob das auf beiden Seiten stimmt.
+FRAGEN = ["/api/suche?k=30&q=" + q for q in (
+    "strasse", "%C3%84RGER", "arger", "100%25", "100_", "snake_case", "%22hallo+zoe%22", "%F0%9F%98%80",
+    "backslash+%5C", "%27quote%27", "sicher+strasse&art=ton", "hallo&art=chat", "hallo+@zoe", "@zoe", "@straße",
+    "hallo&vor=9", "hallo&nur=5", "text+quote", "kommtnichtvor")] + [
+    "/api/suche?q=hallo&k=2", "/api/search?q=100%25", "/api/search?q=bob_", "/api/search?q=%C3%A4rger",
+    "/api/recordings/3/text?um=60"]
+
+
 def routen_lauf(backend, arbeit, ziel):
     """Kindprozess: Bot starten, jede GET-Route rufen, Antworten ablegen."""
     import socket
@@ -363,11 +381,11 @@ def routen_lauf(backend, arbeit, ziel):
     app = m.dashboard_app
     c = app.test_client()
     antworten = {}
-    for regel in sorted(app.url_map.iter_rules(), key=str):
-        if "GET" not in regel.methods or str(regel).startswith(AUSSEN):
+    for regel in sorted(app.url_map.iter_rules(), key=str) + [None]:
+        if regel is not None and ("GET" not in regel.methods or str(regel).startswith(AUSSEN)):
             continue
-        pfade = [str(regel)]
-        if regel.arguments:
+        pfade = FRAGEN if regel is None else [str(regel)]
+        if regel is not None and regel.arguments:
             pfade = [re.sub(r"<(\w+:)?\w+>", lambda g, zahl=zahl, name=name:
                             zahl if (g.group(1) or "").startswith("int") else name, str(regel))
                      for zahl, name in (("3", "anna.live"), ("9", "ZOE"))]

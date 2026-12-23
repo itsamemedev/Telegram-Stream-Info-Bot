@@ -16623,6 +16623,10 @@ def richte_testdatenbank_ein():
         # Testdatenbank lief sie also nie wirklich. Seither fliegt ein
         # Lesefehler (unbekannter Bestand ist keine leere Liste).
         cur.execute("ALTER TABLE recordings ADD COLUMN starred INT DEFAULT 0")
+        # v5.31-W19: ebenso die Texte der Aufnahmen — das Loeschen nimmt sie mit.
+        import logging as _lg19
+        from nc import dbwrap as _w19, schema as _s19
+        _s19.modultabellen(c, backend=_w19.DB_BACKEND, log=_lg19.getLogger("vertrag.schema"))
         cur.execute("INSERT INTO recordings (username, filepath, created_at) "
                     "VALUES (?,?,?)",
                     ("helge_72", os.path.join(tmp, "x.mp4"),
@@ -16986,7 +16990,8 @@ def _test_v42_w91_retention_haelt_datei_und_eintrag_zusammen():
 
     class _Conn:
         def execute(self, sql, args=()):
-            if sql.strip().upper().startswith("DELETE"):
+            # v5.31-W19: mit der Zeile geht auch der Text der Aufnahme.
+            if sql.strip().upper().startswith("DELETE FROM RECORDINGS "):
                 gefallene_ids.append(args[0])
             return self
         def commit(self): pass
@@ -28675,6 +28680,12 @@ def _test_v42_w149_tiefengrund():
     k = _sq.connect(dbp)
     k.execute("CREATE TABLE recordings (id INTEGER PRIMARY KEY, filepath TEXT, created_at TEXT, "
               "starred INT DEFAULT 0, file_size INT, deleted_at TEXT)")
+    # v5.31-W19: mit der Aufnahme geht ihr Text, also gehoeren die drei
+    # Tabellen dazu — in jeder Produktionsdatenbank legt init_db sie an.
+    from nc import volltext as _vt
+    from nc.intel import transcripts as _tx
+    _vt.ensure_schema(k)
+    _tx.ensure_schema(k)
     stern = _ph.attrappe(_os.path.join(rec, "stern.mp4"), 1000)
     weg = _ph.attrappe(_os.path.join(rec, "weg.mp4"), 2000)
     k.executemany("INSERT INTO recordings (filepath, created_at, starred) VALUES (?,?,?)",
@@ -28832,7 +28843,7 @@ def _test_v42_w150_umzug_mit_journal_und_archiv():
     # (1) Das MariaDB-Schema traegt Journal und Archiv — lauffaehig.
     sqls = _w143_schema_mariadb()
     spalten, _ = _w143_tabellen(sqls)
-    for t in ("revenue_entries", "intel_transcript_meta", "intel_transcript_seg"):
+    for t in ("revenue_entries", "intel_transcript_meta", "intel_transcript_seg", "aufnahme_text"):
         assert t in spalten, "%s fehlt im MariaDB-Schema" % t
     roh = [q for q in sqls if "revenue_entries" in q or "intel_transcript" in q]
     assert not [q for q in roh if "AUTOINCREMENT" in q], "SQLite-DDL fuer MariaDB (1064)"
@@ -43468,7 +43479,9 @@ def _test_auf4_add_recording_wiederholt_und_meldet():
             def __enter__(self): return self
             def __exit__(self, *a): return False
         log = _Log()
+        zustand["text"] = []
         raum = {"db_conn": lambda: _Conn(), "log": log, "os": os,
+                "_volltext_ablegen": lambda *a: zustand["text"].append(a),
                 "datetime": datetime, "timezone": timezone, "timedelta": timedelta,
                 "Optional": Optional, "_iso": lambda d: d.isoformat() if d else None,
                 "_sitzung_bestimmen": lambda *a: "@x_1",
@@ -43484,6 +43497,11 @@ def _test_auf4_add_recording_wiederholt_und_meldet():
     rid, zeilen, z = _lauf(scheitern=2)
     assert rid == 77, ("kein zweiter Anlauf — die Aufnahme bleibt ohne Zeile", rid, zeilen)
     assert z["pausen"], "kein Warten zwischen den Anlaeufen"
+    # v5.31-W19: der Text geht zu der Zeile, die wirklich steht — auch wenn
+    # erst der Anlauf ohne Sitzungsspalten sie geschrieben hat.
+    pfad = "/rec/tiktok_live_1_x_1.mp4"
+    assert z["text"] == _lauf(scheitern=1)[2]["text"] == [(77, pfad)], z["text"]
+    assert _lauf(scheitern=0)[2]["text"] == [(77, pfad)] and _lauf(scheitern=1)[0] == 77
     assert not [m for s, m in zeilen if s == "error"], zeilen
     # Dauerhaft kaputt: laut, mit Pfad und Warnhinweis.
     rid, zeilen, z = _lauf(scheitern=10 ** 6)
@@ -43516,6 +43534,8 @@ def _test_auf6_retention_je_datei_committen():
     class _Conn:
         def __init__(self): self.offen = set()
         def execute(self, sql, args=()):
+            if sql.startswith(_V531_TEXT_WEG):
+                return
             assert sql.startswith("DELETE FROM recordings"), sql
             if args[0] == sperre["id"]:
                 sperre["zu"] = True
@@ -45866,6 +45886,555 @@ document.getElementById('f').animate([{color:'red'},{color:'blue'}],700).onfinis
     ok("v5.30: die Overlay-Seite bewegt sich nur fuer das geholte Bild, und zwar nach der Uhr")
 
 
+# Was `nc.retention.loeschen` vor der Zeile der Aufnahme wegnimmt — fuer
+# Attrappen, die nur die Zeile selbst zaehlen.
+_V531_TEXT_WEG = ("DELETE FROM aufnahme_text WHERE recording_id=?",
+                  "DELETE FROM intel_transcript_seg WHERE recording_id=?",
+                  "DELETE FROM intel_transcript_meta WHERE recording_id=?")
+
+
+def _v531_db():
+    """Echtes Schema, leer. Der Aufrufer stellt zurueck, was hier herauskommt."""
+    from nc import dbwrap as W
+    alt = (W.DB_PATH, W.DB_BACKEND)
+    _echtes_schema(os.path.join(_ph.verzeichnis("nc-pruef-v531-"), "v531.db"))
+    return alt
+
+
+def _v531_aufnahme(c, name, *, pfad=None, wann="2026-12-01T20:00:00+00:00", weg=None):
+    return c.execute(
+        "INSERT INTO recordings (username, filepath, created_at, started_at, duration_secs, "
+        "deleted_at) VALUES (?,?,?,?,?,?)",
+        (name, pfad or "recordings/%s.mp4" % name, wann, wann, 600, weg)).lastrowid
+
+
+def _test_v531_text_vergleichbar():
+    """v5.31-W19: beide Datenbanken vergleichen bytegenau. Was gleich sein soll,
+    muss deshalb VOR dem Speichern gleich gemacht werden — und die Hervorhebung
+    muss trotzdem in der Zeile landen, die wirklich dasteht."""
+    from nc import volltext as V
+    f = V.falten
+    assert f("  Straße  ") == f("STRASSE") == "strasse"
+    assert f("schön") == f("SCHÖN") == f("scho\u0308n") == "schön" != f("schon"), f("schön")
+    assert f("Café") == "cafe" and f("İstanbul") == f("istanbul"), f("İstanbul")
+    assert f("𝓗𝓪𝓵𝓵𝓸") == f("ｈａｌｌｏ") == "hallo"
+    assert f("Han\u200bdy\u00ad") == "handy" and f("❤️") == f("❤") != ""
+    assert f("ich’s") == f("ich's") and f("a\n\tb") == "a b" and f(None) == ""
+    # Der Verbinder haelt eine Familie zusammen; ohne ihn waeren es drei Leute.
+    assert "\u200d" in f("👨\u200d👩\u200d👧")
+
+    # Hervorheben: zusammengesetzt ergibt es das Original, markiert ist das
+    # Original — auch wo die gefaltete Form laenger oder kuerzer ist.
+    for text, wort, soll in (("Die Straße ist frei", "strasse", ["Straße"]),
+                             ("𝓗𝓪𝓵𝓵𝓸 du, hallo", "hallo", ["𝓗𝓪𝓵𝓵𝓸", "hallo"]),
+                             ("aaaa", "aa", ["aaaa"]), ("<b>x</b>", "x", ["x"])):
+        teile = V.hervorheben(text, [f(wort)])
+        assert "".join(t for t, _an in teile) == text, teile
+        assert [t for t, an in teile if an] == soll, teile
+    lang = "wort " * 100 + "NADEL " + "heu " * 100
+    teile = V.hervorheben(lang, ["nadel"])
+    assert teile[0] == ["…", False] and teile[-1] == ["…", False], teile
+    assert ["NADEL", True] in teile and sum(len(t) for t, _ in teile) <= V.ZEILE_MAX + 2
+
+    # Abschnitte: hoechstens eine Minute, hoechstens BLOCK_ZEICHEN plus eine Zeile.
+    b = V.bloecke([(70, "", "drei"), (0, "", "eins"), (59.94, "", "zwei"), (60, "", "vier"),
+                   (61, "", "  "), (-3, "", "vorn")], V.GESAGT)
+    assert [(nr, von, bis) for nr, von, bis, _z, _s in b] == [(0, 0, 59), (1, 60, 70)], b
+    assert b[0][4] == "vorn eins zwei" and b[1][4] == "vier drei", b
+    chat = V.bloecke([(1, "Nora", "hallo"), (2, "Tim", "welt")], V.CHAT)
+    assert chat[0][4] == "nora: hallo\ntim: welt", "zwei Leute sind kein Satz: %r" % (chat,)
+    dick = V.bloecke([(i / 100, "x", "a" * 300) for i in range(50)], V.CHAT)
+    assert len(dick) > 5 and max(len(x[4]) for x in dick) < V.BLOCK_ZEICHEN + 400
+    # Ein halbes Surrogatpaar laesst sich nicht als UTF-8 schreiben.
+    V.bloecke([(1, "a\ud83d", "b\udc00")], V.CHAT)[0][3].encode("utf-8")
+    ok("v5.31: gefaltet wird vor dem Speichern, hervorgehoben wird das Original")
+
+
+def _test_v531_frage():
+    """v5.31-W19: was die Eingabe bedeutet, entscheidet eine Stelle — Deck,
+    Telegram und Discord bekommen denselben Satz, wenn sie nichts taugt."""
+    from nc import volltext as V
+    z = V.zerlegen
+    a = z('„guten Morgen“ Welt @Anna.Live, WELT', "chat")
+    assert (a.begriffe, a.namen, a.art, a.fehler) == \
+        (["guten morgen", "welt"], ["anna.live"], "chat", ""), a
+    assert z('"offen bis zum Ende').begriffe == ["offen", "bis", "zum", "ende"]
+    for leer in ("", None, "   ", '""', "„“", "\u200b", "@,"):
+        assert z(leer).fehler == "Suchwort fehlt", (leer, z(leer))
+    assert z("a").fehler.startswith("Suchwort zu kurz") and z("@a").fehler.startswith("Suchwort zu kurz")
+    assert z("😂").fehler == "" and z("a bc").fehler == "", "ein Emoji ist eine Frage"
+    assert z("wort", "'; DROP").fehler.startswith("Unbekannte Art")
+    viel = z(" ".join("wort%d" % i for i in range(60)))
+    assert len(viel.begriffe) <= V.MAX_BEGRIFFE and len(viel.text) <= V.MAX_FRAGE
+    ok("v5.31: Frage zerlegt — Wortfolgen, @Namen, und ein Satz bei leer oder zu kurz")
+
+
+def _test_v531_suche_findet():
+    """v5.31-W19: die Suche selbst, gegen die eingestellte Datenbank."""
+    from nc import dbwrap as W
+    from nc import volltext as V
+    alt = _v531_db()
+    try:
+        with W.db_conn() as c:
+            a = _v531_aufnahme(c, "anna", wann="2026-12-01T20:00:00+00:00")
+            b = _v531_aufnahme(c, "Bob_99", wann="2026-12-02T20:00:00+00:00")
+            tot = _v531_aufnahme(c, "carl", weg="2026-12-03T00:00:00+00:00")
+            V.ablegen(c, a, ton=[(10, "", "heute reden wir über Kommunalpolitik in"),
+                                 (30, "", "Straßburg und über das Wetter"),
+                                 (45, "", "morgen wird es kalt"),
+                                 (300, "", "100% sicher, snake_case")],
+                      chat=[(12, "nora_x", "Politik ist langweilig"), (13, "Tim", "nö")])
+            V.ablegen(c, b, ton=[(5, "", "Politik!"), (200, "", "Wetter")],
+                      chat=[(6, "Nora", "hallo anna")])
+            V.ablegen(c, tot, ton=[(5, "", "Politik im Papierkorb")])
+            c.execute("INSERT INTO recording_notes (recording_id, note, updated_at) VALUES (?,?,?)",
+                      (a, "Interview zur POLITIK", "2026-12-04T00:00:00"))
+            c.execute("INSERT INTO recording_annotations (recording_id, timestamp_secs, label, "
+                      "created_at) VALUES (?,?,?,?)", (b, 77, "Öffnung", "2026-12-04T00:00:00"))
+            c.execute("INSERT INTO stream_chapters (username, recfile, offset_secs, title, reason, "
+                      "created_at) VALUES (?,?,?,?,?,?)",
+                      ("anna", "recordings/anna.mp4", 500, "Finale", "", "2026-12-04T00:00:00"))
+            c.commit()
+
+        def s(q, art="", **k):
+            fr = V.zerlegen(q, art)
+            assert not fr.fehler, fr
+            return V.suchen(fr, **k)
+
+        def wo(e):
+            return {t["username"]: [(x["art"], x["t"]) for x in t["stellen"]] for t in e["treffer"]}
+
+        e = s("politik")
+        assert [t["id"] for t in e["treffer"]] == [b, a], "neueste zuerst, Papierkorb nie: %r" % e
+        assert wo(e)["anna"] == [("notiz", None), ("ton", 10), ("chat", 12)], wo(e)
+        assert e["treffer"][1]["gesamt"] == 3 and e["weiter"] is None and e["bis"] is None
+        zeile = e["treffer"][1]["stellen"][1]["teile"]
+        assert ["politik", True] in zeile, "im Wort gefunden, im Wort markiert: %r" % zeile
+        # Mehrere Worte: im selben Abschnitt, egal in welcher Zeile. Als
+        # Wortfolge auch ueber die Grenze zweier Tonstuecke — im Chat nicht.
+        assert wo(s("wetter kommunalpolitik")) == {"anna": [("ton", 10)]}
+        assert wo(s('"politik in strassburg"')) == {"anna": [("ton", 10)]}
+        assert wo(s('"wetter morgen"')) == {"anna": [("ton", 30)]}, "die Zeile, in der die Folge beginnt"
+        assert wo(s("wetter"))["anna"] == [("ton", 30)], "die Zeile mit dem Wort, nicht der Abschnitt"
+        assert wo(s('"langweilig tim"', "chat")) == {}
+        assert wo(s("interview wetter")) == {}, "die Notiz traegt nur eines der beiden Worte"
+        assert wo(s("politik wetter", "ton")) == {"anna": [("ton", 10)]}, "Bob: drei Minuten auseinander"
+        assert wo(s("politik", "chat")) == {"anna": [("chat", 12)]}
+        # `%` und `_` sind Zeichen, keine Platzhalter; `!` ist das Fluchtzeichen.
+        assert wo(s("100%")) == wo(s("snake_case")) == {"anna": [("ton", 300)]}
+        assert wo(s("100_")) == wo(s("snake%case")) == wo(s("snakexcase")) == {}
+        assert wo(s("politik!")) == {"Bob_99": [("ton", 5)]}
+        # Namen: neben einem Wort der Streamer, sonst das Gesuchte selbst.
+        assert wo(s("politik @ANNA")).keys() == {"anna"} and s("politik @anna")["nutzer"] == ["anna"]
+        assert wo(s("@anna")) == {"Bob_99": [("chat", 6)]}, "allein gefragt: wo kommt sie vor?"
+        assert wo(s("hallo @nora")) == {"Bob_99": [("chat", 6)]}, "kein Streamer: Name im Chat"
+        assert wo(s("öffnung")) == {"Bob_99": [("marke", 77)]} and wo(s("finale")) == {"anna": [("kapitel", 500)]}
+        assert wo(s("offnung")) == {}, "ö ist nicht o"
+        # Nachlesen: rund um die Stelle, nach Zeit, beide Arten gemischt.
+        with W.db_conn() as c:
+            n = V.nachlesen(c, a, 20, spanne=10)
+            assert [(z["art"], z["t"]) for z in n] == [("ton", 10), ("chat", 12), ("chat", 13), ("ton", 30)], n
+            assert V.lage(c) == {"aufnahmen": 2, "mit_text": 2}
+            # Noch einmal abgelegt ersetzt, was von dieser Art da war — nur diese.
+            V.ablegen(c, a, ton=[(1, "", "neu")])
+            c.commit()
+        assert wo(s("kommunalpolitik")) == {} and wo(s("langweilig")) == {"anna": [("chat", 12)]}
+    finally:
+        W.configure_db(db_path=alt[0], backend=alt[1])
+    ok("v5.31: Suche — Wortteile, Wortfolgen, Platzhalter, Namen, Notizen, Papierkorb")
+
+
+def _test_v531_suche_sagt_wie_weit():
+    """v5.31-W19: „Keine Treffer" heisst: alles durchsucht. Reicht die Zeit
+    nicht oder sind genug gefunden, nennt `weiter` die Stelle — und von dort
+    fortgesetzt fehlt keine Aufnahme und keine kommt doppelt."""
+    from nc import dbwrap as W
+    from nc import volltext as V
+    alt = _v531_db()
+    try:
+        with W.db_conn() as c:
+            ids = [_v531_aufnahme(c, "s%d" % (i % 3), pfad="recordings/%d.mp4" % i,
+                                  wann="2026-11-%02dT10:00:00+00:00" % (i % 28 + 1)) for i in range(70)]
+            for i, rid in enumerate(ids):
+                V.ablegen(c, rid, ton=[(5, "", "nadel" if i in (0, 40, 41, 69) else "heu")]
+                          + [(100 * k, "", "nadel") for k in range(1, 6) if i == 40])
+            c.commit()
+        nadel = V.zerlegen("nadel")
+
+        def alle(**k):
+            aus, vor, runden = [], None, 0
+            while True:
+                e = V.suchen(nadel, vor=vor, **k)
+                aus += [t["id"] for t in e["treffer"]]
+                runden += 1
+                if e["weiter"] is None:
+                    assert e["bis"] is None
+                    return aus, runden
+                assert e["bis"], e
+                vor = e["weiter"]
+        soll = [ids[69], ids[41], ids[40], ids[0]]     # zwei im selben Haeppchen
+        assert alle(k=10) == (soll, 1)
+        assert [t["id"] for t in V.suchen(nadel, k=2)["treffer"]] == soll[:2]
+        assert alle(k=1)[0] == soll
+        # Eine Uhr, die nach jedem Haeppchen abgelaufen ist: 70 Aufnahmen in
+        # Haeppchen zu 25 sind drei Runden, keine Endlosschleife.
+        uhr = iter(range(0, 10**6, 100))
+        assert alle(k=10, zeit_s=1, uhr=lambda: next(uhr)) == (soll, 3)
+        # Genau der letzte Kandidat fuellt die Liste: danach kommt nichts mehr.
+        assert V.suchen(nadel, k=4)["weiter"] is None
+        # Eine Aufnahme zeigt drei Stellen, einzeln gefragt alle — nach Zeit.
+        e = V.suchen(nadel, k=10)["treffer"][2]
+        assert e["gesamt"] == 6 and [x["t"] for x in e["stellen"]] == [5, 100, 200], e
+        e = V.suchen(nadel, nur=ids[40])
+        assert [x["t"] for x in e["treffer"][0]["stellen"]] == [5, 100, 200, 300, 400, 500], e
+        assert len(e["treffer"]) == 1 and e["weiter"] is None
+
+        # Eine Datenbank, die nicht antwortet, ist kein leeres Ergebnis.
+        def kaputt():
+            raise RuntimeError("database is locked")
+        echt, V.db_conn = V.db_conn, kaputt
+        try:
+            V.suchen(nadel)
+            raise AssertionError("Datenbankfehler als „keine Treffer“ ausgegeben")
+        except RuntimeError as err:
+            assert "locked" in str(err)
+        finally:
+            V.db_conn = echt
+    finally:
+        W.configure_db(db_path=alt[0], backend=alt[1])
+    ok("v5.31: Suche nennt, bis wohin sie kam; fortgesetzt fehlt nichts und nichts kommt doppelt")
+
+
+def _test_v531_gesprochenes_zur_richtigen_datei():
+    """v5.31-W19: Whisper haengt dem Ton nach, und nach einem Segmentwechsel
+    laeuft laengst die naechste Datei. Es zaehlt, wann ein Stueck GESPROCHEN
+    wurde — sonst steht jeder Satz an der falschen Stelle oder in der falschen
+    Aufnahme."""
+    from nc import aufnahmechat as A
+    alt = (dict(A.SITZUNGEN), type(A.BEENDET)(A.BEENDET))
+    A.SITZUNGEN.clear()
+    A.BEENDET.clear()
+    try:
+        A.beginnen("Käthe", "a.mp4", 1000.0, None)
+        assert A.gesprochen("@käthe", " eins \n zwei ", 1030.0, 10) == []
+        assert A.gesprochen("kaethe", "fremd", 1030.0, 10) == []
+        assert A.gesprochen("käthe", "zu frueh", 999.0, 10) == [], "vor dem Beginn aufgenommen"
+        assert A.gesprochen("käthe", "vorlauf", 1004.0, 10) == [] and A.gesprochen("käthe", "  ", 1050.0, 10) == []
+        A.beenden("a.mp4", 1100.0)
+        A.beginnen("käthe", "b.mp4", 1101.0, None)
+        # 1090–1100 gesprochen, erst 20 s spaeter transkribiert: gehoert zu a.
+        assert A.gesprochen("käthe", "letzter Satz", 1100.0, 10) == []
+        assert A.gesprochen("käthe", "ueber die Grenze", 1105.0, 10) == []
+        assert A.gesprochen("käthe", "neu", 1150.0, 10) == []
+        chat, ton = A.mitschnitt("a.mp4", 7)
+        assert chat == [] and [(t, x) for t, _w, x in ton] == [
+            (20.0, "eins zwei"), (0.0, "vorlauf"), (90.0, "letzter Satz"), (95.0, "ueber die Grenze")], ton
+        assert [x for _t, _w, x in A.mitschnitt("b.mp4", None)[1]] == ["ueber die Grenze", "neu"]
+        # Schon gespeichert, dann kommt noch ein Stueck: der Aufrufer erfaehrt,
+        # welche Aufnahme er noch einmal ablegen muss.
+        assert A.gesprochen("käthe", "Nachzuegler", 1099.0, 10) == [(7, "a.mp4")]
+        assert A.mitschnitt("a.mp4", 7)[1][-1] == (89.0, "", "Nachzuegler")
+        assert A.mitschnitt("gibt-es-nicht.mp4", 1) == ([], [])
+    finally:
+        A.SITZUNGEN.clear()
+        A.SITZUNGEN.update(alt[0])
+        A.BEENDET.clear()
+        A.BEENDET.update(alt[1])
+    ok("v5.31: Gesprochenes landet nach seiner Zeit in der Datei, in der es zu hoeren ist")
+
+
+def _test_v531_geloescht_ist_geloescht():
+    """v5.31-W19: mit der Aufnahme geht, was darin gesagt wurde. Die beiden
+    Transkript-Tabellen des Archivs ueberlebten ihre Aufnahme bis v5.31, und
+    die Bedeutungs-Suche zeigte sie weiter an."""
+    from nc import ausschnitt as S
+    from nc import dbwrap as W
+    from nc import retention as R
+    from nc import volltext as V
+    from nc.intel import transcripts as T
+    alt = _v531_db()
+    ordner = _ph.verzeichnis("nc-pruef-v531-")
+    try:
+        os.makedirs(S.ordner(ordner))
+        with W.db_conn() as c:
+            ids = []
+            for i in (1, 2, 3):
+                p = os.path.join(ordner, "%d.mp4" % i)
+                open(p, "wb").write(b"x")
+                ids.append(_v531_aufnahme(c, "anna", pfad=p))
+                V.ablegen(c, ids[-1], ton=[(1, "", "geheim")], chat=[(1, "x", "auch")])
+                T.save_segments(c, ids[-1], [{"start": 0, "end": 1, "text": "geheim"}])
+                open(S.ziel(ordner, ids[-1], 5), "wb").write(b"x")
+            # Aufnahme 1 darf die Ausschnitte von 11 nicht mitnehmen.
+            open(S.ziel(ordner, int("%d1" % ids[0]), 5), "wb").write(b"x")
+            c.commit()
+            e = R.loeschen(c, [{"id": ids[0], "filepath": os.path.join(ordner, "1.mp4")}], ordner)
+            assert e["geloescht"] == 1 and not e["fehler"], e
+            for t in ("recordings", V.TABELLE, "intel_transcript_seg", "intel_transcript_meta"):
+                sp = "id" if t == "recordings" else "recording_id"
+                da = {r["i"] for r in c.execute("SELECT DISTINCT %s AS i FROM %s" % (sp, t)).fetchall()}
+                assert da == set(ids[1:]), (t, da)
+            assert sorted(os.listdir(S.ordner(ordner))) == sorted(
+                ["%d_5.mp4" % ids[1], "%d_5.mp4" % ids[2], "%d1_5.mp4" % ids[0]])
+
+            # Vorhandene Transkripte kommen einmal in die Suche, nicht zweimal.
+            c.execute("DELETE FROM " + V.TABELLE)
+            assert V.nachtragen(c) == 2 and V.nachtragen(c) == 0
+            c.commit()
+        assert {t["id"] for t in V.suchen(V.zerlegen("geheim"))["treffer"]} == set(ids[1:])
+    finally:
+        W.configure_db(db_path=alt[0], backend=alt[1])
+    ok("v5.31: Loeschen nimmt Text, Transkript und Ausschnitte mit — und nur die eigenen")
+
+
+def _test_v531_ausfall_ist_kein_leeres_transkript():
+    """v5.31-W19: drei Fehler im Archiv-Indexer, alle still.
+
+    `r.get()` gibt es an einer sqlite3.Row nicht — unter SQLite brach jede
+    Runde ab. Eine Aufnahme ohne Datei blieb die erste der Schlange, und keine
+    andere kam je dran. Und ein Whisper-Ausfall lieferte [] — gespeichert als
+    „fertig, niemand hat gesprochen", nie wieder versucht."""
+    import asyncio as _aio
+    from nc import dbwrap as W
+    from nc.intel import transcripts as T
+    alt = _v531_db()
+    ps = "qmark"
+    ordner = _ph.verzeichnis("nc-pruef-v531-")
+    try:
+        with W.db_conn() as c:
+            p = [os.path.join(ordner, "%d.mp4" % i) for i in range(3)]
+            ids = [_v531_aufnahme(c, "anna", pfad=x) for x in p]
+            c.commit()
+        open(p[0], "wb").write(b"x")
+        open(p[1], "wb").write(b"x")          # die juengste (2) hat keine Datei
+
+        async def db_async(fn, *a, **k):
+            def _lauf():
+                with W.db_conn() as c:
+                    aus = fn(c, *a, **k)
+                    c.commit()
+                    return aus
+            return await _aio.to_thread(_lauf)
+
+        def zeilen(limit):
+            with W.db_conn() as c:
+                return c.execute("SELECT * FROM recordings ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        gerufen, modell = [], [None]
+
+        async def modell_holen():
+            return modell[0]
+
+        async def index_one(rid, pfad, username="", created_at=None):
+            gerufen.append((rid, username))
+            if rid == ids[1]:
+                raise ValueError("kein Ton")
+            await db_async(T.save_segments, rid, [{"start": 0, "end": 1, "text": "da"}], paramstyle=ps)
+            return 1
+        log = _GeldLog()
+        runde = _bot_funktion("_intel_index_runde", {
+            "asyncio": _aio, "get_all_recordings": zeilen, "db_async": db_async, "_intel_tx": T,
+            "_INTEL_PS": ps, "os": os, "_whisper_get_model": modell_holen, "_intel_index_one": index_one,
+            "log": log})
+
+        def stand():
+            with W.db_conn() as c:
+                return {r["recording_id"]: (r["status"], r["error"]) for r in c.execute(
+                    "SELECT recording_id, status, error FROM intel_transcript_meta").fetchall()}
+        _aio.run(runde())
+        assert stand() == {ids[2]: (T.FAILED, "Datei fehlt")} and not gerufen, stand()
+        _aio.run(runde())
+        assert len(stand()) == 1 and not gerufen, "Whisper fehlt — das ist kein Befund an der Aufnahme"
+        modell[0] = object()
+        try:
+            _aio.run(runde())
+            raise AssertionError("der Fehler kam nicht bei der Schleife an")
+        except ValueError:
+            pass
+        assert stand()[ids[1]] == (T.FAILED, "ValueError: kein Ton"), stand()
+        _aio.run(runde())
+        _aio.run(runde())
+        assert gerufen == [(ids[1], "anna"), (ids[0], "anna")] and stand()[ids[0]][0] == T.DONE, gerufen
+    finally:
+        W.configure_db(db_path=alt[0], backend=alt[1])
+
+    # Whisper selbst: ohne Modell und bei einem Fehler im Lauf wirft es.
+    async def _aus():
+        return None
+    ns = {"_whisper_get_model": _aus, "_whisper_sem": None, "asyncio": _aio}
+    try:
+        _aio.run(_bot_funktion("_whisper_segments", ns)("x.mp4"))
+        raise AssertionError("ohne Modell galt die Aufnahme als stumm")
+    except RuntimeError as e:
+        assert "Whisper" in str(e)
+    import ast as _ast
+    fn = next(n for n in _ast.parse(open("bot.py", encoding="utf-8").read()).body
+              if getattr(n, "name", "") == "_whisper_segments")
+    leer = [n.lineno for n in _ast.walk(fn) if isinstance(n, _ast.Return)
+            and isinstance(n.value, _ast.List) and not n.value.elts]
+    faenge = [n for n in _ast.walk(fn) if isinstance(n, _ast.ExceptHandler)]
+    assert not leer and faenge and all(isinstance(h.body[-1], _ast.Raise) for h in faenge), (leer, faenge)
+    ok("v5.31: Indexer kommt an einer kaputten Aufnahme vorbei, ein Ausfall ist kein leeres Transkript")
+
+
+def _test_v531_ausschnitt_aus_fragmentierter_datei():
+    """v5.31-W19: `/download/7#t=5400` laesst den Browser eine fragmentierte
+    Aufnahme bis zur Stelle ganz laden (gemessen: 7,7 von 7,9 MB). Deshalb
+    schneidet ffmpeg 90 Sekunden heraus, als Kopie."""
+    import shutil as _sh
+    import subprocess as _sp
+    from nc import ausschnitt as S
+    from nc import tonspur as Tn
+    assert S.beginn(100) == 100 - S.VORLAUF_S and S.beginn(2) == 0
+    c = S.cmd("/rec/a.mp4", 95, "/rec/.ausschnitte/1_95.mp4")
+    assert c.index("-ss") < c.index("-i"), "erst lesen, dann springen: bei 2 GB Minuten statt 0,4 s"
+    # `0:a:0?` mit Absicht: eine Aufnahme ohne Ton zeigt trotzdem ihr Bild.
+    assert Tn.hat_tonspur(c, optional_ok=True) and c[c.index("-c") + 1] == "copy", c
+    assert S.ordner("recordings").startswith(os.path.abspath("recordings") + os.sep), \
+        "send_file loest einen relativen Pfad gegen den Ordner der App auf"
+
+    verz = _ph.verzeichnis("nc-pruef-v531-")
+    for i in range(9):
+        p = os.path.join(verz, "%d_0.mp4" % i)
+        open(p, "wb").write(b"x")
+        os.utime(p, (1000 + i, 1000 + i))
+    assert S.aufraeumen(verz) == 9 - S.BEHALTEN and "8_0.mp4" in os.listdir(verz) \
+        and "0_0.mp4" not in os.listdir(verz)
+    assert S.vergessen(_ph.verzeichnis("nc-pruef-v531-"), 1) == 0, "noch nie geschnitten: kein Fehler"
+    if not _sh.which("ffmpeg"):
+        ok("v5.31: Ausschnitt gebaut (ohne ffmpeg-Lauf)")
+        return
+    quelle, ziel = os.path.join(verz, "q.mp4"), os.path.join(verz, "z.mp4")
+    r = _sp.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=160x90:r=10:d=130",
+                 "-f", "lavfi", "-i", "sine=d=130", "-c:v", "libx264", "-preset", "ultrafast", "-g", "20",
+                 "-c:a", "aac", "-movflags", "+frag_keyframe+empty_moov", quelle],
+                capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr[-400:]
+    r = _sp.run(S.cmd(quelle, S.beginn(30), ziel), capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr[-400:]
+    kopf = open(ziel, "rb").read()
+    assert 0 < kopf.find(b"moov") < kopf.find(b"mdat"), "ohne Verzeichnis vorn laedt der Browser wieder alles"
+    aus = _sp.run(["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type",
+                   "-of", "csv=p=0", ziel], capture_output=True, text=True, timeout=30).stdout.split()
+    assert aus[:2] == ["video", "audio"] and abs(float(aus[2]) - S.DAUER_S) < 3, aus
+    ok("v5.31: 90 Sekunden aus einer fragmentierten Aufnahme, mit Ton und Verzeichnis vorn")
+
+
+def _test_v531_antwort_nimmt_telegram_an():
+    """v5.31-W19: fremder Chat in einer HTML-Nachricht. Ein loses `<` kostet
+    die ganze Antwort (v5.27), also wird je Stueck maskiert und nur um ganze
+    Aufnahmen gekuerzt."""
+    from nc import tghtml as TG
+    from nc import volltext as V
+    fr = V.zerlegen('<b>"&lt;3" @x')
+
+    def treffer(i, text):
+        return {"id": i, "username": "a<b&c", "beginn": "2026-12-01T20:00:00+00:00", "dauer": 60, "gesamt": 9,
+                "stellen": [{"art": "chat", "t": 3725, "wer": "<i>böse", "teile": [["1 < 2 ", False], [text, True]]},
+                            {"art": "notiz", "t": None, "wer": "", "teile": [["& mehr", False]]}]}
+    erg = {"begriffe": ["x"], "nutzer": [], "weiter": None, "bis": None,
+           "treffer": [treffer(i, "</b><script>" + "ä<" * 120) for i in range(1, 12)]}
+    h = V.telegram_html(erg, fr)
+    assert TG.pruefen(h) == "", TG.pruefen(h)
+    assert len(h) < 4096 and "+" in h.rsplit("<i>", 1)[1], "gekuerzt, aber nicht gesagt"
+    assert "<code>1:02:05</code>" in h and "📝 &amp; mehr" in h and "<script>" not in h, h[:400]
+    leer = V.telegram_html(dict(erg, treffer=[], weiter=5, bis="2026-11-05T10:00:00+00:00"), fr,
+                           lambda s: {"Keine Treffer.": "No <matches>"}.get(s, s))
+    assert TG.pruefen(leer) == "" and "No &lt;matches&gt;" in leer and "05.11.2026" in leer, leer
+    assert V.datum(None) == V.datum("kaputt") == "?" and V.uhrzeit(None) == "0:00" and V.uhrzeit(75) == "1:15"
+    ok("v5.31: /suche antwortet mit HTML, das Telegram annimmt, und sagt, was es weglaesst")
+
+
+def _test_v531_befehlsleiste():
+    """v5.31-W19: die Suche der Befehlsleiste lief, und niemand sah ihr
+    Ergebnis: seit v4.2-W138 stand `overflow:hidden` an der Leiste, und die
+    Trefferliste haengt darunter. Kein Fehler, keine Konsolenzeile — gefunden
+    hat es ein Bild. Dazu: `_` war ein Platzhalter (TikTok-Namen tragen ihn
+    staendig), und ein Datenbankfehler sah aus wie „nichts gefunden"."""
+    import re as _re
+    from nc import dbwrap as W
+    from nc import suche as Q
+    html = open("templates/dashboard.html", encoding="utf-8").read()
+    css = _re.sub(r"/\*.*?\*/", "", html, flags=_re.S)
+    regeln = _re.findall(r"(?:^|[},\s])\.cmdbar\s*\{([^}]*)\}", css)
+    assert len(regeln) >= 2 and not [r for r in regeln if _re.search(r"overflow(?:-y)?\s*:\s*(?!visible)", r)], \
+        "die Trefferliste unter der Befehlsleiste ist wieder abgeschnitten"
+    assert _re.search(r"#searchResults\s*\{[^}]*top:100%", css), "Anker weg: haengt die Liste noch darunter?"
+
+    alt = _v531_db()
+    try:
+        with W.db_conn() as c:
+            for n in ("dj_max", "djxmax", "voll100%", "voll100x"):
+                _v531_aufnahme(c, n)
+            for i, notiz in enumerate(("Ärger auf der Straße", "Arger", "ä_b", "äxb")):
+                c.execute("INSERT INTO trackings (group_id, username, notes) VALUES (1,?,?)",
+                          ("t%d" % i, notiz))
+            c.commit()
+        # LOWER() kennt in SQLite nur ASCII: „ärger" fand dort kein „Ärger".
+        def notizen(q, **k):
+            return [r["username"] for r in Q.universal_search(q, **k)["results"]["trackings"]]
+        assert notizen("ärger") == notizen("ÄRGER") == notizen("STRASSE") == ["t0"], notizen("ärger")
+        assert notizen("ä_b") == ["t2"] and notizen("arger") == ["t1"] and notizen("er", limit=1) == ["t1"]
+
+        def namen(q):
+            return [r["username"] for r in Q.universal_search(q)["results"]["recordings"]]
+        assert namen("DJ_max") == ["dj_max"] and namen("100%") == ["voll100%"], (namen("dj_max"), namen("100%"))
+        assert namen("djxm") == ["djxmax"] and Q.universal_search("x")["results"] == {}
+
+        def kaputt():
+            raise RuntimeError("database is locked")
+        echt, Q.db_conn = Q.db_conn, kaputt
+        try:
+            Q.universal_search("dj_max")
+            raise AssertionError("Datenbankfehler als „nichts gefunden“ ausgegeben")
+        except RuntimeError:
+            pass
+        finally:
+            Q.db_conn = echt
+    finally:
+        W.configure_db(db_path=alt[0], backend=alt[1])
+    ok("v5.31: Befehlsleiste — Ergebnisse sichtbar, `_` ist ein Zeichen, ein Fehler ist ein Fehler")
+
+
+def _test_v531_deck_zeigt_fremden_text_als_text():
+    """v5.31-W19: in den Treffern steht, was Fremde in den Chat geschrieben
+    haben. Das Deck setzt sie per innerHTML ein — also wird jedes Stueck
+    maskiert, und der Uebersetzer laesst sie in Ruhe."""
+    import json as _json
+    import re as _re
+    import shutil as _sh
+    import subprocess as _sp
+    html = open("templates/dashboard.html", encoding="utf-8").read()
+    for a in ('id="arch_art"', "function archAlle(", "function archAus(", "function rdFilm(",
+              "'/api/recordings/'", "/ausschnitt?um="):
+        assert a in html, "Anker fehlt: " + a
+    if not _sh.which("node"):
+        ok("v5.31: Deck-Suche vorhanden (ohne node nicht ausgefuehrt)")
+        return
+
+    def fn(name):
+        i = html.index("function %s(" % name)
+        m = _re.compile(r"^\}$|^function .*\}$", _re.M).search(html, i)
+        return html[i:m.end()]
+    esc = _re.search(r"^(?:const esc\s*=.*|function esc\(.*)$", html, _re.M).group(0)
+    if esc.startswith("function") and not esc.rstrip().endswith("}"):
+        esc = fn("esc")
+    prog = "const T=s=>s;const document={documentElement:{lang:'de'}};\n" + "\n".join(
+        [esc] + [fn(n) for n in ("archArt", "zeitMarke", "archWann", "archZeile", "archTreffer")]) + r"""
+const B='<img src=x onerror=alert(1)>';
+const h=archTreffer({id:7,username:B,beginn:B,gesamt:9,stellen:[
+  {art:'chat',t:3725,wer:B,teile:[[B,false],[B+'"',true]]},{art:'notiz',t:null,wer:'',teile:[['n',false]]}]});
+console.log(JSON.stringify({h, z:[0,59,60,3600,null,-5].map(zeitMarke)}));
+"""
+    r = _sp.run(["node", "-e", prog], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr[-800:]
+    a = _json.loads(r.stdout.strip().splitlines()[-1])
+    assert "<img" not in a["h"] and a["h"].count("&lt;img") == 4, a["h"]
+    assert "openRecording(7,3725)" in a["h"] and "openRecording(7,null)" in a["h"] and "1:02:05" in a["h"]
+    assert "archAlle(7)" in a["h"] and "+7 " in a["h"] and '<div class="meta" data-i18n-skip>' in a["h"], a["h"]
+    assert a["z"] == ["0:00", "0:59", "1:00", "1:00:00", "0:00", "0:00"], a["z"]
+    ok("v5.31: Treffer im Deck — fremder Text bleibt Text, jede Stelle springt an ihre Sekunde")
+
+
 def _test_v5114_tg1_telegram_start_wiederholt():
     """v5.11.4 (TG-1): der Telegram-Start lief genau EINMAL. Nach einem
     Neustart mit kurz unerreichbarem api.telegram.org blieben die Befehle bis
@@ -46885,7 +47454,7 @@ def _test_arc2_manuelle_aufnahme_keine_waise():
                 "datetime": datetime, "timezone": timezone, "timedelta": timedelta,
                 "Optional": Optional, "_iso": lambda d: d.isoformat() if d else None,
                 "_nc_sitzung": AS, "log_event": lambda *a, **k: None,
-                "_time_mod": _t}
+                "_volltext_ablegen": lambda *a: None, "_time_mod": _t}
         exec(compile(_ast.Module(body=teile, type_ignores=[]), "bot.py", "exec"), raum)
         add = raum["add_recording"]
         t0 = datetime(2026, 11, 20, 10, 0, 0, tzinfo=timezone.utc)
@@ -53228,6 +53797,11 @@ def _w521_eigene_db():
     k.execute("CREATE TABLE recordings (id INTEGER PRIMARY KEY AUTOINCREMENT, "
               "username TEXT, filepath TEXT, created_at TEXT, "
               "starred INT DEFAULT 0, deleted_at TEXT, backed_up INT DEFAULT 0)")
+    # v5.31-W19: mit der Aufnahme geht ihr Text (nc.volltext.entfernen).
+    from nc import volltext as _v
+    from nc.intel import transcripts as _t
+    _v.ensure_schema(k)
+    _t.ensure_schema(k)
     k.commit()
     k.close()
 
@@ -54038,6 +54612,8 @@ def _test_v521_vorschau_bindet():
             self.zeilen, self.commits, self.faellt_bei = [], 0, faellt_bei
 
         def execute(self, sql, args):
+            if sql.startswith(_V531_TEXT_WEG):
+                return
             assert sql.startswith("DELETE FROM recordings"), sql
             if args[0] == self.faellt_bei:
                 raise RuntimeError("database is locked")
@@ -56906,6 +57482,17 @@ def main():
     _test_v530_pausenbild_ruht()
     _test_v530_ein_bildsatz_fuer_beide()
     _test_v530_overlay_im_schrittbetrieb()
+    _test_v531_text_vergleichbar()
+    _test_v531_frage()
+    _test_v531_suche_findet()
+    _test_v531_suche_sagt_wie_weit()
+    _test_v531_gesprochenes_zur_richtigen_datei()
+    _test_v531_geloescht_ist_geloescht()
+    _test_v531_ausfall_ist_kein_leeres_transkript()
+    _test_v531_ausschnitt_aus_fragmentierter_datei()
+    _test_v531_antwort_nimmt_telegram_an()
+    _test_v531_befehlsleiste()
+    _test_v531_deck_zeigt_fremden_text_als_text()
     _test_v5114_tg1_telegram_start_wiederholt()
     _test_v5114_tg2_untrack_wie_stoppknopf()
     _test_v5114_dc5_schleifen_ueberleben_neustartfenster()
