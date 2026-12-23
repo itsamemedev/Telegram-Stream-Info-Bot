@@ -54862,6 +54862,13 @@ def _test_v528_mariadb_huelle():
     zeilen = [(i, "Wert %d \\" % i) for i in range(1, 451)]
     roh.executemany("INSERT INTO alpha VALUES (?,?)", zeilen)
 
+    # Der Nachbau nimmt nur die Abfragen an, die der Export stellen darf, und
+    # fuehrt die eigene Fassung aus — nie die hereingereichte Zeichenkette.
+    abfragen = {q: q for q in (
+        "SELECT * FROM alpha LIMIT 0", "SELECT * FROM leer LIMIT 0",
+        "SELECT `id`, `txt` FROM alpha",
+        "SELECT COUNT(*) FROM alpha", "SELECT COUNT(*) FROM leer")}
+
     class _Cur:                        # pymysql.cursors.DictCursor, nur was es gibt
         def __init__(self):
             self._c = roh.cursor()
@@ -54869,9 +54876,8 @@ def _test_v528_mariadb_huelle():
 
         def execute(self, sql, params=None):
             assert params is None, "der Export bindet nichts"
-            if "information_schema" in sql.lower() or sql.upper().startswith(("SHOW", "DESC")):
-                raise RuntimeError("kennt der Nachbau nicht")
-            self._c.execute(sql)
+            assert sql in abfragen, "unerwartete Abfrage: %s" % sql
+            self._c.execute(abfragen[sql])
 
         def _d(self, r):
             return dict(zip([d[0] for d in self._c.description], r))

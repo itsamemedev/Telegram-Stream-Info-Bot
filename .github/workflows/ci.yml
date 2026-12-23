@@ -247,6 +247,10 @@ jobs:
   # gestrichen (drei Luecken ohne Fix, der Bot benutzt es nicht mehr) und
   # filelock 4.2.5 -> 4.3.3 (30 Luecken). Auf dem Server zieht update.sh das
   # nach; bis dahin meldet nc/paketlage.py es beim Start und im Selbsttest.
+  # v5.28-W16: dritte Abweichung — pillow gestrichen. Es ist reines Werkzeug
+  # (tools/azrael_frames.py, tools/azrael3d.py), kein Paket dieser Liste
+  # verlangt es, und CVE-2026-137940 hat noch keine Fassung mit Fix (13.1.0).
+  # Auf dem Server darf es liegen bleiben: der Bot laedt es nie.
   produktion:
     name: Produktionsstand (requirements.lock.txt, Python 3.14)
     runs-on: ubuntu-latest

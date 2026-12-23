@@ -83,6 +83,9 @@ statisch geprüft und das Deck in Chromium gegen MariaDB geöffnet.
   Mutationsproben, alle gefangen.
 - Grundlinien gesenkt: `stillecheck` 1015 → 999, `blindstellen` 531 → 525,
   Funktionen über 100 Zeilen 60 → 58.
+- Pillow ist aus `requirements.lock.txt` gestrichen: reines Werkzeug, kein Paket
+  der Liste verlangt es, und CVE-2026-137940 hat noch keine Fassung mit Fix. Der
+  Bot lädt es nie; auf dem Server darf es liegen bleiben.
 
 ---
 
