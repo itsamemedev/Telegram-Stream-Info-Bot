@@ -16654,6 +16654,11 @@ def _test_v42_w90_suiten_lassen_nichts_liegen():
             "ohne dass ein Vertrag faellt." % modul
 
     # ── (2) DIE ATTRAPPE. Gross in den Metadaten, leer auf der Platte.
+    # Eigene Liste: aufraeumen() nimmt ALLES, was angelegt wurde — auch die
+    # Testdatenbank der Sitzung. Aufgeteilt gefahren stand danach jeder spaetere
+    # Vertrag ohne Datenbank da (v5.29).
+    fremd, P._ANGELEGT = P._ANGELEGT, []
+    stand = [x for x in fremd if _os.path.isdir(x)]   # andere raeumen selbst weg
     d = P.verzeichnis()
     p300 = P.attrappe(_os.path.join(d, "a.mp4"), 300 * 1024 * 1024)
     st = _os.stat(p300)
@@ -16681,6 +16686,9 @@ def _test_v42_w90_suiten_lassen_nichts_liegen():
         gelandet = _os.getcwd()
     finally:
         _os.chdir(hier)
+        P._ANGELEGT = fremd
+    assert all(_os.path.isdir(x) for x in stand), \
+        "der Vertrag hat Verzeichnisse anderer Vertraege geloescht"
     assert _os.path.isdir(gelandet), \
         "nach aufraeumen() zeigt das Arbeitsverzeichnis auf %r, und das " \
         "gibt es nicht — jeder relative Pfad danach scheitert" % (gelandet,)
@@ -34696,7 +34704,8 @@ def _test_v51_w181_ikllama_umstieg():
         assert "Keine Pruefsumme von Hugging Face" in r.stdout, r.stdout
         assert _os.path.exists(_os.path.join(w, "opt/ohne-api", datei + ".sha256"))
     finally:
-        P.aufraeumen()
+        import shutil as _sh
+        _sh.rmtree(heim, ignore_errors=True)
     ok("W181: ikllama.sh — Vorpruefung vor dem Abbau, altes llama.cpp zuerst weg (Modelle "
        "bleiben), Bau/Modell/Unit, Pruefsumme, Wiederaufnahme, zweiter Lauf ruhig")
 
@@ -34754,7 +34763,8 @@ def _test_v51_w181_aufrufer_und_selbsttest():
         open(_os.path.join(heim, "etc/systemd/system/llama-server.service"), "w").close()
         assert K.lokal_installiert(heim) is True
     finally:
-        P.aufraeumen()
+        import shutil as _sh
+        _sh.rmtree(heim, ignore_errors=True)
     src = open("bot.py", encoding="utf-8").read()
     i = src.index("# 8a) Lokales LLM")
     block = "\n".join(z for z in src[i:src.index("# 8) Reaction-AI", i)].splitlines()

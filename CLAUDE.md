@@ -392,7 +392,7 @@ weil Kick, Twitch und News den Grund jetzt weitergeben. Dazugekommen ist genau
 ein stiller Fang, `nc/fremdantwort._koerper()`: „kein JSON“ ist dort das
 Ergebnis, und beide Aufrufer machen einen Grund daraus.
 v5.29 senkte `stillecheck` 999 → 996: der Datenbank-Export fing ein Zählen, das
-nicht ging, als „0 Zeilen“, und schrieb ein DELETE dazu.
+nicht ging, als leere Tabelle, und schrieb ein DELETE dazu.
 
 **ffprobe öffnet jeden Decoder — und gibt auf, wenn einer nicht aufgeht.**
 Am 26./27.11. scheiterten Discord- und Telegram-Uploads in Serie: „Alle Teile

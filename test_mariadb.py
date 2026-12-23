@@ -35,8 +35,9 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 PASS = 0
 
 # Felder, die die Datenbank selbst beschreiben — hier MUSS etwas anderes stehen.
-# (dazu Uhr und Maschine: die aendern sich auch ohne Datenbank von Lauf zu Lauf)
-EIGEN = re.compile(r"start\.quelle$|_procs$|bandwidth|fresser|preflight_history|uptime|since_seconds$|laufzeit|cpu|load|speicher|ram_|mem|backend|dialect|mariadb|sqlite|\.other$|vorrat|\.wal|_mb$|_bytes$|"
+# (dazu Uhr und eigene Prozesse: die aendern sich auch ohne Datenbank)
+EIGEN = re.compile(r"start\.quelle$|_procs$|\.cpu\.load\.|rss_mb$|fresser|preflight_history|uptime|since_seconds$|laufzeit|"
+                   r"backend|dialect|mariadb|sqlite|\.other$|vorrat|\.wal|"
                    r"groesse|\.db_|datenbank|\.pfad$|\.datei$|\.path$|config_drift|open_fds|"
                    r"gegendruck\.fd|^/api/einstellungen\.eintraege\[\d+\]\.(wert|gesetzt|quelle)$")
 # Netz, Update und endlose Stroeme gehoeren nicht in einen Vergleich.
@@ -286,6 +287,31 @@ def pruefe_sicherung(arbeit, zahlen):
 
 # ── jede GET-Route, gleiche Daten ────────────────────────────────────────────
 
+def maschine_festhalten():
+    """Last, Speicher, Netz und Platte stehen in jedem Lauf auf demselben Wert.
+
+    Die Feldnamen einzeln auszunehmen war viermal zu wenig (zuletzt `daten.ram`,
+    rot nur unter Last) und zugleich zu viel: `_mb$` nahm auch die
+    Aufnahmegroessen aus der Datenbank aus dem Vergleich."""
+    import builtins
+    import collections
+    import io
+    proc = {
+        "/proc/meminfo": "MemTotal: 16000000 kB\nMemFree: 8000000 kB\nMemAvailable: 12000000 kB\n"
+                         "Buffers: 100000 kB\nCached: 3000000 kB\nSwapTotal: 2000000 kB\nSwapFree: 2000000 kB\n",
+        "/proc/loadavg": "0.50 0.40 0.30 1/300 4242\n",
+        "/proc/net/dev": "Inter-|   Receive  |  Transmit\n face |bytes    packets|bytes    packets\n"
+                         "  eth0: 1000 1 0 0 0 0 0 0 2000 2 0 0 0 0 0 0\n"}
+    echt = builtins.open
+
+    def auf(pfad, *a, **k):
+        return io.StringIO(proc[pfad]) if isinstance(pfad, str) and pfad in proc else echt(pfad, *a, **k)
+    builtins.open = auf
+    os.getloadavg = lambda: (0.5, 0.4, 0.3)
+    platte = collections.namedtuple("usage", "total used free")(500 * 2**30, 200 * 2**30, 300 * 2**30)
+    shutil.disk_usage = lambda pfad: platte
+
+
 def routen_lauf(backend, arbeit, ziel):
     """Kindprozess: Bot starten, jede GET-Route rufen, Antworten ablegen."""
     import socket
@@ -299,6 +325,7 @@ def routen_lauf(backend, arbeit, ziel):
             raise OSError(101, "Netz gesperrt (Vergleichslauf)")
         return echt(self, adresse)
     socket.socket.connect = nur_datenbank
+    maschine_festhalten()
     os.chdir(arbeit)
     m = test_smoke.bot_laden()
     from nc import dbwrap
