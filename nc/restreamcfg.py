@@ -183,6 +183,15 @@ def bruecke_luecke() -> float:
     return max(2.0, min(30.0, float(_zahl(os.getenv("RESTREAM_BRUECKE_LUECKE_S", "4"), 4))))
 
 
+def fueller_ruhe() -> float:
+    """v5.30-W18: so lange muss die Quelle senden, bevor das Pausenbild ruht.
+
+    Es lief vorher durch, auch unter einer laufenden Quelle — 0,15 bis 0,37
+    Kerne fuer ein Bild, das niemand sah (nc/sendebruecke._fueller_ruhen).
+    0 = wieder durchlaufen lassen."""
+    return float(max(0, _zahl(os.getenv("RESTREAM_FUELLER_RUHE_S", "10"), 10)))
+
+
 def bruecke_offline() -> float:
     """So lange hält das Pausenbild eine Quelle, die nachweislich offline ist.
 

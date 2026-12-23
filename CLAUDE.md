@@ -26,7 +26,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **29.356 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **29.412 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -42,7 +42,7 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
 `find` antwortet aus `.claude/INDEX.md` — 397 Routen (34 in `bot.py`, 363 in
-`nc/routes/`), 67 Slash-Commands, 714 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`nc/routes/`), 67 Slash-Commands, 718 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -1859,6 +1859,32 @@ Seither zählt er jeden SQL-Fehler mit, auch den gefangenen. Rauschen (Uhr, Last
 findet er, indem er SQLite zweimal fährt: was schon dort abweicht, ist kein
 Unterschied der Datenbank.
 
+**Was sich nie ändert, wird einmal gezeichnet.** v5.30 hat gemessen, wohin die
+Rechenzeit geht, und drei Mal dasselbe gefunden: Arbeit für Bilder, die niemand
+sieht. Der Sender zeichnete den festen Rahmen dreißigmal je Sekunde neu, das
+Pausenbild lief unter jeder laufenden Quelle mit, und Chromium animierte die
+Overlay-Seite durchgehend, obwohl ein Bild je Sekunde geholt wird. Dagegen waren
+der Bot im Leerlauf (0,006 Kerne) und die Paketarbeit der Brücke (0,0035) nichts
+— beide standen auf der Liste der Vermutungen. **Wer Rechenzeit sparen will,
+misst zuerst alle Verbraucher, und zwar alt und neu im Wechsel**: dieselbe
+Messung schwankt auf einer geteilten Maschine um 15 %.
+
+**Wer etwas anhält, prüft, was beim Weiterlaufen herauskommt.** Das ruhende
+Pausenbild hält an, indem die Brücke seine Leitung nicht mehr liest. Beim
+Aufwachen standen dort 64 KB altes Bild, acht Sekunden, und kamen auf einen
+Schlag: der Strom lief der Uhr voraus (33,3 s Bild in 30,6 s), und jeder Wechsel
+legte nach. Seither wird der Rest verworfen (`REST_VERWERFEN_S`). Und `-re` holt
+eine Pause in einem Schwall nach, der `realtime`-Filter nicht — deshalb trägt ihn
+jeder Füller. Bemerkt hat das nur ein Lauf mit der echten Brücke.
+
+**ffmpegs `scale` rechnet seine Zielgröße einmal.** Hinter der Sendebrücke läuft
+der Sender mit `-reinit_filter 0` weiter, wenn die Quelle wechselt; ohne
+`eval=frame` presst er ein Querformat in die Maße des Hochformats davor. Das war
+in allen drei Layouts so, seit es die Brücke gibt, und kein Vertrag sah es: jeder
+fuhr mit einer Quelle. Studio trägt seither `eval=frame`, HTML- und Text-Layout
+eine feste Fläche (`nc.ffmpeg_filters.leinwand`). **Was wechseln kann, wird im
+Vertrag gewechselt.**
+
 **Einmal-`await` ohne Supervisor.** Jeder Long-Running-Client braucht Reconnect
 mit Backoff **und** ein Abbruchkriterium für deterministische Fehler.
 
@@ -1885,7 +1911,7 @@ Ledger-Einträge sind append-only mit Hash-Kette; Korrektur = Gegenbuchung.
 
 ## Sicherheit
 
-`.env` hat rund 660 Variablen und enthält Cookies, OAuth-Tokens und Stream-Keys — sie
+`.env` hat rund 663 Variablen und enthält Cookies, OAuth-Tokens und Stream-Keys — sie
 liegt nie im Archiv und wird nie ausgegeben. Beim Logging von
 `streamlink`/`ffmpeg`-Kommandos werden Cookie-Header redacted (F4); dieser
 Redact-Pfad darf bei Änderungen an der Kommandozeile nicht umgangen werden. Das

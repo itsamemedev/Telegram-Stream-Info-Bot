@@ -28,21 +28,27 @@ Die vorhandene Drossel (W43–W61) regelt erst nach einem GEMESSENEN Rückstand
 ab. Dann ist der Salat schon gesendet. Dieses Modul waehlt deshalb beim
 Start eine Stufe, die in die freie Rechenzeit passt.
 
-Die Kosten je Stufe sind nicht geschaetzt, sondern die Messung aus W61
-(nc/restreamcmd.py, Kommentar ueber `drossel_fps`): Stufe 3 (Bildrate)
-−19,9 %, Bildrate + Avatar aus −33,9 % — gemessen MIT verkleinerter
-Leinwand, die nach derselben Messung nichts beitraegt (−18,7 gegen −19,9 %).
-Deshalb tragen die heutigen Stufen 4 und 5 dieselbe Zahl. Stufe 1 und 2 (Preset, Bitrate) sind
-nie gemessen worden — sie stehen deshalb mit 1,0 in der Tabelle. Eine
-erfundene Ersparnis haette hier genau den Fall durchgelassen, gegen den das
-Modul antritt.
+Die Kosten je Stufe sind nicht geschaetzt, sondern gemessen — in v5.30-W18
+neu, weil sich mit der geschichteten Studio-Kette und den anderen x264-
+Einstellungen jeder Anteil verschoben hat, und zum ersten Mal auch fuer
+Stufe 1 und 2 (sie standen seit W108 ungemessen auf 1,0). Je Stufe zwei
+Laeufe zu 6 s, ffmpeg 6.1, Studio 1080p30 und HTML 720p, jeweils mit den
+Grundeinstellungen superfast und veryfast:
+
+    Studio superfast  100  68  66  59  55  44 %
+    Studio veryfast   100  85  61  53  49  41 %
+    HTML   superfast  100  64  65  62  61  56 %
+    HTML   veryfast   100  68  53  47  42  44 %
+
+Eingetragen ist je Stufe der HOECHSTE der vier Werte. Eine zu grosse
+Ersparnis liesse genau den Fall durch, gegen den das Modul antritt.
 """
 
 from typing import Optional, Tuple
 
-# Relative Encode-Last je Drossel-Stufe (Stufe 0 = 1,0). Quelle: W61-Messung,
-# drei Laeufe je Fall, Median. Ungemessenes steht auf 1,0 — siehe Modulkopf.
-KOSTEN = {0: 1.0, 1: 1.0, 2: 1.0, 3: 0.80, 4: 0.66, 5: 0.66}
+# Relative Encode-Last je Drossel-Stufe (Stufe 0 = 1,0), Messung im Modulkopf.
+# Ungemessenes gehoert auf 1,0.
+KOSTEN = {0: 1.0, 1: 0.85, 2: 0.66, 3: 0.62, 4: 0.61, 5: 0.56}
 
 # Bis zu welchem Anteil der Kerne geplant wird. Nicht 1,0: das Load-Mittel
 # misst Warteschlange, nicht Reserve, und ein Transcode auf exakt voller

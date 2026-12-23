@@ -175,7 +175,8 @@ def _drawtext_chain(rid=None):
                                  schriftart(RESTREAM_FONT))
 
 
-def _studio_chain(avatar_idx=None, rid=None, avatar_alpha_idx=None, drossel=0, chat_idx=None):
+def _studio_chain(avatar_idx=None, rid=None, avatar_alpha_idx=None, drossel=0, chat_idx=None,
+                  avatar_fps=None):
     # v4.0-W27: verbatim nach nc/ffmpeg_filters.py extrahiert (bitgenau geprüft).
     # v4.2-W60: die Leinwand kommt gedrosselt herein. Sie muss dieselbe sein,
     # die der Encoder bekommt — sonst skaliert ffmpeg das fertige Sendebild
@@ -184,7 +185,7 @@ def _studio_chain(avatar_idx=None, rid=None, avatar_alpha_idx=None, drossel=0, c
     return _nc_ff.studio_chain(_restream_overlay_files(rid),
                                schriftart(RESTREAM_FONT),
                                _cw, _ch, drossel_fps(RESTREAM_FPS, drossel),
-                               avatar_idx=avatar_idx,
+                               avatar_idx=avatar_idx, avatar_fps=avatar_fps,
                                avatar_alpha_idx=avatar_alpha_idx,
                                avatar_h=RESTREAM_AVATAR_H, chat_idx=chat_idx)
 
@@ -243,6 +244,33 @@ def drossel_preset(preset, stufe):
         # Qualitaetsstufe, ohne dass je ein Rueckstand vorlag.
         i = _X264_TEMPO.index("veryfast")
     return _X264_TEMPO[max(0, i - stufe)]
+
+
+# v5.30-W18 — DER ENCODER KANN DASSELBE BILD BILLIGER.
+#
+# Gemessen am fertigen Sendebild (1920x1080@30, 3 Threads, ffmpeg 6.1), dazu
+# drei fremde Clips bei 5500k und 2500k gegen die Quelle (SSIM):
+#
+#     veryfast wie bisher                    0,88 Kerne   Bezug
+#     veryfast,  sliced-threads=0            0,76 Kerne   gleich
+#     superfast, sliced-threads=0, subme=2   0,58 Kerne   hoechstens -0,13 dB
+#     superfast, sliced-threads=0            0,48 Kerne   hoechstens -0,28 dB
+#
+# `-tune zerolatency` schaltet Slice-Threads ein: jedes Bild wird in Streifen
+# zerlegt, die einzeln kodiert werden. Das spart zwei Bilder Verzoegerung
+# (rund 70 ms bei einem Strom, der ohnehin Sekunden hinterherlaeuft) und
+# kostet dafuer dauerhaft Rechenzeit. Bild-Threads tun dieselbe Arbeit
+# billiger. subme=2 gibt superfast die feinere Bewegungssuche von veryfast
+# zurueck — der Teil, den man sieht; unter Drossel faellt er weg.
+RESTREAM_X264_SLICES = False     # bot.py setzt den Wert aus der .env
+
+
+def x264_feinheit(preset, stufe):
+    """-> Argumente hinter `-preset`: billigere Threads, feinere Suche."""
+    teile = [] if RESTREAM_X264_SLICES else ["sliced-threads=0"]
+    if (preset or "").strip().lower() == "superfast" and stufe <= 0:
+        teile.append("subme=2")
+    return ["-x264-params", ":".join(teile)] if teile else []
 
 
 def drossel_bitrate(bitrate_k, stufe):
@@ -469,9 +497,11 @@ def _cookie_datei():
 
 
 FUELLER_GRUND = "0x0b0f17"
+FUELLER_FPS = 10         # v5.30: ohne Figur bewegt sich dort nichts
+FUELLER_MASSE = (720, 1280)
 
 
-def fueller(breite=720, hoehe=1280, bild=None, avatar=None):
+def fueller(breite=FUELLER_MASSE[0], hoehe=FUELLER_MASSE[1], bild=None, avatar=None):
     """v4.2-W130: das Pausenbild der Sendebruecke — laeuft durchgehend.
 
     Hochformat 720x1280 wie eine TikTok-Quelle: der Sender skaliert ohnehin
@@ -502,8 +532,18 @@ def fueller(breite=720, hoehe=1280, bild=None, avatar=None):
     sie sich und spricht, wenn AZRAEL antwortet. Ohne eigenes Bild steht sie
     gross in der Mitte, mit eigenem Bild klein unten davor. Die Bitrate
     steigt dafuer auf 900k: eine bewegte Figur in 300k zerfaellt in Bloecke,
-    und der Sender kodiert ohnehin neu."""
-    fps = max(15, min(60, RESTREAM_FPS))
+    und der Sender kodiert ohnehin neu.
+
+    v5.30-W18: im Takt der Figur statt im Sendetakt. AZRAEL kommt mit 10
+    Bildern je Sekunde aus dem Feeder; mit 30 kodiert stand jedes davon
+    dreimal im Strom, und der Sender dekodierte und skalierte es dreimal. Der
+    Sender macht ohnehin feste 30 daraus. Zusammen mit `format=yuva420p` (siehe
+    avatar_kette) gemessen: Figur 0,37 -> 0,10 Kerne, Flaeche 0,15 -> 0,07.
+    Und `realtime` in JEDER Kette statt `-re`: seit die Bruecke das Pausenbild
+    ruhen laesst (nc/sendebruecke, _fueller_ruhen), steht dieser Prozess
+    stundenlang still. `-re` holte die Zeit danach in einem Schwall nach,
+    `realtime` erkennt den Sprung und zaehlt ab da weiter."""
+    fps = max(1, min(RESTREAM_FPS, int(avatar[3]) if avatar else FUELLER_FPS))
     if bild:
         eingang = ["-i", bild]
         grund = ("scale=%d:%d:force_original_aspect_ratio=decrease,"
@@ -511,9 +551,9 @@ def fueller(breite=720, hoehe=1280, bild=None, avatar=None):
                  "loop=loop=-1:size=1:start=0,fps=%d"
                  % (breite, hoehe, breite, hoehe, FUELLER_GRUND, fps))
     else:
-        eingang = ["-re", "-f", "lavfi", "-i",
+        eingang = ["-f", "lavfi", "-i",
                    "color=c=%s:s=%dx%d:r=%d" % (FUELLER_GRUND, breite, hoehe, fps)]
-        grund = None
+        grund = "format=yuv420p"
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "warning", "-nostats",
            *eingang,
            *_nc_tonspur.stille_eingabe()]
@@ -530,16 +570,15 @@ def fueller(breite=720, hoehe=1280, bild=None, avatar=None):
         fig_h = min(hoehe * (0.40 if bild else 0.62), breite * 0.92 * ah / max(1, aw))
         fig_h = int(fig_h) // 2 * 2
         unten = "H-h-H*0.06" if bild else "(H-h)/2+H*0.04"
-        kette = ("[0:v]%s[g];[2:v]scale=-2:%d,format=rgba[f];"
+        kette = ("[0:v]%s[g];[2:v]scale=-2:%d,format=yuva420p[f];"
                  "[g][f]overlay=(W-w)/2:%s:eof_action=repeat:shortest=0,"
                  "format=yuv420p,realtime[v]"
-                 % (grund or "format=yuv420p", fig_h, unten))
+                 % (grund, fig_h, unten))
         cmd += ["-filter_complex", kette, "-map", "[v]", "-map", "1:a:0"]
         rate = "900k"
     else:
         cmd += ["-map", "0:v:0", "-map", "1:a:0"]
-        if grund:
-            cmd += ["-vf", grund + ",realtime"]
+        cmd += ["-vf", grund + ",realtime"]
         rate = "300k"
     cmd += ["-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
             "-pix_fmt", "yuv420p", "-g", str(max(1, int(fps * BRUECKE_GOP_S))),
@@ -610,7 +649,7 @@ def quell_eingang(source_url):
     return cmd
 
 
-def build(source_url, ingest_url, stream_key, transcode=False, tts_fifo=None, rid=None, only_target=None, relay_profile=False, html_ov_fifo=None, targets=None, avatar_feed=None, drossel=0, tonlos=False, bruecke=False, chat_fifo=None):
+def build(source_url, ingest_url, stream_key, transcode=False, tts_fifo=None, rid=None, only_target=None, relay_profile=False, html_ov_fifo=None, targets=None, avatar_feed=None, drossel=0, tonlos=False, bruecke=False, chat_fifo=None, leinwand=None):
     """ffmpeg-Relay: zieht die TikTok-Quelle und pusht per RTMP(S)/FLV an Kick/AWS-IVS.
        Input-Flags spiegeln den BEWÄHRTEN Aufnahme-Pfad (_build_native_cmd): FLV =
        eine saubere Dauerverbindung (bevorzugt); HLS braucht +genpts+igndts, weil
@@ -618,7 +657,9 @@ def build(source_url, ingest_url, stream_key, transcode=False, tts_fifo=None, ri
        der FLV-Muxer mit 'Error submitting a packet to the muxer: End of file'
        ab (rc=187). copy = kein Re-Encoding; transcode = IVS-konformes H.264/AAC
        (CFR, 2s-Keyframes) + optionales gebranntes Overlay.
-       -progress pipe:1 → maschinenlesbare Health-Daten auf stdout."""
+       -progress pipe:1 → maschinenlesbare Health-Daten auf stdout.
+       leinwand: (Breite, Hoehe) fuer HTML-/Text-Layout hinter der Bruecke,
+       siehe nc.ffmpeg_filters.leinwand; das Studio hat seine eigene."""
     # V37-INDEP: only_target erzwingt EIN konkretes Ausgabeziel (unabhängiger
     # Modus, ein Prozess pro Plattform). Sonst Standard: Kick-Ingest + tee.
     target = only_target or (_normalize_ingest(ingest_url) + "/" + stream_key)
@@ -810,6 +851,7 @@ def build(source_url, ingest_url, stream_key, transcode=False, tts_fifo=None, ri
     if transcode:
         br = f"{RESTREAM_BITRATE_K}k"
         studio_on = bool(overlay_on and _restream_layout_mode() == "studio")
+        _quadrat = _nc_ff.leinwand(leinwand if bruecke else None)
         if htmlov_idx is not None:
             # HTML-Overlay. Normalfall: das PNG wird bereits in der echten
             # Quellauflösung gerendert (_overlay_render_size) → scale2ref ist
@@ -823,7 +865,7 @@ def build(source_url, ingest_url, stream_key, transcode=False, tts_fifo=None, ri
             # v4.2-W114: erst quadratische Pixel, dann das Overlay — scale2ref
             # rechnet in Speicherpixeln (nc/ffmpeg_filters.QUADRAT).
             fc = ([_a_vor] if _a_vor else []) + [
-                  f"[0:v]{_nc_ff.QUADRAT}[src]",
+                  f"[0:v]{_quadrat}[src]",
                   f"[{htmlov_idx}:v][src]scale2ref=w=iw:h=ih:"
                   f"force_original_aspect_ratio=decrease[ovs][base]",
                   "[base][ovs]overlay=(W-w)/2:(H-h)/2:eof_action=repeat:shortest=0[vh]"]
@@ -853,11 +895,12 @@ def build(source_url, ingest_url, stream_key, transcode=False, tts_fifo=None, ri
                 sparts, vlabel = _studio_chain(avatar_idx if avatar_on else None, rid=rid,
                                                drossel=drossel,
                                                avatar_alpha_idx=avatar_alpha_idx,
-                                               chat_idx=chat_idx)
+                                               chat_idx=chat_idx,
+                                               avatar_fps=avatar_feed[3] if feed_on else None)
                 fc.extend(sparts)
             else:
                 # v4.2-W114: quadratische Pixel vor Text und Avatar.
-                fc.append(f"[0:v]{_nc_ff.QUADRAT}[src]"); vlabel = "src"
+                fc.append(f"[0:v]{_quadrat}[src]"); vlabel = "src"
                 if overlay_on:
                     fc.append(f"[src]{_drawtext_chain(rid)}[vt]"); vlabel = "vt"
                 if avatar_on:
@@ -880,7 +923,7 @@ def build(source_url, ingest_url, stream_key, transcode=False, tts_fifo=None, ri
             # stand hier kein -map, und ffmpegs Vorgabeauswahl schickte bei
             # tonloser Quelle still nur das Bild raus.
             # v4.2-W114: auch ohne Overlay quadratische Pixel (QUADRAT).
-            cmd += ["-vf", ",".join([_nc_ff.QUADRAT]
+            cmd += ["-vf", ",".join([_quadrat]
                                     + ([_drawtext_chain(rid)] if overlay_on else []))]
             if _a_vor:
                 # Ohne Filtergraph: -af auf den Ton, gemappt wird der Eingang.
@@ -908,6 +951,7 @@ def build(source_url, ingest_url, stream_key, transcode=False, tts_fifo=None, ri
             # zurückzuhalten. DAS ist der große Latenz-Hebel. Fixe Keyframes (unten,
             # -g/-keyint_min/-sc_threshold 0) bleiben plattformkonform.
             cmd += ["-tune", "zerolatency", "-bf", "0"]
+        cmd += x264_feinheit(_preset, drossel)
         cmd += ["-b:v", br, "-maxrate", br, "-bufsize", f"{_bufk}k",
                 "-r", str(fps), "-fps_mode", "cfr",
                 "-g", str(gop), "-keyint_min", str(gop), "-sc_threshold", "0",

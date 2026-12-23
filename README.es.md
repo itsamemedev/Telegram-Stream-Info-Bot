@@ -66,7 +66,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 comandos"]:::ein --> BOT
     TT["🎥 TikTok<br/>detección en directo + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolito · 29.356 líneas"]:::core
+    BOT["bot.py<br/>monolito · 29.412 líneas"]:::core
     BOT -->|configure| NC["nc/ — 185 módulos<br/>39 blueprints"]:::lib
     BOT --> BRAIN["brain/ — 19 agentes vigilantes"]:::brain
     BOT --> DB[("SQLite o MariaDB<br/>+ ajustes")]:::db
@@ -322,6 +322,23 @@ En Telegram, `/quelle ‹nombre›` mide cada vía hacia la dirección del strea
 Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
+
+## 🆕 Novedades en v5.30
+
+**“A fuego lento” (5.30.0)** — la misma emisión con menos tiempo de cálculo, cada
+cifra medida antes y después (núcleos de CPU):
+
+| | antes | ahora |
+|---|---|---|
+| Retransmisión, diseño de estudio 1080p30 | 1,47 | 1,06 |
+| Imagen de pausa con AZRAEL mientras la fuente emite | 0,37 | 0 |
+| Navegador detrás del overlay HTML | 1,2 | 0,13 |
+
+La interfaz dibujada es idéntica fotograma a fotograma. Solo una cosa cuesta
+algo: el codificador usa `superfast` en lugar de `veryfast`, como máximo 0,13 dB
+peor en las mediciones; quien no lo quiera pone `RESTREAM_X264_PRESET=veryfast`.
+Encontrado y corregido al medir: si la fuente cambiaba entre vertical y
+horizontal, la nueva imagen salía deformada.
 
 ## 🆕 Novedades en v5.29
 
@@ -671,7 +688,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.29.0** — “Caso real” (2026.12) |
+| Versión actual | **5.30.0** — “A fuego lento” (2026.12) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |

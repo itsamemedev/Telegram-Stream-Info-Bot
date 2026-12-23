@@ -329,6 +329,55 @@ def lage() -> dict:
             "tabs": sum(len(v.tabs) for v in vs)}
 
 
+# v5.30-W18 — DIE SEITE BEWEGT SICH NUR NOCH FUER DAS BILD, DAS MAN HOLT.
+#
+# Eine Overlay-Seite animiert mit 60 Bildern je Sekunde, geholt wird eines je
+# Sekunde (RESTREAM_OVERLAY_HTML_FPS). Chromium malte die uebrigen 59 fuer
+# niemanden: gemessen 1,1 bis 1,3 Kerne fuer das eigene Overlay (720x1280,
+# ohne Grafikkarte), so viel wie der ganze Sender. Mit dem Schrittbetrieb sind
+# es 0,12.
+#
+# requestAnimationFrame sammelt die Rueckrufe nur noch ein, und laufende CSS-
+# Animationen werden angehalten. Vor jedem Bild geht beides um die Zeit
+# weiter, die seit dem letzten vergangen ist: endliche Animationen enden dabei
+# regulaer (animationend feuert), endlose stehen da, wo sie ohnehin staenden.
+# requestAnimationFrame laeuft in bis zu acht Teilschritten, weil Seiten
+# Bewegungen je Aufruf glaetten — ein einziger je Sekunde liesse sie kriechen.
+#
+# `bekannt` haelt die Animationen fest: das Objekt aus getAnimations() darf
+# der Speicherbereiniger sonst ersetzen, und eine vergessene Animation bliebe
+# fuer immer angehalten. Was die Seite selbst angehalten hat, bleibt es.
+_SCHRITT_JS = """(()=>{ if(window.__ncSchritt) return;
+const warten=new Map(); let nr=0, letzt=performance.now(), bekannt=new Set();
+window.requestAnimationFrame=f=>{ warten.set(++nr,f); return nr; };
+window.cancelAnimationFrame=i=>{ warten.delete(i); };
+window.__ncSchritt=()=>{
+  const jetzt=performance.now(), d=Math.max(0,jetzt-letzt), n=Math.min(8,Math.max(1,Math.ceil(d/125)));
+  for(let k=1;k<=n&&warten.size;k++){
+    const rufe=[...warten.values()]; warten.clear();
+    for(const f of rufe){ try{ f(letzt+d*k/n); }catch(e){ console.error(e); } }
+  }
+  letzt=jetzt;
+  const da=new Set();
+  for(const a of document.getAnimations()){
+    try{
+      if(a.playState==='running'){ a.pause(); if(!bekannt.has(a)){ da.add(a); continue; } }
+      else if(a.playState!=='paused'||!bekannt.has(a)) continue;
+      da.add(a);
+      const ende=a.effect?a.effect.getComputedTiming().endTime:0, t=Number(a.currentTime||0)+d;
+      if(Number.isFinite(ende)&&t>=ende) a.finish(); else a.currentTime=t;
+    }catch(e){ console.error(e); }
+  }
+  bekannt=da; return n; };
+})();"""
+
+
+def schrittbetrieb() -> bool:
+    """RESTREAM_OVERLAY_SCHRITT=0 schaltet ihn ab — fuer eine fremde Overlay-
+    Seite, die eigene Zeitrechnung macht und darunter stockt."""
+    return os.getenv("RESTREAM_OVERLAY_SCHRITT", "1").strip().lower() not in ("0", "false", "no", "off", "n")
+
+
 class Dauerbrowser:
     """Ein Overlay-Tab in einem headless Chromium, aus dem Bilder geholt werden.
 
@@ -347,6 +396,7 @@ class Dauerbrowser:
         self._gen = -1
         self.starts = 0
         self._seite_fehler_t = 0.0   # monotonic des letzten gescheiterten Ladens
+        self._schritt = False        # v5.30-W18: Schrittbetrieb dieses Tabs
 
     @property
     def _proc(self):
@@ -390,6 +440,13 @@ class Dauerbrowser:
             v.aufruf("Emulation.setDeviceMetricsOverride",
                      {"width": breite, "height": hoehe,
                       "deviceScaleFactor": 1, "mobile": False}, frist=frist, sitzung=sitzung)
+            self._schritt = schrittbetrieb()
+            if self._schritt:
+                # VOR der Navigation: danach liefe die Seite schon mit dem
+                # echten requestAnimationFrame.
+                v.aufruf("Page.enable", {}, frist=frist, sitzung=sitzung)
+                v.aufruf("Page.addScriptToEvaluateOnNewDocument", {"source": _SCHRITT_JS},
+                         frist=frist, sitzung=sitzung)
             nav = v.aufruf("Page.navigate", {"url": self.url}, frist=frist, sitzung=sitzung)
             if nav.get("errorText"):
                 raise SeiteNichtErreichbar("%s bei %s" % (nav["errorText"], self.url))
@@ -498,8 +555,13 @@ class Dauerbrowser:
                             % (rest, self.url))
                 self._starten(timeout)
             try:
+                frist = time.monotonic() + timeout
+                if self._schritt:
+                    v.aufruf("Runtime.evaluate",
+                             {"expression": "window.__ncSchritt&&window.__ncSchritt()"},
+                             frist=frist, sitzung=self._sitzung)
                 erg = v.aufruf("Page.captureScreenshot", {"format": "png"},
-                               frist=time.monotonic() + timeout, sitzung=self._sitzung)
+                               frist=frist, sitzung=self._sitzung)
             except OverlayBrowserFehler:
                 # Ein haengender Browser haengt fuer alle Tabs — beenden, sonst
                 # wartet jeder Takt jedes Restreams wieder 15 s auf nichts.
