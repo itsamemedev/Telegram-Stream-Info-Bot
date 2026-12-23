@@ -75,6 +75,8 @@ DC_HOOK="${DISCORD_WEBHOOK:-${DISCORD_WEBHOOK_URL:-}}"
 # der Einrichtung oben) — dann geht die Nachricht immer raus. Laesst sich der
 # Merker nicht schreiben, ebenso: lieber eine zu viel als keine.
 VERSUCHE=""
+MERKER=""
+merken() { printf '%s %s %s %s\n' "$BEGINN" "$GESENDET" "$JETZT" "$ZAHL" 2>/dev/null > "$MERKER"; }
 LAGE="$(systemctl show -p ActiveState --value "$EINHEIT" 2>/dev/null || echo '?')"
 if [ "$LAGE" != "active" ]; then
   MERKER="$WURZEL/logs/.notify_$(printf '%s' "$EINHEIT" | tr -c 'A-Za-z0-9_.@-' '_')"
@@ -89,10 +91,8 @@ if [ "$LAGE" != "active" ]; then
     BEGINN=$JETZT; GESENDET=0; ZAHL=0
   fi
   ZAHL=$((ZAHL + 1))
-  SENDEN=0
-  if [ $((JETZT - GESENDET)) -ge "${NOTIFY_RUHE_S:-1800}" ]; then SENDEN=1; GESENDET=$JETZT; fi
-  if printf '%s %s %s %s\n' "$BEGINN" "$GESENDET" "$JETZT" "$ZAHL" 2>/dev/null > "$MERKER"; then
-    if [ "$SENDEN" = 0 ]; then
+  if merken; then
+    if [ $((JETZT - GESENDET)) -lt "${NOTIFY_RUHE_S:-1800}" ]; then
       echo "Ausfall $ZAHL seit $(date -d "@$BEGINN" '+%H:%M' 2>/dev/null || echo "$BEGINN") — schon gemeldet."
       exit 0
     fi
@@ -169,4 +169,11 @@ if [ "$gesendet" = "0" ]; then
   echo "KEIN Meldeweg konfiguriert oder alle fehlgeschlagen — in der .env " \
        "BOT_TOKEN + ALLOWED_USER_IDS (Telegram) oder DISCORD_WEBHOOK_URL pruefen." >&2
   exit 1
+fi
+
+# Erst jetzt zaehlt sie als gesendet. Vorher vermerkt, schwiege der Melder nach
+# einem Netzausfall eine halbe Stunde lang ueber eine Nachricht, die nie ankam.
+if [ -n "$MERKER" ]; then
+  GESENDET=$JETZT
+  merken || true
 fi

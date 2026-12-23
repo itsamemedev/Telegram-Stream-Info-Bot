@@ -49,7 +49,7 @@ der dabei kaputtgehen durfte.
   wird.
 - **Die Totmann-Meldung kam bei jedem Startversuch**, bei einem Bot, der nicht
   hochkommt, alle zehn Sekunden. Jetzt sofort, dann höchstens alle 30 Minuten mit
-  der Zahl der Versuche.
+  der Zahl der Versuche. Kommt sie nicht an, versucht es der nächste Start wieder.
 - **„Zurückrollen" und „Dienst neu starten"** standen immer da, auch ohne Backup
   und ohne Grund. Dasselbe beim Neustart-Knopf der Einstellungen.
 - `/update` hielt den Bot an, bis das Update durch war. Es läuft jetzt im

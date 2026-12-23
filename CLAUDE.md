@@ -1959,7 +1959,10 @@ Backup war das neueste, also das, was „Zurückrollen" nahm. **Der Rückweg ist
 ruft systemd 255 den Melder nach jedem gescheiterten Start (gemessen, nicht der
 Doku entnommen): eine Nachricht alle zehn Sekunden. Ein Merker mit Uhrzeiten
 drosselt das — und liest sich selbst streng: eine halbe Zeile oder eine Zeit aus
-der Zukunft ist ein neuer Vorfall, sonst schwiege die Meldung.
+der Zukunft ist ein neuer Vorfall, sonst schwiege die Meldung. Vermerkt wird erst
+nach der Zustellung: die erste Fassung tat es davor, und ein kurzer Netzausfall
+hätte eine halbe Stunde Stille gekostet (gefunden in der Review). **Eine Drossel
+zählt, was ankam, nicht was versucht wurde.**
 
 **`hidden` verliert gegen jedes `display`.** `.btn` setzt `inline-flex`; „Zurück-
 rollen" und „Dienst neu starten" standen damit immer im Deck. v5.19

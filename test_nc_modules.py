@@ -47386,7 +47386,7 @@ def _test_v533_totmann_drossel():
         os.makedirs(os.path.join(w, d))
     _sh.copy("tools/notify_failure.sh", os.path.join(w, "tools"))
     post = os.path.join(w, "post")
-    for n, t in (("curl", 'printf "%%s\\n" "$@" >> "%s"; echo "=ENDE=" >> "%s"; echo 200' % (post, post)),
+    for n, t in (("curl", 'printf "%%s\\n" "$@" >> "%s"; echo "=ENDE=" >> "%s"; [ -z "${NETZ_WEG:-}" ] || exit 6; echo 200' % (post, post)),
                  ("systemctl", 'case "$*" in *ActiveState*) echo "${LAGE:-activating}";; *) echo "Result=exit-code";; esac'),
                  ("journalctl", "echo Zeile")):
         with open(os.path.join(w, "bin", n), "w", encoding="utf-8") as f:
@@ -47403,6 +47403,13 @@ def _test_v533_totmann_drossel():
                          "ALLOWED_USER_IDS": "42", "LANG": "C.UTF-8", **env})
         aus = open(post, encoding="utf-8").read() if os.path.exists(post) else ""
         return r.returncode, aus, r.stdout + r.stderr
+    # Kam nichts an, gilt nichts als gemeldet: der naechste Versuch sendet wieder.
+    for n in (1, 2):
+        rc, p, log = melden(NETZ_WEG="1")
+        assert rc == 1 and p and "fehlgeschlagen" in log, "Versuch %d nach Netzausfall: %s %s" % (n, p, log)
+    rc, p, log = melden()
+    assert rc == 0 and "Versuche: 3" in p, (rc, p, log)
+    os.remove(merker)
     rc, p, log = melden()
     assert rc == 0 and p.count("=ENDE=") == 1 and "Versuche" not in p and "zurueck.py" not in p, (rc, p, log)
     for n in (2, 3):
