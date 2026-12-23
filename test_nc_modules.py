@@ -46487,6 +46487,7 @@ def _v532_fundclip(senden=None):
     ordner = _ph.verzeichnis("nc-pruef-v532-")
     gesendet, alt = [], (dict(F._KONF), S.schneiden)
     F._AUFTRAEGE.clear()
+    F._BELEGT.clear()
 
     async def _los(chat, pfad, wer, text, thema, erg):
         gesendet.append((chat, os.path.getsize(pfad), wer, text, thema))
@@ -46497,6 +46498,7 @@ def _v532_fundclip(senden=None):
         F._KONF.update(alt[0])
         S.schneiden = alt[1]
         F._AUFTRAEGE.clear()
+        F._BELEGT.clear()
     return F, ordner, gesendet, zurueck
 
 
@@ -46520,16 +46522,17 @@ def _test_v532_fundclip_auftrag():
         F.verwerfen(a)
         assert F.lage(7, 100, -5) == {"stand": ""} and an(8, 5)[0], "ein verworfener Auftrag haelt den Platz"
 
-        # Fertig: in der Gruppe steht er schon, das Deck darf noch einmal.
+        # Fertig: gesperrt ist der CHAT, der ihn hat — nicht der Auftrag.
         b.update(stand=F.FERTIG, zeit=uhr[0])
-        uhr[0] += F.RUHE_S - 1
-        assert an(7, 100, F.DECK, ruhe_s=F.RUHE_S) == (None, F.DA)
-        b2, g = an(7, 100, F.DECK)
-        assert b2 and g == ""
-        b2.update(stand=F.FEHLER, zeit=uhr[0])
-        b3, _g = an(7, 100, F.DECK, ruhe_s=F.RUHE_S)
-        assert b3, "ein Fehlschlag sperrt den zweiten Versuch"
+        assert an(7, 100, F.DECK)[0], "das Deck fragt erst seine Gruppen, dann sagt es nein"
         F._AUFTRAEGE.clear()
+        F._BELEGT[(7, 95, -5)] = uhr[0] + F.RUHE_S
+        F._BELEGT[(7, 95, -6)] = float("inf")
+        assert an(7, 100, -5) == (None, F.DA) and an(7, 100, -6) == (None, F.SCHON)
+        uhr[0] += F.RUHE_S
+        assert an(7, 100, -5)[0] and an(7, 100, -6) == (None, F.SCHON), "die Ruhe endet nicht"
+        F._AUFTRAEGE.clear()
+        F._BELEGT.clear()
         for i in range(F.BEHALTEN + 9):
             an(i, 0)[0].update(stand=F.FERTIG, zeit=uhr[0] + i)
         an(999, 0)
@@ -46547,7 +46550,7 @@ def _test_v532_fundclip_auftrag():
         except RuntimeError:
             pass
 
-        # Abbruch beim Herunterfahren: kein Auftrag laeuft ewig.
+        # Abbruch beim Herunterfahren: kein Auftrag laeuft ewig, kein Chat bleibt belegt.
         F._AUFTRAEGE.clear()
         c, _g = an(3, 50)
 
@@ -46561,6 +46564,7 @@ def _test_v532_fundclip_auftrag():
             t = _aio.ensure_future(F.ausfuehren(c, chat=-5))
             await _aio.sleep(0.05)
             assert F.lage(3, 50, -5)["grund"] == "", "ein laufender Clip nennt schon einen Fehler"
+            assert list(F._BELEGT) == [(3, 45, -5)], "waehrend des Schnitts nimmt ein Zweiter denselben Chat"
             t.cancel()
             try:
                 await t
@@ -46570,7 +46574,7 @@ def _test_v532_fundclip_auftrag():
             assert _aio.run(_lauf()), "ein Abbruch wurde verschluckt"
         finally:
             F._nachsehen = echt
-        assert (c["stand"], c["grund"]) == (F.FEHLER, F.ABGEBROCHEN), c
+        assert (c["stand"], c["grund"]) == (F.FEHLER, F.ABGEBROCHEN) and not F._BELEGT, (c, F._BELEGT)
         assert F.meldung(c, lambda s: s.upper()) == F.ABGEBROCHEN.upper()
         assert F.meldung(dict(c, mehr="x"), lambda s: "G") == "G: x" and F.meldung(dict(c, grund="")) == ""
     finally:
@@ -46630,8 +46634,10 @@ def _test_v532_fundclip_weg():
             _ph.attrappe(nach, int(dauer * mb_je_s[0] * 1048576))
         S.schneiden = _schnitt
 
-        def lauf(rid, um, **k):
+        def lauf(rid, um, frisch=True, **k):
             F._AUFTRAEGE.clear()
+            if frisch:
+                F._BELEGT.clear()
             del gesendet[:], schnitte[:]
             a, g = F.anmelden(rid, um, F.DECK)
             assert not g, g
@@ -46645,6 +46651,19 @@ def _test_v532_fundclip_weg():
         assert gesendet[0][2] == "anna" and gesendet[0][4] is None and "&lt;b&gt;zwei&lt;/b&gt; &amp; drei" in gesendet[0][3]
         a = lauf(rid, 100, chat=-77, thema=0)
         assert [(g[0], g[4]) for g in gesendet] == [(-77, 0)], "gefragt hat ein Chat, bekommen hat ihn ein anderer"
+
+        # Kein Chat bekommt ihn zweimal: der Knopf hat -1 schon bedient, das
+        # Deck schickt nur noch an -2, und danach an niemanden mehr.
+        lauf(rid, 100, chat=-1)
+        a = lauf(rid, 100, frisch=False)
+        assert [g[0] for g in gesendet] == [-2] and (a["stand"], a["ziele"]) == (F.FERTIG, 1), (gesendet, a)
+        a = lauf(rid, 100, frisch=False)
+        assert (a["stand"], a["grund"]) == (F.FEHLER, F.DA) and not gesendet and not schnitte, a
+        a = lauf(rid, 300, frisch=False)
+        assert len(gesendet) == 2, "eine andere Stelle derselben Aufnahme ist ein anderer Clip"
+        F._BELEGT.update({k: 0.0 for k in F._BELEGT})
+        a = lauf(rid, 100, frisch=False)
+        assert len(gesendet) == 2 and len(F._BELEGT) == 2, "die Ruhe endet nie, oder die Liste waechst ewig"
 
         # Ein Megabyte je Sekunde: 90 MB passen nicht, der zweite Schnitt passt.
         mb_je_s[0] = 1.0
@@ -46674,6 +46693,8 @@ def _test_v532_fundclip_weg():
         a = lauf(rid, 100)
         assert (a["stand"], a["gesendet"], a["ziele"]) == (F.FEHLER, 1, 2) and len(gesendet) == 2, a
         assert F.meldung(a) == F.ABGELEHNT + ": kein Recht in <geheim.mp4>", F.meldung(a)
+        lauf(rid, 100, frisch=False)
+        assert gesendet == [(-1,)], "der zweite Versuch schickt der Gruppe, die ihn hat, noch einen"
 
         async def _kaputt(*a):
             raise OSError("Platte weg")

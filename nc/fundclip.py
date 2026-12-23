@@ -26,6 +26,7 @@ import asyncio
 import html
 import itertools
 import logging
+import math
 import os
 import re
 import threading
@@ -56,7 +57,7 @@ DECK = "deck"                  # wohin: das Deck, sonst eine Chat-ID
 LAEUFT, FERTIG, FEHLER = "laeuft", "fertig", "fehler"
 
 GLEICHZEITIG = 2
-RUHE_S = 600                   # so lange steht derselbe Clip „schon im Chat"
+RUHE_S = 600                   # so lange bekommt ein Chat denselben Clip nicht noch einmal
 BEHALTEN = 20                  # fertige Auftraege, die das Deck noch fragen kann
 MIN_S = 15                     # kuerzer ist kein Clip mehr
 VERSUCHE = 3                   # so oft wird kuerzer geschnitten
@@ -64,7 +65,7 @@ REST_S = 3600                  # aelter ist kein Upload mehr, sondern ein Rest
 ZITATE = 3                     # Zeilen in der Bildunterschrift ohne Marke
 
 SCHON = _t("Dieser Clip ist schon unterwegs.")
-DA = _t("Diesen Clip gab es hier gerade erst.")
+DA = _t("Dieser Clip ist gerade erst angekommen.")
 VOLL = _t("Es gehen gerade schon Clips raus. Gleich noch einmal versuchen.")
 KEINE_GRUPPE = _t("Keine Telegram-Gruppe verfolgt diesen Streamer, der Clip ging nirgends hin.")
 ZU_GROSS = _t("Der Ausschnitt ist auch kurz geschnitten zu groß für Telegram.")
@@ -74,6 +75,7 @@ ABGEBROCHEN = _t("Abgebrochen, der Bot fährt herunter")
 _KONF = {"senden": None, "starten": None, "recordings_dir": None}
 _SPERRE = threading.Lock()     # Deck-Thread und Bot-Loop melden beide an
 _AUFTRAEGE = {}                # (Aufnahme, Beginn, wohin) -> Auftrag
+_BELEGT = {}                   # (Aufnahme, Beginn, Chat) -> bis wann; inf: gerade im Versand
 _NR = itertools.count(1)
 
 
@@ -89,7 +91,7 @@ def _schluessel(rid, um, wohin):
     return int(rid), _ausschnitt.beginn(um), wohin
 
 
-def anmelden(rid, um, wohin, ruhe_s=0.0, uhr=time.monotonic):
+def anmelden(rid, um, wohin, uhr=time.monotonic):
     """-> (Auftrag, "") oder (None, Grund). Vor dem Start, im Thread des
     Aufrufers: ein Doppelklick ist schneller als der Bot-Loop."""
     schluessel, jetzt = _schluessel(rid, um, wohin), uhr()
@@ -97,8 +99,9 @@ def anmelden(rid, um, wohin, ruhe_s=0.0, uhr=time.monotonic):
         da = _AUFTRAEGE.get(schluessel)
         if da and da["stand"] == LAEUFT:
             return None, SCHON
-        if da and da["stand"] == FERTIG and jetzt - da["zeit"] < ruhe_s:
-            return None, DA
+        bis = _BELEGT.get(schluessel, 0.0)
+        if bis > jetzt:
+            return None, SCHON if bis == math.inf else DA
         if sum(a["stand"] == LAEUFT for a in _AUFTRAEGE.values()) >= GLEICHZEITIG:
             return None, VOLL
         auftrag = {"nr": next(_NR), "rid": int(rid), "um": int(um), "stand": LAEUFT,
@@ -186,6 +189,30 @@ async def _passend_schneiden(auftrag, quelle, ziel):
     raise GehtNicht(ZU_GROSS)
 
 
+def _belegen(auftrag, ziele) -> list:
+    """Die Chats, die diesen Clip nicht schon haben — ab jetzt gehoeren sie dem
+    Auftrag. Je CHAT, nicht je Auftrag: Knopf und Deck meinen oft dieselbe
+    Gruppe, und lehnt von zweien eine ab, soll der zweite Versuch nur zu ihr."""
+    jetzt = time.monotonic()
+    with _SPERRE:
+        for k in [k for k, bis in _BELEGT.items() if bis <= jetzt]:
+            del _BELEGT[k]
+        frei = {_schluessel(auftrag["rid"], auftrag["um"], z): z for z in ziele}
+        frei = {k: z for k, z in frei.items() if k not in _BELEGT}
+        _BELEGT.update(dict.fromkeys(frei, math.inf))
+    if not frei:
+        raise GehtNicht(DA)
+    return list(frei.values())
+
+
+def _freigeben(auftrag, ziele):
+    """Wer den Clip nicht bekam, darf ihn sofort noch einmal bekommen."""
+    with _SPERRE:
+        for k in [_schluessel(auftrag["rid"], auftrag["um"], z) for z in ziele]:
+            if _BELEGT.get(k) == math.inf:
+                del _BELEGT[k]
+
+
 async def _verschicken(auftrag, ziele, ziel, username, text, thema):
     """An alle Ziele, eines nach dem anderen — die Leitung gehoert der Sendung."""
     auftrag["ziele"] = len(ziele)
@@ -195,6 +222,8 @@ async def _verschicken(auftrag, ziele, ziel, username, text, thema):
         await _KONF["senden"](chat, ziel, username, text, thema, ergebnis)
         if _schlange.angekommen(ergebnis):
             auftrag["gesendet"] += 1
+            with _SPERRE:
+                _BELEGT[_schluessel(auftrag["rid"], auftrag["um"], chat)] = time.monotonic() + RUHE_S
         else:
             grund = str(ergebnis.get("grund") or "").removeprefix("Telegram: ")
             log.error("Clip aus #%d ab %ds: Chat %s bekam ihn nicht: %s", auftrag["rid"],
@@ -211,11 +240,13 @@ async def ausfuehren(auftrag, chat=None, thema=None, marke=""):
     ziel = os.path.join(verz, "%d_%d%s%d.mp4" % (
         auftrag["rid"], _ausschnitt.beginn(auftrag["um"]), _ausschnitt.VERSAND, auftrag["nr"]))
     stand, grund, mehr = FEHLER, ABGEBROCHEN, ""     # gilt, bis Genaueres feststeht
+    belegt = []
     try:
         quelle, username, ziele, text = await asyncio.to_thread(_nachsehen, auftrag, chat, marke)
+        belegt = _belegen(auftrag, ziele)
         await asyncio.to_thread(_reste_weg, verz)
         await _passend_schneiden(auftrag, quelle, ziel)
-        await _verschicken(auftrag, ziele, ziel, username, text, thema)
+        await _verschicken(auftrag, belegt, ziel, username, text, thema)
         stand, grund = FERTIG, ""
         log.info("Clip aus #%d ab %ds (@%s): an %d Chat(s) geschickt.", auftrag["rid"],
                  auftrag["um"], username, auftrag["gesendet"])
@@ -225,6 +256,7 @@ async def ausfuehren(auftrag, chat=None, thema=None, marke=""):
     except Exception as e:
         grund = _fehlertext.nach_aussen(e, "fundclip")
     finally:
+        _freigeben(auftrag, belegt)
         if os.path.exists(ziel):
             os.remove(ziel)
         with _SPERRE:

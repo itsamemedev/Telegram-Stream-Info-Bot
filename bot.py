@@ -7679,7 +7679,7 @@ async def _fundclip_knopf(update, context):
     chat_id = nachricht.chat.id
     # message_thread_id allein genuegt nicht: ohne Themen traegt sie jede Antwort.
     thema = (nachricht.message_thread_id or 0) if getattr(nachricht, "is_topic_message", False) else 0
-    auftrag, grund = _nc_fundclip.anmelden(rid, um, chat_id, ruhe_s=_nc_fundclip.RUHE_S)
+    auftrag, grund = _nc_fundclip.anmelden(rid, um, chat_id)
     if auftrag:             # vor dem answer(): das wirft bei einer alten Anfrage
         _spawn(_fundclip_in_den_chat(context.bot, auftrag, chat_id, thema, marke),
                name=f"fundclip-{auftrag['nr']}")

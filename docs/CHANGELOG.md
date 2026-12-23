@@ -33,7 +33,8 @@ einem Knopf an Telegram.
   der gemessenen Bitrate. Der Clip liegt nur auf der Platte, bis er oben ist.
 - Der Upload teilt sich die Leitung mit der Sendung. Deshalb gehen höchstens zwei
   Clips zugleich raus, ein Doppelklick ist einer, und derselbe Clip kommt in
-  einem Chat frühestens nach zehn Minuten wieder.
+  einem Chat frühestens nach zehn Minuten wieder, egal ob Knopf oder Deck. Lehnt
+  eine von mehreren Gruppen ab, geht der nächste Versuch nur noch an sie.
 
 ### Behoben
 
@@ -46,7 +47,7 @@ einem Knopf an Telegram.
 ### Verträge
 
 - Sechs neue Verträge, dazu der Weg vom Knopf bis zum Versand am echten Bot im
-  Rauchtest. 72 Mutationsproben, alle gefangen; fünf entwischten zuerst und
+  Rauchtest. 78 Mutationsproben, alle gefangen; fünf entwischten zuerst und
   zeigten fehlende Zusicherungen.
 
 ---

@@ -254,12 +254,15 @@ def _w20_fundclip(m, client, tghtml, Nachricht, rid):
         assert (stand["stand"], stand["gesendet"], stand["ziele"]) == (F.FERTIG, 1, 1), stand
         assert videos[-1][0] == -21 and "Zugspitze" in videos[-1][2] and "derselben" not in videos[-1][2], videos[-1]
         assert not [n for n in os.listdir(S.ordner(m.RECORDINGS_DIR)) if S.VERSAND in n], "ein Clip blieb liegen"
+        # Und in der Gruppe selbst: das Deck hat ihn ihr gerade geschickt.
+        assert F.anmelden(rid, 70, -21) == (None, F.DA)
     finally:
         S.schneiden = echt
         for n, v in alt.items():
             setattr(m, n, v)
         m._nc_trackingdb.remove_tracking(-21, "w19_nora")
         F._AUFTRAEGE.clear()
+        F._BELEGT.clear()
     ok("W20: Suchtreffer als Clip — vom Knopf in den Chat, aus dem Deck in die Gruppe")
 
 
