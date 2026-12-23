@@ -51,13 +51,17 @@ weggeworfen: der Chat jeder Aufnahme nach dem Einbrennen, das Gesprochene nach
   Runde ab. Eine Aufnahme ohne Datei blieb für immer die erste der Schlange. Ein
   Ausfall von Whisper wurde als fertiges, leeres Transkript gespeichert.
 - **Gelöschte Aufnahmen behielten ihr Transkript** und tauchten in der Suche nach
-  Bedeutung weiter auf.
+  Bedeutung weiter auf, wo sie auch noch die Plätze der vorhandenen belegten.
 
 ### Verträge
 
 - Elf neue Verträge, dazu der ganze Weg am echten Bot im Rauchtest und 24 Fragen
-  im Vergleich von SQLite und MariaDB. 95 Mutationsproben, alle gefangen; acht
+  im Vergleich von SQLite und MariaDB. 101 Mutationsproben, alle gefangen; zehn
   entwischten zuerst und zeigten fehlende Zusicherungen.
+- Der Vertrag zum Schrittbetrieb des Overlay-Browsers (5.30.0) fiel in der CI, auch
+  auf `main` nach dem Merge: er maß die Bewegung mit seiner eigenen Uhr statt mit
+  der der Seite, und gab Chromium 20 s zum Starten, wo der Rechner so lange an der
+  Platte hing. Jetzt nennt die Seite die Zeit, auf einen Pixel statt auf 25.
 
 ---
 

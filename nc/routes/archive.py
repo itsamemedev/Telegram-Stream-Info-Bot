@@ -852,9 +852,8 @@ def api_archive_search():
     user = (request.args.get("user") or "").strip() or None
     try:
         with db_conn() as c:
-            res = _intel_lib.search(c, be, q, k=k, username=user, paramstyle=_c().intel_ps)
-        # v5.31-W19: der Vektorspeicher vergisst nicht, wenn eine Aufnahme geht.
-        res["hits"] = [h for h in res["hits"] if _noch_da(h["recording_id"])]
+            res = _intel_lib.search(c, be, q, k=k, username=user, paramstyle=_c().intel_ps,
+                                    gilt=_noch_da)
         return jsonify(res)
     except Exception as e:
         return jsonify(ok=False, error=_fehler_text(e, "api_archive_search"), hits=[])

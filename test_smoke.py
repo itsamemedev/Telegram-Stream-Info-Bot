@@ -1544,11 +1544,31 @@ def main():
             _c.commit()
         assert [_hol("/api/recordings/%d/%s" % (_rid, x))[0] for x in ("text", "ausschnitt")] == [404, 404]
         assert _hol("/api/suche?q=zugspitze")[1]["treffer"] == []
+        class _Vektoren:             # der Vektorspeicher vergisst sie nicht
+            def search(self, q, k=5, username=None):
+                return {"ok": True, "hits": [{"kind": "recording", "ref": "rec:%d:1" % r, "text": "t",
+                                              "score": 1} for r in (_rid, _fremd)]}
+        _echt_sem = _ctx19.intel_semantic
+        _ctx19.intel_semantic = _Vektoren
+        try:
+            _st, _d = _hol("/api/archive/search?q=berg")
+        finally:
+            _ctx19.intel_semantic = _echt_sem
+        assert _d["ok"] and [h["recording_id"] for h in _d["hits"]] == [_fremd], _d
         with m.db_conn() as _c:
             _c.execute("UPDATE recordings SET deleted_at=NULL WHERE id=?", (_rid,))
             _c.commit()
     finally:
         _ctx19.run_async = _echt_ra
+
+    # Alte Transkripte: beim Start alle, nicht nur das erste Haeppchen.
+    _echt_nach, _rufe19, _antw19 = m._nc_volltext.nachtragen, [], [(2, 9), (2, 5), (1, None)]
+    m._nc_volltext.nachtragen = lambda conn, vor=None: (_rufe19.append(vor), _antw19[len(_rufe19) - 1])[1]
+    try:
+        asyncio.run(asyncio.wait_for(m._intel_index_loop(), 30))
+    finally:
+        m._nc_volltext.nachtragen = _echt_nach
+    assert _rufe19 == [None, 9, 5], _rufe19
 
     # Kann der Text nicht gespeichert werden, steht die Aufnahme trotzdem —
     # genau einmal —, und es wird gesagt.

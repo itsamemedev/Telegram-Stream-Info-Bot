@@ -26,7 +26,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **29.505 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **29.508 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -1884,6 +1884,14 @@ in allen drei Layouts so, seit es die Brücke gibt, und kein Vertrag sah es: jed
 fuhr mit einer Quelle. Studio trägt seither `eval=frame`, HTML- und Text-Layout
 eine feste Fläche (`nc.ffmpeg_filters.leinwand`). **Was wechseln kann, wird im
 Vertrag gewechselt.**
+
+**Ein Vertrag, der Zeit misst, nimmt die Uhr des Gemessenen.** Der Schrittbetrieb
+des Overlay-Browsers war in v5.30 lokal immer grün und fiel in sechs CI-Jobs: der
+Vertrag verglich die Bewegung mit `time.monotonic()` **nach** dem
+Bild, und auf einem langsamen Rechner lagen 0,3 s dazwischen. Eine größere
+Toleranz hätte nur weniger geprüft. Jetzt sagt die Seite selbst, wann sie weiterging;
+Toleranz 1 statt 25 px, und die Last ist egal. Dazu die zweite Lehre: **der Lauf auf
+`main` nach dem Merge ist auch einer** — er war rot, und niemand sah hin.
 
 **Suchtext wird vor dem Speichern gleich gemacht, nicht beim Vergleichen.** Beide
 Datenbanken vergleichen bytegenau, und `LOWER()` kennt in SQLite nur ASCII:

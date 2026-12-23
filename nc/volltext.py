@@ -224,20 +224,28 @@ def entfernen(conn, recording_id) -> None:
         conn.execute("DELETE FROM " + tabelle + " WHERE recording_id=?", (int(recording_id),))
 
 
-def nachtragen(conn, grenze=500) -> int:
+def nachtragen(conn, vor=None, grenze=200) -> tuple:
     """Fertige Transkripte des Archiv-Indexers, die vor v5.31 entstanden sind,
-    in die Suche holen. -> Zahl der Aufnahmen."""
+    in die Suche holen, juengste zuerst. -> (Zahl der Aufnahmen, weiter);
+    `weiter` als `vor` uebergeben setzt fort, None heisst fertig.
+
+    Haeppchenweise, weil jedes seine eigene Transaktion ist. Und ueber die
+    Nummer statt „was noch fehlt": ein Transkript aus lauter Leerzeichen
+    ergibt keinen Abschnitt, fehlte also in jeder Runde wieder."""
+    wo, args = "", [int(grenze)]
+    if vor is not None:
+        wo, args = "AND m.recording_id < ? ", [int(vor)] + args
     ids = [r["recording_id"] for r in conn.execute(
         "SELECT m.recording_id FROM intel_transcript_meta m "
         "WHERE m.status='done' AND m.seg_count > 0 AND NOT EXISTS "
         "(SELECT 1 FROM " + TABELLE + " t WHERE t.recording_id=m.recording_id "
-        " AND t.art='ton') ORDER BY m.recording_id DESC LIMIT ?", (int(grenze),)).fetchall()]
+        " AND t.art='ton') " + wo + "ORDER BY m.recording_id DESC LIMIT ?", args).fetchall()]
     for rid in ids:
         segmente = conn.execute(
             "SELECT t_start, text FROM intel_transcript_seg WHERE recording_id=? "
             "ORDER BY seg_index", (rid,)).fetchall()
         ablegen(conn, rid, ton=[(s["t_start"], "", s["text"]) for s in segmente])
-    return len(ids)
+    return len(ids), (ids[-1] if len(ids) >= grenze else None)
 
 
 # ── Frage ──────────────────────────────────────────────────────────────────

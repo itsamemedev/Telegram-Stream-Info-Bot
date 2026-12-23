@@ -45785,6 +45785,7 @@ def _test_v530_overlay_im_schrittbetrieb():
     staenden, und eine Einblendung endet wirklich."""
     import os as _os
     import shutil as _sh
+    import math as _m
     import threading as _th
     import time as _t
     from nc import overlaybrowser as O
@@ -45855,27 +45856,38 @@ document.getElementById('f').animate([{color:'red'},{color:'blue'}],700).onfinis
 </script>""")
     b = O.Dauerbrowser(chrom, "file://" + seite, "900,120", nice=0)
     try:
-        b.starten()
+        # Geduld beim Start: auf den CI-Rechnern stand Chromium hier 20 s an der
+        # Platte (Zustand D, 0,1 CPU-s). Wie schnell es startet, ist nicht das Thema.
+        b.starten(timeout=120)
 
         def frage(js):
             return b._v.aufruf("Runtime.evaluate", {"expression": js, "returnByValue": True},
-                               frist=_t.monotonic() + 10, sitzung=b._sitzung)["result"].get("value")
+                               frist=_t.monotonic() + 60, sitzung=b._sitzung)["result"].get("value")
         ort = "document.getElementById('e').getBoundingClientRect().left"
         bilder, lagen = [], []
         for _ in range(3):
-            bilder.append(b.schuss(timeout=20))
-            lagen.append((_t.monotonic(), frage(ort), frage("zeiten.length")))
+            vor = _t.monotonic()
+            bilder.append(b.schuss(timeout=60))
+            nach = _t.monotonic()
+            # Wann der Schritt war, sagt die Seite selbst (der letzte rAF-Stempel).
+            # Bis v5.31 mass der Vertrag mit der Uhr hier und erlaubte 25 px —
+            # auf einem langsamen Rechner lagen 30 zwischen Schritt und Frage.
+            lagen.append((vor, nach, frage("zeiten[zeiten.length-1]"), frage(ort), frage("zeiten.length")))
             _t.sleep(0.6)
         # Zwischen den Bildern steht die Seite — sonst ist nichts gespart.
         x1, n1 = frage(ort), frage("zeiten.length")
         _t.sleep(0.4)
-        assert (frage(ort), frage("zeiten.length")) == (x1, n1) and x1 == lagen[-1][1], \
+        assert (frage(ort), frage("zeiten.length")) == (x1, n1) == lagen[-1][3:], \
             "die Seite laeuft zwischen den Bildern weiter"
         assert len({hash(x) for x in bilder}) == 3, "die Bewegung steht"
         # 100 px je Sekunde, nach der Uhr und nicht nach der Zahl der Bilder.
-        for (t0, x0, z0), (t1, x1_, z1) in zip(lagen, lagen[1:]):
-            assert abs((x1_ - x0) - 100 * (t1 - t0)) < 25, (lagen, "Bewegung nicht im Takt der Uhr")
-            assert 3 <= z1 - z0 <= 8, ("requestAnimationFrame in Teilschritten", z1 - z0)
+        for (v0, n0, s0, x0, z0), (v1, n1_, s1, x1_, z1) in zip(lagen, lagen[1:]):
+            ms = s1 - s0
+            weg = (x1_ - x0 - ms / 10) % 800
+            assert min(weg, 800 - weg) < 1, (lagen, "Bewegung nicht im Takt der Uhr")
+            assert 1000 * (v1 - n0) - 5 <= ms <= 1000 * (n1_ - v0) + 5, (lagen, "die Seite hat eine eigene Uhr")
+            assert z1 - z0 in {min(8, _m.ceil((ms + e) / 125)) for e in (-.1, .1)}, \
+                ("requestAnimationFrame in Teilschritten", z1 - z0, ms)
         assert frage("zeiten.every((t,i)=>!i||t>zeiten[i-1])") is True, "Zeit laeuft rueckwaerts"
         assert frage("window.ende") == 1, "die Einblendung meldet ihr Ende nicht (animationend)"
         assert frage("getComputedStyle(document.getElementById('f')).opacity") == "1"
@@ -46179,8 +46191,29 @@ def _test_v531_geloescht_ist_geloescht():
 
             # Vorhandene Transkripte kommen einmal in die Suche, nicht zweimal.
             c.execute("DELETE FROM " + V.TABELLE)
-            assert V.nachtragen(c) == 2 and V.nachtragen(c) == 0
+            # In Haeppchen, und ein Transkript aus Leerzeichen haelt nichts auf.
+            stumm = _v531_aufnahme(c, "anna", pfad=os.path.join(ordner, "stumm.mp4"))
+            T.save_segments(c, stumm, [{"start": 0, "end": 1, "text": "x"}])
+            c.execute("UPDATE intel_transcript_seg SET text=' ' WHERE recording_id=?", (stumm,))
+            assert V.nachtragen(c, grenze=1) == (1, stumm)
+            assert V.nachtragen(c, vor=stumm, grenze=1) == (1, ids[2])
+            assert V.nachtragen(c, vor=ids[2], grenze=1) == (1, ids[1])
+            assert V.nachtragen(c, vor=ids[1], grenze=1) == (0, None)
+            assert V.nachtragen(c) == (1, None), "nur noch das stumme"
             c.commit()
+
+            # Der Vektorspeicher vergisst nichts: Geloeschte belegen keinen Platz.
+            from nc.intel import library as L
+
+            class _Vektoren:
+                def search(self, q, k=5, username=None):
+                    alle = [{"kind": L.KIND, "ref": L.make_ref(r, 0), "text": "t", "score": 1}
+                            for r in list(range(900, 960)) + ids[1:]]
+                    return {"ok": True, "hits": alle[:k]}
+            da = [h["recording_id"] for h in L.search(c, _Vektoren(), "x", k=2, paramstyle="qmark",
+                                                      gilt=lambda r: r in ids)["hits"]]
+            assert da == ids[1:], da
+            assert L.search(c, _Vektoren(), "x", k=2, paramstyle="qmark", gilt=lambda r: False)["hits"] == []
         assert {t["id"] for t in V.suchen(V.zerlegen("geheim"))["treffer"]} == set(ids[1:])
     finally:
         W.configure_db(db_path=alt[0], backend=alt[1])

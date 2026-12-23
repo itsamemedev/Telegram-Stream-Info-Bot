@@ -21900,7 +21900,10 @@ async def _intel_index_loop():
     # v5.31-W19: was vor der Volltextsuche transkribiert wurde, einmal
     # hineinholen — auch bei ausgeschaltetem Indexer, das Transkript ist ja da.
     try:
-        n = await db_async(_nc_volltext.nachtragen)
+        n, vor = await db_async(_nc_volltext.nachtragen)
+        while vor is not None:
+            teil, vor = await db_async(_nc_volltext.nachtragen, vor=vor)
+            n += teil
         if n:
             log.info("Volltextsuche: %d vorhandene Transkripte uebernommen.", n)
     except Exception as e:
