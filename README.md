@@ -38,7 +38,7 @@
 | **Wofür** | Live-Überwachung, Aufnahme und Multi-Ziel-Restream von TikTok-Streams, mit KI-Moderation in Kick, Twitch und YouTube |
 | **Für wen** | Betreiber, die das auf **eigener** Hardware wollen — ein Linux-Server, kein SaaS, keine Fremdplattform zwischen Stream und Zielen |
 | **Läuft auf** | Ubuntu/Debian mit systemd, Python 3.12–3.14, ffmpeg, streamlink, yt-dlp — Datenbank SQLite oder MariaDB |
-| **Bedienung** | Telegram, Discord (67 Slash-Commands) und ein Web-Deck mit sechs Themen auf Deutsch, Englisch und Spanisch — Einstellungen direkt im Deck |
+| **Bedienung** | Telegram, Discord (68 Slash-Commands) und ein Web-Deck mit sechs Themen auf Deutsch, Englisch und Spanisch — Einstellungen direkt im Deck |
 | **Beobachtung** | 19 Wächter-Agenten, Lagebild in Echtzeit, Prometheus und Grafana mit Alarmregeln |
 | **Qualität** | über tausend Verträge, CI auf drei Python-Fassungen und gegen den eingefrorenen Produktionsstand, `pip-audit`, CodeQL |
 | **Lizenz** | GPL-3.0-or-later |
@@ -62,7 +62,7 @@
 | | | |
 |---|---|---|
 | **🔍 Erkennen** — adaptives Polling mit Anti-Flap-Hysterese; jede Zeile im Deck sagt, wann sie zuletzt geprüft wurde | **⏺️ Aufnehmen** — dreistufiger Recorder (ffmpeg → streamlink → yt-dlp) mit Preflight, Tonspur-Prüfung und Hänger-Erkennung | **📡 Weitersenden** — Kick, Twitch und YouTube gleichzeitig, Ziel-Verifikation gegen die Plattform-APIs |
-| **🛡️ Moderieren** — SENTINEL-SHIELD gegen Doxxing und Hass, deterministisch und **vor** jeder KI | **🤖 Mitreden** — AZRAEL antwortet in drei Chats, reagiert aufs Sendebild und steht als Figur im Bild | **📊 Auswerten** — Deck mit 397 API-Routen, Wissensgraph, Einnahmen-Journal mit Hash-Kette, PWA |
+| **🛡️ Moderieren** — SENTINEL-SHIELD gegen Doxxing und Hass, deterministisch und **vor** jeder KI | **🤖 Mitreden** — AZRAEL antwortet in drei Chats, reagiert aufs Sendebild und steht als Figur im Bild | **📊 Auswerten** — Deck mit 400 API-Routen, Wissensgraph, Einnahmen-Journal mit Hash-Kette, PWA |
 
 <details>
 <summary><b>🔎 Vollständige Funktionsliste</b></summary>
@@ -80,7 +80,7 @@
 | **Sentinel-Flotte** | 19 Wächter-Agenten (health, recovery, scout, analytics, learning, sentinel, disk, swap, restream, toxicity, uptime, recording, proxy, datenbank, prometheus, grafana, last, antwort, plattform) mit Telegram-Alarm, einzeln abschaltbar |
 | **Community** | Wiedererkennung von Stammzuschauern · Loyalty-Punkte & Ränge · Discord-XP, Level, Daily-Streak · Live-Ping · Highlight-Share · Community-Events |
 | **Geld** | Spenden-Telemetrie (Schätzwerte) · getrenntes Einnahmen-Journal (`nc/ledger.py`) mit Hash-Kette und CSV-Export fürs Finanzamt |
-| **Dashboard** | 397 Flask-Routen · Live-Panels · Gehirn-Visualisierung mit Lernkurve · Overlay für OBS · installierbare PWA (Android) · QR-Login |
+| **Dashboard** | 400 Flask-Routen · Live-Panels · Gehirn-Visualisierung mit Lernkurve · Overlay für OBS · installierbare PWA (Android) · QR-Login |
 | **Betrieb** | systemd-Dienst · Deploy-Skript mit Vorabprüfung und Auto-Rollback · Selbsttest-Route · Totmann-Meldung bei Prozesstod · CrowdSec-Anbindung · Log-Redaction für Cookies und Stream-Keys |
 | **Datenbank** | SQLite **oder** MariaDB · Umzug per `update.sh --mariadb` mit Nachzählen · zentrales Schema-Modul · Export-Werkzeug · Datenbank-Wächter |
 | **Einstellungen** | Reiter „Einstellungen“ im Deck: alle ~663 Variablen durchsuchbar, gespeichert in der Datenbank, geschützte Schlüssel nur aus der `.env` |
@@ -118,10 +118,10 @@ flowchart TD
 ```mermaid
 flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
-    DC["🎮 Discord<br/>67 Slash-Commands"]:::ein --> BOT
+    DC["🎮 Discord<br/>68 Slash-Commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>Live-Erkennung + Chat"]:::ein --> BOT
-    BOT["bot.py<br/>Monolith · 29.412 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
-    BOT -->|configure| NC["nc/ — 247 Fachmodule<br/>41 Blueprints"]:::lib
+    BOT["bot.py<br/>Monolith · 29.508 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
+    BOT -->|configure| NC["nc/ — 249 Fachmodule<br/>42 Blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — eigene brain.db<br/>Regeln · Gedächtnis · Wissensgraph<br/>19 Wächter-Agenten"]:::brain
     BOT --> DB[("SQLite oder MariaDB<br/>+ Einstellungen")]:::db
@@ -299,6 +299,7 @@ Befehle heißen **auf beiden Plattformen gleich**; die früheren
 | `/cleanup` | Alte Aufnahmen aufraeumen |
 | `/quota` | Speicher-Quota |
 | `/teststream` `@user` | Recorder-Selbsttest |
+| `/suche` `‹worte› [@name]` | In allen Aufnahmen suchen: Gesagtes, Chat, Notizen |
 | `/topusers` | Top-Streamer nach Aufnahmen |
 | `/summary` | Tageszusammenfassung |
 | `/aireset` | KI-Kontext zuruecksetzen |
@@ -322,12 +323,12 @@ Befehle heißen **auf beiden Plattformen gleich**; die früheren
 | `/update` | Update vom Repo einspielen (nur Telegram) |
 
 <details>
-<summary><h3>Discord — 67 Slash-Commands</h3></summary>
+<summary><h3>Discord — 68 Slash-Commands</h3></summary>
 
 <br>
 
 **Gemeinsam mit Telegram** *(gleicher Name, gleiche Wirkung)*
-`/tiktok` · `/live` · `/quelle` · `/track_exact` · `/pause` · `/resume` · `/unpause` · `/bulkadd` · `/stoprec` · `/cleanup` · `/quota` · `/teststream` · `/topusers` · `/summary` · `/aireset` · `/brain` · `/report` · `/cookies` · `/sysres` · `/logs` · `/diag` · `/einnahmen` · `/about` · `/tracklist` · `/track` · `/untrack` · `/recstatus` · `/stats` · `/ai` · `/help` · `/spenden`
+`/tiktok` · `/live` · `/quelle` · `/track_exact` · `/pause` · `/resume` · `/unpause` · `/bulkadd` · `/stoprec` · `/cleanup` · `/quota` · `/teststream` · `/suche` · `/topusers` · `/summary` · `/aireset` · `/brain` · `/report` · `/cookies` · `/sysres` · `/logs` · `/diag` · `/einnahmen` · `/about` · `/tracklist` · `/track` · `/untrack` · `/recstatus` · `/stats` · `/ai` · `/help` · `/spenden`
 
 **Analyse**
 `/status` · `/streaminfo`
@@ -560,8 +561,8 @@ python3 -m pytest -k w145          # eine Welle einzeln
 python3 tools/ncpatch.py find "donations"      # wo steht etwas in bot.py?
 ```
 
-`bot.py` hat 29.412 Zeilen und wird nie ganz gelesen — die Navigationskarte
-`.claude/INDEX.md` kennt 397 Routen und 718 Funktionen mit Zeilennummer. Vor
+`bot.py` hat 29.508 Zeilen und wird nie ganz gelesen — die Navigationskarte
+`.claude/INDEX.md` kennt 400 Routen und 722 Funktionen mit Zeilennummer. Vor
 jedem Pull Request läuft die vollständige Prüfkette aus
 **[`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md)**: Lint, Templates, Doku-Zahlen,
 Sperren gegen stille Fehlerpfade und Riesenfunktionen, Übersetzungskatalog,
@@ -577,6 +578,24 @@ deploy/      Prometheus, Grafana, Alarmregeln      docs/      Anleitungen, Chang
 ```
 
 ---
+
+## 🆕 Neu in v5.31
+
+**„Fundstelle“ (5.31.0)** — „Wer hat das gesagt, und wann?“ Die Übersicht hat
+jetzt eine Suche über alle Aufnahmen: was gesprochen und was im Chat geschrieben
+wurde, dazu Notizen, Marken und Kapitel. Ein Klick auf den Treffer zeigt das
+Video ab dieser Stelle, daneben den Text der eineinhalb Minuten drumherum.
+Dasselbe gibt es als `/suche ‹worte› [@name]` in Telegram und Discord.
+
+- Mehrere Wörter müssen innerhalb einer Minute fallen, „in Anführungszeichen“
+  genau so hintereinander. Auch Wortteile zählen: „politik“ findet
+  „Kommunalpolitik“.
+- Die Suche kostet im Leerlauf nichts. Es gibt keinen Index, der mitläuft; der
+  Text entsteht bei AZRAELs Transkript und im Chat-Mitschnitt ohnehin.
+- Durchsuchbar ist, was ab dieser Fassung aufgenommen wird. Gesprochenes ist
+  dabei, wo AZRAEL live mithört. Mit `ARCHIVE_INDEX_ENABLED=1` transkribiert der
+  Bot auch ältere Aufnahmen nach, das kostet Rechenzeit.
+- Wird eine Aufnahme gelöscht, geht ihr Text mit.
 
 ## 🆕 Neu in v5.30
 
@@ -1118,10 +1137,10 @@ Alle Wellen einzeln: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Aktuelle Version | **5.30.0** — „Sparflamme“ (2026.12) |
-| Flask-Routen | 397 (34 in `bot.py` · 363 in `nc/routes/`) |
-| Discord-Slash-Commands | 67 |
-| Fachmodule | 247 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
+| Aktuelle Version | **5.31.0** — „Fundstelle“ (2026.12) |
+| Flask-Routen | 400 (34 in `bot.py` · 363 in `nc/routes/`) |
+| Discord-Slash-Commands | 68 |
+| Fachmodule | 249 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
 | Sentinel-Agenten | 19 |
 | Konfigurationsvariablen | ~663 |
 | Sprachen | Deutsch (Quelle), Englisch, Spanisch |

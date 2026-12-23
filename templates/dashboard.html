@@ -216,7 +216,10 @@ body{
 .cmdbar{
   display:flex;align-items:center;gap:10px;margin:14px 0 4px;
   border:1px solid var(--border);background:var(--sunken-2);padding:0 14px;
-  position:relative;overflow:hidden;
+  /* v5.31-W19: hier stand overflow:hidden. Die Trefferliste haengt UNTER der
+     Leiste (top:100%) und war damit vollstaendig abgeschnitten — die Suche
+     lief, und niemand sah je ein Ergebnis. */
+  position:relative;z-index:60;
 }
 .cmdbar:focus-within{border-color:var(--border-bright);box-shadow:var(--glow)}
 .cmdbar .prompt{color:var(--neon);font-weight:700;text-shadow:var(--glow);user-select:none}
@@ -235,6 +238,7 @@ body{
 .sr-group{padding:8px 14px;border-bottom:1px solid var(--border)}
 .sr-group h4{font-size:var(--fs-2xs);letter-spacing:0.3em;color:var(--magenta);text-transform:uppercase;margin-bottom:6px}
 .sr-item{padding:5px 8px;cursor:pointer;display:flex;justify-content:space-between;gap:10px;border-left:2px solid transparent}
+.sr-knopf{width:100%;background:none;border-width:0 0 0 2px;color:inherit;font:inherit;text-align:left}
 .sr-item:hover{background:rgba(0,255,156,0.06);border-left-color:var(--neon)}
 .sr-item .meta{color:var(--text-dim);font-size:var(--fs-xs)}
 
@@ -380,6 +384,24 @@ body{
   background:color-mix(in srgb,var(--sunken) 90%,var(--neon) 3%);padding:10px 12px;margin-bottom:8px}
 .arch-results .hit .meta{display:flex;gap:10px;align-items:center;font-size:var(--fs-xs);color:var(--text-dim);margin-bottom:4px}
 .arch-results .hit .meta .jump{color:var(--cyan);cursor:pointer;font-weight:700}
+/* v5.31-W19: eine Fundstelle ist ein Knopf — mit der Tastatur erreichbar. */
+.arch-ort{display:grid;grid-template-columns:7ch 11ch 1fr;gap:10px;width:100%;text-align:left;cursor:pointer;
+  background:none;border:0;border-top:1px solid var(--border);padding:7px 2px;color:var(--text);font:inherit}
+.arch-ort:hover,.arch-ort:focus-visible,.arch-ort.hier{background:color-mix(in srgb,var(--neon) 9%,transparent)}
+.arch-ort .zeit{font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--cyan);font-size:var(--fs-sm)}
+.arch-ort .art{color:var(--text-dim);font-size:var(--fs-xs);white-space:nowrap}
+.arch-ort .txt{font-size:var(--fs-sm);line-height:1.5;overflow-wrap:anywhere}
+.arch-ort mark{background:color-mix(in srgb,var(--neon) 28%,transparent);color:inherit;font-weight:700;padding:0 1px}
+.arch-alle{width:100%;text-align:left;cursor:pointer;background:none;border:0;border-top:1px solid var(--border);
+  padding:7px 2px 0;color:var(--cyan);font-size:var(--fs-xs);font-family:inherit}
+.arch-alle:hover,.arch-alle:focus-visible{text-decoration:underline}
+.arch-mehr{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:10px;font-size:var(--fs-sm);color:var(--text-dim)}
+.rd-film video{width:100%;max-height:48vh;background:#000;display:block}
+.rd-text{max-height:26vh;overflow-y:auto;border-bottom:1px solid var(--border)}
+@media(max-width:640px){
+  .arch-search{flex-wrap:wrap}.arch-search input{flex:1 1 100%}.arch-search select{flex:1}
+  .arch-ort{grid-template-columns:7ch 1fr}.arch-ort .txt{grid-column:1/-1}
+}
 .arch-results .hit .meta .score{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--dim)}
 .arch-results .hit .txt{font-size:var(--fs-sm);color:var(--text);line-height:1.6}
 .metric .v{font-size:var(--fs-2xl);font-weight:800;color:var(--neon);line-height:1;font-variant-numeric:tabular-nums;text-shadow:var(--glow)}
@@ -3341,17 +3363,24 @@ document.addEventListener("DOMContentLoaded",function(){
         <div class="body" id="ls_matrix"><div class="ls-leer">wird geladen …</div></div>
       </div>
 
-      <!-- v4.0-W90: Stream-Archiv — Bedeutungs-Suche über transkribierte Aufnahmen. -->
+      <!-- v5.31-W19: Volltextsuche ueber alle Aufnahmen (nc/volltext.py). -->
       <div class="panel ls-feld ls-w12" id="pnl_ov_archive">
-        <div class="head"><h3>◆ STREAM-ARCHIV · FRAG DEIN ARCHIV</h3>
+        <div class="head"><h3>◆ ARCHIVSUCHE</h3>
           <span class="tag" id="arch_tag">…</span></div>
         <div class="body">
-          <div class="arch-search">
-            <input id="arch_q" type="search" placeholder="Wonach suchst du? z. B. „als es um Politik ging"…"
-                   aria-label="Archiv durchsuchen" onkeydown="if(event.key==='Enter')archSearch()">
-            <button class="btn" onclick="archSearch()">Suchen</button>
+          <form class="arch-search" role="search" onsubmit="archSearch();return false">
+            <input id="arch_q" type="search" maxlength="200" placeholder="Was wurde gesagt oder geschrieben?"
+                   aria-label="In allen Aufnahmen suchen">
+            <select id="arch_art" class="field" aria-label="Wo suchen">
+              <option value="">Überall</option>
+              <option value="ton">Gesagt</option>
+              <option value="chat">Im Chat</option>
+            </select>
+            <button class="btn" type="submit">Suchen</button>
+          </form>
+          <div id="arch_results" class="arch-results" aria-live="polite">
+            <div class="empty">Mehrere Wörter müssen innerhalb einer Minute fallen, „in Anführungszeichen“ genau so hintereinander. @name sucht nur bei diesem Streamer.</div>
           </div>
-          <div id="arch_results" class="arch-results"><div class="empty">Noch keine Suche.</div></div>
         </div>
       </div>
 
@@ -4774,7 +4803,8 @@ function toast(msg, kind=''){
 
 /* ---- modal ---- */
 function openModal(title, html){ $('#modalTitle').textContent=title; $('#modalBody').innerHTML=html; $('#modal').classList.add('open'); }
-function closeModal(){ $('#modal').classList.remove('open'); }
+function closeModal(){ $('#modal').classList.remove('open');
+  $$('#modalBody video').forEach(v=>v.pause()); }   /* sonst laeuft der Ton unsichtbar weiter */
 $('#modal').addEventListener('click', e=>{ if(e.target.id==='modal') closeModal(); });
 document.addEventListener('keydown', e=>{
   if(e.key==='Escape'){ closeModal(); const sr=$('#searchResults'); if(sr) sr.classList.remove('open'); $('#cmd').blur(); }
@@ -6215,11 +6245,14 @@ document.addEventListener('click', e=>{
 async function runSearch(q){
   const d=await apiGet('/api/search?q='+encodeURIComponent(q));
   const box=$('#searchResults');
-  if(!d || !d.results || d.total===0){
-    box.innerHTML='<div class="sr-group"><div class="empty">NO MATCHES // '+esc(q)+'</div></div>';
+  const inAufnahmen=q.length<2?'':`<div class="sr-group"><button type="button" class="sr-item sr-knopf" onclick="archAus('${escJs(q)}')">
+    <span>${T('In allen Aufnahmen suchen')}</span><span class="meta" data-i18n-skip>${esc(q)}</span></button></div>`;
+  if(!d || !d.results || !d.total){
+    const kein=d&&d.error?T('Suche nicht verfügbar')+' // '+d.error:'NO MATCHES // '+q;
+    box.innerHTML=inAufnahmen+'<div class="sr-group"><div class="empty">'+esc(kein)+'</div></div>';
     box.classList.add('open'); return;
   }
-  const r=d.results; let h='';
+  const r=d.results; let h=inAufnahmen;
   if(r.trackings&&r.trackings.length){
     h+='<div class="sr-group"><h4>▚ Trackings ('+r.trackings.length+')</h4>';
     r.trackings.forEach(t=>{ h+=`<div class="sr-item" onclick="showProfile('${escJs(t.username)}')">
@@ -6253,7 +6286,7 @@ document.addEventListener('click', e=>{
   if(!e.target.closest('.cmdbar')) $('#searchResults').classList.remove('open');
 });
 /* placeholder fns defined later */
-function openRecording(id){ if(window._openRecording) window._openRecording(id); }
+function openRecording(id, um){ if(window._openRecording) window._openRecording(id, um); }
 </script>
 <script>
 /* views injected next */
@@ -6710,12 +6743,13 @@ function renderCaptures(recs){
 }
 
 /* ---- recording detail modal (inspect, quality, waveform, notes, annotations, bookmark) ---- */
-window._openRecording = async function(id){
+/* v5.31-W19: `um` = Sekunde einer Fundstelle; das Fenster zeigt sie sofort. */
+window._openRecording = async function(id, um){
   openModal('CAPTURE #'+id, '<div class="empty">LOADING …</div>');
   const m=await apiGet('/api/recordings/'+id+'/manifest');
   if(!m || !m.ok){ $('#modalBody').innerHTML='<div class="empty">✕ not found</div>'; return; }
   const x=m.manifest;
-  let h=`
+  let h=`<div id="rd_film" class="rd-film mb"></div>
     <div class="tbl-wrap"><table class="mb">
       <tr><th>Target</th><td><b>@${esc(x.username)}</b></td></tr>
       <tr><th>File</th><td class="mono" style="font-size:10px;word-break:break-all">${esc(x.filename)}</td></tr>
@@ -6728,6 +6762,7 @@ window._openRecording = async function(id){
     </table>
     <div class="btnrow mb">
       <span class="btn sm ${x.bookmark?'mag on':''}" id="rd_bm" onclick="bm(${id})">★ ${x.bookmark?'BOOKMARKED':'BOOKMARK'}</span>
+      ${x.exists_on_disk?`<button type="button" class="btn sm cyan" onclick="rdFilm(${id},0)">▶ ${T('Ansehen')}</button>`:''}
       <span class="btn sm cyan" onclick="loadWave(${id})">∿ WAVEFORM</span>
       <span class="btn sm cyan" onclick="loadInspect(${id})">⊙ FFPROBE</span>
       <a class="btn sm" href="/download/${id}" target="_blank">↓ DOWNLOAD</a>
@@ -6743,8 +6778,38 @@ window._openRecording = async function(id){
       <div class="flex mt"><input class="field" id="rd_annts" placeholder="secs" style="width:80px"><input class="field" id="rd_annlbl" placeholder="label…" style="flex:1"><span class="btn sm cyan" onclick="addAnn(${id})">+ MARK</span></div>
     </div>`;
   $('#modalBody').innerHTML=h;
+  if(um!=null) rdFilm(id, um);
 };
-function annRow(rid,a){ return `<div class="flexc" style="padding:3px 0"><span><span class="mono cyan">${humanDur(a.ts)}</span> · ${esc(a.label)}</span><span class="x" style="cursor:pointer;color:var(--red)" onclick="delAnn(${a.id},${rid})">✕</span></div>`; }
+/* Ein Ausschnitt statt der ganzen Datei: aus einer frischen Aufnahme muesste
+   der Browser alles bis zur Stelle laden (gemessen, nc/ausschnitt.py). */
+async function rdFilm(id, um){
+  const box=$('#rd_film'); um=Math.max(0,Math.floor(um||0));
+  const src='/api/recordings/'+id+'/ausschnitt?um='+um;
+  box.innerHTML=`<video id="rd_video" controls autoplay playsinline src="${src}"></video>
+    <div class="btnrow mt mb"><button type="button" class="btn sm" onclick="rdFilm(${id},${um-60})">− 60 s</button>
+      <b class="mono" data-i18n-skip>${zeitMarke(um)}</b>
+      <button type="button" class="btn sm" onclick="rdFilm(${id},${um+60})">+ 60 s</button></div>
+    <div id="rd_text" class="rd-text"></div>`;
+  if($('#rd_annts')) $('#rd_annts').value=um;
+  $('#rd_video').onerror=()=>rdKeinBild(src);
+  const d=await apiGet('/api/recordings/'+id+'/text?um='+um), t=$('#rd_text');
+  if(!t||!d||!d.ok||d.um!==um) return;
+  t.innerHTML=d.zeilen.map(z=>archZeile(z.art, z.t, z.wer, esc(z.text),
+    `rdSprung(${id},${Math.floor(z.t)},${d.ab},${d.dauer})`, Math.abs(z.t-um)<2)).join('');
+  const hier=t.querySelector('.hier'); if(hier) t.scrollTop=hier.offsetTop-t.offsetTop-t.clientHeight/3;
+}
+function rdSprung(id, t, ab, dauer){
+  const v=$('#rd_video');
+  if(v&&!v.error&&t>=ab&&t<ab+dauer){ v.currentTime=t-ab; v.play(); } else rdFilm(id, t);
+}
+async function rdKeinBild(src){
+  /* Zwei Bytes genuegen: ist die Antwort da, liegt es am Browser. */
+  const v=$('#rd_video'); let grund='';
+  try{ const r=await fetch(src,{headers:{Range:'bytes=0-1'}}); if(!r.ok) grund=(await r.json()).error; }catch(e){ grund=String(e); }
+  if(!v||!v.isConnected) return;
+  v.outerHTML='<div class="empty">'+esc(grund||T('Dieser Browser kann das Format der Aufnahme nicht abspielen — die ganze Datei gibt es über DOWNLOAD.'))+'</div>';
+}
+function annRow(rid,a){ return `<div class="flexc" style="padding:3px 0"><span><button type="button" class="btn sm mono" onclick="rdFilm(${rid},${Number(a.ts)||0})" data-i18n-skip>▶ ${zeitMarke(a.ts)}</button> · ${esc(a.label)}</span><span class="x" style="cursor:pointer;color:var(--red)" onclick="delAnn(${a.id},${rid})">✕</span></div>`; }
 
 async function scoreQuality(id){
   $('#rd_q').textContent='…';
@@ -15337,35 +15402,90 @@ VIEW_LOADERS['overview']=loadOverview;
 /* v5.10-W208: kein Anstoss mehr noetig — ncBereichLaden laeuft nach
    DOMContentLoaded, wenn alle Lader eingetragen sind. */
 
-// v4.0-W90: Stream-Archiv-Suche
+/* v5.31-W19: Suche in allen Aufnahmen. Gesucht wird auf dem Server
+   (nc/volltext.py), von der neuesten Aufnahme rueckwaerts und mit Zeitgrenze;
+   `weiter` setzt dort fort. Die aeltere Suche nach Bedeutung braucht einen
+   Embedding-Server und erscheint nur, wenn er laeuft und etwas kennt. */
+let _archLage=null, _archLauf=0, _archFrage={q:'',art:''};
 async function archStatus(){
-  var t=document.getElementById('arch_tag'); if(!t) return;
-  try{ var s=await apiGet('/api/archive/status');
-    if(s&&s.ok){ t.textContent=(s.transcribed||0)+T(' transkribiert · ')+(s.indexed||0)+T(' indiziert')+(s.indexer_enabled?'':' · Indexer aus'); }
-    else t.textContent='—';
-  }catch(e){ t.textContent='—'; }
+  const t=$('#arch_tag'), art=$('#arch_art'); if(!t||!art) return;
+  const s=await apiGet('/api/archive/status');
+  if(!s||!s.ok||!s.volltext){ t.textContent=T('keine Auskunft'); return; }
+  _archLage=s.volltext;
+  t.textContent=T('{a} von {b} Aufnahmen mit Text').replace('{a}',fmtNum(_archLage.mit_text)).replace('{b}',fmtNum(_archLage.aufnahmen));
+  if(s.backend_ready&&s.indexed>0&&!art.querySelector('[value=sinn]')) art.add(new Option(T('Nach Bedeutung'),'sinn'));
 }
-async function archSearch(){
-  var el=document.getElementById('arch_q'); var box=document.getElementById('arch_results');
-  if(!box) return;
-  var q=((el&&el.value)||'').trim();
-  if(!q){ box.innerHTML='<div class="empty">Bitte Suchbegriff eingeben.</div>'; return; }
-  box.innerHTML='<div class="empty">Suche…</div>';
-  try{
-    var r=await apiGet('/api/archive/search?q='+encodeURIComponent(q)+'&k=8');
-    if(!r||!r.ok){ box.innerHTML='<div class="empty">'+esc((r&&r.error)||'Suche nicht verfügbar')+'</div>'; return; }
-    if(!r.hits||!r.hits.length){ box.innerHTML='<div class="empty">Keine Treffer im Archiv.</div>'; return; }
-    var fmt=function(s){ s=Math.floor(s||0); var m=Math.floor(s/60),ss=s%60; return m+':'+String(ss).padStart(2,'0'); };
-    var h='';
-    r.hits.forEach(function(hit){
-      h+='<div class="hit"><div class="meta">'
-        +'<span class="jump" onclick="openRecording('+hit.recording_id+')">▶ Aufnahme #'+hit.recording_id+' @ '+fmt(hit.t_start)+'</span>'
-        +(hit.username?'<span>@'+esc(hit.username)+'</span>':'')
-        +'<span class="score">'+(hit.score!=null?hit.score:'')+'</span></div>'
-        +'<div class="txt">'+esc(hit.context||hit.text||'')+'</div></div>';
-    });
-    box.innerHTML=h;
-  }catch(e){ box.innerHTML='<div class="empty">Fehler bei der Suche.</div>'; }
+function archArt(art){
+  return {ton:'🎙 '+T('gesagt'),chat:'💬 '+T('im Chat'),notiz:'📝 '+T('Notiz'),marke:'📌 '+T('Marke'),kapitel:'🎬 '+T('Kapitel')}[art]||'';
+}
+function zeitMarke(s){
+  s=Math.max(0,Math.floor(s||0)); const zwei=n=>String(n).padStart(2,'0');
+  return (s>=3600?Math.floor(s/3600)+':'+zwei(Math.floor(s/60)%60):Math.floor(s/60))+':'+zwei(s%60);
+}
+function archWann(iso){
+  const d=new Date(iso); return isNaN(d)?'—':d.toLocaleString(document.documentElement.lang||'de',{dateStyle:'medium',timeStyle:'short'});
+}
+/* Fremder Text traegt data-i18n-skip: eine Chatzeile „Suchen" ist keine Beschriftung. */
+function archZeile(art, t, wer, html, klick, hier){
+  return `<button type="button" class="arch-ort${hier?' hier':''}" onclick="${klick}">
+    <span class="zeit" data-i18n-skip>${t==null?'':zeitMarke(t)}</span><span class="art" data-i18n-skip>${archArt(art)}</span>
+    <span class="txt" data-i18n-skip>${wer?'<b>'+esc(wer)+'</b> ':''}${html}</span></button>`;
+}
+function archTreffer(a){
+  const mehr=a.gesamt-a.stellen.length;
+  return `<div class="hit" id="arch_hit_${a.id}"><div class="meta" data-i18n-skip><b>@${esc(a.username||'')}</b><span>${esc(archWann(a.beginn))}</span>
+    <span class="score">#${a.id}</span></div>`
+    +a.stellen.map(s=>archZeile(s.art, s.t, s.wer,
+      s.teile.map(x=>x[1]?'<mark>'+esc(x[0])+'</mark>':esc(x[0])).join(''),
+      `openRecording(${a.id},${s.t==null?'null':s.t})`)).join('')
+    +(mehr>0?`<button type="button" class="arch-alle" data-i18n-skip onclick="archAlle(${a.id})">+${mehr} ${T('weitere Stellen')}</button>`:'')+'</div>';
+}
+/* Alle Stellen EINER Aufnahme, mit der Frage, die gerade angezeigt wird. */
+async function archAlle(id){
+  const r=await apiGet('/api/suche?nur='+id+'&q='+encodeURIComponent(_archFrage.q)+'&art='+_archFrage.art), el=$('#arch_hit_'+id);
+  if(!el||!r||!r.ok||!r.treffer.length) return;
+  el.outerHTML=archTreffer(r.treffer[0]);
+}
+async function archSearch(vor){
+  const box=$('#arch_results'), q=$('#arch_q').value.trim(), art=$('#arch_art').value;
+  if(!vor){
+    if(!q){ $('#arch_q').focus(); return; }
+    if(art==='sinn') return archSinn(q);
+  }
+  const lauf=++_archLauf, alt=$('#arch_mehr'); if(alt) alt.remove();
+  if(!vor){ box.innerHTML=''; _archFrage={q,art}; }
+  box.insertAdjacentHTML('beforeend','<div class="empty" id="arch_warte">'+T('Suche läuft …')+'</div>');
+  const r=await apiGet('/api/suche?q='+encodeURIComponent(_archFrage.q)+'&art='+_archFrage.art+(vor?'&vor='+vor:''));
+  if(lauf!==_archLauf) return;          // inzwischen wurde neu gesucht
+  $('#arch_warte').remove();
+  if(!r||!r.ok){ box.insertAdjacentHTML('beforeend','<div class="empty">'+esc((r&&r.error)||T('Suche nicht verfügbar'))+'</div>'); return; }
+  let h=r.treffer.map(archTreffer).join('');
+  if(r.weiter!=null) h+=`<div class="arch-mehr" id="arch_mehr"><button type="button" class="btn" onclick="archSearch(${r.weiter})">${T('Weiter zurück suchen')}</button>
+    <span>${T('Durchsucht bis')} ${esc(archWann(r.bis))}</span></div>`;
+  else if(!r.treffer.length&&!box.querySelector('.hit')) h=`<div class="empty">${T('Keine Treffer.')} ${esc(archLeer())}</div>`;
+  box.insertAdjacentHTML('beforeend',h);
+}
+/* Nicht gesagt oder nie mitgeschrieben — das sind zwei verschiedene Antworten. */
+function archLeer(){
+  if(!_archLage||_archLage.mit_text>=_archLage.aufnahmen) return '';
+  return T('Durchsuchbar ist, was ab dieser Fassung aufgenommen wurde. Ältere Aufnahmen tragen keinen Text; mit ARCHIVE_INDEX_ENABLED=1 holt der Bot das Gesprochene nach, das kostet Rechenzeit.');
+}
+async function archSinn(q){
+  const box=$('#arch_results'), lauf=++_archLauf;
+  box.innerHTML='<div class="empty">'+T('Suche läuft …')+'</div>';
+  const r=await apiGet('/api/archive/search?q='+encodeURIComponent(q)+'&k=8');
+  if(lauf!==_archLauf) return;
+  if(!r||!r.ok){ box.innerHTML='<div class="empty">'+esc((r&&r.error)||T('Suche nicht verfügbar'))+'</div>'; return; }
+  box.innerHTML=r.hits.map(x=>`<div class="hit"><div class="meta" data-i18n-skip><b>@${esc(x.username||'')}</b><span class="score">#${x.recording_id} · ${x.score==null?'':x.score}</span></div>`
+    +archZeile('ton', x.t_start, '', esc(x.context||x.text||''), `openRecording(${x.recording_id},${Math.floor(x.t_start||0)})`)+'</div>').join('')
+    ||'<div class="empty">'+T('Keine Treffer.')+'</div>';
+}
+/* Aus der Befehlsleiste: dieselbe Frage, aber in allem, was gesagt wurde. */
+function archAus(q){
+  $('#searchResults').classList.remove('open');
+  $('.tab[data-view=overview]').click();
+  $('#arch_q').value=q; $('#arch_art').value='';
+  archSearch(); ncSpringen($('#pnl_ov_archive'));
 }
 
 VIEW_LOADERS['insights'] = async ()=>{ await insightsLoad(); loadInsightsPlus(); loadDefenseAttacks(); loadAboStatus(); loadRecTimeline(); };

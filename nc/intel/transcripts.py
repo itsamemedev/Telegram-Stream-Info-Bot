@@ -146,8 +146,9 @@ def get_meta(conn, recording_id: int, paramstyle: str = "qmark") -> Optional[dic
 
 def pending_ids(conn, candidate_ids: Iterable[int], paramstyle: str = "qmark") -> list:
     """Aus einer Kandidatenliste (z. B. neueste Aufnahmen) die zurückgeben, die
-       noch KEIN abgeschlossenes Transkript haben — die Arbeitsliste des
-       Hintergrund-Transkribierers."""
+       noch nicht versucht wurden — die Arbeitsliste des Hintergrund-
+       Transkribierers. v5.31-W19: FAILED zählt als versucht. Sonst stand eine
+       Aufnahme ohne Datei für immer an der Spitze, und keine andere kam dran."""
     cand = [int(x) for x in candidate_ids]
     if not cand:
         return []
@@ -159,8 +160,9 @@ def pending_ids(conn, candidate_ids: Iterable[int], paramstyle: str = "qmark") -
         marks = ",".join([_ph(paramstyle)] * len(chunk))
         rows = cur.execute(
             "SELECT recording_id FROM intel_transcript_meta "
-            "WHERE status=" + _ph(paramstyle) + " AND recording_id IN (" + marks + ")",
-            [DONE] + chunk).fetchall()
+            "WHERE status IN (" + _ph(paramstyle) + "," + _ph(paramstyle) + ")"
+            " AND recording_id IN (" + marks + ")",
+            [DONE, FAILED] + chunk).fetchall()
         done.update(r[0] for r in rows)
     return [x for x in cand if x not in done]
 

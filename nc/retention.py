@@ -41,7 +41,9 @@ import logging
 import os
 from datetime import datetime, timedelta, timezone
 
+from nc import ausschnitt as _ausschnitt
 from nc import sicherpfad as _sicherpfad
+from nc import volltext as _volltext
 from nc.dbwrap import db_conn
 
 # Arten, an denen eine Löschung scheitern kann — der Aufrufer macht daraus Text.
@@ -128,6 +130,8 @@ def loeschen(conn, liste, recordings_dir):
                 continue
             frei += groesse
         try:
+            _ausschnitt.vergessen(recordings_dir, t["id"])
+            _volltext.entfernen(conn, t["id"])     # v5.31: was darin gesagt wurde
             conn.execute("DELETE FROM recordings WHERE id=?", (t["id"],))
             conn.commit()
         except Exception as e:

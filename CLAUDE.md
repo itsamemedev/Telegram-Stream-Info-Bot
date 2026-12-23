@@ -26,7 +26,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **29.412 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **29.508 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -41,8 +41,8 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py check                          # Templates: doppelte IDs, CSS-Bilanz
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
-`find` antwortet aus `.claude/INDEX.md` — 397 Routen (34 in `bot.py`, 363 in
-`nc/routes/`), 67 Slash-Commands, 718 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`find` antwortet aus `.claude/INDEX.md` — 400 Routen (34 in `bot.py`, 366 in
+`nc/routes/`), 68 Slash-Commands, 722 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -57,7 +57,7 @@ Auf diesem Windows-Rechner heißt der Interpreter **`python`** (3.13.12);
                          Routen), Scraper, Recorder, Restream, Schema (init_db).
                          Hiess bis v4.0-W119 bot_v37.py — beim Suchen in
                          alten Notizen und Patch-Dateien daran denken.
-    discordbot.py        Der Discord-Teil (67 Slash-Commands, davon 23 aus
+    discordbot.py        Der Discord-Teil (68 Slash-Commands, davon 24 aus
                          dem Verzeichnis nc/befehle.py), seit v4.2-W15
                          heraus. Bot-seitig, weil er discord.py importiert und
                          ein Gateway aufmacht — nicht nach nc/, das bot-frei
@@ -71,9 +71,9 @@ Auf diesem Windows-Rechner heißt der Interpreter **`python`** (3.13.12);
     brain_bridge.py      Adapter Bot ↔ brain/ (M2)
     brain/               KI-Kern: state, rules, router, agents, memory,
                          semantic, knowledge, scheduler, llm, report
-    nc/                  247 Fachmodule: db, scraping, restream, oauth, ledger,
+    nc/                  249 Fachmodule: db, scraping, restream, oauth, ledger,
                          i18n, …
-    nc/routes/           41 Flask-Blueprints mit 363 weiteren API-Routen
+    nc/routes/           42 Flask-Blueprints mit 366 weiteren API-Routen
     locales/             de.json, en.json, es.json — der Übersetzungskatalog
     templates/           dashboard.html, brain.html, overlay.html, PWA
     website/             lafap_index.html (öffentliche Seite)
@@ -1884,6 +1884,47 @@ in allen drei Layouts so, seit es die Brücke gibt, und kein Vertrag sah es: jed
 fuhr mit einer Quelle. Studio trägt seither `eval=frame`, HTML- und Text-Layout
 eine feste Fläche (`nc.ffmpeg_filters.leinwand`). **Was wechseln kann, wird im
 Vertrag gewechselt.**
+
+**Ein Vertrag, der Zeit misst, nimmt die Uhr des Gemessenen.** Der Schrittbetrieb
+des Overlay-Browsers war in v5.30 lokal immer grün und fiel in sechs CI-Jobs: der
+Vertrag verglich die Bewegung mit `time.monotonic()` **nach** dem
+Bild, und auf einem langsamen Rechner lagen 0,3 s dazwischen. Eine größere
+Toleranz hätte nur weniger geprüft. Jetzt sagt die Seite selbst, wann sie weiterging;
+Toleranz 1 statt 25 px, und die Last ist egal. Einen Lauf später dasselbe am
+W170-Vertrag: „kein Neustart binnen 30 s" fiel, weil der Rechner länger brauchte. Dazu die zweite Lehre: **der Lauf auf
+`main` nach dem Merge ist auch einer** — er war rot, und niemand sah hin.
+
+**Suchtext wird vor dem Speichern gleich gemacht, nicht beim Vergleichen.** Beide
+Datenbanken vergleichen bytegenau, und `LOWER()` kennt in SQLite nur ASCII:
+„ärger“ fand dort kein „Ärger“, unter MariaDB schon. Seit v5.31 geht jeder Text
+durch `nc.volltext.falten()` und jedes LIKE durch `muster()` mit `ESCAPE '!'` —
+`_` steht in jedem zweiten TikTok-Namen und war ein Platzhalter. Gefunden hat den
+Unterschied der Vergleichslauf in `test_mariadb.py`, sobald er Routen **mit
+Frage** aufrief (`FRAGEN`); ohne Parameter war `/api/search` immer leer und damit
+immer gleich. **Eine neue Route mit Parametern gehört dort hinein.** Einen
+Volltextindex gibt es mit Absicht nicht: gemessen kostet er mehr, als er spart
+(Kopf von `nc/volltext.py`).
+
+**Wer Text zu einer Aufnahme speichert, löscht ihn mit ihr.** Die Transkripte des
+Archivs überlebten ihre Aufnahme seit es sie gibt. Seither nimmt
+`nc.volltext.entfernen()` alles mit, gerufen aus der einen Löschschleife
+(`nc.retention.loeschen`); eine neue Tabelle je Aufnahme kommt dort dazu.
+
+**Ein Browser springt in einer fragmentierten Datei nicht.** Frische Aufnahmen
+sind fragmentiert (sie überstehen damit einen Absturz), und ihnen fehlt das
+Verzeichnis: `/download/7#t=5400` lädt alles bis dorthin, bei 2 GB durch den
+Tunnel minutenlang. `nc/ausschnitt.py` kopiert 90 Sekunden heraus (0,4 s).
+
+**Was unter einem Kasten hängt, stirbt an dessen `overflow`.** Die Trefferliste
+der Befehlsleiste war seit W138 unsichtbar: die Suche lief, der Server
+antwortete, das HTML stand im Dokument. Gefunden hat es ein Bild, nicht der Code.
+**Nach einer Änderung an einem Rahmen alles ansehen, was aus ihm herausragt.**
+
+**„Nichts gesprochen" und „nicht hingehört" sind zwei Ergebnisse.** Der
+Archiv-Indexer hielt `[]` von Whisper für „fertig, stumm" und versuchte es nie
+wieder; dabei fehlte Whisper. Und eine Aufnahme ohne Datei blieb für immer die
+erste seiner Schlange. **Eine Arbeitsliste muss an einem Eintrag vorbeikommen, der
+nie gelingt.**
 
 **Einmal-`await` ohne Supervisor.** Jeder Long-Running-Client braucht Reconnect
 mit Backoff **und** ein Abbruchkriterium für deterministische Fehler.

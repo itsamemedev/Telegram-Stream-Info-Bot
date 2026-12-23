@@ -572,6 +572,7 @@ from nc import jsonsicher as _nc_jsonsicher   # v5.24-W12: JSON ohne orjson (Dec
 from nc import paketlage as _nc_paketlage     # v5.24-W12: installierte Fassungen gegen requirements.txt
 from nc import geschuetzt as _nc_geschuetzt  # v4.2-W154: live, aber verschlossen (Abo/18+)
 from nc import aufnahmechat as _nc_aufnahmechat  # v4.2-W158: Chat in die Aufnahme
+from nc import volltext as _nc_volltext  # v5.31-W19: Suche in allem, was gesagt und geschrieben wurde
 from nc import chatnachtrag as _nc_chatnachtrag  # v4.2-W163: Chat aus dem Stopp nachtragen
 from nc import procdiag as _nc_procdiag       # Phase-1-Zerlegung: Prozess-/Thread-Diagnose
 from nc.loginpage import login_page as _login_page  # noqa: F401  # Phase-1-Zerlegung: Login-Seite
@@ -692,6 +693,7 @@ from nc.routes import marketing as _nc_routes_marketing      # v4.1-W4: Cross-Pr
 from nc.routes import streamer as _nc_routes_streamer        # v4.1-W5: Streamer-Ansicht
 from nc.routes import i18n as _nc_routes_i18n                # v4.1-W6: Sprachwahl
 from nc.routes import schriften as _nc_routes_schriften      # v4.2-W111: Schriften lokal statt Google
+from nc.routes import suche as _nc_routes_suche              # v5.31-W19: finden, nachlesen, ansehen
 from nc.routes import lagebild as _nc_routes_lagebild        # v4.2-W112: lebende Übersicht
 from nc.routes import leitstand as _nc_routes_leitstand      # v5.10-W207: jeder Tab als Tafel
 from nc import leitstand as _nc_leitstand                     # v5.10-W207: Ton/Moment je Ereignis
@@ -5198,6 +5200,23 @@ def _sitzung_bestimmen(conn, username: str, start_iso: str):
     return _nc_sitzung.sitzung_id(username, start_iso)
 
 
+def _volltext_ablegen(rid, pfad):
+    """v5.31-W19: Chat und Gesprochenes der eben eingetragenen Aufnahme
+    durchsuchbar machen (nc/volltext.py). Wirft NIE: die Zeile steht schon,
+    und add_recording truege die Aufnahme sonst ein zweites Mal ein."""
+    try:
+        chat, ton = _nc_aufnahmechat.mitschnitt(pfad, rid)
+        if not (chat or ton):
+            return
+        with db_conn() as conn:
+            _nc_volltext.ablegen(conn, rid, chat=chat, ton=ton)
+            conn.commit()
+    except Exception as e:
+        log.error("Volltextsuche: Text der Aufnahme #%s nicht gespeichert (%s: %s) — die "
+                  "Aufnahme selbst ist in Ordnung, die Suche findet sie nicht.",
+                  rid, type(e).__name__, e)
+
+
 # AUF-4: Anlaeufe fuer add_recording, Pause waechst je Anlauf (1 s, 2 s).
 _ADD_RECORDING_VERSUCHE = 3
 _ADD_RECORDING_PAUSE_S = 1.0
@@ -5267,6 +5286,7 @@ def add_recording(username: str, filepath: str, *,
                            "file_size": file_size, "duration_secs": duration_secs,
                            "session_id": sid})
             except Exception: pass
+            _volltext_ablegen(new_id, filepath)
             return new_id
         except Exception as e:
             fehler = e
@@ -5285,7 +5305,9 @@ def add_recording(username: str, filepath: str, *,
                     (username, filepath, jetzt_iso,
                      file_size, duration_secs, tracking_id))
                 conn.commit()
-                return cur.lastrowid
+                new_id = cur.lastrowid
+            _volltext_ablegen(new_id, filepath)
+            return new_id
         except Exception as e:
             fehler = e
             log.warning(f"add_recording @{username} → {filepath}: {e} "
@@ -7599,6 +7621,30 @@ async def bulkadd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         lines.append("")
         lines.append(f"<i>Neu: {sample}{more}</i>")
     await update.message.reply_text(_nc_i18n.t("\n".join(lines)), parse_mode=ParseMode.HTML)
+
+
+async def suche_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """v5.31-W19: /suche — wann hat wer was gesagt oder geschrieben?
+    Gesucht wird in nc/volltext.py, neben dem Loop: der schlimmste Fall (ein
+    Wort, das nirgends vorkommt) liest den ganzen Bestand."""
+    if not _is_authorized(update): return
+    frage = _nc_volltext.zerlegen(" ".join(context.args or []))
+    if frage.fehler:
+        await update.message.reply_text(
+            "🔎 " + _nc_i18n.t(frage.fehler) + "\n<code>/suche politik @name</code>\n"
+            + _nc_i18n.t("Wörter in Anführungszeichen müssen genau so hintereinander stehen."),
+            parse_mode=ParseMode.HTML)
+        return
+    try:
+        erg = await asyncio.to_thread(_nc_volltext.suchen, frage, k=5, zeit_s=8.0)
+    except Exception as e:
+        log.exception("/suche fehlgeschlagen")
+        await update.message.reply_text(
+            "⚠️ " + _nc_i18n.t("Die Suche ist fehlgeschlagen — das heißt nicht, dass es keine Treffer gibt.")
+            + f"\n<i>{safe(str(e))[:300]}</i>", parse_mode=ParseMode.HTML)
+        return
+    await update.message.reply_text(_nc_volltext.telegram_html(erg, frage, _nc_i18n.t),
+                                    parse_mode=ParseMode.HTML, disable_web_page_preview=True)
 
 
 async def topusers(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -18926,6 +18972,16 @@ def _live_transcript_push(username, text):
         pass
 
 
+async def _gesprochen_notieren(username, text, wav):
+    """v5.31-W19: dasselbe Tonstueck fuer die Volltextsuche der laufenden
+    Aufnahme. Wann es gesprochen wurde, sagt die Datei: ffmpeg schliesst sie,
+    wenn das Stueck voll ist. Die Transkription selbst kann Sekunden spaeter
+    fertig sein, danach waere jede Zeile zu weit hinten."""
+    bis = os.path.getmtime(wav) if os.path.exists(wav) else _time_mod.time()
+    for rid, pfad in _nc_aufnahmechat.gesprochen(username, text, bis, WHISPER_CHUNK_SECS):
+        await asyncio.to_thread(_volltext_ablegen, rid, pfad)
+
+
 # ═══ F86: AZRAEL ORACLE — der Co-Host, der zuhört, antwortet & sich erinnert ═══
 _ORACLE_USER_LAST = {}      # kick-sender -> monotonic (Cooldown pro Chatter)
 _ORACLE_GLOBAL_LAST = 0.0
@@ -19864,10 +19920,12 @@ async def _whisper_segments(path):
     """v4.0-W90: wie _whisper_transcribe, aber liefert ZEITGESTEMPELTE Segmente
        [{"start","end","text"}] statt nur zusammengefügten Text — Grundlage fürs
        semantische Archiv (Sprung zum Zeitpunkt). Fork-sicher (native Sektion).
-       Whisper akzeptiert mp4 direkt (dekodiert per ffmpeg)."""
+       Whisper akzeptiert mp4 direkt (dekodiert per ffmpeg).
+       v5.31-W19: ein Ausfall WIRFT. Als leere Liste galt er dem Archiv als
+       „fertig, niemand hat gesprochen" — status=done, nie wieder versucht."""
     model = await _whisper_get_model()
     if model is None:
-        return []
+        raise RuntimeError("Whisper steht nicht bereit (faster-whisper fehlt oder laedt nicht)")
     global _whisper_sem
     if _whisper_sem is None:
         _whisper_sem = asyncio.Semaphore(max(1, WHISPER_MAX_CONC))
@@ -19890,7 +19948,7 @@ async def _whisper_segments(path):
                 _whisper_pool(), _run)
         except Exception as e:
             _whisper_stumm("segments", e)
-            return []
+            raise
         _nc_meldetakt.zuruecksetzen("whisper")
         return segmente
 
@@ -20341,9 +20399,12 @@ def _aufnahme_chat_beginnen(username, output_file, proc):
     dass ueberhaupt ein Chat-Listener laeuft. Bis hierher lief einer nur fuer
     Live-React-Nutzer und Restreams; @tbwpueppi wurde am 06.11. ohne jeden
     Chat-Empfang aufgenommen."""
+    # v5.31-W19: der Mitschnitt laeuft auch ohne Chat im Bild — er traegt
+    # zusaetzlich das Gesprochene fuer die Volltextsuche. Einen eigenen
+    # Chat-Empfang startet „aus" weiterhin nicht.
+    _nc_aufnahmechat.beginnen(username, output_file, _time_mod.time(), proc)
     if _aufnahme_chat_modus() == "aus":
         return
-    _nc_aufnahmechat.beginnen(username, output_file, _time_mod.time(), proc)
     u = clean_username(username)
     t = _AUFNAHME_CHAT_WAECHTER.get(u)
     if t is None or t.done():
@@ -21225,6 +21286,8 @@ async def _live_react_worker(username, stop_evt):
                     # Beat auch WÄHREND der Transkription — eine einzelne kann
                     # auf CPU länger dauern als das Watchdog-Fenster.
                     txt = await _hb_while("live-react", _whisper_transcribe(w))
+                    if txt:
+                        await _gesprochen_notieren(username, txt, w)   # vor dem Loeschen: mtime
                     try: os.remove(w)
                     except OSError: pass
                     if txt:
@@ -21775,6 +21838,8 @@ async def _intel_index_one(rid, path, username="", created_at=None):
         if be is not None:
             _intel_lib.index_recording(c, be, rid, username=username,
                                        created_at=created_at, paramstyle=_INTEL_PS)
+        # v5.31-W19: das vollstaendige Transkript ersetzt das aus dem Live.
+        _nc_volltext.ablegen(c, rid, ton=[(s["start"], "", s["text"]) for s in segs])
     await db_async(_speichern)
     return len(segs)
 
@@ -21792,35 +21857,65 @@ async def _intel_index_one(rid, path, username="", created_at=None):
 # Block gegebenenfalls WEITER nach unten schieben.
 
 
+async def _intel_index_runde():
+    """Eine noch nicht transkribierte Aufnahme (juengste zuerst) transkribieren.
+
+    v5.31-W19, zwei Fehler auf einmal. `r.get(...)` gibt es an einer
+    sqlite3.Row nicht: unter SQLite brach JEDE Runde ab. Und eine gescheiterte
+    Aufnahme (Datei fehlt, ffmpeg liest sie nicht) blieb die erste der
+    Schlange: pending_ids lieferte sie alle zwei Minuten wieder, keine andere
+    kam je dran. Gescheitert heisst jetzt gescheitert; von Hand geht es weiter
+    ueber /api/archive/index/<id>."""
+    rows = await asyncio.to_thread(get_all_recordings, limit=200)
+    cand = [r["id"] for r in rows if r["filepath"]]
+    # v4.1-W29: NEBEN dem Loop.
+    todo = await db_async(_intel_tx.pending_ids, cand, _INTEL_PS)
+    if not todo:
+        return
+    rid = todo[0]
+    rec = next(r for r in rows if r["id"] == rid)
+    grund = None if os.path.exists(rec["filepath"]) else "Datei fehlt"
+    if grund is None and await _whisper_get_model() is None:
+        return          # Whisper fehlt: kein Befund an der Aufnahme (gemeldet beim Laden)
+    try:
+        if grund is None:
+            n = await _intel_index_one(rid, rec["filepath"], username=rec["username"] or "",
+                                       created_at=None)
+            log.info("Archiv: Aufnahme #%s transkribiert (%d Segmente)", rid, n)
+    except Exception as e:
+        grund = f"{type(e).__name__}: {e}"[:400]
+        raise
+    finally:
+        if grund:
+            await db_async(_intel_tx.set_status, rid, _intel_tx.FAILED,
+                           error=grund, paramstyle=_INTEL_PS)
+
+
 async def _intel_index_loop():
     """v4.0-W90: opt-in Hintergrund-Transkribierer. Nimmt pro Runde EINE noch
        nicht transkribierte Aufnahme (jüngste zuerst) und indiziert sie. Bewusst
        langsam/schonend — Whisper auf ganzen Aufnahmen ist teuer. Aus per
        ARCHIVE_INDEX_ENABLED=0."""
+    _intel_ensure_schema()
+    # v5.31-W19: was vor der Volltextsuche transkribiert wurde, einmal
+    # hineinholen — auch bei ausgeschaltetem Indexer, das Transkript ist ja da.
+    try:
+        n, vor = await db_async(_nc_volltext.nachtragen)
+        while vor is not None:
+            teil, vor = await db_async(_nc_volltext.nachtragen, vor=vor)
+            n += teil
+        if n:
+            log.info("Volltextsuche: %d vorhandene Transkripte uebernommen.", n)
+    except Exception as e:
+        _loop_fehler("volltext-nachtrag", e)
     if _nc_envnum.env_int("ARCHIVE_INDEX_ENABLED", 0) == 0:
         log.info("Stream-Archiv-Indexer aus (ARCHIVE_INDEX_ENABLED=1 zum Aktivieren)")
         return
-    _intel_ensure_schema()
     interval = _nc_envnum.env_float("ARCHIVE_INDEX_INTERVAL_S", 120.0)
     log.info("Stream-Archiv-Indexer aktiv (alle %.0fs eine Aufnahme)", interval)
     while True:
         try:
-            rows = get_all_recordings(limit=200)
-            cand = [r["id"] for r in rows if r.get("id") and r.get("filepath")]
-            # v4.1-W29: NEBEN dem Loop.
-            todo = await db_async(_intel_tx.pending_ids, cand, _INTEL_PS)
-            if todo:
-                rid = todo[0]
-                rec = next((r for r in rows if r["id"] == rid), None)
-                if rec and rec.get("filepath") and os.path.exists(rec["filepath"]):
-                    n = await _intel_index_one(rid, rec["filepath"],
-                                               username=rec.get("username", ""),
-                                               created_at=None)
-                    log.info("Archiv: Aufnahme #%s transkribiert (%d Segmente)", rid, n)
-                else:
-                    # v4.1-W29: NEBEN dem Loop.
-                    await db_async(_intel_tx.set_status, rid, _intel_tx.FAILED,
-                                   error="Datei fehlt", paramstyle=_INTEL_PS)
+            await _intel_index_runde()
         except Exception as e:
             # Vorher log.debug: faellt der Indexer aus (Whisper fehlt, DB-Lock,
             # Platte voll), transkribiert er nie wieder — und in einem ERROR-Log
@@ -29383,6 +29478,7 @@ dashboard_app.register_blueprint(_nc_routes_marketing.bp)  # v4.1-W4
 dashboard_app.register_blueprint(_nc_routes_streamer.bp)   # v4.1-W5
 dashboard_app.register_blueprint(_nc_routes_i18n.bp)       # v4.1-W6
 dashboard_app.register_blueprint(_nc_routes_schriften.bp)  # v4.2-W111
+dashboard_app.register_blueprint(_nc_routes_suche.bp)  # v5.31-W19
 dashboard_app.register_blueprint(_nc_routes_lagebild.bp)  # v4.2-W112
 dashboard_app.register_blueprint(_nc_routes_leitstand.bp)  # v5.10-W207
 dashboard_app.register_blueprint(_nc_routes_twitch.bp)     # v4.1-W8

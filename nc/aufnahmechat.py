@@ -42,7 +42,9 @@ MAX_SITZUNGEN = 64
 DOPPELT_S = 3.0           # zwei Listener auf demselben Chat: gleiche Zeile entfaellt
 MAX_TEXT = 140
 
-# video_pfad -> {"user", "t0", "eintraege": [(t_rel, wer, text)], "proc"}
+# video_pfad -> {"user", "t0", "eintraege": [(t_rel, wer, text)], "proc",
+#                "ton": [(t_rel, "", text)], "ende": Wanduhr | None,
+#                "rid": Aufnahme-Nummer | None}
 SITZUNGEN = collections.OrderedDict()
 _ZULETZT = {}             # user -> deque[(wer, text, t)] fuer die Doppel-Erkennung
 
@@ -60,7 +62,8 @@ def beginnen(user, video_pfad, t0, proc=None) -> None:
     """Eine Aufnahme hat begonnen. `t0` ist die Wanduhr beim Start des
     Aufnahmeprozesses — die Nullzeit der Datei."""
     SITZUNGEN[video_pfad] = {"user": _schluessel(user), "t0": float(t0),
-                             "eintraege": [], "proc": proc}
+                             "eintraege": [], "proc": proc,
+                             "ton": [], "ende": None, "rid": None}
     while len(SITZUNGEN) > MAX_SITZUNGEN:
         SITZUNGEN.popitem(last=False)
 
@@ -103,14 +106,52 @@ def notieren(user, wer, text, jetzt=None) -> int:
 BEENDET = collections.OrderedDict()
 
 
-def beenden(video_pfad) -> list:
+def beenden(video_pfad, jetzt=None) -> list:
     """Die Aufnahme ist fertig. -> [(t_rel, wer, text)], die Sitzung ist weg."""
     s = SITZUNGEN.pop(video_pfad, None)
     if s:
+        s["ende"] = time.time() if jetzt is None else float(jetzt)
         BEENDET[video_pfad] = s
         while len(BEENDET) > MAX_SITZUNGEN:
             BEENDET.popitem(last=False)
     return list(s["eintraege"]) if s else []
+
+
+# v5.31-W19: was gesprochen wurde. Das Live-Transkript entsteht ohnehin (fuer
+# AZRAELs Reaktionen) und wurde nach 40 Zeilen verworfen; mit der Sekunde in
+# der Datei wird es durchsuchbar (nc/volltext.py).
+
+def gesprochen(user, text, bis_wand, dauer) -> list:
+    """Ein transkribiertes Tonstueck: es endete zur Wanduhr `bis_wand` und ist
+    `dauer` Sekunden lang. -> [(rid, video_pfad)] der Aufnahmen, deren Text
+    schon gespeichert ist und durch dieses Stueck veraltet.
+
+    Die Transkription haengt dem Ton nach. Deshalb entscheidet, wann das Stueck
+    GESPROCHEN wurde, nicht wann der Text kam: nach einem Segmentwechsel (B58)
+    gehoert es noch zur vorigen Datei, die inzwischen beendet ist — und deren
+    letzte Saetze kaemen sonst nie in die Suche."""
+    k = _schluessel(user)
+    text = " ".join(str(text or "").split())
+    von = float(bis_wand) - float(dauer)
+    spaet = []
+    for pfad, s in list(SITZUNGEN.items()) + list(BEENDET.items()):
+        if text and s["user"] == k and bis_wand > s["t0"] \
+                and (s["ende"] is None or von < s["ende"]) \
+                and len(s["ton"]) < MAX_EINTRAEGE:
+            s["ton"].append((max(0.0, von - s["t0"]), "", text))
+            if s["rid"] is not None:
+                spaet.append((s["rid"], pfad))
+    return spaet
+
+
+def mitschnitt(video_pfad, rid=None) -> tuple:
+    """(chat, ton) einer Aufnahme. `rid` merkt sich, unter welcher Nummer der
+    Text gespeichert wird — fuer Nachzuegler aus `gesprochen`."""
+    s = BEENDET.get(video_pfad) or SITZUNGEN.get(video_pfad)
+    if not s:
+        return [], []
+    s["rid"] = rid
+    return list(s["eintraege"]), list(s["ton"])
 
 
 # ── Untertitel ─────────────────────────────────────────────────────────────

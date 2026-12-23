@@ -19,6 +19,7 @@ import logging
 import re
 import time
 
+from .. import fehlertext as _fehlertext
 from .. import meldetakt as _meldetakt
 from . import transcripts as T
 
@@ -124,24 +125,39 @@ def _context_snippet(conn, recording_id: int, t_start: int, paramstyle: str,
 
 
 def search(conn, backend, query: str, k: int = 8, username: str = None,
-           paramstyle: str = "qmark", with_context: bool = True) -> dict:
-    """Bedeutungs-Suche über alle transkribierten Aufnahmen.
+           paramstyle: str = "qmark", with_context: bool = True, gilt=None) -> dict:
+    """Bedeutungs-Suche über alle transkribierten Aufnahmen. `gilt(rid)` sagt,
+       ob eine Aufnahme noch zählt: der Vektorspeicher vergisst nicht, wenn eine
+       geht, und fünf gelöschte vorneweg ließen sonst keinen Platz für die, die
+       es gibt.
        Rückgabe: {ok, query, hits:[{recording_id, t_start, score, text, context}]}.
        Filtert auf KIND='recording' und parst die Segment-Referenz zurück in
        recording_id + Zeitstempel."""
     q = (query or "").strip()
     if not q:
         return {"ok": False, "error": "leere Anfrage", "hits": []}
-    try:
-        res = backend.search(q, k=max(k * 3, 12), username=username)
-    except Exception as e:  # noqa: BLE001
-        return {"ok": False, "error": "Suche fehlgeschlagen: " + str(e)[:200], "hits": []}
-    if not res or not res.get("ok"):
-        return {"ok": False, "error": (res or {}).get("error", "Backend nicht erreichbar"),
-                "hits": []}
-    hits = []
-    seen = set()
-    for h in res.get("hits", []):
+    menge = max(k * 3, 12)
+    while True:
+        try:
+            res = backend.search(q, k=menge, username=username)
+        except Exception as e:  # noqa: BLE001
+            # Der Wortlaut ins Log: diese Antwort geht so an den Browser.
+            return {"ok": False, "hits": [], "error": "Suche fehlgeschlagen: "
+                    + _fehlertext.nach_aussen(e, "archiv-suche")}
+        if not res or not res.get("ok"):
+            return {"ok": False, "error": (res or {}).get("error", "Backend nicht erreichbar"),
+                    "hits": []}
+        roh = res.get("hits", [])
+        hits = _auswahl(conn, roh, k, paramstyle, with_context, gilt)
+        if len(hits) >= k or len(roh) < menge or gilt is None:
+            return {"ok": True, "query": q, "hits": hits}
+        menge *= 4
+
+
+def _auswahl(conn, roh, k, paramstyle, with_context, gilt):
+    """Aus den Treffern des Vektorspeichers die ersten `k`, die zählen."""
+    hits, seen, zaehlt = [], set(), {}
+    for h in roh:
         if h.get("kind") and h.get("kind") != KIND:
             continue
         pr = parse_ref(h.get("ref", ""))
@@ -152,6 +168,11 @@ def search(conn, backend, query: str, k: int = 8, username: str = None,
         if key in seen:
             continue
         seen.add(key)
+        if gilt is not None:
+            if rid not in zaehlt:
+                zaehlt[rid] = gilt(rid)
+            if not zaehlt[rid]:
+                continue
         item = {"recording_id": rid, "t_start": t0,
                 "score": h.get("score"), "text": h.get("text", ""),
                 "username": h.get("username", "")}
@@ -160,7 +181,7 @@ def search(conn, backend, query: str, k: int = 8, username: str = None,
         hits.append(item)
         if len(hits) >= k:
             break
-    return {"ok": True, "query": q, "hits": hits}
+    return hits
 
 
 def coverage(conn, backend=None, paramstyle: str = "qmark") -> dict:

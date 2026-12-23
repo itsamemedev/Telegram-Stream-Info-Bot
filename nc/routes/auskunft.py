@@ -369,7 +369,11 @@ def api_search():
     if len(q) < 2:
         return jsonify(query=q, results={}, total=0,
                        note="query too short (min 2 chars)")
-    return jsonify(_nc_suche.universal_search(q, limit))
+    try:
+        return jsonify(_nc_suche.universal_search(q, limit))
+    except Exception as e:
+        return jsonify(query=q, results={}, total=0,
+                       error=_nc_fehlertext.nach_aussen(e, "api_search")), 503
 
 
 @bp.route("/api/bookmarks", methods=["GET"])

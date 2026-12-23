@@ -99,6 +99,14 @@ def main():
     assert not r3["ok"]
     ok("search: leere Anfrage sauber abgelehnt")
 
+    class Kaputt:
+        def search(self, *a, **k):
+            raise OSError("/home/x/brain.db: unable to open")
+    r4 = L.search(conn, Kaputt(), "x")
+    assert not r4["ok"] and r4["hits"] == [] and "OSError" in r4["error"], r4
+    assert "/home/x" not in r4["error"], r4
+    ok("search: Ausfall nennt die Art, nicht den Pfad")
+
     cov = L.coverage(conn, be)
     assert cov["transcribed"] == 1 and cov["indexed"] == 1 and cov["segments"] == 3
     ok("coverage-Kennzahlen korrekt")

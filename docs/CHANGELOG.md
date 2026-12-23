@@ -9,6 +9,65 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.31.0] — 2026-12-23 · „Fundstelle" (Volltextsuche über alle Aufnahmen)
+
+„Wer hat das gesagt, und wann?" Der Text dazu entstand längst und wurde
+weggeworfen: der Chat jeder Aufnahme nach dem Einbrennen, das Gesprochene nach
+40 Zeilen. Beides steht jetzt mit seiner Sekunde in der Datenbank.
+
+### Neu
+
+- **Archivsuche in der Übersicht** (`/api/suche`): Gesprochenes, Chat, Notizen,
+  Marken und Kapitel, neueste Aufnahme zuerst. Wortteile zählen, mehrere Wörter
+  müssen innerhalb einer Minute fallen, „in Anführungszeichen“ genau so
+  hintereinander, `@name` ist der Streamer. Groß/klein, ß/ss, Akzente und
+  Schmuckschrift machen keinen Unterschied, Umlaute schon: „schön“ ist nicht
+  „schon“.
+- **Sprung ins Video.** Ein Treffer öffnet die Aufnahme mit eineinhalb Minuten
+  Bild und Ton ab dieser Stelle, daneben der Text drumherum zum Weiterspringen.
+  Der Ausschnitt wird ohne Neukodieren kopiert (0,4 s aus einer 2,8-GB-Datei).
+- **`/suche ‹worte› [@name]`** in Telegram und Discord.
+- „Keine Treffer" heißt: alles durchsucht. Reicht die Zeitgrenze nicht, steht
+  da, bis wohin, und ein Knopf sucht weiter zurück.
+
+### Was es kostet
+
+- Im Leerlauf nichts, es gibt keinen Index und keinen Hintergrundlauf. Gemessen
+  an 56 000 Abschnitten (rund zwei Monate bei zehn Aufnahmestunden am Tag): ein
+  häufiges Wort 9 ms (SQLite) und 38 ms (MariaDB), ein Wort, das nirgends
+  vorkommt, 0,1 s und 0,9 s. Eine halbe Stunde Aufnahme zu speichern kostet
+  8 bis 15 ms.
+- Durchsuchbar ist, was ab dieser Fassung aufgenommen wird; Gesprochenes nur, wo
+  AZRAEL live mithört. `ARCHIVE_INDEX_ENABLED=1` transkribiert ältere Aufnahmen
+  nach. Transkripte, die es schon gibt, übernimmt der erste Start.
+
+### Behoben
+
+- **Die Befehlsleiste zeigte ihre Treffer nicht.** Seit v4.2-W138 schnitt
+  `overflow:hidden` die Liste darunter ab. Dazu: `_` und `%` wirkten als
+  Platzhalter, „ärger“ fand unter SQLite kein „Ärger“, und ein Datenbankfehler
+  sah aus wie „NO MATCHES“.
+- **Der Archiv-Indexer** (`ARCHIVE_INDEX_ENABLED=1`) brach unter SQLite in jeder
+  Runde ab. Eine Aufnahme ohne Datei blieb für immer die erste der Schlange. Ein
+  Ausfall von Whisper wurde als fertiges, leeres Transkript gespeichert.
+- **Gelöschte Aufnahmen behielten ihr Transkript** und tauchten in der Suche nach
+  Bedeutung weiter auf, wo sie auch noch die Plätze der vorhandenen belegten.
+- **Fiel die Suche nach Bedeutung aus, stand der rohe Fehlertext in der Antwort**,
+  samt Pfad der Datenbank. Der Wortlaut steht jetzt im Log.
+
+### Verträge
+
+- Elf neue Verträge, dazu der ganze Weg am echten Bot im Rauchtest und 24 Fragen
+  im Vergleich von SQLite und MariaDB. 104 Mutationsproben, alle gefangen; zehn
+  entwischten zuerst und zeigten fehlende Zusicherungen.
+- Der Vertrag zum Schrittbetrieb des Overlay-Browsers (5.30.0) fiel in der CI, auch
+  auf `main` nach dem Merge: er maß die Bewegung mit seiner eigenen Uhr statt mit
+  der der Seite, und gab Chromium 20 s zum Starten, wo der Rechner so lange an der
+  Platte hing. Jetzt nennt die Seite die Zeit, auf einen Pixel statt auf 25. Die
+  übrigen Verträge mit echtem Chromium hängen ebenso nicht mehr am Tempo des Rechners.
+
+---
+
 ## [5.30.0] — 2026-12-23 · „Sparflamme" (dieselbe Sendung mit weniger Rechenzeit)
 
 Erst gemessen, wohin die Rechenzeit geht, dann die größten Verbraucher gesenkt.

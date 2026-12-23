@@ -121,7 +121,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 slash commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>live detection + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolith · 29,412 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
+    BOT["bot.py<br/>monolith · 29,508 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
     BOT -->|configure| NC["nc/ — 185 domain modules<br/>39 blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — own brain.db<br/>rules · memory · knowledge graph<br/>19 watchdog agents"]:::brain
@@ -300,6 +300,7 @@ Since v4.2-W109 every command lives in **one** registry
 | `/cleanup` | Clean up old recordings |
 | `/quota` | Storage quota |
 | `/teststream` `@user` | Recorder self-test |
+| `/suche` `‹words› [@name]` | Search all recordings: speech, chat, notes |
 | `/topusers` | Top streamers by recordings |
 | `/summary` | Daily summary |
 | `/aireset` | Reset AI context |
@@ -328,7 +329,7 @@ Since v4.2-W109 every command lives in **one** registry
 <br>
 
 **Shared with Telegram** *(same name, same effect)*
-`/tiktok` · `/live` · `/quelle` · `/track_exact` · `/pause` · `/resume` · `/unpause` · `/bulkadd` · `/stoprec` · `/cleanup` · `/quota` · `/teststream` · `/topusers` · `/summary` · `/aireset` · `/brain` · `/report` · `/cookies` · `/sysres` · `/logs` · `/diag` · `/einnahmen` · `/about` · `/tracklist` · `/track` · `/untrack` · `/recstatus` · `/stats` · `/ai` · `/help` · `/spenden`
+`/tiktok` · `/live` · `/quelle` · `/track_exact` · `/pause` · `/resume` · `/unpause` · `/bulkadd` · `/stoprec` · `/cleanup` · `/quota` · `/teststream` · `/suche` · `/topusers` · `/summary` · `/aireset` · `/brain` · `/report` · `/cookies` · `/sysres` · `/logs` · `/diag` · `/einnahmen` · `/about` · `/tracklist` · `/track` · `/untrack` · `/recstatus` · `/stats` · `/ai` · `/help` · `/spenden`
 
 **Analysis**
 `/status` · `/streaminfo`
@@ -557,7 +558,7 @@ python3 -m pytest -k w145          # one wave on its own
 python3 tools/ncpatch.py find "donations"      # where is something in bot.py?
 ```
 
-`bot.py` has 29,412 lines and is never read in full — the navigation map
+`bot.py` has 29,508 lines and is never read in full — the navigation map
 `.claude/INDEX.md` knows 397 routes and 710 functions with line numbers. Before
 every pull request the full verification chain from
 **[`docs/en/CONTRIBUTING.md`](docs/en/CONTRIBUTING.md)** runs: lint, templates,
@@ -575,6 +576,23 @@ deploy/      Prometheus, Grafana, alert rules      docs/      guides, changelog
 ```
 
 ---
+
+## 🆕 New in v5.31
+
+**“Found it” (5.31.0)** — “Who said that, and when?” The overview now has a
+search across all recordings: what was spoken, what was written in chat, plus
+notes, markers and chapters. One click on a match plays the video from that
+point, next to the text of the minute and a half around it. The same search is
+available as `/suche ‹words› [@name]` in Telegram and Discord.
+
+- Several words must occur within one minute, “in quotes” exactly in that order.
+  Parts of words count too: “politik” finds “Kommunalpolitik”.
+- Idle cost is zero. There is no index running alongside; the text already
+  exists in AZRAEL's transcript and in the chat log.
+- Everything recorded from this version on is searchable. Speech is included
+  wherever AZRAEL listens live. With `ARCHIVE_INDEX_ENABLED=1` the bot also
+  transcribes older recordings, which costs CPU time.
+- When a recording is deleted, its text goes with it.
 
 ## 🆕 New in v5.30
 
@@ -1069,7 +1087,7 @@ Every wave on its own: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Current version | **5.30.0** — “Low flame” (2026.12) |
+| Current version | **5.31.0** — “Found it” (2026.12) |
 | Flask routes | 397 (34 in `bot.py` · 363 in `nc/routes/`) |
 | Discord slash commands | 67 |
 | Domain modules | 237 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
