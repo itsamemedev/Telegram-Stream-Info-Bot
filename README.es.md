@@ -199,7 +199,7 @@ esquema coincide con el código.
 | `/pause` · `/resume` · `/unpause` | Pausar y reanudar el seguimiento |
 | `/tracklist` · `/recstatus` · `/stoprec` | Cuentas seguidas, grabaciones en curso, detener una grabación |
 | `/cleanup` · `/quota` · `/teststream` | Limpiar grabaciones antiguas, cuota de almacenamiento, autoprueba del grabador |
-| `/suche` `‹palabras› [@nombre]` | Buscar en todas las grabaciones: voz, chat, notas |
+| `/suche` `‹palabras› [@nombre]` | Buscar en todas las grabaciones: voz, chat, notas; un botón envía el punto como clip |
 | `/stats` · `/topusers` · `/summary` · `/einnahmen` | Estadísticas, top de streamers, resumen diario, ingresos y donaciones |
 | `/ai` · `/aireset` · `/brain` · `/report` | Preguntar a AZRAEL, reiniciar el contexto de IA, estado del cerebro, informe semanal |
 | `/cookies` · `/sysres` · `/logs` · `/diag` | Cookies, recursos del sistema, últimos errores, diagnóstico completo |
@@ -323,6 +323,19 @@ En Telegram, `/quelle ‹nombre›` mide cada vía hacia la dirección del strea
 Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
+
+## 🆕 Novedades en v5.32
+
+**“Pásalo” (5.32.0)** — un resultado de búsqueda llega a Telegram como clip.
+Debajo de `/suche` hay un botón por resultado: el fragmento (minuto y medio desde
+ese punto) llega al chat donde se preguntó, con el streamer, la fecha y la frase
+encontrada. En el panel, el botón junto al vídeo envía el mismo clip a todos los
+grupos de Telegram que siguen al streamer y dice si ha llegado.
+
+- El corte es una copia, sin cargar ningún codificador junto a la emisión. Si el
+  fragmento es demasiado grande para Telegram, se acorta en vez de empeorar.
+- Como máximo salen dos clips a la vez. El mismo clip vuelve a un chat como pronto
+  a los diez minutos.
 
 ## 🆕 Novedades en v5.31
 
@@ -706,7 +719,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.31.0** — “Hallazgo” (2026.12) |
+| Versión actual | **5.32.0** — “Pásalo” (2026.12) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |

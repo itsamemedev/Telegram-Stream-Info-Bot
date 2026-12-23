@@ -9,6 +9,49 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.32.0] — 2026-12-23 · „Weitergesagt" (Suchtreffer als Clip an Telegram)
+
+Die Suche aus 5.31.0 findet die Sekunde. Jetzt geht der Ausschnitt dazu mit
+einem Knopf an Telegram.
+
+### Neu
+
+- **Knöpfe unter `/suche` in Telegram**, einer je Fundstelle. Der Clip kommt in
+  den Chat und in das Thema, in dem gefragt wurde. Zwei Treffer, die im selben
+  Ausschnitt liegen, teilen sich einen Knopf.
+- **„An Telegram" im Deck**, neben dem Video. Der Knopf nennt vorher, an wie
+  viele Gruppen der Clip geht (die, die den Streamer verfolgen und nicht
+  pausieren), und sagt hinterher, ob er angekommen ist. Verfolgt ihn keine
+  Gruppe, steht das dort statt eines Knopfs.
+- **Die Bildunterschrift** nennt Streamer, Tag, Stelle und den gefundenen Satz.
+- Neu: `POST` und `GET /api/recordings/<id>/clip`.
+
+### Was es kostet
+
+- Geschnitten wird als Kopie, ohne Encoder. Telegram nimmt von einem Bot
+  höchstens 50 MB; ist der Ausschnitt größer, wird er kürzer geschnitten, nach
+  der gemessenen Bitrate. Der Clip liegt nur auf der Platte, bis er oben ist.
+- Der Upload teilt sich die Leitung mit der Sendung. Deshalb gehen höchstens zwei
+  Clips zugleich raus, ein Doppelklick ist einer, und derselbe Clip kommt in
+  einem Chat frühestens nach zehn Minuten wieder, egal ob Knopf oder Deck. Lehnt
+  eine von mehreren Gruppen ab, geht der nächste Versuch nur noch an sie.
+
+### Behoben
+
+- **Hinter dem Ende einer Aufnahme zeigte das Deck deren letzte zwei Sekunden**,
+  als wären sie die gesuchte Stelle: ffmpeg springt dort auf den letzten Keyframe
+  und meldet Erfolg. Jetzt steht da, dass die Aufnahme schon zu Ende ist.
+- **Ein gesperrter Chat** steht in der Upload-Liste jetzt als Grund. Bisher fehlte
+  er dort.
+
+### Verträge
+
+- Sechs neue Verträge, dazu der Weg vom Knopf bis zum Versand am echten Bot im
+  Rauchtest. 78 Mutationsproben, alle gefangen; fünf entwischten zuerst und
+  zeigten fehlende Zusicherungen.
+
+---
+
 ## [5.31.0] — 2026-12-23 · „Fundstelle" (Volltextsuche über alle Aufnahmen)
 
 „Wer hat das gesagt, und wann?" Der Text dazu entstand längst und wurde

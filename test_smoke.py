@@ -19,8 +19,10 @@ import asyncio
 import atexit
 import logging
 import os
+import shutil
 import sys
 import pruefhilfen as _ph
+import threading
 import time
 import types
 
@@ -123,6 +125,145 @@ def bot_laden():
     m = u.module_from_spec(spec)
     spec.loader.exec_module(m)          # NameError/Reihenfolge-Fallen knallen hier
     return m
+
+
+def _w20_fundclip(m, client, tghtml, Nachricht, rid):
+    """v5.32-W20: der Suchtreffer als Clip, am echten Bot — vom Knopf unter
+    /suche bis zu send_video, und derselbe Weg aus dem Deck."""
+    import types as ty
+    F, S = m._nc_fundclip, m._nc_fundclip._ausschnitt
+    videos, texte, antworten = [], [], []
+    Fehler = sys.modules["telegram.error"].TelegramError
+    lage = {"kaputt": False}
+
+    class Bot:
+        async def get_chat(self, c):
+            return ty.SimpleNamespace(is_forum=False)
+
+        async def send_video(self, chat, fh, caption=None, **k):
+            await asyncio.sleep(0.05)
+            if lage["kaputt"]:
+                raise Fehler("Not enough rights")
+            assert tghtml.pruefen(caption, grenze=1024) == "", caption
+            videos.append((chat, k.get("message_thread_id"), caption, len(fh.read())))
+
+        async def send_message(self, chat, text, **k):
+            texte.append((chat, k.get("message_thread_id"), text))
+
+    class Frage(Nachricht):
+        async def reply_text(self, text, *a, **k):
+            await super().reply_text(text)
+            self.tasten = k.get("reply_markup")
+
+    class Druck:
+        def __init__(self, daten, wirft=False, **msg):
+            self.data, self.wirft = daten, wirft
+            self.message = ty.SimpleNamespace(chat=ty.SimpleNamespace(id=-20), **msg) if msg else None
+
+        async def answer(self, text="", **k):
+            antworten.append(text)
+            if self.wirft:
+                raise Fehler("Query is too old")
+
+    async def druecken(*knoepfe):
+        """Alle zugleich, dann warten, bis der letzte Upload fertig ist."""
+        for q in knoepfe:
+            try:
+                await m.on_callback(ty.SimpleNamespace(callback_query=q), ty.SimpleNamespace(bot=bot))
+            except Fehler:
+                pass
+        while [t for t in m._background_tasks if t.get_name().startswith("fundclip")]:
+            await asyncio.sleep(0.02)
+
+    bot, alt = Bot(), {n: getattr(m, n, None) for n in ("bot_app", "_is_authorized", "InlineKeyboardButton",
+                                                       "InlineKeyboardMarkup", "_MAIN_LOOP")}
+    echt = S.schneiden
+    if not shutil.which("ffmpeg"):
+        async def _attrappe(quelle, ab, nach, dauer=90):
+            os.makedirs(os.path.dirname(nach), exist_ok=True)
+            open(nach, "wb").write(b"x" * 4096)
+        S.schneiden = _attrappe
+    m.bot_app, m._is_authorized = ty.SimpleNamespace(bot=bot), lambda u: True
+    m.InlineKeyboardButton = lambda text, callback_data=None: (text, callback_data)
+    m.InlineKeyboardMarkup = lambda reihen: reihen
+    try:
+        frage = Frage()
+        kontext = ty.SimpleNamespace(args=["zugspitze"])
+        asyncio.run(m.suche_cmd(ty.SimpleNamespace(message=frage), kontext))
+        reihen = frage.tasten
+        assert reihen == [[("🎬 #%d · 1:10" % rid, reihen[0][0][1])]], reihen
+        daten = reihen[0][0][1]
+        discord = Frage()
+        asyncio.run(m.suche_cmd(ty.SimpleNamespace(message=discord, nc_discord_admin=True), kontext))
+        assert discord.tasten is None, "auf Discord gibt es keinen Knopf, der dort etwas taete"
+
+        # Ein Doppelklick ist EIN Video, im Thema der Frage, mit der Zeile, die gefunden wurde.
+        thema = {"is_topic_message": True, "message_thread_id": 33}
+        asyncio.run(druecken(Druck(daten, **thema), Druck(daten, **thema)))
+        assert [v[:2] for v in videos] == [(-20, 33)] and videos[0][3] > 1000, videos
+        assert "&lt;b&gt;Zugspitze&lt;/b&gt; &amp; 100%" in videos[0][2] and "@w19_nora" in videos[0][2], videos
+        assert "derselben Sekunde" not in videos[0][2], "die Unterschrift zitiert, was niemand gesucht hat"
+        assert "geschnitten" in antworten[0] and antworten[1] == F.SCHON, antworten
+        asyncio.run(druecken(Druck(daten, **thema)))
+        assert antworten[-1] == F.DA and len(videos) == 1
+        # Ohne Themen traegt jede Antwort eine message_thread_id — sie ist kein Thema.
+        # Und ein abgelaufener Knopfdruck haelt keinen Platz besetzt.
+        asyncio.run(druecken(Druck("c:%d:20:" % rid, wirft=True, is_topic_message=False, message_thread_id=9)))
+        assert [v[:2] for v in videos] == [(-20, 33), (-20, None)] and "Zugspitze" not in videos[1][2], videos
+        assert [a["stand"] for a in F._AUFTRAEGE.values()] == [F.FERTIG, F.FERTIG]
+        lage["kaputt"] = True
+        asyncio.run(druecken(Druck("c:%d:40:" % rid, **thema), Druck("c:987654:1:", is_topic_message=False)))
+        assert [t[:2] for t in texte] == [(-20, None), (-20, 33)] and "nicht gefunden" in texte[0][2] \
+            and "Not enough rights" in texte[1][2], texte
+        for kaputt in (Druck("c:x:1:", **thema), Druck(daten)):
+            asyncio.run(druecken(kaputt))
+            assert antworten[-1] == "Ungültig."
+        m._is_authorized = lambda u: False
+        asyncio.run(druecken(Druck("c:%d:60:" % rid, **thema)))
+        assert "Nicht autorisiert" in antworten[-1] and len(videos) == 2 and len(texte) == 2
+        lage["kaputt"] = False
+
+        # Aus dem Deck: an die Gruppe, die ihn verfolgt; vor dem Start 503 und kein belegter Platz.
+        m.add_tracking(-21, "w19_nora", 7)
+        weg = "/api/recordings/%d/clip" % rid
+        assert client.get("/api/recordings/%d/text?um=70" % rid).get_json()["gruppen"] == 1
+        m._MAIN_LOOP = None
+        r = client.post(weg, json={"um": 70})
+        assert r.status_code == 503 and r.get_json()["transient"] is True, r.get_json()
+        assert client.get(weg + "?um=70").get_json() == {"ok": True, "stand": ""}
+        for koerper in ({"um": -1}, {"um": "x"}, {"um": 1, "marke": []}):
+            assert client.post(weg, json=koerper).status_code == 400, koerper
+        schleife = asyncio.new_event_loop()
+        faden = threading.Thread(target=schleife.run_forever, daemon=True)
+        faden.start()
+        m._MAIN_LOOP = schleife
+        try:
+            r = client.post(weg, json={"um": 70, "marke": daten.split(":")[-1]})
+            assert r.status_code == 200 and r.get_json()["stand"] == F.LAEUFT, r.get_json()
+            zweiter = client.post(weg, json={"um": 70})
+            assert zweiter.status_code == 409 and zweiter.get_json()["error"] == F.SCHON
+            for _ in range(200):
+                stand = client.get(weg + "?um=70").get_json()
+                if stand["stand"] != F.LAEUFT:
+                    break
+                time.sleep(0.05)
+        finally:
+            schleife.call_soon_threadsafe(schleife.stop)
+            faden.join(10)
+            schleife.close()
+        assert (stand["stand"], stand["gesendet"], stand["ziele"]) == (F.FERTIG, 1, 1), stand
+        assert videos[-1][0] == -21 and "Zugspitze" in videos[-1][2] and "derselben" not in videos[-1][2], videos[-1]
+        assert not [n for n in os.listdir(S.ordner(m.RECORDINGS_DIR)) if S.VERSAND in n], "ein Clip blieb liegen"
+        # Und in der Gruppe selbst: das Deck hat ihn ihr gerade geschickt.
+        assert F.anmelden(rid, 70, -21) == (None, F.DA)
+    finally:
+        S.schneiden = echt
+        for n, v in alt.items():
+            setattr(m, n, v)
+        m._nc_trackingdb.remove_tracking(-21, "w19_nora")
+        F._AUFTRAEGE.clear()
+        F._BELEGT.clear()
+    ok("W20: Suchtreffer als Clip — vom Knopf in den Chat, aus dem Deck in die Gruppe")
 
 
 def main():
@@ -1468,7 +1609,6 @@ def main():
     # v5.31-W19: der ganze Weg am echten Bot. Aufgenommen, geschrieben,
     # gesprochen, eingetragen, gefunden, angesehen — jede Station ist einzeln
     # geprueft, aber nur hier haengen sie so zusammen wie im Betrieb.
-    import shutil
     import subprocess
     _ac = m._nc_aufnahmechat
     _modus = os.environ.get("AUFNAHME_CHAT")
@@ -1491,6 +1631,7 @@ def main():
         m._time_mod.time = _echt_zeit
     assert "w19_nora" not in m._AUFNAHME_CHAT_WAECHTER, "AUFNAHME_CHAT=aus startet einen Chat-Empfang"
     _ac.notieren("w19_nora", "Tim_1", "<b>Zugspitze</b> & 100%", _jetzt - 50)
+    _ac.notieren("w19_nora", "Eva", "in derselben Sekunde", _jetzt - 50)
     _wav = os.path.abspath("w19.wav")
 
     def _gesagt(text, ende):
@@ -1531,7 +1672,7 @@ def main():
             assert r.status_code == 206 and r.mimetype == "video/mp4" and b"ftyp" in r.data, (r.status_code, r.data[:80])
             r.close()
             _st, _d = _hol("/api/recordings/%d/ausschnitt?um=9000" % _rid)
-            assert _st in (200, 502), (_st, _d)
+            assert _st == 404 and "zu Ende" in _d["error"], (_st, _d)
             assert not [n for n in os.listdir(os.path.join(_rd, ".ausschnitte")) if "halb" in n]
         _fremd = m.add_recording("w19_nora", os.path.abspath("fremd.mp4"), file_size=1, duration_secs=1)
         open("fremd.mp4", "wb").write(b"x")
@@ -1622,6 +1763,7 @@ def main():
         m._nc_volltext.db_conn, _qs.db_conn = _echt_db
     assert "<b>Zugspitze</b>" in _frag("zugspitze", "@w19_nora") and "&lt;b&gt;" in _antw19[-1], _antw19[-1]
     assert "Suchwort fehlt" in _frag() and "Keine Treffer." in _frag("kommtnichtvor")
+    _w20_fundclip(m, client, _tg19, _Msg19, _rid)
     if _modus is None:
         os.environ.pop("AUFNAHME_CHAT", None)
     else:

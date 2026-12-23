@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.31.0"
-CODENAME = "Fundstelle"
+VERSION = "5.32.0"
+CODENAME = "Weitergesagt"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,20 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.32.0",
+        "date": "2026-12",
+        "title": "Weitergesagt",
+        "highlights": [
+            "Ein Suchtreffer geht als Clip an Telegram: unter /suche steht je Fundstelle ein Knopf, der Ausschnitt kommt in den Chat und in das Thema, in dem gefragt wurde",
+            "Dasselbe im Deck: neben dem Video steht, an wie viele Gruppen der Clip geht, und hinterher, ob er angekommen ist und warum nicht",
+            "Unter dem Clip stehen Streamer, Tag, Stelle und der gefundene Satz",
+            "Geschnitten wird als Kopie, ohne den Encoder neben der laufenden Sendung zu belasten; ist der Ausschnitt fuer Telegram zu gross, wird er kuerzer statt schlechter",
+            "Hoechstens zwei Clips zugleich, ein Doppelklick ist einer, und derselbe Clip kommt in einem Chat fruehestens nach zehn Minuten wieder",
+            "Behoben: hinter dem Ende einer Aufnahme zeigte das Deck deren letzte zwei Sekunden, als waeren sie die gesuchte Stelle",
+            "Behoben: ist ein Chat gesperrt, nennt die Upload-Liste das jetzt als Grund",
+        ],
+    },
     {
         "version": "5.31.0",
         "date": "2026-12",

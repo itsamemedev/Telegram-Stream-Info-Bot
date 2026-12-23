@@ -75,12 +75,18 @@ def konfiguriere(**kw):
 
 
 async def split_and_send_video(chat_id, filepath, bot_app, username,
-                               started_at=None, ended_at=None, ergebnis=None):
+                               started_at=None, ended_at=None, ergebnis=None,
+                               unterschrift=None, thema=None):
     """F28: Upload mit großzügigen Timeouts + Telegram-spezifischer Error-Behandlung.
        PTB v21 default write_timeout=20s ist zu kurz für 50 MB Files auf
        normalen DSL-Uplinks (würde TimedOut werfen). Wir setzen ausreichend
        Reserve und melden Probleme zurück damit der User nicht stillschweigend
-       auf Uploads wartet die nie kommen."""
+       auf Uploads wartet die nie kommen.
+
+       v5.32-W20: `unterschrift` (fertiges HTML) ersetzt die der Aufnahme — der
+       Aufrufer schickt dann etwas Eigenes und meldet einen Fehlschlag selbst
+       (`ergebnis`). `thema` None: das Forum-Thema des Streamers; sonst genau
+       dieses, 0 heisst keines."""
     # v4.2-W132: die Sperre VOR dem Zerlegen fragen. Bisher las erst
     # _send_one() sie — nach einem vollstaendigen ffmpeg-Durchgang ueber die
     # Aufnahme. Am 30.10. zerlegte die Box so Aufnahmen bis 1,5 GB, nur um
@@ -92,6 +98,8 @@ async def split_and_send_video(chat_id, filepath, bot_app, username,
                   "das Tracking prüfen.")
         log.error("Upload @%s fehlgeschlagen: %s Die Aufnahme bleibt auf dem "
                   "Server: %s", username, _grund, filepath)
+        if ergebnis is not None:
+            ergebnis["grund"] = _grund
         # Derselbe Meldeweg wie bisher nach dem Zerlegen: _safe_send kennt
         # die Sperre selbst und verwirft die Zeile, wenn der Chat tot ist —
         # und wirft nie (Vertrag von bot._safe_send).
@@ -112,7 +120,8 @@ async def split_and_send_video(chat_id, filepath, bot_app, username,
     # Topic legen → je User sortiert. Kein Forum / keine Rechte → None, dann ganz
     # normal in den Chat. message_thread_id steckt mit in UPLOAD_TIMEOUTS und wird
     # so in JEDEN send_video-Aufruf (inkl. aller Retry-Pfade) gespreadet.
-    _topic_tid = await _ensure_topic(chat_id, username, bot_app.bot)
+    _topic_tid = (await _ensure_topic(chat_id, username, bot_app.bot)
+                  if thema is None else thema)
     if _topic_tid:
         UPLOAD_TIMEOUTS["message_thread_id"] = _topic_tid
 
@@ -219,7 +228,9 @@ async def split_and_send_video(chat_id, filepath, bot_app, username,
                  'topic_closed' in msg or 'topic is closed' in msg)):
                 # Topic wurde gelöscht/geschlossen → Mapping verwerfen und OHNE
                 # Thread in den Haupt-Chat senden, statt den Upload zu verlieren.
-                _topic_forget(chat_id, username)
+                # v5.32-W20: ein fremdes Thema ist nicht das des Streamers.
+                if thema is None:
+                    _topic_forget(chat_id, username)
                 UPLOAD_TIMEOUTS.pop("message_thread_id", None)
                 log.info(f"Topic für @{username} weg → Upload geht in den Haupt-Chat")
                 try:
@@ -290,10 +301,10 @@ async def split_and_send_video(chat_id, filepath, bot_app, username,
         if size_mb <= _nc_videoteil.ZIEL_TEIL_MB:
             with open(filepath, "rb") as fh:                          # C5
                 ok, err = await _send_one(
-                    fh, _video_caption(username, started_at, ended_at, size_mb))
+                    fh, unterschrift or _video_caption(username, started_at, ended_at, size_mb))
             if ok:
                 log.info(f"Upload @{username} OK ({size_mb:.1f} MB)")
-            else:
+            elif not unterschrift:
                 log.error(f"Upload @{username} fehlgeschlagen: {err}")
                 try:
                     await _safe_send(
