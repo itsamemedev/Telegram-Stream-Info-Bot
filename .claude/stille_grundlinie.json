@@ -35,7 +35,7 @@
     "nc/cookieholen.py": 4,
     "nc/cookies.py": 7,
     "nc/creatoragg.py": 1,
-    "nc/dbexport.py": 6,
+    "nc/dbexport.py": 3,
     "nc/dbwrap.py": 4,
     "nc/defensecfg.py": 2,
     "nc/discordlimits.py": 4,
@@ -144,5 +144,5 @@
     "nc/ytoauth.py": 4,
     "telegramversand.py": 11
   },
-  "summe": 999
+  "summe": 996
 }

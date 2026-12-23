@@ -424,8 +424,8 @@ def api_db_restore_apply():
             return jsonify(ok=False, error=_t(
                 "Der Betrieb läuft auf MariaDB (DB_BACKEND=mariadb) — der Bot "
                 "liest diese SQLite-Datei nicht, ein Einsetzen hätte keine "
-                "Wirkung. Für MariaDB gilt der Daten-Import "
-                "(NIGHTCRAWLER-DB-EXPORT).")), 409
+                "Wirkung. Eine MariaDB-Sicherung spielt auf dem Server "
+                "tools/dbwiederher.py ein.")), 409
         verz = os.path.dirname(os.path.abspath(db_pfad))
         if name == os.path.basename(db_pfad):
             return jsonify(ok=False, error=_t(
@@ -543,7 +543,7 @@ def api_config_snapshot():
         with db_conn() as conn:
             roh = {r["k"]: r["v"] for r in conn.execute("SELECT k, v FROM app_config").fetchall()}
             learned = [dict(r) for r in conn.execute(
-                "SELECT k, v, confidence, samples, category FROM learned_params").fetchall()]
+                "SELECT k, v, confidence, samples, category FROM learned_params ORDER BY k").fetchall()]
         cfg, geschwaerzt = {}, []
         for k, v in roh.items():
             cfg[k], maskiert = _snapshot_wert(k, v)

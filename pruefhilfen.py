@@ -34,6 +34,7 @@ haelt die Suiten darauf fest.
 """
 
 import atexit
+import contextlib
 import os
 import shutil
 import tempfile
@@ -134,3 +135,106 @@ def aufraeumen():
 
 
 atexit.register(aufraeumen)
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# v5.29-W17: dieselben Vertraege gegen einen ECHTEN MariaDB-Server
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# Der Betrieb laeuft auf MariaDB, die Suiten sahen nur SQLite. v5.28 hat die
+# Folgen gezaehlt: der Export brach nach 608 Bytes ab, `brain.db` fehlte in
+# jeder Sicherung, „die letzten N Tage" meinte je Backend etwas anderes —
+# und jede Suite war gruen.
+#
+# Statt die 59 Stellen umzuschreiben, die in den Vertraegen eine Datenbank
+# einstellen, wird die eine Funktion umgelenkt, durch die alle gehen: mit
+# NC_TEST_MARIADB=host:port:nutzer:passwort bekommt jeder SQLite-Pfad seine
+# eigene, leere MariaDB-Datenbank. Der Pfad bleibt der Schluessel, damit
+# `configure_db(db_path=alt[0], backend=alt[1])` am Ende eines Vertrags
+# wieder dieselbe trifft.
+UMLENKUNG = {"zugang": None, "an": False, "namen": {}, "echt": None}
+
+
+def mariadb_zugang():
+    """-> dict(host, port, user, password) oder None (Schalter nicht gesetzt)."""
+    roh = os.getenv("NC_TEST_MARIADB", "").strip()
+    if not roh:
+        return None
+    teile = roh.split(":", 3)
+    if len(teile) != 4:
+        raise SystemExit("NC_TEST_MARIADB: host:port:nutzer:passwort erwartet")
+    return {"host": teile[0], "port": int(teile[1]), "user": teile[2], "password": teile[3]}
+
+
+def mariadb_verwalten(sql):
+    """Eine Anweisung ohne gewaehlte Datenbank (CREATE/DROP DATABASE)."""
+    import pymysql
+    c = pymysql.connect(charset="utf8mb4", autocommit=True, connect_timeout=10,
+                        **UMLENKUNG["zugang"])
+    try:
+        c.cursor().execute(sql)
+    finally:
+        c.close()
+
+
+def mariadb_datenbank(pfad):
+    """Name der Datenbank zu einem SQLite-Pfad; beim ersten Mal frisch angelegt.
+
+    Ein Pfad in einem Ordner, den es nicht gibt, heisst in den Vertraegen „die
+    Datenbank ist kaputt" — dafuer wird die Datenbank NICHT angelegt, und der
+    Zugriff faellt mit 1049, wie er bei SQLite am Ordner faellt."""
+    pfad = os.path.abspath(pfad)
+    if pfad not in UMLENKUNG["namen"]:
+        name = "nct_%d_%d" % (os.getpid(), len(UMLENKUNG["namen"]))
+        if os.path.isdir(os.path.dirname(pfad)):
+            from nc.schema import KOLLATION
+            mariadb_verwalten("CREATE DATABASE `%s` CHARACTER SET utf8mb4 "
+                              "COLLATE %s" % (name, KOLLATION))
+        UMLENKUNG["namen"][pfad] = name
+    return UMLENKUNG["namen"][pfad]
+
+
+def _pool_wechseln():
+    """Der Pool haelt Verbindungen zur vorigen Datenbank."""
+    from nc import dbwrap
+    dbwrap._mariadb_pool_leeren()
+    dbwrap.set_pool(None)
+
+
+def _umgelenkt(*, db_path=None, backend=None, mariadb=None):
+    if not UMLENKUNG["an"] or mariadb is not None or not db_path:
+        return UMLENKUNG["echt"](db_path=db_path, backend=backend, mariadb=mariadb)
+    _pool_wechseln()
+    return UMLENKUNG["echt"](db_path=db_path, backend="mariadb", mariadb=dict(
+        UMLENKUNG["zugang"], db=mariadb_datenbank(db_path)))
+
+
+def mariadb_umlenken():
+    """Einschalten, wenn NC_TEST_MARIADB gesetzt ist. -> bool
+
+    Muss laufen, BEVOR eine Suite `configure_db` beim Namen importiert."""
+    zugang = mariadb_zugang()
+    if zugang is None or UMLENKUNG["echt"] is not None:
+        return UMLENKUNG["an"]
+    from nc import dbwrap
+    UMLENKUNG.update(zugang=zugang, an=True, echt=dbwrap.configure_db)
+    dbwrap.configure_db = _umgelenkt
+    atexit.register(mariadb_raeumen)
+    return True
+
+
+@contextlib.contextmanager
+def nur_sqlite():
+    """Fuer Vertraege, deren Gegenstand SQLite selbst ist (Datei, WAL, Dump)."""
+    vorher, UMLENKUNG["an"] = UMLENKUNG["an"], False
+    try:
+        yield
+    finally:
+        UMLENKUNG["an"] = vorher
+
+
+def mariadb_raeumen():
+    _pool_wechseln()
+    for name in UMLENKUNG["namen"].values():
+        mariadb_verwalten("DROP DATABASE IF EXISTS `%s`" % name)
+    UMLENKUNG["namen"].clear()

@@ -18757,7 +18757,7 @@ def _loyalty_top(n):
     try:
         with db_conn() as conn:
             rows = conn.execute(
-                "SELECT k, name, points FROM loyalty_points ORDER BY points DESC LIMIT ?",
+                "SELECT k, name, points FROM loyalty_points ORDER BY points DESC, k LIMIT ?",
                 (n,)).fetchall()
         return [(r["k"], r["name"], int(r["points"])) for r in rows]
     except Exception:
@@ -24350,8 +24350,16 @@ def _disc_state_set(k, v):
             cur = conn.execute("UPDATE discord_state SET v=? WHERE k=?", (str(v), k))
             if getattr(cur, "rowcount", 0) == 0:
                 conn.execute("INSERT INTO discord_state (k, v) VALUES (?,?)", (k, str(v)))
+        _nc_meldetakt.zuruecksetzen("discord_state")
     except Exception as e:
-        log.debug("discord_state set: %s", e)
+        # v5.29: stand auf debug. Verloren geht hier die ID eines Threads oder
+        # einer Nachricht — der Bot legt sie beim naechsten Mal neu an, und in
+        # Discord steht dann alles doppelt.
+        laut, weg = _nc_meldetakt.melden("discord_state", type(e).__name__, _time_mod.monotonic())
+        if laut:
+            log.warning("Discord-Zustand '%s' nicht gespeichert (%s) — die zugehoerige "
+                        "Nachricht wird beim naechsten Mal neu angelegt statt "
+                        "aktualisiert.%s", k, e, _nc_meldetakt.zusatz(weg))
 
 
 # V37-MOD: SENTINEL-SHIELD nach nc/shield.py — Import steht im frühen Block.

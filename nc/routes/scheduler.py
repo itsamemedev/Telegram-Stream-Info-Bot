@@ -54,7 +54,7 @@ def api_scheduler_list():
     try:
         with db_conn() as conn:
             rows = conn.execute("SELECT id, kind, at_hhmm, payload, enabled, last_run_date "
-                                "FROM scheduled_tasks ORDER BY at_hhmm").fetchall()
+                                "FROM scheduled_tasks ORDER BY at_hhmm, id").fetchall()
         items = [{"id": r["id"], "kind": r["kind"], "at": r["at_hhmm"], "payload": r["payload"] or "",
                   "enabled": bool(r["enabled"]), "last": r["last_run_date"] or "—"} for r in rows]
         return jsonify(ok=True, items=items)

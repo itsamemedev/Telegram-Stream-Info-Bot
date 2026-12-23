@@ -243,7 +243,7 @@ def api_streamer_dormant():
                 "SELECT t.username, MAX(a.started_at) AS last FROM trackings t "
                 "LEFT JOIN recording_attempts a ON a.username=t.username "
                 "WHERE t.paused=0 GROUP BY t.username HAVING last IS NULL OR last < ? "
-                "ORDER BY last ASC", (cut,)).fetchall()
+                "ORDER BY last ASC, t.username", (cut,)).fetchall()
         out = [{"username": r["username"], "last_activity": r["last"]} for r in rows]
         return jsonify(ok=True, count=len(out), days=days, dormant=out)
     except Exception as e:

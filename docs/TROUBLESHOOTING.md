@@ -92,6 +92,26 @@ nichts ankam.
 
 ---
 
+## Eine Sicherung zurückholen
+
+Das tägliche Archiv `nightcrawler_sys_<datum>.tar.gz` (`LOCAL_BACKUP_DIR`) trägt
+unter `db/` die Hauptdatenbank und das Gedächtnis des Brains. Der Weg ist für
+SQLite und MariaDB derselbe Befehl:
+
+    cd ~/tiktok-bot
+    sudo venv/bin/python tools/dbwiederher.py /pfad/nightcrawler_sys_<datum>.tar.gz
+
+- **MariaDB:** baut eine neue Datenbank `<name>_wh_<zeit>` **neben** der
+  laufenden und zeigt die Zeilen je Tabelle. Sehen die Zahlen richtig aus,
+  stellt `sudo venv/bin/python tools/dbwiederher.py --umstellen <name>_wh_<zeit>`
+  die `.env` darauf um (vorher gesichert). Danach
+  `sudo systemctl restart tiktok-bot`. Zurück geht es mit `--umstellen <name>`;
+  gelöscht wird nichts.
+- **SQLite:** baut eine neue Datei und nennt die Befehle zum Tauschen. `-wal`
+  und `-shm` müssen mit zur Seite, sonst kommt der alte Stand zurück.
+- **Gedächtnis des Brains** (immer SQLite): derselbe Befehl mit
+  `--brain -o brain_neu.db`.
+
 ## Wenn ein Vertrag in `test_restream.py` kippt
 
 Die statischen Verträge verankern sich an **wörtlichem Quelltext** von `bot.py`.

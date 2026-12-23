@@ -296,7 +296,7 @@ def api_profile(username):
         outcomes = conn.execute(
             "SELECT outcome, COUNT(*) AS c FROM recording_attempts "
             "WHERE username=? AND outcome IS NOT NULL "
-            "GROUP BY outcome ORDER BY c DESC LIMIT 5",
+            "GROUP BY outcome ORDER BY c DESC, outcome LIMIT 5",
             (username,)).fetchall()
         # Letzte 5 erfolgreichen Aufnahmen mit Größe + Datum.
         # WICHTIG: recordings-Tabelle hat KEINE file_size-Spalte (siehe

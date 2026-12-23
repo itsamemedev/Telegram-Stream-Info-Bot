@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.28.0"
-CODENAME = "Bestandsaufnahme"
+VERSION = "5.29.0"
+CODENAME = "Ernstfall"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,22 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.29.0",
+        "date": "2026-12",
+        "title": "Ernstfall",
+        # Die Suiten laufen gegen echte MariaDB-Server (10.11 und 11.8), bei
+        # jeder Aenderung — und die Sicherung wird dabei wirklich eingespielt.
+        "highlights": [
+            "Die taegliche MariaDB-Sicherung laesst sich zurueckholen: tools/dbwiederher.py baut daraus eine neue Datenbank neben der laufenden, zeigt die Zeilen je Tabelle und stellt mit --umstellen um, auch wieder zurueck — bis dahin konnte kein Werkzeug des Projekts die Datei lesen",
+            "Der Datenbank-Import kuerzt nicht mehr still: ein Wert, der nicht in die Spalte passt, wird mit Grund gemeldet und nichts uebernommen — vorher standen dort 255 Zeichen und „ok“",
+            "Ein abgerissener Export wird abgelehnt, statt Tabellen zu leeren und halb zu fuellen; Anweisungen, die sich nicht zurueckrollen lassen, fallen vor dem ersten Schreiben",
+            "Eine Tabelle, die sich beim Export nicht lesen laesst, bricht ihn ab — sie stand als „0 Zeilen“ darin, und das Einspielen haette sie geleert",
+            "Ranglisten springen nicht mehr: bei Gleichstand entschied die Datenbank, wer vorne steht, unter MariaDB von Abruf zu Abruf anders — 33 Abfragen haben jetzt einen zweiten Schluessel",
+            "Ein nicht gespeicherter Discord-Zustand steht im Log, statt dass derselbe Thread spaeter zweimal auftaucht",
+            "Alle Vertraege und der Rauchtest laufen bei jeder Aenderung auch gegen MariaDB, dazu ein Vergleich von 284 Antworten des Decks ueber dieselben Zeilen in beiden Datenbanken",
+        ],
+    },
     {
         "version": "5.28.0",
         "date": "2026-12",

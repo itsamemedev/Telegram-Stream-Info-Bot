@@ -120,8 +120,8 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 Slash-Commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>Live-Erkennung + Chat"]:::ein --> BOT
-    BOT["bot.py<br/>Monolith · 29.348 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
-    BOT -->|configure| NC["nc/ — 246 Fachmodule<br/>41 Blueprints"]:::lib
+    BOT["bot.py<br/>Monolith · 29.356 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
+    BOT -->|configure| NC["nc/ — 247 Fachmodule<br/>41 Blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — eigene brain.db<br/>Regeln · Gedächtnis · Wissensgraph<br/>19 Wächter-Agenten"]:::brain
     BOT --> DB[("SQLite oder MariaDB<br/>+ Einstellungen")]:::db
@@ -560,7 +560,7 @@ python3 -m pytest -k w145          # eine Welle einzeln
 python3 tools/ncpatch.py find "donations"      # wo steht etwas in bot.py?
 ```
 
-`bot.py` hat 29.348 Zeilen und wird nie ganz gelesen — die Navigationskarte
+`bot.py` hat 29.356 Zeilen und wird nie ganz gelesen — die Navigationskarte
 `.claude/INDEX.md` kennt 397 Routen und 714 Funktionen mit Zeilennummer. Vor
 jedem Pull Request läuft die vollständige Prüfkette aus
 **[`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md)**: Lint, Templates, Doku-Zahlen,
@@ -577,6 +577,17 @@ deploy/      Prometheus, Grafana, Alarmregeln      docs/      Anleitungen, Chang
 ```
 
 ---
+
+## 🆕 Neu in v5.29
+
+**„Ernstfall“ (5.29.0)** — die Tests laufen jetzt bei jeder Änderung auch gegen
+echte MariaDB-Server (10.11 und 11.8), also gegen das, worauf der Betrieb
+steht. Der teuerste Fund: die tägliche MariaDB-Sicherung ließ sich mit keinem
+Werkzeug des Projekts zurückspielen. `tools/dbwiederher.py` baut daraus jetzt
+eine neue Datenbank neben der laufenden, zeigt die Zeilen und stellt um —
+Anleitung in [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md#eine-sicherung-zurückholen).
+Der Datenbank-Import kürzt nichts mehr still und lehnt halbe Exporte ab, und
+Ranglisten springen bei Gleichstand nicht mehr.
 
 ## 🆕 Neu in v5.28
 
@@ -1090,10 +1101,10 @@ Alle Wellen einzeln: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Aktuelle Version | **5.28.0** — „Bestandsaufnahme“ (2026.12) |
+| Aktuelle Version | **5.29.0** — „Ernstfall“ (2026.12) |
 | Flask-Routen | 397 (34 in `bot.py` · 363 in `nc/routes/`) |
 | Discord-Slash-Commands | 67 |
-| Fachmodule | 246 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
+| Fachmodule | 247 in `nc/` (+41 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
 | Sentinel-Agenten | 19 |
 | Konfigurationsvariablen | ~660 |
 | Sprachen | Deutsch (Quelle), Englisch, Spanisch |

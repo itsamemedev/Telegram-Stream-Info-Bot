@@ -131,14 +131,33 @@ muss der **ganze** Aufbau in den Block, nicht nur die erste Query.
 `cur.lastrowid` funktioniert auf beiden Backends und ist der Weg zur neuen ID —
 `RETURNING` nicht verwenden.
 
-Rows verhalten sich auf beiden Backends wie Dicts (`row["spalte"]`). Numerischer
-Index (`row[1]`) funktioniert nur auf SQLite und steckt zu Recht nur in
-`PRAGMA`-Auswertungen.
+Rows verhalten sich auf beiden Backends gleich: `row["spalte"]`, `row[1]`,
+Entpacken (`a, b = row`) und `len(row)` — beim Durchlaufen kommen die **Werte**,
+wie bei `sqlite3.Row`.
+
+**`LENGTH()` zählt in MariaDB Bytes**, in SQLite Zeichen; für Zeichen
+`CHAR_LENGTH()` oder `len()` in Python. Und **`ORDER BY anzahl DESC LIMIT n`
+braucht einen zweiten Schlüssel**: bei Gleichstand ist die Reihenfolge unter
+MariaDB beliebig (ein Vertrag prüft das an jeder Gruppierung).
+
+**DDL schließt in MariaDB die Transaktion ab.** `CREATE`, `DROP`, `LOCK` und
+`TRUNCATE` in einem Import hießen: danach rollt nichts mehr zurück. Der Import
+lehnt sie deshalb vor dem ersten Schreiben ab.
 
 ## Prüfung vor Auslieferung
 
-Es gibt keine MariaDB auf der Entwicklungsmaschine — SQLite-Läufe beweisen also
-nichts über MariaDB. Ersatzweise nach jeder SQL-Änderung gezielt gegenlesen:
+Ein SQLite-Lauf beweist nichts über MariaDB. Seit v5.29 fahren die Suiten gegen
+einen echten Server (die CI tut es mit 10.11 und 11.8):
+
+    docker run -d -p 3306:3306 -e MARIADB_ROOT_PASSWORD=nc mariadb:10.11
+    export NC_TEST_MARIADB=127.0.0.1:3306:root:nc
+    python test_mariadb.py                    # Vergleich, Export, Sicherung (~10 s)
+    python test_smoke.py                      # derselbe Rauchtest, DB_BACKEND=mariadb
+    python -m pytest test_nc_modules.py       # jede SQLite-Datei wird eine Datenbank nct_*
+
+Ein Vertrag baut seine Tabellen nicht von Hand, sondern über
+`_echtes_schema()`. Ist SQLite selbst sein Gegenstand, steht er mit Grund in
+`NUR_SQLITE`. Ohne Server gezielt gegenlesen:
 
     python tools/ncpatch.py grep "COLLATE\|datetime('now'\|AUTOINCREMENT\|PRAGMA " bot.py
 

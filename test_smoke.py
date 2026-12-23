@@ -16,6 +16,8 @@ Der Code liefert dort planmaessig {"transient": true}; das IST das korrekte
 Verhalten und wird hier festgehalten.
 """
 import asyncio
+import atexit
+import logging
 import os
 import sys
 import pruefhilfen as _ph
@@ -109,18 +111,35 @@ def _install_stubs():
     sys.modules["telegram.request"].HTTPXRequest = _Any
 
 
-def main():
-    os.chdir(_ph.verzeichnis())
-    sys.path.insert(0, ROOT)
-    os.environ.update(TELEGRAM_TOKEN="x", TELEGRAM_CHAT_ID="1",
-                      DASHBOARD_PORT="0", LIVE_REACT_ENABLED="0",
-                      DB_BACKEND="sqlite")
-    _install_stubs()
-
+def bot_laden():
+    """bot.py mit Attrappen fuer Telegram und TikTokLive importieren. Die
+    Datenbank stellt der Aufrufer vorher ueber die Umgebung ein (auch
+    test_mariadb.py ruft das hier)."""
     import importlib.util as u
+    os.environ.update(TELEGRAM_TOKEN="x", TELEGRAM_CHAT_ID="1",
+                      DASHBOARD_PORT="0", LIVE_REACT_ENABLED="0")
+    _install_stubs()
     spec = u.spec_from_file_location("bot", os.path.join(ROOT, "bot.py"))
     m = u.module_from_spec(spec)
     spec.loader.exec_module(m)          # NameError/Reihenfolge-Fallen knallen hier
+    return m
+
+
+def main():
+    os.chdir(_ph.verzeichnis())
+    sys.path.insert(0, ROOT)
+    os.environ["DB_BACKEND"] = "sqlite"
+    # v5.29: mit NC_TEST_MARIADB laeuft der ganze Rauchtest gegen einen echten
+    # Server — dieselben Umgebungsvariablen wie im Betrieb, nicht umgelenkt.
+    maria = _ph.mariadb_zugang()
+    if maria:
+        _ph.UMLENKUNG["zugang"] = maria
+        os.environ.update(DB_BACKEND="mariadb", MARIADB_HOST=maria["host"],
+                          MARIADB_PORT=str(maria["port"]), MARIADB_USER=maria["user"],
+                          MARIADB_PASSWORD=maria["password"],
+                          MARIADB_DB=_ph.mariadb_datenbank(os.path.abspath("tiktok_bot.db")))
+        atexit.register(_ph.mariadb_raeumen)
+    m = bot_laden()
     ok("bot.py importiert — Modul-Ebene laeuft ohne Fehler durch")
 
     # v5.20: die Datenbank auf einen ABSOLUTEN Pfad in diesem Temp-Verzeichnis.
@@ -154,7 +173,7 @@ def main():
     ok("Flask: %d Routen registriert" % len(rules))
 
     m.init_db()
-    ok("init_db(): Schema angelegt (alle 42 Tabellen, SQLite-Dialekt)")
+    ok("init_db(): Schema angelegt (alle 42 Tabellen, %s-Dialekt)" % _dbw.DB_BACKEND)
 
     client = m.dashboard_app.test_client()
     crashes, called, skipped, transient = [], 0, 0, []
@@ -1417,6 +1436,34 @@ def main():
         _c.execute("DELETE FROM scheduled_tasks WHERE id=?", (_task,))
         _c.execute("DELETE FROM trackings WHERE username LIKE 'w16%'")
     ok("W16: Notizen, Prioritaet, Rangliste, Archivregeln und Zeitplan lesen, was wirklich dasteht")
+
+    # v5.29-W17: ein verlorener Discord-Zustand stand auf debug. Sichtbar war
+    # nur die Folge: derselbe Thread zweimal.
+    m._disc_state_set("w17_thread", 5)
+    m._disc_state_set("w17_thread", 6)
+    assert m._disc_state_get("w17_thread") == "6"
+    echt = m.db_conn
+
+    def gesperrt():
+        raise RuntimeError("database is locked")
+    fang = []
+    griff = logging.Handler(logging.WARNING)
+    griff.emit = lambda r: fang.append(r.getMessage())
+    m.log.addHandler(griff)
+    try:
+        m.db_conn = gesperrt
+        for _ in range(3):
+            m._disc_state_set("w17_thread", 7)
+        assert len(fang) == 1 and "w17_thread" in fang[0] and "locked" in fang[0], fang
+        m.db_conn = echt
+        m._disc_state_set("w17_thread", 8)          # Erfolg gibt die Meldung wieder frei
+        m.db_conn = gesperrt
+        m._disc_state_set("w17_thread", 9)
+        assert len(fang) == 2, fang
+    finally:
+        m.db_conn = echt
+        m.log.removeHandler(griff)
+    ok("W17: ein nicht gespeicherter Discord-Zustand steht im Log, gedrosselt")
 
     print("test_smoke OK \u2014 %d Vertraege gruen" % PASS)
 

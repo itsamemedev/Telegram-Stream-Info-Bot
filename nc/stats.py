@@ -381,7 +381,7 @@ def get_stats(force: bool = False):
         total = conn.execute("SELECT COUNT(*) FROM tiktok_checks").fetchone()[0]
         unique_users = conn.execute("SELECT COUNT(DISTINCT telegram_user_id) FROM tiktok_checks").fetchone()[0]
         top = conn.execute("SELECT username, COUNT(*) cnt FROM tiktok_checks GROUP BY username "
-                           "ORDER BY cnt DESC LIMIT 10").fetchall()
+                           "ORDER BY cnt DESC, username LIMIT 10").fetchall()
     # Rows in einfache Tupel kopieren: sqlite3.Row haengt an der Connection,
     # die beim Verlassen des with-Blocks geschlossen wird.
     val = (total, unique_users,

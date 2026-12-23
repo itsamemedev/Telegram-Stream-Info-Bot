@@ -143,7 +143,7 @@ def api_azrael_core():
                                  for r in conn.execute(
                                      "SELECT purpose, COUNT(*) AS n, AVG(ms) AS avg_ms "
                                      "FROM ai_interactions WHERE created_at >= ? "
-                                     "GROUP BY purpose ORDER BY n DESC LIMIT 8", (since,)).fetchall()]
+                                     "GROUP BY purpose ORDER BY n DESC, purpose LIMIT 8", (since,)).fetchall()]
             out["recent"] = [{"purpose": r["purpose"] or "?", "ms": r["ms"] or 0,
                               "ok": bool(r["ok"]), "chars": r["answer_chars"] or 0,
                               "at": (r["created_at"] or "")[11:19]}

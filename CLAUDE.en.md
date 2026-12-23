@@ -16,7 +16,7 @@ route.
 
 ## The one rule
 
-`bot.py` has **29,348 lines / 1.4 MB ≈ 290,000 tokens**. That file is **never**
+`bot.py` has **29,356 lines / 1.4 MB ≈ 290,000 tokens**. That file is **never**
 read in full and **never** searched blindly. First ask where something is, then
 fetch the excerpt:
 
@@ -96,6 +96,7 @@ thread-based and stdlib-only (`urllib`, no `aiohttp`).
     python tools/i18n_extract.py --check en
     python tools/i18n_extract.py --check es
     python test_smoke.py ; python test_nc_modules.py ; python test_restream.py
+    NC_TEST_MARIADB=host:port:user:password python test_mariadb.py   # after every SQL change
 
 **On the author's Windows machine, set `$env:PYTHONUTF8="1"` first.** The tests
 open `bot.py` without `encoding=`; without UTF-8 mode cp1252 kicks in and they
@@ -305,6 +306,24 @@ not exist (`llm.alive()`), a column that did not exist (`detail`,
 reported “no AI” or 0 for weeks. No contract fell, because each expected the
 empty result. **Whoever brings a dead feature to life checks what it publishes
 from now on.**
+
+**A backup nobody can restore is not a backup.** After the move to MariaDB the
+daily archive carried a mysqldump, and no tool in this project could read it.
+Since v5.29 `nc/mariadbrestore.py` builds a new database next to the running
+one, and `test_mariadb.py` runs backup **and** restore on every change.
+**Whoever changes where data lives checks the way back, not only the way
+there.** A dump with `USE` or `CREATE DATABASE` picks its own database and would
+end up in the running one — it is rejected.
+
+**The import cut values off silently.** The export wrote `SET sql_mode=''` into
+its header and the import executed it: a value wider than its column was cut to
+255 characters, “ok: true”. The setting also stayed on the connection that went
+back into the pool. **A file you read must not decide how strictly it is read.**
+
+**A comparison does not find what is wrong on both sides.** `test_mariadb.py`
+compares 284 GET answers. A sort by a column that does not exist produced the
+same empty list in both databases, because a silent `except` swallowed the
+error. It now counts every SQL error, caught or not.
 
 **A one-shot `await` without a supervisor.** Every long-running client needs
 reconnect with backoff **and** an abort criterion for deterministic errors.

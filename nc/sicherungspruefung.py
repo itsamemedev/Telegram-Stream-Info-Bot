@@ -105,6 +105,28 @@ def schwaerzen(text, geheim):
     return t.replace(geheim, "***") if geheim else t
 
 
+LOKAL = ("", "localhost", "127.0.0.1", "::1")
+
+
+def client_schalter(host) -> list:
+    """Schalter fuer mariadb und mariadb-dump zum Server auf `host`.
+
+    Ab 11.4 verlangt der Client TLS mit geprueftem Zertifikat. Ein aelterer
+    Server ohne TLS bekommt dann keine Verbindung („SSL is required, but the
+    server does not support it") — auch am Socket, gemessen mit Client 11.8.6
+    gegen Server 10.11. Auf demselben Rechner schuetzt die Pruefung nichts,
+    sie kostet nur die naechtliche Sicherung. Ueber das Netz bleibt sie an.
+    `loose`: einen Client, der den Schalter nicht kennt, stoert er nicht."""
+    return ["--loose-skip-ssl-verify-server-cert"] if (host or "") in LOKAL else []
+
+
+def tls_rat(text) -> str:
+    """Abhilfe zu Fehler 2026, sonst leerer Text."""
+    rat = (" — der Client verlangt ab 11.4 TLS, der Server bietet keins oder ein "
+           "ungeprueftes: Server auf 11.4 oder neuer heben oder ihm ein Zertifikat geben.")
+    return rat if "ERROR 2026" in text or "error: 2026" in text else ""
+
+
 def mysqldump(programm, ziel, db, host, port, user, passwort, timeout=600, lauf=None):
     """Schreibt den Dump von `db` in die offene Datei `ziel`. Wirft DumpFehler
     mit einer Meldung, die nach aussen darf. `lauf` ist fuer Vertraege."""
@@ -114,7 +136,7 @@ def mysqldump(programm, ziel, db, host, port, user, passwort, timeout=600, lauf=
     # auf ALLE Tabellen, und bei InnoDB wartet dann jeder Schreibzugriff des
     # Bots, bis der Dump fertig ist — jede Nacht. So liest der Dump aus einem
     # Schnappschuss: genauso konsistent, ohne Sperre (alle Tabellen sind InnoDB).
-    argv = [programm, "--single-transaction",
+    argv = [programm, "--single-transaction", *client_schalter(host),
             "-h", str(host), "-P", str(int(port)), "-u", str(user), str(db)]
     env = dict(os.environ)
     env.pop("MYSQL_PWD", None)      # kein geerbtes Passwort eines anderen Kontos
@@ -133,4 +155,5 @@ def mysqldump(programm, ziel, db, host, port, user, passwort, timeout=600, lauf=
         # stderr nennt bei 1045 nur „using password: YES" — geschwaerzt wird
         # trotzdem, weil hier niemand garantiert, was ein Client ausgibt.
         text = schwaerzen(roh.strip(), passwort)[-300:] or "keine Meldung auf stderr"
-        raise DumpFehler("mysqldump endete mit Exitcode %d: %s" % (r.returncode, text))
+        raise DumpFehler("mysqldump endete mit Exitcode %d: %s%s"
+                         % (r.returncode, text, tls_rat(text)))

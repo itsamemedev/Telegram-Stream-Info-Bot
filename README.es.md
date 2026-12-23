@@ -66,7 +66,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 comandos"]:::ein --> BOT
     TT["🎥 TikTok<br/>detección en directo + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolito · 29.348 líneas"]:::core
+    BOT["bot.py<br/>monolito · 29.356 líneas"]:::core
     BOT -->|configure| NC["nc/ — 185 módulos<br/>39 blueprints"]:::lib
     BOT --> BRAIN["brain/ — 19 agentes vigilantes"]:::brain
     BOT --> DB[("SQLite o MariaDB<br/>+ ajustes")]:::db
@@ -322,6 +322,16 @@ En Telegram, `/quelle ‹nombre›` mide cada vía hacia la dirección del strea
 Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
+
+## 🆕 Novedades en v5.29
+
+**“Caso real” (5.29.0)** — con cada cambio, las pruebas corren ahora también
+contra servidores MariaDB reales (10.11 y 11.8), que es lo que usa la
+producción. El hallazgo más caro: ninguna herramienta del proyecto podía
+restaurar la copia diaria de MariaDB. `tools/dbwiederher.py` crea ahora una base
+de datos nueva junto a la que está en uso, muestra las filas y cambia a ella. La
+importación ya no recorta valores en silencio y rechaza exportaciones
+incompletas, y las clasificaciones ya no saltan cuando hay empate.
 
 ## 🆕 Novedades en v5.28
 
@@ -661,7 +671,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.28.0** — “Inventario” (2026.12) |
+| Versión actual | **5.29.0** — “Caso real” (2026.12) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |

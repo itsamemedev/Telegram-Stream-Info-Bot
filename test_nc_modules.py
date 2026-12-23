@@ -19,6 +19,8 @@ import pruefhilfen as _ph
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+_ph.mariadb_umlenken()      # v5.29: vor dem Import von configure_db, sonst haengt der alte Name
+
 from nc.dbwrap import db_conn, configure_db          # noqa: E402
 import nc.archive as archive                          # noqa: E402
 import nc.notes as notes                              # noqa: E402
@@ -33,6 +35,9 @@ PLACEHOLDERS = {"txt_idx": "TEXT", "txt_long": "TEXT", "txt_big": "TEXT",
                 "ts": "TEXT",   # v4.0-W79: indizierter Timestamp (SQLite=TEXT, MariaDB=VARCHAR(64))
                 "iv": "INTEGER", "tbl_opts": "",
                 "pk": "INTEGER PRIMARY KEY AUTOINCREMENT"}
+if _ph.UMLENKUNG["an"]:         # v5.29: dieselben Tabellen, wie MariaDB sie bekommt
+    from nc import schema as _schema
+    PLACEHOLDERS = {k: v for k, v in _schema.parameter("mariadb").items() if k in PLACEHOLDERS}
 
 PASS = 0
 
@@ -68,6 +73,27 @@ def rumpf_ab(quelle, ab):
     ende = min([e for e in enden if e > 0] or [len(quelle)])
     return quelle[ab:ende]
 
+# v5.29: Vertraege, deren Gegenstand SQLite selbst ist — oder die ihre eigene
+# sqlite3-Verbindung hereinreichen. Unter NC_TEST_MARIADB laufen sie weiter
+# gegen SQLite (conftest.py). Jeder Eintrag braucht einen Grund: ein Vertrag,
+# der hier nur steht, weil er gegen MariaDB faellt, versteckt einen Befund.
+NUR_SQLITE = {
+    "_test_v42_w86_vertraege_einzeln_fahrbar": "prueft, dass die Testdatenbank eine eigene Datei ist",
+    "_test_v42_w92_unlesbare_datenbank_sagt_was_zu_tun_ist": "Diagnose einer kaputten SQLite-Datei",
+    "_test_v42_w95_systemdump_gehoert_nicht_ins_laufende_deck": "sqlite3 .iterdump gegen eine SQLite-Datei",
+    "_test_v42_w143_umzug_kette": "die Quelle des Umzugs ist SQLite",
+    "_test_v42_w150_umzug_mit_journal_und_archiv": "die Quelle des Umzugs ist SQLite",
+    "_test_v42_w145_einstellungen_ablauf": "startet mit DB_PATH und ohne Datei",
+    "_test_v42_w178_einstellungen_umgebung": "startet mit DB_PATH aus einer .env",
+    "_test_v42_w146_datenbank_waechter": "misst Groesse und WAL einer SQLite-Datei",
+    "_test_v42_w149_tiefengrund": "reicht dem Steuer-Journal eine sqlite3-Verbindung",
+    "_test_v42_w162_zweiter_durchgang": "reicht dem Steuer-Journal eine sqlite3-Verbindung",
+    "_test_v42_w178_spenden_in_eur": "reicht dem Steuer-Journal eine sqlite3-Verbindung",
+    "_test_v42_w178_ledger_parallel": "sperrt zwei Prozesse ueber eine SQLite-Datei",
+    "_test_v52_w191_db_vorrat": "der Verbindungsvorrat gilt nur fuer SQLite",
+}
+
+
 def ok(msg):
     global PASS
     PASS += 1
@@ -80,6 +106,24 @@ def _ist_monolith(modul: str) -> bool:
     Nach der Umbenennung von bot.py zu bot ist ein reiner startswith("bot")
     zu grob — er wuerde jedes Modul treffen, dessen Name so beginnt."""
     return modul == "bot" or modul.startswith("bot.")
+
+
+def _echtes_schema(pfad=None):
+    """Das vollstaendige Schema (nc.schema) im eingestellten Backend.
+
+    v5.29: zwanzig Vertraege bauten ihre Tabellen von Hand, im SQLite-Dialekt
+    und mit den Spalten, an die ihr Autor dachte. Gegen MariaDB lief davon
+    keiner, und gegen SQLite pruefte jeder ein Schema, das es im Betrieb nicht
+    gibt. Mit `pfad` wird die Datenbank gleich eingestellt."""
+    import logging
+    from nc import dbwrap as W
+    from nc import schema as S
+    if pfad:
+        W.configure_db(db_path=pfad, backend="sqlite")
+    with W.db_conn() as c:
+        S.anlegen(c, backend=W.DB_BACKEND, mariadb_db=W.MARIADB_DB,
+                  log=logging.getLogger("vertrag.schema"))
+        c.commit()
 
 
 def _extract_schema():
@@ -139,24 +183,27 @@ def _test_dbexport():
     ok("dbexport: Splitter respektiert Strings, Quotes und Kommentare")
 
     # --- Roundtrip mit allen Fiesheiten ---
+    from nc import dbwrap as W
+    hier = W.DB_BACKEND
+    dort = "sqlite" if hier == "mariadb" else "mariadb"
     rows = [("C:\\rec\\x.mp4", "hallo; welt", 1024, 1.5, b"\x00\xff"),
             ("/srv/a'b.mp4", "it's; ok?", None, None, None),
             ("/rec/\u00fcn\u00efcode.mp4", "Zeilen\numbruch", 7, 0.1, b"xyz")]
     with db_conn() as c:
         cur = c.cursor()
-        cur.execute("CREATE TABLE dbx_t (id INTEGER PRIMARY KEY AUTOINCREMENT, "
-                    "p TEXT, n TEXT, i INTEGER, f REAL, b BLOB)")
+        cur.execute("CREATE TABLE dbx_t (id %s, p TEXT, n TEXT, i INTEGER, f REAL, b BLOB)"
+                    % PLACEHOLDERS["pk"])
         for r in rows:
             cur.execute("INSERT INTO dbx_t (p,n,i,f,b) VALUES (?,?,?,?,?)", r)
 
-    sql = "".join(db_export_sql(dialect="sqlite"))
+    sql = "".join(db_export_sql(dialect=hier))
     h = parse_header(sql)
-    assert h.get("dialect") == "sqlite" and h.get("rows", 0) >= 3, h
+    assert h.get("dialect") == hier and h.get("rows", 0) >= 3, h
     ok("dbexport: Header traegt Dialekt + Kennzahlen (%d Zeilen)" % h["rows"])
 
     with db_conn() as c:
         c.cursor().execute("DELETE FROM dbx_t")
-    rep = db_import_sql(sql, expect_dialect="sqlite")
+    rep = db_import_sql(sql, expect_dialect=hier)
     assert rep["ok"], rep["errors"]
     with db_conn() as c:
         cur = c.cursor()
@@ -169,7 +216,7 @@ def _test_dbexport():
     # --- dry_run schreibt NICHTS ---
     with db_conn() as c:
         c.cursor().execute("DELETE FROM dbx_t")
-    rep = db_import_sql(sql, expect_dialect="sqlite", dry_run=True)
+    rep = db_import_sql(sql, expect_dialect=hier, dry_run=True)
     assert rep["ok"] and rep["applied"] == 0 and rep["statements"] > 0, rep
     with db_conn() as c:
         cur = c.cursor()
@@ -178,9 +225,9 @@ def _test_dbexport():
     ok("dbexport: dry_run prueft, ohne zu schreiben")
 
     # --- Falscher Dialekt wird abgelehnt (sonst stiller Datenverlust) ---
-    my = "".join(db_export_sql(dialect="mariadb"))
-    rep = db_import_sql(my, expect_dialect="sqlite")
-    assert not rep["ok"] and rep["errors"], "mariadb-Dump in sqlite durchgelassen!"
+    my = "".join(db_export_sql(dialect=dort))
+    rep = db_import_sql(my, expect_dialect=hier)
+    assert not rep["ok"] and rep["errors"], "%s-Dump in %s durchgelassen!" % (dort, hier)
     ok("dbexport: falscher Dialekt wird abgelehnt")
 
     try:
@@ -281,26 +328,18 @@ def _test_recdb():
        in nc.recdb, bot.py haelt nur noch Delegationen. Geprueft wird beides —
        dass das Modul arbeitet UND dass der Monolith wirklich delegiert, statt
        eine zweite Kopie der Logik zu behalten."""
-    import sqlite3, os as _os
-    from nc import recdb, dbwrap
+    import os as _os
+    from nc import recdb
 
-    db = _os.path.join(_ph.verzeichnis(), "rec.sqlite")
-    con = sqlite3.connect(db)
-    con.executescript("""
-        CREATE TABLE recordings (id INTEGER PRIMARY KEY, username TEXT, filepath TEXT,
-            file_size INT, duration_secs INT, created_at TEXT, deleted_at TEXT,
-            fingerprint TEXT);
-        CREATE TABLE recording_notes (recording_id INT, note TEXT);
-        CREATE TABLE recording_annotations (id INTEGER PRIMARY KEY, recording_id INT,
-            timestamp_secs INT, label TEXT, created_at TEXT);
-        CREATE TABLE bookmarks (recording_id INT, created_at TEXT);
-        INSERT INTO recordings (id, username, filepath, deleted_at)
-            VALUES (1, 'a', '/x.mp4', NULL), (2, 'b', '/y.mp4', '2026-01-01');
-        INSERT INTO recording_notes VALUES (1, 'Notiz');
-        INSERT INTO recording_annotations VALUES (1, 1, 42, 'Marke', '2026-01-01');
-    """)
-    con.commit(); con.close()
-    dbwrap.configure_db(db_path=db, backend="sqlite")
+    _echtes_schema(_os.path.join(_ph.verzeichnis(), "rec.sqlite"))
+    with db_conn() as c:
+        for zeile in ((1, "a", "/x.mp4", None), (2, "b", "/y.mp4", "2026-01-01")):
+            c.execute("INSERT INTO recordings (id, username, filepath, created_at, deleted_at) "
+                      "VALUES (?,?,?,'2026-01-01',?)", zeile)
+        c.execute("INSERT INTO recording_notes (recording_id, note, updated_at) "
+                  "VALUES (1, 'Notiz', '2026-01-01')")
+        c.execute("INSERT INTO recording_annotations (id, recording_id, timestamp_secs, label, created_at) "
+                  "VALUES (1, 1, 42, 'Marke', '2026-01-01')")
 
     # Soft-Delete-Filter: die geloeschte #2 darf nicht auftauchen
     rows = recdb.get_all_recordings(limit=10)
@@ -682,14 +721,10 @@ def _test_cfgstore_und_claude():
        app_config-Zugriff bzw. Anthropic-Belang sind, lagen im Monolithen und
        waeren dort zu fuenf Kontext-Eintraegen geworden. Sie liegen jetzt in
        den Modulen, die genau dafuer da sind."""
-    import sqlite3, os as _os
-    from nc import cfgstore, claude, dbwrap
+    import os as _os
+    from nc import cfgstore, claude
 
-    db = _os.path.join(_ph.verzeichnis(), "cfg.sqlite")
-    con = sqlite3.connect(db)
-    con.execute("CREATE TABLE app_config (k TEXT UNIQUE, v TEXT, updated_at TEXT)")
-    con.commit(); con.close()
-    dbwrap.configure_db(db_path=db, backend="sqlite")
+    _echtes_schema(_os.path.join(_ph.verzeichnis(), "cfg.sqlite"))
 
     assert cfgstore.get("fehlt", "vorgabe") == "vorgabe"
     cfgstore.set_("ai.x", {"a": 1})
@@ -15730,12 +15765,10 @@ def _test_v42_w88_archivregeln():
     ohne eine einzige Regel angewendet zu haben.
     """
     import shutil as _sh
-    import sqlite3 as _sq
     from datetime import datetime as _datetime, timezone as _timezone
 
     from nc import archiverules as A
     from nc import dbwrap as _dbw
-    from nc import schema as _schema
     from nc import sicherpfad as _sp
 
     # Feste Uhr: `last_run` und `created_at` sind sonst nicht pruefbar, und
@@ -15751,24 +15784,9 @@ def _test_v42_w88_archivregeln():
 
     heim = _ph.verzeichnis()
     dbpfad = os.path.join(heim, "w88_regeln.sqlite")
-    con = _sq.connect(dbpfad)
-    con.row_factory = _sq.Row
-    _schema.create_schema(
-        con, pk="INTEGER PRIMARY KEY AUTOINCREMENT", txt_idx="TEXT",
-        txt_long="TEXT", txt_big="TEXT", iv="INTEGER", tbl_opts="", is_my=False,
-        _create_index_safe=lambda c, a, b=None: c.execute(a),
-        _migrate_columns=lambda c, t, e: [
-            c.execute("ALTER TABLE %s ADD COLUMN %s %s" % (t, k, v))
-            for k, v in e.items()
-            if k not in {r[1] for r in c.execute("PRAGMA table_info(%s)" % t)}],
-        log=type("L", (), {"info": lambda *a: 0, "warning": lambda *a: 0,
-                           "debug": lambda *a: 0})())
-    con.commit()
-    con.close()
-
     alt_pfad, alt_backend, alt_uhr = _dbw.DB_PATH, _dbw.DB_BACKEND, A.datetime
     try:
-        configure_db(db_path=dbpfad, backend="sqlite")
+        _echtes_schema(dbpfad)
         A.datetime = _Uhr
 
         # ── 1) Ohne Archivverzeichnis wird NICHTS angefasst ──────────────
@@ -16151,11 +16169,9 @@ def _test_v42_w88_speicher():
     """
     import logging as _logging
     import shutil as _sh
-    import sqlite3 as _sq
     from datetime import datetime as _datetime, timezone as _timezone
 
     from nc import dbwrap as _dbw
-    from nc import schema as _schema
     from nc import storage as S
 
     GIB = 1024 ** 3
@@ -16187,26 +16203,11 @@ def _test_v42_w88_speicher():
 
     heim = _ph.verzeichnis()
     dbpfad = os.path.join(heim, "w88_speicher.sqlite")
-    con = _sq.connect(dbpfad)
-    con.row_factory = _sq.Row
-    _schema.create_schema(
-        con, pk="INTEGER PRIMARY KEY AUTOINCREMENT", txt_idx="TEXT",
-        txt_long="TEXT", txt_big="TEXT", iv="INTEGER", tbl_opts="", is_my=False,
-        _create_index_safe=lambda c, a, b=None: c.execute(a),
-        _migrate_columns=lambda c, t, e: [
-            c.execute("ALTER TABLE %s ADD COLUMN %s %s" % (t, k, v))
-            for k, v in e.items()
-            if k not in {r[1] for r in c.execute("PRAGMA table_info(%s)" % t)}],
-        log=type("L", (), {"info": lambda *a: 0, "warning": lambda *a: 0,
-                           "debug": lambda *a: 0})())
-    con.commit()
-    con.close()
-
     alt_pfad, alt_backend = _dbw.DB_PATH, _dbw.DB_BACKEND
     alt_time, alt_shutil, alt_datetime = S.time, S.shutil, S.datetime
     alt_os = S.os
     try:
-        configure_db(db_path=dbpfad, backend="sqlite")
+        _echtes_schema(dbpfad)
 
         aufnahmen = os.path.join(heim, "aufnahmen")
         aussen = os.path.join(heim, "fremde-platte")
@@ -16653,6 +16654,11 @@ def _test_v42_w90_suiten_lassen_nichts_liegen():
             "ohne dass ein Vertrag faellt." % modul
 
     # ── (2) DIE ATTRAPPE. Gross in den Metadaten, leer auf der Platte.
+    # Eigene Liste: aufraeumen() nimmt ALLES, was angelegt wurde — auch die
+    # Testdatenbank der Sitzung. Aufgeteilt gefahren stand danach jeder spaetere
+    # Vertrag ohne Datenbank da (v5.29).
+    fremd, P._ANGELEGT = P._ANGELEGT, []
+    stand = [x for x in fremd if _os.path.isdir(x)]   # andere raeumen selbst weg
     d = P.verzeichnis()
     p300 = P.attrappe(_os.path.join(d, "a.mp4"), 300 * 1024 * 1024)
     st = _os.stat(p300)
@@ -16680,6 +16686,9 @@ def _test_v42_w90_suiten_lassen_nichts_liegen():
         gelandet = _os.getcwd()
     finally:
         _os.chdir(hier)
+        P._ANGELEGT = fremd
+    assert all(_os.path.isdir(x) for x in stand), \
+        "der Vertrag hat Verzeichnisse anderer Vertraege geloescht"
     assert _os.path.isdir(gelandet), \
         "nach aufraeumen() zeigt das Arbeitsverzeichnis auf %r, und das " \
         "gibt es nicht — jeder relative Pfad danach scheitert" % (gelandet,)
@@ -18115,7 +18124,7 @@ def _test_v42_w95_systemdump_gehoert_nicht_ins_laufende_deck():
         # ── (2) EIN REGULAERER EXPORT MUSS WEITER DURCHGEHEN. Ein Riegel, der
         # auch den Normalfall sperrt, waere die Funktion abgeschaltet.
         gut = (X.HEADER_MARK + "\n-- Ziel-Dialekt: sqlite\n"
-               "INSERT INTO recordings (id, t) VALUES (1, 'a');\n")
+               "INSERT INTO recordings (id, t) VALUES (1, 'a');\n" + X.ENDE_MARK + " 1\n")
         rep2 = X.db_import_sql(gut, expect_dialect="sqlite")
         assert rep2["ok"] and rep2["applied"] == 1, (rep2["ok"], rep2["errors"])
 
@@ -18139,7 +18148,7 @@ def _test_v42_w95_systemdump_gehoert_nicht_ins_laufende_deck():
         con.close()
         halb = (X.HEADER_MARK + "\n-- Ziel-Dialekt: sqlite\n"
                 "INSERT INTO recordings (id, t) VALUES (2, 'b');\n"
-                "INSERT INTO gibtsnicht (x) VALUES (1);\n")
+                "INSERT INTO gibtsnicht (x) VALUES (1);\n" + X.ENDE_MARK + " 1\n")
         rep3 = X.db_import_sql(halb, expect_dialect="sqlite")
         con = _sq3.connect(lauf)
         nachher = con.execute("SELECT count(*) FROM recordings").fetchone()[0]
@@ -18149,7 +18158,7 @@ def _test_v42_w95_systemdump_gehoert_nicht_ins_laufende_deck():
             "nach einem Teilfehler stehen %d statt %d Zeilen — es wurde " \
             "teilweise eingespielt" % (nachher, vorher)
         assert rep3["applied"] == 0, rep3["applied"]
-        assert "unveraendert" in " ".join(rep3["errors"]), \
+        assert "unverändert" in " ".join(rep3["errors"]), \
             "der Bericht sagt nicht, dass nichts uebernommen wurde"
     finally:
         D.configure_db(db_path=alt_pfad, backend=alt_backend)
@@ -19092,16 +19101,7 @@ def _test_v42_w98_ordnerscan_findet_dateien_ohne_eintrag():
     datei(".versteckt", "versteckt.mp4")
     datei(".punktdatei.mp4")
 
-    db = _os.path.join(heim, "w98.db")
-    con = _sq3.connect(db)
-    con.execute("CREATE TABLE archive (id INTEGER PRIMARY KEY, filename TEXT NOT NULL, "
-                "filepath VARCHAR(500) NOT NULL UNIQUE, title TEXT, notes TEXT, "
-                "size_bytes BIGINT, mime_type TEXT, source_url TEXT, created_at TEXT NOT NULL)")
-    con.commit()
-    con.close()
-
-    from nc.dbwrap import configure_db as _cfgdb
-    _cfgdb(db_path=db, backend="sqlite")
+    _echtes_schema(_os.path.join(heim, "w98.db"))
     A.configure(archive_dir=ordner)
     _ncctx.configure(cfg={"ARCHIVE_DIR": ordner, "_MANUAL_ARCHIVE_DIR": ordner},
                      log=_logging.getLogger("TikTokBot"))
@@ -26086,7 +26086,7 @@ def _test_v42_w138_profil_route():
             # Die Testdatenbank kennt nicht jede Tabelle; Spalten wie in
             # nc/schema.py (profile_snapshots).
             c.execute("CREATE TABLE IF NOT EXISTS profile_snapshots ("
-                      "id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL,"
+                      "id " + PLACEHOLDERS["pk"] + ", username TEXT NOT NULL,"
                       " payload TEXT NOT NULL, follower_count INT, heart_count BIGINT,"
                       " video_count INT, captured_at TEXT NOT NULL)")
             c.execute("DELETE FROM profile_snapshots WHERE username='w138probe'")
@@ -26470,7 +26470,7 @@ def _test_v42_w142_zehn_punkte():
     from nc.dbwrap import db_conn as _db
     with _db() as c:
         c.execute("CREATE TABLE IF NOT EXISTS profile_snapshots ("
-                  "id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL,"
+                  "id " + PLACEHOLDERS["pk"] + ", username TEXT NOT NULL,"
                   " payload TEXT NOT NULL, follower_count INT, heart_count BIGINT,"
                   " video_count INT, captured_at TEXT NOT NULL)")
         c.execute("DELETE FROM profile_snapshots WHERE username='w142probe'")
@@ -29146,6 +29146,12 @@ def _test_v42_w154_verschlossen_cluster_decimal():
 
     # (5) MariaDB-Decimal wird Zahl wie unter SQLite — json.dumps muss gehen.
     r = R({"a": _D("2.50"), "b": _D("3"), "c": "x", "d": None})
+    # v5.29: Entpacken, tuple() und `in` wie bei sqlite3.Row — die Werte. Bis
+    # dahin lieferte MariaDB hier die Spaltennamen.
+    a_, b_, c_, d_ = r
+    assert (a_, b_, c_, d_) == (2.5, 3, "x", None) and tuple(r) == (2.5, 3, "x", None), tuple(r)
+    assert dict(r) == {"a": 2.5, "b": 3, "c": "x", "d": None} and len(r) == 4
+    assert "x" in r and "c" not in r and "c" in r.keys()
     assert r["a"] == 2.5 and isinstance(r["a"], float)
     assert r["b"] == 3 and isinstance(r["b"], int) and r[2] == "x" and r["d"] is None
     _json.dumps(dict(r))
@@ -32825,9 +32831,7 @@ def _test_v42_w178_manuelle_spenden_nicht_lesbar():
         assert r.status_code == 503 and r.get_json()["ok"] is False, (r.status_code, r.get_json())
         assert "total_eur" not in r.get_json(), "ein Ausfall behauptet wieder eine Summe"
         assert any("nicht lesbar" in z for z in lg.zeilen), lg.zeilen
-        with W.db_conn() as c:
-            c.execute("CREATE TABLE overlay_events (id INTEGER PRIMARY KEY, ts TEXT, kind TEXT, "
-                      "name TEXT, amount TEXT, message TEXT, platform TEXT)")
+        _echtes_schema()
         r = k.get("/api/donations/manual")
         assert r.status_code == 200 and r.get_json()["count"] == 0, r.get_json()
         r = k.post("/api/donations/add", json={"amount": "12,50"})
@@ -32876,15 +32880,10 @@ def _test_v42_w178_restream_loeschen_erst_nach_stop():
     alt = (W.DB_PATH, W.DB_BACKEND)
     db = _os.path.join(_ph.verzeichnis(), "rs.db")
     try:
-        W.configure_db(db_path=db, backend="sqlite")
+        _echtes_schema(db)
         with W.db_conn() as c:
-            # ANKER GEWANDERT (v5.9-W204): Loeschen schreibt den Nutzer auf die
-            # Ausschlussliste (sonst truege der Abgleich ihn wieder ein) — die
-            # Attrappe braucht source_username und app_config.
-            c.execute("CREATE TABLE restreams (id INTEGER PRIMARY KEY, name TEXT, "
-                      "source_username TEXT)")
-            c.execute("CREATE TABLE app_config (k TEXT PRIMARY KEY, v TEXT, updated_at TEXT)")
-            c.execute("INSERT INTO restreams (id, name, source_username) VALUES (7, 'ziel', 'ziel')")
+            c.execute("INSERT INTO restreams (id, label, source_username, created_at) "
+                      "VALUES (7, 'ziel', 'ziel', '2026-01-01')")
         _ncctx.configure(log=lg, run_async=_run_async, arg_int=lambda *a, **k: 0)
         RS.MGR["obj"] = _Mgr()
         app = Flask(__name__)
@@ -34705,7 +34704,8 @@ def _test_v51_w181_ikllama_umstieg():
         assert "Keine Pruefsumme von Hugging Face" in r.stdout, r.stdout
         assert _os.path.exists(_os.path.join(w, "opt/ohne-api", datei + ".sha256"))
     finally:
-        P.aufraeumen()
+        import shutil as _sh
+        _sh.rmtree(heim, ignore_errors=True)
     ok("W181: ikllama.sh — Vorpruefung vor dem Abbau, altes llama.cpp zuerst weg (Modelle "
        "bleiben), Bau/Modell/Unit, Pruefsumme, Wiederaufnahme, zweiter Lauf ruhig")
 
@@ -34763,7 +34763,8 @@ def _test_v51_w181_aufrufer_und_selbsttest():
         open(_os.path.join(heim, "etc/systemd/system/llama-server.service"), "w").close()
         assert K.lokal_installiert(heim) is True
     finally:
-        P.aufraeumen()
+        import shutil as _sh
+        _sh.rmtree(heim, ignore_errors=True)
     src = open("bot.py", encoding="utf-8").read()
     i = src.index("# 8a) Lokales LLM")
     block = "\n".join(z for z in src[i:src.index("# 8) Reaction-AI", i)].splitlines()
@@ -38527,7 +38528,9 @@ def _test_v510_w207_leitstand_route_und_deck():
     # vorige Einstellung wiederhergestellt.
     from nc import dbwrap as _dbw
     _vorher = (_dbw.DB_PATH, _dbw.DB_BACKEND)
-    richte_testdatenbank_ein()
+    # v5.29: das echte Schema statt eines Auszugs, dem von Hand zwei Tabellen
+    # und eine Spalte nachgereicht wurden.
+    _echtes_schema(os.path.join(_ph.verzeichnis(), "w207.db"))
     try:
         _w207_echte_quellen(R, S, db_conn)
     finally:
@@ -38541,16 +38544,8 @@ def _w207_echte_quellen(R, S, db_conn):
     with db_conn() as conn:
         conn.execute("INSERT INTO recording_attempts (username, started_at, outcome) VALUES (?,?,?)",
                      ("w207", "2026-01-01T00:00:00+00:00", "ok"))
-        # Die Testdatenbank traegt nur einen Auszug des Schemas — das
-        # Ereignisprotokoll legt dieser Vertrag selbst an.
-        conn.execute("CREATE TABLE IF NOT EXISTS event_log (id INTEGER PRIMARY KEY AUTOINCREMENT, "
-                     "ts TEXT NOT NULL, kind TEXT NOT NULL, severity TEXT DEFAULT 'info', "
-                     "summary TEXT, payload TEXT)")
         conn.execute("INSERT INTO event_log (ts, kind, severity, summary) VALUES (?,?,?,?)",
                      ("2026-11-13T10:00:00+00:00", "restream.start", "info", "W207 gestartet"))
-        spalten = {r[1] for r in conn.execute("PRAGMA table_info(recordings)").fetchall()}
-        if "deleted_at" not in spalten:
-            conn.execute("ALTER TABLE recordings ADD COLUMN deleted_at TEXT")
     gelesen = {}
     # Die Einstellungen brauchen Vorlage und Tabelle, die die Testdatenbank
     # nicht hat — ihre Uebersicht steht hier als Attrappe.
@@ -42884,19 +42879,11 @@ def _test_v5112_sec1_dublette_nur_mit_zweiter_kopie():
     from nc import ctx as _ncctx
     from nc import archive as A
     from nc.routes import archive as _rt
-    from nc.dbwrap import configure_db as _cfgdb
 
     heim = _ph.verzeichnis()
     ordner = _os.path.join(heim, "archiv")
     _os.makedirs(_os.path.join(ordner, "unter"))
-    db = _os.path.join(heim, "sec1.db")
-    con = _sq3.connect(db)
-    con.execute("CREATE TABLE archive (id INTEGER PRIMARY KEY, filename TEXT NOT NULL, "
-                "filepath VARCHAR(500) NOT NULL UNIQUE, title TEXT, notes TEXT, "
-                "size_bytes BIGINT, mime_type TEXT, source_url TEXT, created_at TEXT NOT NULL)")
-    con.commit()
-    con.close()
-    _cfgdb(db_path=db, backend="sqlite")
+    _echtes_schema(_os.path.join(heim, "sec1.db"))
     A.configure(archive_dir=ordner)
     _ncctx.configure(cfg={"ARCHIVE_DIR": ordner, "_MANUAL_ARCHIVE_DIR": ordner},
                      log=_logging.getLogger("TikTokBot"))
@@ -42919,12 +42906,9 @@ def _test_v5112_sec1_dublette_nur_mit_zweiter_kopie():
         return pfad
 
     def zeilen():
-        c = _sq3.connect(db)
-        try:
+        with db_conn() as c:
             return sorted(_os.path.basename(r[0])
                           for r in c.execute("SELECT filepath FROM archive"))
-        finally:
-            c.close()
 
     def loeschen(pfad):
         return kl.post("/api/archive/duplicates/delete",
@@ -43014,23 +42998,13 @@ def _test_v5112_sec3_snapshot_schwaerzt_geheimnisse():
     import json as _json
     import logging as _logging
     import os as _os
-    import sqlite3 as _sq3
     from flask import Flask as _Flask
     from nc import ctx as _ncctx
     from nc import cfgstore as C
     from nc.routes import settings as _rt
-    from nc.dbwrap import configure_db as _cfgdb
 
     heim = _ph.verzeichnis()
-    db = _os.path.join(heim, "sec3.db")
-    con = _sq3.connect(db)
-    con.execute("CREATE TABLE app_config (k TEXT NOT NULL, v TEXT, updated_at TEXT)")
-    con.execute("CREATE UNIQUE INDEX idx_app_config_k ON app_config(k)")
-    con.execute("CREATE TABLE learned_params (k TEXT NOT NULL, v TEXT, confidence REAL, "
-                "samples INT, category TEXT, updated_at TEXT)")
-    con.commit()
-    con.close()
-    _cfgdb(db_path=db, backend="sqlite")
+    _echtes_schema(_os.path.join(heim, "sec3.db"))
     _ncctx.configure(cfg={}, log=_logging.getLogger("TikTokBot"))
     werte = {
         "ai.anthropic_key": "sk-ant-GEHEIM-1",
@@ -44167,13 +44141,8 @@ def _geld_overlay_push(lg):
 
 
 def _geld_db(name):
-    from nc import dbwrap as W
     db = os.path.join(_ph.verzeichnis("nc-pruef-geld-"), name)
-    W.configure_db(db_path=db, backend="sqlite")
-    with W.db_conn() as c:
-        c.execute("CREATE TABLE overlay_events (id INTEGER PRIMARY KEY, ts TEXT, kind TEXT, "
-                  "name TEXT, amount TEXT, message TEXT, platform TEXT)")
-        c.commit()
+    _echtes_schema(db)
 
 
 def _geld_zeilen():
@@ -45790,14 +45759,7 @@ def _test_live1_ytdlp_bestes_format_zuerst():
 
 
 def _live3_db(name):
-    from nc import dbwrap as W
-    db = os.path.join(_ph.verzeichnis("nc-pruef-live3-"), name)
-    W.configure_db(db_path=db, backend="sqlite")
-    with W.db_conn() as c:
-        c.execute("CREATE TABLE trackings (id INTEGER PRIMARY KEY, group_id INTEGER, "
-                  "username TEXT, last_live INTEGER DEFAULT 0, recording INTEGER DEFAULT 0, "
-                  "paused INTEGER DEFAULT 0, auto_disabled_at TEXT, auto_disabled_reason TEXT)")
-        c.commit()
+    _echtes_schema(os.path.join(_ph.verzeichnis("nc-pruef-live3-"), name))
 
 
 def _bot_funktion(name, ns):
@@ -45988,24 +45950,10 @@ class _ArcDb:
     das, was der Vertragsautor fuer die Spalten haelt."""
 
     def __enter__(self):
-        import logging as _lg
         from nc import dbwrap as _dbw
-        from nc import schema as S
         self._alt = (_dbw.DB_PATH, _dbw.DB_BACKEND)
         self.heim = _ph.verzeichnis()
-        configure_db(db_path=os.path.join(self.heim, "arc.db"), backend="sqlite")
-        lg = _lg.getLogger("arc-vertrag")
-        p = S.parameter("sqlite")
-        with db_conn() as c:
-            S.create_schema(
-                c, pk=p["pk"], txt_idx=p["txt_idx"], txt_long=p["txt_long"],
-                txt_big=p["txt_big"], iv=p["iv"], tbl_opts=p["tbl_opts"], is_my=False,
-                _create_index_safe=lambda conn, a, b=None: S.index_sicher(
-                    conn, a, b, backend="sqlite", log=lg),
-                _migrate_columns=lambda conn, t, e: S.spalten_nachziehen(
-                    conn, t, e, backend="sqlite", mariadb_db="", log=lg),
-                log=lg, ts=p.get("ts"))
-            c.commit()
+        _echtes_schema(os.path.join(self.heim, "arc.db"))
         return self
 
     def __exit__(self, *a):
@@ -47051,12 +46999,7 @@ def _dc3_ablauf():
     # konfigurierte schon umgebogen („no such table: trackings").
     import nc.dbwrap as W
     alt_db = (W.DB_PATH, W.DB_BACKEND)
-    W.configure_db(db_path=os.path.join(_ph.verzeichnis(), "dc3.db"), backend="sqlite")
-    with db_conn() as c:
-        c.execute("CREATE TABLE trackings (id INTEGER PRIMARY KEY AUTOINCREMENT, group_id INTEGER, "
-                  "username TEXT, added_by INTEGER, created_at TEXT, last_live INTEGER DEFAULT 0, "
-                  "UNIQUE(group_id, username))")
-        c.commit()
+    _echtes_schema(os.path.join(_ph.verzeichnis(), "dc3.db"))
     DB.log = _lg.getLogger("test.dc3")
     DB.DISCORD_ADMIN_ROLE = None
     DB.DISCORD_TRACK_GROUP_ID = 0
@@ -53102,26 +53045,7 @@ def _v523_ablauf():
             "DISCORD_EVENTS_CHANNEL", "DISCORD_WARN_TIMEOUT_MIN")
     alt = {k: getattr(DB, k) for k in keys}
     alt_db = (W.DB_PATH, W.DB_BACKEND)
-    W.configure_db(db_path=os.path.join(_ph.verzeichnis(), "v523.db"), backend="sqlite")
-    with db_conn() as c:
-        c.execute("CREATE TABLE trackings (id INTEGER PRIMARY KEY AUTOINCREMENT, group_id INTEGER, "
-                  "username TEXT, added_by INTEGER, created_at TEXT, last_live INTEGER DEFAULT 0, "
-                  "recording INTEGER DEFAULT 0, UNIQUE(group_id, username))")
-        c.execute("CREATE TABLE discord_warns (id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id INT, "
-                  "user_id INT, moderator TEXT, reason TEXT, created_at TEXT)")
-        c.execute("CREATE TABLE community_events (id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id INT, "
-                  "title TEXT, description TEXT, starts_at TEXT, created_by INT, created_at TEXT, "
-                  "announced INT DEFAULT 0, done INT DEFAULT 0)")
-        c.execute("CREATE TABLE discord_xp (guild_id INT, user_id INT, xp INT DEFAULT 0, "
-                  "level INT DEFAULT 0, last_ts TEXT, PRIMARY KEY (guild_id, user_id))")
-        c.execute("CREATE TABLE discord_daily (guild_id INT, user_id INT, last_claim TEXT, "
-                  "streak INT DEFAULT 0, best_streak INT DEFAULT 0, total_claims INT DEFAULT 0, "
-                  "PRIMARY KEY (guild_id, user_id))")
-        c.execute("CREATE TABLE recordings (id INTEGER PRIMARY KEY, username TEXT, created_at TEXT, "
-                  "duration_secs INT, deleted_at TEXT)")
-        c.execute("CREATE TABLE profile_snapshots (username TEXT, follower_count INT, "
-                  "heart_count INT, video_count INT, captured_at TEXT)")
-        c.commit()
+    _echtes_schema(os.path.join(_ph.verzeichnis(), "v523.db"))
     clips = os.path.join(_ph.verzeichnis(), "v523clips")
     os.makedirs(clips, exist_ok=True)
     DB.log = _lg.getLogger("test.v523")
@@ -53152,7 +53076,7 @@ def _v523_ablauf():
             _aio.run(f["warn"](i, opfer, "w" * 5000))
             assert len(text(i)) <= 2000
         with db_conn() as c:
-            laengen = [r[0] for r in c.execute("SELECT LENGTH(reason) FROM discord_warns").fetchall()]
+            laengen = [len(r[0]) for r in c.execute("SELECT reason FROM discord_warns").fetchall()]
             c.execute("INSERT INTO discord_warns (guild_id,user_id,moderator,reason,created_at) "
                       "VALUES (1,3,'alt',?,'2026-01-01')", ("x" * 5000,))
             c.commit()
@@ -54944,6 +54868,7 @@ def _test_v528_export_backslash():
     SQLite-Export unlesbar: der Zerleger las `\\'` als escaptes Hochkomma — das
     ist es nur in MariaDB — und zwei Anweisungen wurden eine."""
     from nc import dbexport as D
+    from nc import dbwrap as _dbw
     werte = ["ende\\", "a;b\\", "O'Neil\\", "x\\'; DROP TABLE t", "\\\\", "zeile\nneu -- kein Kommentar", "';"]
     for dialekt in ("sqlite", "mariadb"):
         for w in werte:
@@ -54961,10 +54886,11 @@ def _test_v528_export_backslash():
         echt = D._tables
         D._tables = lambda conn: ["w528_bs"]
         try:
-            text = "".join(D.db_export_sql("sqlite"))
+            hier = _dbw.DB_BACKEND
+            text = "".join(D.db_export_sql(hier))
             with db_conn() as c:
                 c.execute("DELETE FROM w528_bs")
-            rep = D.db_import_sql(text, expect_dialect="sqlite")
+            rep = D.db_import_sql(text, expect_dialect=hier)
             assert rep["ok"], rep
             with db_conn() as c:
                 da = [r["v"] for r in c.execute("SELECT v FROM w528_bs ORDER BY k").fetchall()]
@@ -55321,10 +55247,354 @@ def _test_v528_kleine_auskuenfte():
     ok("v5.28-W16: Cookie-Automat ohne Datei sichtbar, kaputte Archivregel gemeldet")
 
 
-def main():
-    tmp, rid = richte_testdatenbank_ein()
-    ok("db_conn aus nc.dbwrap: echtes Schema angelegt, Commit durchgelaufen")
+def _test_v529_import_streng():
+    """v5.29-W17: der Import nahm Dateien an, die er nicht anwenden durfte.
 
+    Ein mitten im Strom abgerissener Export traegt `DELETE FROM x` und nur
+    einen Teil der Zeilen — eingespielt leert er Tabellen. Eine Anweisung wie
+    CREATE oder LOCK schliesst unter MariaDB die Transaktion ab, danach rollt
+    nichts mehr zurueck. Und der Export selbst schrieb eine Tabelle, die sich
+    nicht zaehlen liess, als „0 Zeilen": DELETE ohne ein INSERT.
+
+    Der zu lange Wert (MariaDB kuerzte ihn still auf 255 Zeichen) braucht
+    einen Server: test_mariadb.py."""
+    from nc import dbexport as X
+    from nc import dbwrap as W
+    alt = (W.DB_PATH, W.DB_BACKEND)
+    _echtes_schema(os.path.join(_ph.verzeichnis(), "import.db"))
+    try:
+        dialekt = W.DB_BACKEND
+        with db_conn() as c:
+            c.execute("INSERT INTO trackings (group_id, username) VALUES (1, 'anna')")
+
+        def namen():
+            with db_conn() as c:
+                return [r["username"] for r in c.execute("SELECT username FROM trackings")]
+
+        def datei(*zeilen, ende=X.ENDE_MARK + " 1 Tabellen, 1 Zeilen"):
+            return "\n".join((X.HEADER_MARK, "-- Ziel-Dialekt: " + dialekt) + zeilen + (ende,)) + "\n"
+        neu = "INSERT INTO trackings (id, group_id, username) VALUES (0, 1, 'bob');"
+        for was, sql, grund in (
+                ("abgerissen", datei("DELETE FROM trackings;", neu, ende=""), "unvollständig"),
+                ("abgerissen, Warnzeile", datei(
+                    "DELETE FROM trackings;", ende="-- UNVOLLSTAENDIG, nicht einspielen!"),
+                 "unvollständig"),
+                ("abgerissen, Marke in einem Chattext", datei(
+                    "DELETE FROM trackings;", neu.replace("bob", X.ENDE_MARK + "x" * 500), ende=""),
+                 "unvollständig"),
+                ("DDL", datei("DELETE FROM trackings;", "DROP TABLE recordings;"), "DROP TABLE"),
+                ("Sperre", datei("DELETE FROM trackings;", "LOCK TABLES trackings WRITE;"), "LOCK"),
+                ("Trigger", datei("CREATE TRIGGER t AFTER INSERT ON trackings BEGIN SELECT 1; END;"),
+                 "CREATE TRIGGER"),
+                ("leer", datei(), "Keine Statements")):
+            for trocken in (True, False):          # der Trockenlauf darf nicht „gut" sagen
+                rep = X.db_import_sql(sql, expect_dialect=dialekt, dry_run=trocken)
+                assert not rep["ok"] and rep["applied"] == 0 and grund in rep["errors"][0], (was, rep)
+            assert namen() == ["anna"], was
+        # Der ganze Export geht weiter durch, SET und PRAGMA daraus gelten nicht,
+        # und die Id 0 bleibt eine 0 (MariaDB machte daraus die naechste freie).
+        rep = X.db_import_sql(datei("SET sql_mode='';", "PRAGMA foreign_keys=OFF;",
+                                    "DELETE FROM trackings;", neu), expect_dialect=dialekt)
+        assert rep["ok"] and rep["applied"] == rep["statements"] == 2, rep
+        with db_conn() as c:
+            assert [tuple(r) for r in c.execute("SELECT id, username FROM trackings")] == [(0, "bob")]
+        ganz = "".join(X.db_export_sql(dialekt))
+        assert X.db_import_sql(ganz, expect_dialect=dialekt)["ok"] and namen() == ["bob"]
+
+        # NUR das Zaehlen scheitert (gesperrt), die Tabelle ist da: der Export
+        # bricht ab. Eine fehlende Tabelle taugt hier nicht — an ihr faellt er
+        # drei Zeilen spaeter ohnehin.
+        import contextlib
+
+        class Zeiger:
+            def __init__(self, cur):
+                self._cur = cur
+
+            def execute(self, sql, *a):
+                if sql == "SELECT COUNT(*) FROM trackings":
+                    raise RuntimeError("gerade gesperrt")
+                return self._cur.execute(sql, *a)
+
+            def __getattr__(self, name):
+                return getattr(self._cur, name)
+
+        class Verbindung:
+            def __init__(self, conn):
+                self.cursor = lambda: Zeiger(conn.cursor())
+
+        @contextlib.contextmanager
+        def gesperrt():
+            with db_conn() as c:
+                yield Verbindung(c)
+        X.db_conn = gesperrt
+        try:
+            text = "".join(X.db_export_sql(dialekt))
+            raise AssertionError("trackings steht so im Export: %r" % [
+                z for z in text.splitlines() if "trackings" in z][:3])
+        except RuntimeError as e:
+            assert "gesperrt" in str(e), e
+        finally:
+            X.db_conn = db_conn
+    finally:
+        configure_db(db_path=alt[0], backend=alt[1])
+    ok("v5.29-W17: der Import lehnt halbe Exporte und Nicht-Daten ab, der Export verschweigt nichts")
+
+
+def _test_v529_mariadb_rueckweg():
+    """v5.29-W17: die taegliche Sicherung unter MariaDB liess sich mit keinem
+    Werkzeug des Projekts zurueckspielen. Hier die Regeln ohne Server, mit
+    einem Client, der mitschreibt; den echten Rueckweg faehrt test_mariadb.py."""
+    import subprocess
+    from nc import dbrestore as R
+    from nc import mariadbrestore as M
+    tmp = _ph.verzeichnis()
+    dump = os.path.join(tmp, "tiktok_bot_1.sql")
+    kopf = "/*M!999999\\- enable the sandbox mode */ \n-- MariaDB dump 10.19  Distrib 10.11\n"
+    gut = (kopf + "CREATE TABLE `trackings` (\n  `id` int\n);\nCREATE TABLE `lines` (i int);\n"
+           "INSERT INTO `trackings` VALUES (1,'USE `x`');\n-- Dump completed on 2026-12-23\n")
+
+    def schreibe(text):
+        with open(dump, "w", encoding="utf-8") as f:
+            f.write(text)
+    env = {"MARIADB_DB": "nightcrawler", "MARIADB_USER": "nc", "MARIADB_PASSWORD": "GEHEIM",
+           "MARIADB_HOST": "127.0.0.1", "MARIADB_PORT": "3307"}
+
+    class Lauf:
+        def __init__(self, socket=True, laden=0, tabellen=("trackings", "lines")):
+            self.socket, self.laden, self.tabellen, self.rufe = socket, laden, tabellen, []
+
+        def __call__(self, argv, env=None, input=None, stdin=None, stdout=None, stderr=None):
+            sql = (input or b"").decode("utf-8")
+            self.rufe.append((argv, sql, env))
+            assert not any("GEHEIM" in a for a in argv), "Passwort in argv — jeder sieht es in ps"
+            rc, aus = 0, b""
+            if "-e" in argv:
+                rc = 0 if self.socket else 1
+            elif stdin is not None:
+                rc = self.laden
+            elif sql == "SHOW TABLES":
+                aus = "\n".join(self.tabellen).encode()
+            elif sql.startswith("SELECT '"):
+                aus = b"trackings\t3\nlines\t0\n"
+            elif sql.startswith("SELECT host"):
+                aus = b"localhost\n%\n"
+            return subprocess.CompletedProcess(argv, rc, aus, b"mist davor\nERROR 1064 kaputt")
+
+        def sql(self):
+            return [s for _a, s, _e in self.rufe if s]
+    which = M.shutil.which
+    M.shutil.which = lambda n: "/usr/bin/" + n
+    geerbt = os.environ.get("MYSQL_PWD")
+    os.environ["MYSQL_PWD"] = "von-woanders"      # root am Socket haette damit keinen Zugang
+    try:
+        schreibe(gut)
+        lauf = Lauf()
+        neu, tabellen = M.wiederherstellen(dump, env=env, stempel="20261223_040000",
+                                           als_root=True, lauf=lauf)
+        assert neu == "nightcrawler_wh_20261223_040000", neu
+        assert tabellen == [("trackings", 3), ("lines", 0)], tabellen
+        sql = lauf.sql()
+        assert sql[0] == ("CREATE DATABASE `%s` CHARACTER SET utf8mb4 COLLATE utf8mb4_nopad_bin" % neu), \
+            "IF NOT EXISTS nähme eine fremde Datenbank, eine andere Kollation bricht den Import"
+        assert [s for s in sql if s.startswith("GRANT")] == [
+            "GRANT ALL PRIVILEGES ON `%s`.* TO 'nc'@'%s'" % (neu, h) for h in ("localhost", "%")], sql
+        assert not any("`nightcrawler`" in s or "DROP" in s for s in sql), "die laufende angefasst"
+        assert all("-h" not in a and "MYSQL_PWD" not in e for a, _s, e in lauf.rufe)
+
+        # Kein Socket (oder kein root): das Konto aus der .env, ohne GRANT.
+        for als_root, socket in ((True, False), (False, True)):
+            lauf = Lauf(socket=socket)
+            M.wiederherstellen(dump, env=env, stempel="1", als_root=als_root, lauf=lauf)
+            argv, _s, umg = lauf.rufe[-1]
+            assert argv[3:9] == ["-h", "127.0.0.1", "-P", "3307", "-u", "nc"], argv
+            assert argv[2] == "--loose-skip-ssl-verify-server-cert", argv
+            assert umg["MYSQL_PWD"] == "GEHEIM" and not any(s.startswith("GRANT") for s in lauf.sql())
+        # Entfernter Server: root dort ist nicht root hier.
+        lauf = Lauf()
+        M.wiederherstellen(dump, env=dict(env, MARIADB_HOST="db.example"), stempel="1",
+                           als_root=True, lauf=lauf)
+        assert "db.example" in lauf.rufe[-1][0]
+        # Aus einer schon wiederhergestellten wird kein _wh_…_wh_….
+        lauf = Lauf()
+        assert M.wiederherstellen(dump, env=dict(env, MARIADB_DB=neu), stempel="20261224_010101",
+                                  lauf=lauf)[0] == "nightcrawler_wh_20261224_010101"
+
+        # Was danach nicht vollstaendig ist, ist wieder weg.
+        for lauf in (Lauf(laden=1), Lauf(tabellen=("trackings",))):
+            try:
+                M.wiederherstellen(dump, env=env, stempel="7", lauf=lauf)
+                raise AssertionError("eine halbe Wiederherstellung gilt als ganze")
+            except M.Abgebrochen as e:
+                assert "mist davor" not in str(e) and ("ERROR 1064" in str(e) or "lines" in str(e)), e
+            assert lauf.sql()[-1] == "DROP DATABASE `nightcrawler_wh_7`", lauf.sql()
+
+        # Und was gar nicht erst anfaengt: kein einziger Aufruf.
+        for was, text, umgebung, grund in (
+                ("abgerissen", gut.replace("-- Dump completed", "-- Dump comp"), env, "endet ohne"),
+                ("eigene Datenbank", gut.replace("CREATE TABLE `t", "USE `nightcrawler`;\nCREATE TABLE `t"),
+                 env, "waehlt seine Datenbank selbst"),
+                ("--databases", gut.replace(
+                    "CREATE TABLE `t", "CREATE DATABASE /*!32312 IF NOT EXISTS*/ `x`;\nCREATE TABLE `t"),
+                 env, "waehlt seine Datenbank selbst"),
+                ("ohne Tabellen", kopf + "-- Dump completed\n", env, "keine einzige Tabelle"),
+                ("Name", gut, dict(env, MARIADB_DB="x`; DROP"), "Zeichen")):
+            schreibe(text)
+            lauf = Lauf()
+            try:
+                M.wiederherstellen(dump, env=umgebung, stempel="1", lauf=lauf)
+                raise AssertionError(was)
+            except M.Abgebrochen as e:
+                assert grund in str(e), (was, e)
+            assert not lauf.rufe, (was, lauf.rufe)
+        # --umstellen: nur auf etwas, womit der Bot danach auch starten kann.
+        assert M.benutzbar("x_wh_1", env=env, lauf=Lauf()) == 2
+        for db, lauf in (("x`; DROP", Lauf()), ("leer", Lauf(tabellen=()))):
+            try:
+                M.benutzbar(db, env=env, lauf=lauf)
+                raise AssertionError(db)
+            except M.Abgebrochen:
+                pass
+    finally:
+        M.shutil.which = which
+        os.environ.pop("MYSQL_PWD")
+        if geerbt is not None:
+            os.environ["MYSQL_PWD"] = geerbt
+
+    # Der Dateiweg (auch der Knopf im Deck) nennt den richtigen Befehl, statt
+    # „sieht nicht nach einem Systemarchiv-Dump aus".
+    schreibe(gut)
+    ziel = os.path.join(tmp, "neu.db")
+    gelang, befund, _tab = R.vorbereiten(dump, ziel)
+    assert not gelang and "MariaDB-Dump" in befund and "tools/dbwiederher.py" in befund, befund
+    assert not os.path.exists(ziel)
+    r = subprocess.run([sys.executable, "tools/dbwiederher.py", dump, "--dir", tmp],
+                       capture_output=True, text=True)
+    assert r.returncode == 2 and "kein MARIADB_DB" in r.stdout, r.stdout + r.stderr
+
+    # --brain holt das Gedaechtnis, und der genannte Tausch nimmt das WAL mit.
+    import tarfile
+    archiv = os.path.join(tmp, "a.tar.gz")
+    brain = os.path.join(tmp, "brain_1.sql")
+    with open(brain, "w", encoding="utf-8") as f:
+        f.write("BEGIN TRANSACTION;\nCREATE TABLE b (i INT);\nINSERT INTO b VALUES (1);\nCOMMIT;\n")
+    with tarfile.open(archiv, "w:gz") as tar:
+        tar.add(dump, arcname="db/tiktok_bot_1.sql")
+        tar.add(brain, arcname="db/brain_1.sql")
+    r = subprocess.run([sys.executable, "tools/dbwiederher.py", archiv, "--brain", "-o", ziel],
+                       capture_output=True, text=True)
+    assert r.returncode == 0 and os.path.exists(ziel), r.stdout + r.stderr
+    assert "brain.db brain.db-wal brain.db-shm" in r.stdout and "tiktok_bot.db" not in r.stdout, r.stdout
+    ok("v5.29-W17: MariaDB-Sicherung zurueck in eine neue Datenbank, die laufende bleibt unberuehrt")
+
+
+def _test_v529_client_ohne_tls():
+    """v5.29-W17: ab 11.4 verlangt der MariaDB-Client TLS. Gegen einen aelteren
+    Server am selben Rechner endete damit die Sicherung mit Fehler 2026, und
+    root kam am Socket nicht hinein. Gefunden in der CI (Client 11.8, Server
+    10.11); dort faehrt test_mariadb.py genau dieses Paar."""
+    import types
+    from nc import mariadbrestore as M
+    from nc import sicherungspruefung as SP
+    schalter = "--loose-skip-ssl-verify-server-cert"
+    antwort = types.SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
+    gesehen = []
+
+    def lauf(argv, **k):
+        gesehen.append(argv)
+        return antwort
+    which = M.shutil.which
+    M.shutil.which = lambda n: "/usr/bin/" + n
+    try:
+        for host, lokal in (("127.0.0.1", True), ("localhost", True), ("::1", True), ("", True),
+                            ("db.example.org", False), ("127.0.0.1.example.org", False)):
+            SP.mysqldump("d", None, "db", host, 3306, "u", "geheim", lauf=lauf)
+            M.Klient({"MARIADB_HOST": host}, lauf=lauf).sql("SELECT 1")
+            for argv in gesehen[-2:]:
+                assert (schalter in argv) is lokal, (host, argv)
+        # Uebers Netz bleibt die Pruefung an, dafuer nennt der Fehler die Abhilfe.
+        for text, rat in ((b"ERROR 2026 (HY000): TLS/SSL error: SSL is required", True),
+                          (b"mariadb-dump: Got error: 2026: TLS/SSL error", True),
+                          (b"ERROR 2002 (HY000): Can't connect, port 2026", False)):
+            antwort = types.SimpleNamespace(returncode=2, stdout=b"", stderr=text)
+            for ruf in (lambda: SP.mysqldump("d", None, "db", "db.example.org", 3306, "u", "x", lauf=lauf),
+                        lambda: M.Klient({"MARIADB_HOST": "db.example.org"}, lauf=lauf).sql("SELECT 1")):
+                try:
+                    ruf()
+                    raise AssertionError("kein Fehler bei %r" % text)
+                except (SP.DumpFehler, M.Abgebrochen) as e:
+                    assert ("ab 11.4 TLS" in str(e)) is rat, e
+    finally:
+        M.shutil.which = which
+    ok("v5.29-W17: ein neuer MariaDB-Client sichert auch einen aelteren Server ohne TLS")
+
+
+def _test_v529_ranglisten_eindeutig():
+    """v5.29-W17: „Top 5 nach Anzahl" ohne zweiten Schluessel. Bei Gleichstand
+    — bei kleinen Zahlen der Normalfall — bestimmt die Datenbank, wer vorne
+    steht: SQLite nach Gruppierung, MariaDB nach Laune, von Abruf zu Abruf
+    anders. Wer an der Grenze lag, stand mal in der Liste und mal nicht."""
+    import ast
+    import glob
+    import re
+    schlecht = []
+    for pfad in ["bot.py", "discordbot.py"] + sorted(glob.glob("nc/**/*.py", recursive=True)):
+        if "_vendor" in pfad:
+            continue
+        with open(pfad, encoding="utf-8") as f:
+            baum = ast.parse(f.read())
+        for n in ast.walk(baum):
+            if isinstance(n, ast.JoinedStr):
+                sql = "".join(v.value for v in n.values if isinstance(v, ast.Constant))
+            elif isinstance(n, ast.Constant) and isinstance(n.value, str):
+                sql = n.value
+            else:
+                continue
+            for m in re.finditer(r"GROUP BY ([^()]+?) (?:HAVING .+? )?ORDER BY (.+?)(?: LIMIT|$)", sql):
+                nach = m.group(2)
+                erste = nach.split(",")[0].split()[0]
+                if "," not in nach and erste not in m.group(1) and not nach.startswith("MAX(id)"):
+                    schlecht.append("%s:%d %s" % (pfad, n.lineno, nach))
+    assert not schlecht, "Rangliste ohne eindeutige Reihenfolge: %s" % schlecht
+    ok("v5.29-W17: jede Rangliste hat einen zweiten Sortierschluessel")
+
+
+def _test_v529_textmodule_im_extraktor():
+    """v5.29-W17: `tools/i18n_extract.py --check` meldete „fehlend: 0", und
+    neun neue Texte standen in keinem Katalog — die Module fehlten in der Liste,
+    die der Extraktor liest. Was er nicht liest, kann er nicht vermissen."""
+    import ast
+    import glob
+    sys.path.insert(0, os.path.abspath("tools"))
+    import i18n_extract as X
+    fehlt = []
+    for pfad in sorted(glob.glob("nc/**/*.py", recursive=True) + glob.glob("brain/*.py")):
+        pfad = pfad.replace("\\", "/")
+        if pfad.startswith(("nc/routes/", "nc/_vendor/")) or pfad in X.MARKIERT:
+            continue
+        with open(pfad, encoding="utf-8") as f:
+            baum = ast.parse(f.read())
+        if any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "_t"
+               for n in ast.walk(baum)):
+            fehlt.append(pfad)
+    assert not fehlt, "Benutzertext mit _t(...), aber nicht in MARKIERT: %s" % fehlt
+    ok("v5.29-W17: jedes Modul mit Benutzertext steht in der Liste des Extraktors")
+
+
+def _test_ablage_grundlagen():
+    """Rollback, Notizen, Statistik und Archiv gegen das echte Schema.
+
+    v5.29: stand bis dahin in main() — und lief damit nie unter pytest, also
+    auch nicht gegen MariaDB."""
+    from nc import dbwrap as W
+    alt = (W.DB_PATH, W.DB_BACKEND)
+    tmp, rid = richte_testdatenbank_ein()
+    try:
+        _ablage_grundlagen(tmp, rid)
+    finally:
+        configure_db(db_path=alt[0], backend=alt[1])
+
+
+def _ablage_grundlagen(tmp, rid):
     # --- Rollback-Vertrag: Exception im with-Block darf nichts schreiben ---
     try:
         with db_conn() as c:
@@ -55387,6 +55657,16 @@ def main():
 
     assert archive.get_archive_entries_paged() is not None
     ok("archive.get_archive_entries_paged")
+
+
+def main():
+    if _ph.UMLENKUNG["an"]:
+        raise SystemExit("Gegen MariaDB laufen die Vertraege ueber pytest: "
+                         "NC_TEST_MARIADB=… python -m pytest test_nc_modules.py")
+    richte_testdatenbank_ein()
+    ok("db_conn aus nc.dbwrap: echtes Schema angelegt, Commit durchgelaufen")
+
+    _test_ablage_grundlagen()
 
     _test_shield_harden()
 
@@ -55874,6 +56154,11 @@ def main():
     _test_v528_dump_ohne_sperre()
     _test_v528_lernen_und_quote()
     _test_v528_kleine_auskuenfte()
+    _test_v529_import_streng()
+    _test_v529_mariadb_rueckweg()
+    _test_v529_client_ohne_tls()
+    _test_v529_ranglisten_eindeutig()
+    _test_v529_textmodule_im_extraktor()
     _test_v5114_tg1_telegram_start_wiederholt()
     _test_v5114_tg2_untrack_wie_stoppknopf()
     _test_v5114_dc5_schleifen_ueberleben_neustartfenster()

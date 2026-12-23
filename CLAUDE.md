@@ -26,7 +26,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **29.348 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **29.356 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -71,7 +71,7 @@ Auf diesem Windows-Rechner heißt der Interpreter **`python`** (3.13.12);
     brain_bridge.py      Adapter Bot ↔ brain/ (M2)
     brain/               KI-Kern: state, rules, router, agents, memory,
                          semantic, knowledge, scheduler, llm, report
-    nc/                  246 Fachmodule: db, scraping, restream, oauth, ledger,
+    nc/                  247 Fachmodule: db, scraping, restream, oauth, ledger,
                          i18n, …
     nc/routes/           41 Flask-Blueprints mit 363 weiteren API-Routen
     locales/             de.json, en.json, es.json — der Übersetzungskatalog
@@ -114,6 +114,7 @@ stdlib-only (`urllib`, kein `aiohttp`).
     python tools/i18n_extract.py --check en
     python tools/i18n_extract.py --check es
     python test_smoke.py ; python test_nc_modules.py ; python test_restream.py
+    NC_TEST_MARIADB=host:port:nutzer:passwort python test_mariadb.py   # nach jeder SQL-Aenderung
 
 **Auf diesem Windows-Rechner gilt vorher `$env:PYTHONUTF8="1"`.** Die Tests
 öffnen `bot.py` ohne `encoding=`; ohne UTF-8-Modus greift cp1252 und sie
@@ -390,6 +391,8 @@ v5.28 senkte beide: `blindstellen` 531 → 525 und `stillecheck` 1015 → 999,
 weil Kick, Twitch und News den Grund jetzt weitergeben. Dazugekommen ist genau
 ein stiller Fang, `nc/fremdantwort._koerper()`: „kein JSON“ ist dort das
 Ergebnis, und beide Aufrufer machen einen Grund daraus.
+v5.29 senkte `stillecheck` 999 → 996: der Datenbank-Export fing ein Zählen, das
+nicht ging, als leere Tabelle, und schrieb ein DELETE dazu.
 
 **ffprobe öffnet jeden Decoder — und gibt auf, wenn einer nicht aufgeht.**
 Am 26./27.11. scheiterten Discord- und Telegram-Uploads in Serie: „Alle Teile
@@ -1829,6 +1832,32 @@ die seit Wochen „keine KI" oder 0 meldeten. Kein Vertrag fiel, weil jeder das
 leere Ergebnis erwartete. Und als die News-Formulierung zum ersten Mal wirklich
 erschien, standen ihre Regeln nur im Auftrag an die KI: **wer eine tote Funktion
 zum Leben erweckt, prüft, was sie ab jetzt nach außen gibt.**
+
+**Eine Sicherung, die niemand einspielen kann, ist keine.** Seit dem Umzug auf
+MariaDB lag im täglichen Archiv ein mysqldump, und kein Werkzeug des Projekts
+konnte ihn lesen: `dbwiederher.py` baute nur SQLite-Dateien und sagte „sieht
+nicht nach einem Systemarchiv-Dump aus". Aufgefallen ist es beim Nachsehen, was
+der Import annimmt — nicht im Betrieb, da wäre es zu spät gewesen. Seit v5.29
+baut `nc/mariadbrestore.py` eine neue Datenbank neben der laufenden, und
+`test_mariadb.py` fährt Sicherung **und** Rückweg bei jeder Änderung. **Wer den
+Speicherort wechselt, prüft den Rückweg mit, nicht nur den Hinweg.** Dabei gilt:
+ein Dump mit `USE` oder `CREATE DATABASE` sucht sich seine Datenbank selbst und
+liefe in die laufende — er wird abgelehnt.
+
+**Der Import kürzte still.** Der Export schrieb `SET sql_mode=''` in seinen
+Kopf, der Import führte es aus: ein Wert über der Spaltenbreite wurde auf 255
+Zeichen gekürzt, „ok: true". Und die Einstellung blieb an der Verbindung hängen,
+die danach in den Pool ging — der nächste Schreiber war genauso blind. Seither
+bestimmt der Import seine Sitzung selbst und stellt sie zurück. **Eine Datei, die
+man einliest, darf nicht bestimmen, wie streng sie gelesen wird.**
+
+**Ein Vergleich findet nicht, was auf beiden Seiten gleich falsch ist.** Der
+Vergleichslauf in `test_mariadb.py` hält 284 GET-Antworten gegeneinander. Beim
+Sortieren kam eine Spalte hinein, die es nicht gibt; ein stilles `except` machte
+daraus in beiden Datenbanken dieselbe leere Liste, und der Vergleich war grün.
+Seither zählt er jeden SQL-Fehler mit, auch den gefangenen. Rauschen (Uhr, Last)
+findet er, indem er SQLite zweimal fährt: was schon dort abweicht, ist kein
+Unterschied der Datenbank.
 
 **Einmal-`await` ohne Supervisor.** Jeder Long-Running-Client braucht Reconnect
 mit Backoff **und** ein Abbruchkriterium für deterministische Fehler.

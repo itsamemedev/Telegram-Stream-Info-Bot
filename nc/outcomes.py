@@ -36,7 +36,7 @@ def get_outcome_breakdown(hours: int = 24) -> dict:
     with db_conn() as conn:
         rows = conn.execute(
             "SELECT outcome, COUNT(*) AS c FROM recording_attempts "
-            "WHERE started_at >= ? GROUP BY outcome ORDER BY c DESC",
+            "WHERE started_at >= ? GROUP BY outcome ORDER BY c DESC, outcome",
             (since,)).fetchall()
         total = sum(r["c"] for r in rows)
         # F57: Top User mit Failures (alles außer ok/partial)
@@ -44,13 +44,13 @@ def get_outcome_breakdown(hours: int = 24) -> dict:
             "SELECT username, COUNT(*) AS c FROM recording_attempts "
             "WHERE started_at >= ? "
             "AND outcome NOT IN ('ok', 'stall_killed_partial', 'running') "
-            "GROUP BY username ORDER BY c DESC LIMIT 5",
+            "GROUP BY username ORDER BY c DESC, username LIMIT 5",
             (since,)).fetchall()
         # F57: Top User mit early_disconnect (das ist der TikTok-Pain-Point)
         top_ed = conn.execute(
             "SELECT username, COUNT(*) AS c FROM recording_attempts "
             "WHERE started_at >= ? AND outcome = 'early_disconnect' "
-            "GROUP BY username ORDER BY c DESC LIMIT 5",
+            "GROUP BY username ORDER BY c DESC, username LIMIT 5",
             (since,)).fetchall()
 
     by_outcome = []

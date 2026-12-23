@@ -430,6 +430,65 @@ jobs:
       - name: Keine neue ungeprüfte Fläche
         run: python tools/ueberdeckung.py --sperre
 
+  # v5.29-W17. Der Betrieb laeuft auf MariaDB, diese CI kannte bis hierher nur
+  # SQLite. Was dabei durchrutschte, fand v5.28 von Hand: ein Export, der nach
+  # 608 Bytes abbrach, eine Sicherung ohne brain.db, Zeitgrenzen, die nie
+  # trafen. Eine Attrappe zeigt nichts davon.
+  #
+  # Zwei Fassungen: 10.11 ist die von Debian 12 und Ubuntu 24.04, 11.8 die
+  # naechste langlebige. Der strenge Modus und die TLS-Vorgaben unterscheiden
+  # sich dazwischen.
+  mariadb:
+    name: Alles gegen MariaDB ${{ matrix.server }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        server: ["10.11", "11.8"]
+    services:
+      mariadb:
+        image: mariadb:${{ matrix.server }}
+        env:
+          MARIADB_ROOT_PASSWORD: nc
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      # Nur dieser Wegwerf-Server; hinter dem letzten Doppelpunkt das Passwort.
+      NC_TEST_MARIADB: "127.0.0.1:3306:root:nc"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      # Der Client gehoert zum Pruefling: Sicherung und Rueckweg gehen ueber
+      # ihn. Auf dem Runner liegt der von MySQL 8, und dessen mysqldump kann
+      # mit einem MariaDB-Server nicht reden.
+      - name: MariaDB-Client und Laufzeitstack
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mariadb-client
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-smoke.txt pymysql waitress pyyaml pytest
+          # Ohne fsync je Commit: hier haelt nichts laenger als der Lauf.
+          # Client 11.8 gegen Server 10.11 ohne TLS: derselbe Schalter wie im Bot.
+          MYSQL_PWD=nc mariadb --loose-skip-ssl-verify-server-cert -h 127.0.0.1 -u root -e "SET GLOBAL innodb_flush_log_at_trx_commit=2; SELECT VERSION()"
+
+      # Dieselben Zeilen in beiden Datenbanken, jede GET-Route, Export hin und
+      # zurueck, Sicherung und Wiederherstellung.
+      - name: Vergleich SQLite gegen MariaDB
+        run: python test_mariadb.py
+
+      - name: Rauchtest gegen MariaDB
+        run: python test_smoke.py
+
+      - name: Verträge gegen MariaDB
+        run: python -m pytest test_nc_modules.py
+
   smoke:
     name: Rauchtest (bot.py laeuft wirklich)
     runs-on: ubuntu-latest

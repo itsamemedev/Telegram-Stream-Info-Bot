@@ -709,7 +709,7 @@ def api_ai_diagnose():
         with db_conn() as conn:
             rows = conn.execute(
                 "SELECT outcome, COUNT(*) AS c FROM recording_attempts "
-                "WHERE started_at >= ? GROUP BY outcome ORDER BY c DESC",
+                "WHERE started_at >= ? GROUP BY outcome ORDER BY c DESC, outcome",
                 (cutoff,)).fetchall()
         outs = [f"{r['outcome'] or 'unknown'}: {r['c']}" for r in rows]
         if outs:
@@ -1189,7 +1189,7 @@ def api_ai_recommendations():
                 "SELECT username, COUNT(*) AS n, "
                 "SUM(CASE WHEN outcome IN ('ok','stall_killed_partial') THEN 1 ELSE 0 END) AS ok "
                 "FROM recording_attempts WHERE started_at >= ? GROUP BY username "
-                "HAVING n >= 5 AND (100.0*ok/n) < 15 ORDER BY n DESC", (cut,)).fetchall()
+                "HAVING n >= 5 AND (100.0*ok/n) < 15 ORDER BY n DESC, username", (cut,)).fetchall()
             for c in chronic[:8]:
                 recs.append({"action": "pause_or_check", "priority": "high",
                              "target": c["username"],
@@ -1211,7 +1211,7 @@ def api_ai_recommendations():
                 "SELECT username, COUNT(*) AS n, "
                 "SUM(CASE WHEN outcome IN ('ok','stall_killed_partial') THEN 1 ELSE 0 END) AS ok "
                 "FROM recording_attempts WHERE started_at >= ? GROUP BY username "
-                "HAVING n >= 5 AND (100.0*ok/n) >= 80 ORDER BY ok DESC LIMIT 3", (cut,)).fetchall()
+                "HAVING n >= 5 AND (100.0*ok/n) >= 80 ORDER BY ok DESC, username LIMIT 3", (cut,)).fetchall()
             for t in top:
                 recs.append({"action": "prioritize", "priority": "low", "target": t["username"],
                              "title": f"@{t['username']} als VIP priorisieren",
@@ -1288,7 +1288,7 @@ def api_ai_retry_advice(username):
         with db_conn() as conn:
             rows = conn.execute(
                 "SELECT outcome, COUNT(*) AS n FROM recording_attempts "
-                "WHERE username=? AND started_at >= ? GROUP BY outcome ORDER BY n DESC",
+                "WHERE username=? AND started_at >= ? GROUP BY outcome ORDER BY n DESC, outcome",
                 (username, cut)).fetchall()
         by = {r["outcome"]: int(r["n"]) for r in rows}
         total = sum(by.values())
@@ -1332,7 +1332,7 @@ def api_ai_forecast_storage():
             with db_conn() as conn:
                 top = conn.execute(
                     "SELECT username, ROUND(SUM(file_size)/1048576.0,1) AS mb FROM recordings "
-                    "WHERE created_at >= ? GROUP BY username ORDER BY mb DESC LIMIT 1",
+                    "WHERE created_at >= ? GROUP BY username ORDER BY mb DESC, username LIMIT 1",
                     (cut,)).fetchone()
             driver = {"username": top["username"], "mb_7d": top["mb"]} if top else None
         return jsonify(ok=True, free_gb=round(free_gb, 1),
