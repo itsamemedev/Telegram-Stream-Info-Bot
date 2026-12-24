@@ -48667,6 +48667,28 @@ def _test_v535_leitungsbuch():
     assert b.allein() == "einzig"
     b.adressen("twitch", {"2.2.2.2"})
     assert b.lage(29.0)["twitch"]["grund"] == "Input/output error"
+
+    # (8) Ganzes Netz weg, und zwei Ziele auf EINEM Port kommen mit neuen
+    # Adressen zurueck. Welcher Socket wohin gehoert, ist unklar — dass beide
+    # senden, nicht. Bis zur Nachlese blieben beide fuer immer „weg".
+    b = _v535_buch(("twitch", "youtube"))
+    for i in range(1, 4):
+        b.messung([v(21, "2.2.2.2", ack=i * 500_000), v(22, "3.3.3.3", ack=i * 500_000)], i * 2.0)
+    for t in range(8, 40, 2):
+        b.messung([], float(t))
+    assert [e.art for e in b.ereignisse()] == ["weg", "weg"]
+    b.messung([v(31, "8.8.8.1", ack=600_000)], 40.0)       # erst einer von zweien
+    assert not b.ereignisse() and {x["lage"] for x in b.lage(40.0).values()} == {Z.WEG}, (
+        "ein Socket fuer zwei Ziele: welches zurueck ist, weiss niemand")
+    assert len(b.offen()) == 2, "unklar, und das DNS wird nicht mehr gefragt"
+    b.messung([v(31, "8.8.8.1", ack=900_000), v(32, "8.8.8.2", ack=600_000)], 42.0)
+    assert [(e.art, e.ziel) for e in b.ereignisse()] == [("wieder", "twitch"), ("wieder", "youtube")]
+    assert {(x["lage"], x["kbit"]) for x in b.lage(42.0).values()} == {(Z.STEHT, None)}
+    b.adressen("twitch", {"8.8.8.2"})                      # das DNS klaert, welcher es ist
+    for i in range(2, 5):
+        b.messung([v(31, "8.8.8.1", ack=i * 900_000), v(32, "8.8.8.2", ack=i * 600_000)], 40.0 + i * 2)
+    zahl = {n: (x["kbit"], x["abrisse"]) for n, x in b.lage(48.0).items()}
+    assert zahl == {"twitch": (2400, 1), "youtube": (3600, 1)}, zahl
     ok("v5.35: das Leitungsbuch — weg, wieder, eng, flattert, aus, und nie geraten")
 
 

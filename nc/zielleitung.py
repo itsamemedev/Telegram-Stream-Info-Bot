@@ -139,7 +139,7 @@ class Leitungen:
         """[(name, host, port)] der Ziele, die gerade keinem Socket zuzuordnen
         sind — dort lohnt ein (weiterer) Blick ins DNS."""
         return [(z.name, z.host, z.port) for z in self._z.values()
-                if not z.adressen or z.ohne_seit is not None]
+                if not z.adressen or z.unklar or z.ohne_seit is not None]
 
     def messung(self, verbindungen, jetzt):
         """Ein Schnappschuss der Sockets dieses Senders."""
@@ -152,6 +152,11 @@ class Leitungen:
                 # Zahl, aber erst recht kein „weg".
                 z.kbit = z.rtt = z.ohne_seit = None
                 z.stau_s, z.stau_folge = 0.0, 0
+                if unklar[z.name]:           # so viele Sockets wie Ziele: alle da
+                    z.gesehen = True
+                    if z.weg_seit is not None:
+                        z.inode = None       # sonst zaehlte die Zuordnung als Abriss
+                        self._wieder(z, jetzt)
             elif not z.aus:
                 self._messen(z, zu.get(z.name), jetzt)
         self._flattern_pruefen(jetzt)
@@ -265,8 +270,11 @@ class Leitungen:
         # DNS dreht sich: die Adresse, die ffmpeg bekam, muss nicht die sein,
         # die wir bekamen. Fehlt auf einem Port genau EIN Ziel und sendet dort
         # genau EIN Socket, gehoeren sie zusammen. Sind es mehrere, bleibt es
-        # offen — geraten waere hier ein Fehlalarm bei laufender Sendung.
-        unklar = set()
+        # offen — geraten waere hier ein Fehlalarm bei laufender Sendung. Ob ALLE
+        # senden, sagt trotzdem die Anzahl: nach einem Netzausfall kommen zwei
+        # Ziele mit neuen Adressen zurueck, und beide hiessen sonst fuer immer
+        # „weg", waehrend sie laengst senden.
+        unklar = {}
         ohne = [z for z in self._z.values() if z.name not in zu and not z.aus]
         for port in {z.port for z in ohne}:
             hier = [z for z in ohne if z.port == port]
@@ -275,7 +283,7 @@ class Leitungen:
             if len(hier) == 1 and len(passt) == 1:
                 zu[hier[0].name] = passt[0]
             elif passt:
-                unklar.update(z.name for z in hier)
+                unklar.update((z.name, len(passt) >= len(hier)) for z in hier)
         return zu, unklar
 
     def _messen(self, z, v, jetzt):
