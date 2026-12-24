@@ -483,11 +483,14 @@ def bis_kontingent_frei(jetzt=None) -> float:
 class Kontingent:
     """Was der Chat heute an Einheiten gekostet hat — getrennt nach Weg.
 
-    Nur der Chat-Leser bucht hier; Titel, Moderation und Senden kosten
-    zusaetzlich. Die Zahl ist deshalb eine Untergrenze, und so heisst sie
-    auch in der Anzeige."""
+    Seit v5.36 buchen auch Senden (20), Loeschen (20) und Auszeiten (200)
+    hier: eine einzige Auszeit kostet so viel wie vierzig Leseverbindungen, und
+    `warte_s()` verteilte ein Restkontingent, das es nicht mehr gab. Titel und
+    Zuschauerzahlen kosten weiter zusaetzlich — die Zahl bleibt eine
+    Untergrenze, und so heisst sie auch in der Anzeige."""
 
     WARN_ANTEIL = 0.8
+    KOSTEN = {"auszeit": 200, "senden": 20, "loeschen": 20}
 
     def __init__(self):
         self.tag = ""
@@ -501,19 +504,30 @@ class Kontingent:
         if tag != self.tag:
             self.tag, self.einheiten = tag, 0
             self.aufrufe = {"strom": 0, "abfrage": 0}
-        self.einheiten += EINHEITEN_JE_AUFRUF
+        self.einheiten += self.KOSTEN.get(weg, EINHEITEN_JE_AUFRUF)
         self.aufrufe[weg] = self.aufrufe.get(weg, 0) + 1
+        if weg in self.KOSTEN:
+            return False               # die Warnung gehoert dem Leser, der sie auch schreibt
         if self.gewarnt != tag and self.einheiten >= self.WARN_ANTEIL * tageskontingent():
             self.gewarnt = tag
             return True
         return False
+
+    LOESCHEN_BIS = 0.6
+
+    def luft(self) -> bool:
+        """Reicht es noch, um einzelne Zeilen zu loeschen? Lesen und Auszeiten
+        gehen vor: ohne Kontingent ist der Chat fuer den Rest des Tages blind,
+        und eine Werbeflut von hundert Zeilen kostete 2000 Einheiten."""
+        return self.einheiten < self.LOESCHEN_BIS * tageskontingent()
 
     def stand(self) -> dict:
         grenze = tageskontingent()
         return {"tag": self.tag, "einheiten": self.einheiten, "grenze": grenze,
                 "anteil": round(self.einheiten / float(grenze), 3),
                 "strom": self.aufrufe.get("strom", 0),
-                "abfrage": self.aufrufe.get("abfrage", 0)}
+                "abfrage": self.aufrufe.get("abfrage", 0),
+                "schreiben": sum(self.aufrufe.get(w, 0) * k for w, k in self.KOSTEN.items())}
 
 
 KONTINGENT = Kontingent()

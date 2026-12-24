@@ -28,6 +28,7 @@ import json
 import logging
 import hmac as _hmac
 import os
+import re
 import threading
 import time
 import urllib.parse
@@ -40,6 +41,7 @@ log = logging.getLogger("TikTokBot")
 #   moderator:read:followers   — Follower-Zähler (EventSub)
 #   chat:read / chat:edit       — AZRAEL liest UND schreibt im Twitch-Chat (IRC)
 #   moderator:manage:banned_users — SENTINEL kann auf Twitch timeouten/bannen
+#   moderator:manage:chat_messages — eine einzelne Chatzeile entfernen (v5.36)
 # Ein Token trägt alle; damit deckt EINE Autorisierung Follower, Chat UND
 # Moderation ab.
 SCOPES = ["moderator:read:followers", "chat:read", "chat:edit",
@@ -52,7 +54,11 @@ SCOPES = ["moderator:read:followers", "chat:read", "chat:edit",
           # dieser Version erteilte Autorisierung traegt den Scope nicht;
           # Twitch antwortet dann 401, bis einmal neu verbunden wird — siehe
           # create_clip().
-          "clips:edit"]
+          "clips:edit",
+          # v5.36: eine einzelne Chatzeile entfernen. Alte Verbindungen tragen
+          # ihn nicht; kann_loeschen() sagt es, statt jede Loeschung an einem
+          # 401 scheitern zu lassen.
+          "moderator:manage:chat_messages"]
 AUTHORIZE = "https://id.twitch.tv/oauth2/authorize"
 TOKEN = "https://id.twitch.tv/oauth2/token"
 VALIDATE = "https://id.twitch.tv/oauth2/validate"
@@ -65,6 +71,8 @@ _state = {
     "refresh": "",
     "csrf": "",
     "login": "",
+    "scopes": None,          # was das Token wirklich traegt (None = noch unbekannt)
+    "eigene_id": "",
 }
 
 
@@ -140,7 +148,7 @@ def forget():
     liegen und kaeme beim naechsten Start zurueck. Genau der Fehler, der in
     nc.ytoauth jahrelang drinsteckte; hier wird er nicht wiederholt.
     """
-    _state.update(refresh="", access="", access_exp=0.0)
+    _state.update(refresh="", access="", access_exp=0.0, scopes=None, eigene_id="")
     p = _state.get("store_path")
     if p and os.path.exists(p):
         try:
@@ -160,7 +168,21 @@ def status():
         "ready": bool(cid and csec and _state["refresh"]),
         "redirect_uri": _state["redirect_uri"],
         "scopes": SCOPES,
+        "loeschen": kann_loeschen(),
     }
+
+
+def kann_loeschen():
+    """Traegt das Token das Recht, eine Chatzeile zu entfernen? None = das hat
+    Twitch noch nicht gesagt (vor dem ersten Token)."""
+    s = _state["scopes"]
+    return None if s is None else "moderator:manage:chat_messages" in s
+
+
+def verwerfen():
+    """v5.36: Twitch hat das laufende Token abgelehnt — das naechste kommt
+    frisch per Refresh, auch wenn seine Uhr noch laeuft."""
+    _state.update(access="", access_exp=0.0)
 
 
 def authorize_url(csrf, redirect_uri=None):
@@ -232,6 +254,8 @@ async def exchange_code(code, state, aiohttp):
     _state["refresh"] = rt
     _state["access"] = at or ""
     _state["access_exp"] = time.time() + _nc_antwort.dauer(j.get("expires_in")) - 120
+    _state["eigene_id"] = ""           # es kann ein anderes Konto sein
+    _rechte_merken(j)
     # v5.12.1: Dateizugriff im Thread — stand im Log 1,0 s auf dem Event-Loop.
     await asyncio.to_thread(_save)
     return True, "Twitch verbunden — Refresh-Token gespeichert, Follower-Zaehler aktiv"
@@ -259,40 +283,63 @@ async def login_name(aiohttp):
         return None
 
 
-async def timeout_user(aiohttp, login, minutes, reason=""):
-    """SENTINEL-Timeout auf Twitch über die Helix-API. Braucht Scope
-       moderator:manage:banned_users. broadcaster = moderator = der autorisierte
-       Account (Henry ist beides). Gibt (ok, meldung) zurück.
-
-       login: der Twitch-Nutzername, der getimeoutet werden soll.
-    """
+async def _moderieren(aiohttp, methode, pfad, params, koerper=None):
+    """Ein Helix-Moderationsaufruf. broadcaster = moderator = das verbundene
+    Konto. -> (ok, grund)"""
     cid, _ = _client()
     tok = await access_token(aiohttp)
     if not (cid and tok):
         return False, "kein OAuth-Token"
     try:
-        async with aiohttp.ClientSession() as s:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)) as s:
             hdr = {"Client-Id": cid, "Authorization": "Bearer " + tok}
-            # broadcaster-ID (= eigener Account) + Ziel-User-ID auflösen
-            bid = await _user_id(s, hdr)
-            tid = await _user_id(s, hdr, login) if login else None
-            if not (bid and tid):
-                return False, ("@%s gibt es auf Twitch nicht (mehr)" % login if bid
-                               else "der eigene Twitch-Name ist nicht auflösbar")
-            body = {"data": {"user_id": tid,
-                             "duration": max(1, min(int(minutes) * 60, 1209600)),
-                             "reason": (reason or "")[:500]}}
-            async with s.post(
-                    "https://api.twitch.tv/helix/moderation/bans",
-                    params={"broadcaster_id": bid, "moderator_id": bid},
-                    headers=hdr, json=body,
-                    timeout=aiohttp.ClientTimeout(total=15)) as r:
-                if r.status in (200, 201):
-                    return True, "getimeoutet"
+            if not _state["eigene_id"]:
+                _state["eigene_id"] = await _user_id(s, hdr) or ""
+            eigene = _state["eigene_id"]
+            if not eigene:
+                return False, "der eigene Twitch-Name ist nicht auflösbar"
+            login = params.pop("login", None)
+            if login:
+                ziel = await _user_id(s, hdr, login)
+                if not ziel:
+                    return False, "@%s gibt es auf Twitch nicht (mehr)" % login
+                koerper["data"]["user_id"] = ziel
+            async with s.request(methode, "https://api.twitch.tv/helix/moderation/" + pfad,
+                                 params=dict(params, broadcaster_id=eigene, moderator_id=eigene),
+                                 headers=hdr, json=koerper) as r:
+                if r.status in (200, 201, 204):
+                    return True, ""
                 j = await _nc_antwort.lesen(r)
                 return False, "Twitch %s: %s" % (r.status, _nc_antwort.grund(j) or "?")
     except Exception as e:
-        return False, str(e)
+        return False, "%s: %s" % (type(e).__name__, e)
+
+
+async def timeout_user(aiohttp, login, minutes, reason="", user_id=""):
+    """SENTINEL-Timeout auf Twitch über die Helix-API. Braucht Scope
+       moderator:manage:banned_users. Gibt (ok, meldung) zurück.
+
+       user_id: aus dem Chat-Tag `user-id`. v5.36 — bis dahin wurde der
+       ANZEIGENAME nachgeschlagen; bei koreanischen und japanischen Konten ist
+       das nicht der Anmeldename, Helix antwortete 400, und genau diese Konten
+       liessen sich nicht stummschalten. login nur ohne Kennung.
+    """
+    if not (user_id or login):
+        return False, "weder Kennung noch Name des Nutzers"
+    return await _moderieren(
+        aiohttp, "POST", "bans", {} if user_id else {"login": login},
+        {"data": {"user_id": str(user_id), "duration": max(1, min(int(minutes) * 60, 1209600)),
+                  "reason": (reason or "")[:500]}})
+
+
+async def loeschen(aiohttp, nachricht_id):
+    """Eine Chatzeile entfernen. -> (ok, grund)
+
+    OHNE message_id leert derselbe Aufruf den GANZEN Chat — deshalb der Riegel
+    vor allem anderen."""
+    if not re.fullmatch(r"[0-9A-Za-z-]{8,64}", str(nachricht_id or "")):
+        return False, "keine gueltige Nachrichten-Kennung"
+    return await _moderieren(aiohttp, "DELETE", "chat", {"message_id": str(nachricht_id)})
 
 
 async def _user_id(session, hdr, login=None):
@@ -308,6 +355,13 @@ async def _user_id(session, hdr, login=None):
         j = await _nc_antwort.objekt(r, "Twitch")
     d = j.get("data") or []
     return d[0]["id"] if d else None
+
+
+def _rechte_merken(j):
+    """Die Rechte aus der Token-Antwort ("scope": [...])."""
+    s = j.get("scope")
+    if isinstance(s, (list, str)):
+        _state["scopes"] = frozenset(s.split() if isinstance(s, str) else map(str, s))
 
 
 async def access_token(aiohttp):
@@ -361,6 +415,7 @@ async def access_token(aiohttp):
         return None
     _state["access"] = at
     _state["access_exp"] = now + _nc_antwort.dauer(j.get("expires_in")) - 120
+    _rechte_merken(j)
     # Twitch rotiert den Refresh-Token bei jedem Refresh mit
     if j.get("refresh_token"):
         _state["refresh"] = j["refresh_token"]

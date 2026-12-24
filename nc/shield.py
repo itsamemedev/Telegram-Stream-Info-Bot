@@ -41,11 +41,16 @@ _SHIELD_INVISIBLE = re.compile(
     r"[\u200b\u200c\u200d\u2060\ufeff\u00ad\u180e\u2000-\u200a\u202f\u205f\u3000]")
 
 
-def _shield_normalize(t):
+def _shield_normalize(t, umlaute=False):
+    """Tarnung zuruecknehmen. `umlaute` behaelt ä/ö/ü: die Sperrwortliste
+    braucht das (v5.36) — aus „vögeln" wuerde sonst „vogeln", und das steckt
+    in „Vogelnest"."""
     t = (t or "").lower()
     # 1. Unicode-Kanonik: kombinierte Akzente zerlegen und Diakritika droppen
     #    (héllö → hello), faengt Akzent-Tarnung ab.
     t = unicodedata.normalize("NFKD", t)
+    if umlaute:
+        t = re.sub("([aou])\u0308", lambda m: "äöü"["aou".index(m.group(1))], t)
     t = "".join(c for c in t if not unicodedata.combining(c))
     # 2. Homoglyphen auf Latein, dann Leetspeak
     t = t.translate(_SHIELD_HOMOGLYPH).translate(_SHIELD_LEET)
@@ -66,25 +71,66 @@ def _shield_normalize(t):
     t = re.sub(r"(.)\1{2,}", r"\1\1", t)
     return t
 
+# v5.36-W24: Zahlen, die etwas ZAEHLEN, sind keine Postleitzahl und kein Code.
+# Gemessen an 82 harmlosen Zeilen: „startplatz 3 bei 12000 euro" galt als
+# Wohnadresse, „geil 1488 zuschauer" als Volksverhetzung — beides sofort zehn
+# Minuten Auszeit.
+_MENGE = (r"(?:€|\$|%|euros?|eur|cent|dollar|usd|chf|k|zuschauer\w*|viewers?|views?|klicks?|"
+          r"punkten?|likes?|follower\w*|abos?|abonnenten|subs?|xp|ep|coins?|gold|mal|leuten?|"
+          r"menschen|mann|meter|km|m|kills?|dmg|schaden|leben|hp|stunden|minuten|tagen?|"
+          r"nachrichten|spielern?|fans?)")
+_STRASSE = r"[a-zäöüß]{3,}(?:straße|strasse|str\.|weg|allee|gasse|ring|platz)"
+# Platz, Weg und Ring stecken auch in Woertern, die keine Strasse sind.
+_KEINE_STRASSE = (r"(?!(?:start|sitz|steh|park|stell|spiel|arbeits|schlaf|tabellen|listen|medaillen|"
+                  r"um|unter|rück|hin|heim|aus|flucht|kampf|box|ohr|schlüssel)(?:platz|weg|ring)\b)")
+_PLZ = r"\b\d{5}\b(?!\s*" + _MENGE + r"(?![a-zäöüß]))"
+
 # Doxxing: private Daten Dritter im Chat. Bewusst DE-fokussiert.
+#
+# v5.36-W24: gemeldet werden DATEN, nicht Woerter. „wohnt in", „adresse ist"
+# und „klarname" allein trafen „wer wohnt in köln?" und „die ip adresse ist
+# falsch"; jetzt gehoert eine Strasse oder ein Name dazu.
 _SHIELD_DOXX = [
     (re.compile(r"(?:\+49|0049|(?<!\d)0)[\s\-/]?1\d{2}[\s\-/]?\d{6,8}(?!\d)"), "Mobilnummer"),
     (re.compile(r"\bDE\s?(?:\d\s?){20}\b", re.I), "IBAN"),
     (re.compile(r"\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b", re.I), "E-Mail-Adresse"),
-    (re.compile(r"\b[a-zäöüß]+(?:straße|strasse|str\.|weg|allee|gasse|ring|platz)\s*\d{1,4}\b.{0,40}?\b\d{5}\b", re.I | re.S), "Wohnadresse"),
-    (re.compile(r"\b\d{5}\b\s+[A-ZÄÖÜ][a-zäöüß]+.{0,30}?(?:straße|strasse|str\.|weg|allee|gasse)", re.I), "Wohnadresse"),
+    (re.compile(r"\b" + _KEINE_STRASSE + _STRASSE + r"\s*\d{1,4}\s?[a-z]?\b.{0,40}?" + _PLZ, re.I | re.S),
+     "Wohnadresse"),
+    (re.compile(_PLZ + r"\s+[a-zäöüß]{3,}.{0,30}?\b" + _KEINE_STRASSE + _STRASSE + r"\s*\d{1,4}\b", re.I | re.S),
+     "Wohnadresse"),
+    (re.compile(r"\b(?:wohnt|adresse ist|adresse lautet)\s*:?\s+(?:(?:in|im|an|auf|der|dem|am)\s+){0,2}"
+                + _KEINE_STRASSE + _STRASSE + r"(?:\s*\d{1,4})?\b", re.I), "Wohnadresse"),
     (re.compile(r"\b\d{1,2}\.\d{4,6},?\s*\d{1,2}\.\d{4,6}\b"), "Geo-Koordinaten"),
-    (re.compile(r"(?:wohnt in|adresse ist|heißt in echt|heisst in echt|sein richtiger name|ihr richtiger name|klarname)", re.I), "Doxxing-Ansage"),
+    # Gross geschrieben, zwei Woerter: „sein richtiger name ist Max Muster".
+    # „… ist doch bekannt" ist keiner. Nur am Rohtext pruefbar — die
+    # Normalform kennt keine Grossbuchstaben.
+    (re.compile(r"(?i:\b(?:heißt|heisst) in echt|\brichtiger name (?:ist|lautet)|\bklarname(?: ist)?)\s*:?\s+"
+                r"[A-ZÄÖÜ][a-zäöüß]+[\s\-]+[A-ZÄÖÜ][a-zäöüß]+"), "Klarname"),
 ]
 # Hate/Drohung: Volksverhetzung, Slurs (Kern — Rest via banned_words.json),
 # Suizid-Aufforderung, Gewaltandrohung.
+_GRUPPE = (r"(?:juden?|türken?|ausländer\w*|asylant\w*|flüchtling\w*|moslems?|muslime?|"
+           r"schwulen?|zecken?|behinderte\w*|zigeuner\w*)")
 _SHIELD_HATE = [
-    (re.compile(r"\b(?:heil hitler|sieg heil|hh88|untermensch(?:en)?|judensau|ins gas|vergas(?:en|t)|holocaust.{0,15}(?:geil|super|verdient))\b", re.I), "Volksverhetzung"),
-    # 1488 nur als Code, nicht als Betrag/Menge (…1488 euro, preis 1488, 1488€)
-    (re.compile(r"(?<!preis )(?<!kostet )(?<![\d,.])1488(?![\d,.])(?!\s*(?:€|euro|eur|dollar|usd|chf|k\b))", re.I), "Volksverhetzung"),
-    (re.compile(r"\b(?:kys|kill\s*yourself|bring dich um|geh sterben|häng dich auf|haeng dich auf)\b", re.I), "Suizid-Aufforderung"),
-    (re.compile(r"\b(?:ich (?:weiß|weiss) wo du wohnst|ich finde (?:dich|deine familie)|ich stech(?:e)? dich ab|ich bring(?:e)? dich um|ich schlag(?:e)? dich krankenhausreif)\b", re.I), "Drohung"),
+    (re.compile(r"\b(?:heil hitler|sieg heil|hh88|untermensch(?:en)?|judensau|vergas(?:en|t)|holocaust.{0,15}(?:geil|super|verdient))\b", re.I), "Volksverhetzung"),
+    # „voll ins gas getreten" ist Autofahren: es braucht ein Ziel davor oder
+    # dahinter, und getreten/gestiegen hebt es auf.
+    (re.compile(r"\b(?:" + _GRUPPE + r"\s+(?:\w+\s+){0,2}|gehör\w*\s+(?:\w+\s+)?|"
+                r"(?:euch|dich|alle|die|geh|geht)\s+)ins gas\b"
+                r"(?!\s+(?:getreten|treten|gestiegen|steigen|gegangen))", re.I), "Volksverhetzung"),
+    (re.compile(r"\bins gas mit\s+(?:(?:den|allen|euch|dir|denen|diesen)\b|" + _GRUPPE + r"\b)", re.I), "Volksverhetzung"),
+    # 1488 nur als Code: allein in der Zeile oder neben seinesgleichen. Bis
+    # v5.35 zaehlte jede 1488, die nicht vor „euro" stand.
+    (re.compile(r"^\W*14[/\-]?88\W*$|\b(?:heil|sieg|white|kamerad\w*|bruder|brüder)\W{1,3}14[/\-]?88\b|"
+                r"\b14[/\-]?88\W{1,3}(?:heil|sieg|white|kamerad\w*|bruder|brüder|88|ss)\b", re.I), "Volksverhetzung"),
+    (re.compile(r"\b(?:kys|kill\s*yourself|bring dich um|geh sterben|häng dich auf|haeng dich auf)\b(?!\s*\d)", re.I), "Suizid-Aufforderung"),
+    # „ich finde dich toll" ist ein Lob. Eine Drohung ist es am Satzende oder
+    # mit „noch/schon/überall" — nicht vor einem Eigenschaftswort.
+    (re.compile(r"\b(?:ich (?:weiß|weiss) wo du wohnst|ich finde (?:deine familie|dich"
+                r"(?=\s*(?:(?:schon|noch|bald|überall|eh|sowieso)\s*)*(?:$|[.!,;]|und dann\b)))"
+                r"|ich stech(?:e)? dich ab|ich bring(?:e)? dich um(?!\s*\d)|ich schlag(?:e)? dich krankenhausreif)", re.I), "Drohung"),
 ]
+
 
 def _sentinel_screen(text):
     """→ (kategorie, detail) bei Hard-Verstoß, sonst None. Kategorien:

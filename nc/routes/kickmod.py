@@ -24,6 +24,7 @@ haette dann den Default statt des eingetragenen Werts.
 Aus dem Kontext kommt einzig run_async, das es ohnehin schon gab.
 """
 
+import logging
 import os
 
 from flask import Blueprint, jsonify, request
@@ -34,12 +35,14 @@ from nc import fehlertext as _nc_fehlertext
 from nc import channels as _nc_channels
 from nc import discordstate as _nc_discordstate
 from nc import i18n as _nc_i18n
+from nc import modspeicher as _nc_modspeicher   # v5.36: Schalter ueberleben den Neustart
 from nc.dbwrap import db_conn
 from nc.textmore import _merge_banned_words
 from nc.util import _loop_not_ready
 
 from nc import ctx as _ctx
 
+log = logging.getLogger("nc.kickmod")
 bp = Blueprint("kickmod", __name__)
 
 
@@ -112,6 +115,7 @@ def api_kickmod_status():
                        "youtube": {"enabled": bool(_txt("YOUTUBE_CHANNEL")),
                                    "connected": _nc_channels.WCHAT_STATUS["youtube"]["connected"]}},
                    cfg=getattr(mod, "cfg", {}) or {}, stats=stats,
+                   alltag=_nc_badwords.alltag((getattr(mod, "cfg", {}) or {}).get("banned_words")),
                    log=[{"ts": (r["ts"] or "")[:19], "kind": r["kind"], "actor": r["actor"],
                          "content": r["content"]} for r in rows])
 
@@ -122,46 +126,25 @@ def api_kickmod_config():
     if mod is None:
         return jsonify(ok=False, error=_t("Kick-Moderator läuft nicht")), 503
     d = request.get_json(silent=True) or {}
-    if "auto_reply" in d:    mod.cfg["auto_reply"] = bool(d["auto_reply"])
-    if "auto_moderate" in d: mod.cfg["auto_moderate"] = bool(d["auto_moderate"])
-    if "sensitivity" in d:
-        try: mod.cfg["sensitivity"] = max(0.0, min(1.0, float(d["sensitivity"])))
-        except (TypeError, ValueError): pass
-    if "engage_min" in d:
-        try: mod.cfg["engage_min"] = max(0, min(120, int(d["engage_min"])))
-        except (TypeError, ValueError): pass
-    if "persona" in d:  mod.cfg["persona"] = _nc_koerper.text(d, "persona")[:200]
-    if "persona_full" in d:  mod.cfg["persona_full"] = _nc_koerper.text(d, "persona_full")[:4000]
-    if "reaction_prompt" in d: mod.cfg["reaction_prompt"] = _nc_koerper.text(d, "reaction_prompt")[:4000]
-    if "learn_badwords" in d: mod.cfg["learn_badwords"] = bool(d["learn_badwords"])
-    if "learn_autoadd" in d: mod.cfg["learn_autoadd"] = bool(d["learn_autoadd"])
-    # AUSBAU: Spam-Heuristik + Eskalation + Persona-Ton
-    if "spam_filter" in d: mod.cfg["spam_filter"] = bool(d["spam_filter"])
-    if "escalate" in d: mod.cfg["escalate"] = bool(d["escalate"])
-    if "intensity" in d:
-        try: mod.cfg["intensity"] = max(0, min(2, int(d["intensity"])))
-        except (TypeError, ValueError): pass
-    if "flood_max" in d:
-        try: mod.cfg["flood_max"] = max(2, min(50, int(d["flood_max"])))
-        except (TypeError, ValueError): pass
-    if "max_links" in d:
-        try: mod.cfg["max_links"] = max(0, min(20, int(d["max_links"])))
-        except (TypeError, ValueError): pass
-    if "max_caps_ratio" in d:
-        try: mod.cfg["max_caps_ratio"] = max(0.3, min(1.0, float(d["max_caps_ratio"])))
-        except (TypeError, ValueError): pass
-    if "auto_timeout_max_min" in d:
-        try: mod.cfg["auto_timeout_max_min"] = max(1, min(1440, int(d["auto_timeout_max_min"])))
-        except (TypeError, ValueError): pass
-    if "greeting" in d: mod.cfg["greeting"] = _nc_koerper.text(d, "greeting")[:300]
-    if "banned_words" in d:
-        bw = d["banned_words"]
-        if isinstance(bw, str):
-            bw = [w.strip() for w in bw.split(",") if w.strip()]
-        if isinstance(bw, list):
-            mod.cfg["banned_words"] = [str(w)[:40] for w in bw][:_nc_badwords.CAP]
-            _nc_badwords.save_banned(mod.cfg["banned_words"])
-    return jsonify(ok=True, cfg=mod.cfg)
+    neu = _nc_modspeicher.pruefen(d)      # vor der ersten Wirkung: FeldFalsch -> 400
+    woerter = d.get("banned_words")
+    if isinstance(woerter, str):
+        woerter = [w.strip() for w in woerter.split(",") if w.strip()]
+    mod.cfg.update(neu)
+    gesichert = True
+    if isinstance(woerter, list):
+        mod.cfg["banned_words"] = [str(w)[:40] for w in woerter][:_nc_badwords.CAP]
+        gesichert = _nc_badwords.save_banned(mod.cfg["banned_words"])
+    try:
+        _nc_modspeicher.sichern(neu)
+    except Exception as e:
+        # Die Schalter gelten schon — nur eben nicht laenger als bis zum
+        # naechsten Neustart, und das muss der Betreiber wissen.
+        log.warning("Moderations-Schalter nicht gespeichert: %s: %s", type(e).__name__, e)
+        gesichert = False
+    return jsonify(ok=True, cfg=mod.cfg, alltag=_nc_badwords.alltag(mod.cfg.get("banned_words")),
+                   gespeichert=gesichert, hinweis="" if gesichert else _t(
+                       "Gilt nur bis zum nächsten Neustart: Speichern ist gescheitert."))
 
 
 @bp.route("/api/kickmod/import_badwords", methods=["POST"])
@@ -173,12 +156,16 @@ def api_kickmod_import_badwords():
     if mod is None:
         return jsonify(ok=False, error=_t("Kick-Moderator läuft nicht")), 503
     words, source = _nc_badwords.fetch_ldnoobw_de()
+    # v5.36: ein Treffer ist sofort eine Auszeit — „nackt im wind" ist keine wert.
+    weg = set(_nc_badwords.alltag(words))
+    words = [w for w in words if w.lower() not in weg]
     before = list(mod.cfg.get("banned_words") or [])
     merged = _merge_banned_words(before, words)
     added = len(merged) - len(before)
     mod.cfg["banned_words"] = merged
     _nc_badwords.save_banned(merged)
-    return jsonify(ok=True, source=source, added=added, total=len(merged), banned_words=merged)
+    return jsonify(ok=True, source=source, added=added, total=len(merged), banned_words=merged,
+                   ausgelassen=len(weg), alltag=_nc_badwords.alltag(merged))
 
 
 @bp.route("/api/kickmod/learned")

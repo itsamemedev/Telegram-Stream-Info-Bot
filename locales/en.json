@@ -2932,6 +2932,25 @@
     "Aufnahmeversuche": "Recording attempts",
     "Profil-Verlauf lückenlos": "Full-detail profile history",
     "Aufbewahrung": "Retention",
-    "unbegrenzt": "unlimited"
+    "unbegrenzt": "unlimited",
+    "Beim nächsten Mal gibt es eine Auszeit.": "Next time you will be timed out.",
+    "Das Feld „{feld}“ muss ja oder nein sein (true oder false).": "The field “{feld}” must be yes or no (true or false).",
+    "Diese Sperrwörter treffen auch harmlose Sätze:": "These blocked words also match harmless sentences:",
+    "Gilt nur bis zum nächsten Neustart: Speichern ist gescheitert.": "Only applies until the next restart: saving failed.",
+    "Verstöße löschen": "Delete violations",
+    "bitte etwas langsamer schreiben.": "please slow down a little.",
+    "bitte halte dich an die Chat-Regeln.": "please stick to the chat rules.",
+    "bitte keine Werbung für fremde Kanäle oder Seiten.": "please no advertising for other channels or sites.",
+    "bitte nicht alles in Großbuchstaben.": "please don't write everything in capitals.",
+    "bitte nicht immer dasselbe schreiben.": "please don't keep posting the same thing.",
+    "bitte nicht so viele Leute auf einmal markieren.": "please don't tag so many people at once.",
+    "bitte nicht so viele Links auf einmal.": "please don't post so many links at once.",
+    "Hetze, Sperrwörter und Fremdwerbung aus dem Chat nehmen. Auf Twitch erledigt das bereits die Auszeit.": "Remove hate speech, blocked words and third-party advertising from the chat. On Twitch the timeout already does this.",
+    "Aussage / Behauptung aus dem Stream eintippen, auf die AZRAEL reagieren soll…": "Type a statement or claim from the stream for AZRAEL to react to…",
+    "Voller Reaktions-Prompt für AZRAEL… (leer lassen für den eingebauten)": "Full reaction prompt for AZRAEL… (leave empty for the built-in one)",
+    "Voller System-Prompt für AZRAEL… (leer lassen für die eingebaute Persona)": "Full system prompt for AZRAEL… (leave empty for the built-in persona)",
+    "Woher die Stream-Adressen der letzten Stunde kamen (/healthz → quellen)": "Where the stream addresses of the last hour came from (/healthz → quellen)",
+    "Ziel €": "Goal €",
+    "Zu viele Zeilen in kurzer Zeit — diese wurde nicht gesendet.": "Too many lines in a short time — this one was not sent."
   }
 }

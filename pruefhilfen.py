@@ -238,3 +238,79 @@ def mariadb_raeumen():
     for name in UMLENKUNG["namen"].values():
         mariadb_verwalten("DROP DATABASE IF EXISTS `%s`" % name)
     UMLENKUNG["namen"].clear()
+
+
+# ── v5.36-W24: der Chatweg mit aufgezeichneten Haken ─────────────────────
+
+class Chatprobe:
+    """Der echte nc.chatweg.Chatweg; nur Plattform, KI und Uhr sind nachgebaut.
+
+    `spur` haelt fest, was in welcher Reihenfolge geschah. `sagt` bestimmt, was
+    ein Aufruf der Plattform antwortet: {"auszeit": (False, "HTTP 403")}."""
+
+    def __init__(self, sagt=None, azrael="", geht=("senden", "auszeit", "loeschen"), **cfg):
+        import types
+        from nc import chatweg, modheuristics
+        self.cw, self.spur, self.sagt, self.geht = chatweg, [], dict(sagt or {}), geht
+        self.jetzt, self.epoche = 1000.0, 1_800_000_000.0
+        self.azrael, self._offen, self._nr = azrael, [], 0
+        self.mod = types.SimpleNamespace(stats={}, cfg={
+            "auto_moderate": True, "auto_reply": False, "sensitivity": 0.85, "spam_filter": True,
+            "banned_words": [], "auto_timeout_max_min": 10, "escalate": True, "loeschen": True, **cfg})
+
+        def merken(was):
+            return lambda *a: self.spur.append((was,) + a)
+
+        async def zeigen(*a):
+            self.spur.append(("anzeige",) + a)
+
+        async def befehl(n):
+            self.spur.append(("befehl", n.text))
+
+        async def einstufen(n, k, fragen):
+            self.spur.append(("einstufen", n.text, fragen))
+
+        self.weg = chatweg.Chatweg(chatweg.Haken(
+            moderator=lambda: self.mod,
+            ausgenommen=lambda rollen, c: modheuristics.is_exempt(rollen),
+            eigenes=lambda: ({"kick.com", "twitch.tv", "youtube.com", "meinkanal"}, {"discord.gg/meiner"}),
+            warnen_zuerst=lambda c: True, anzeigen=zeigen, protokoll=merken("protokoll"),
+            melden=merken("melden"), hype=merken("hype"),
+            ist_befehl=lambda t: t.startswith("!"), befehl=befehl,
+            azrael=lambda n, k: self.azrael, einstufen=einstufen,
+            starten=lambda coro, name: self._offen.append(coro),
+            uhr=lambda: self.jetzt, zeit=lambda: self.epoche))
+
+    def _tun(self, was):
+        async def tun(*a):
+            self.spur.append((was,) + tuple(getattr(x, "text", x) for x in a))
+            return self.sagt.get(was, (True, ""))
+        return tun if was in self.geht else None
+
+    def kanal(self, **mehr):
+        return self.cw.Kanal(senden=self._tun("senden"), auszeit=self._tun("auszeit"),
+                             loeschen=self._tun("loeschen"), **mehr)
+
+    def sagen(self, text, plattform="kick", name="max", kanal=None, vor=0.0, **mehr):
+        """Eine Zeile durch die ganze Kette. -> was annehmen() daraus machte."""
+        import asyncio
+        self._nr += 1
+        mehr.setdefault("kennung", "m%d" % self._nr)
+        mehr.setdefault("uid", "id-" + name)
+        n = self.cw.Nachricht(plattform, name, text, geschrieben=self.epoche - vor, **mehr)
+
+        async def lauf():
+            aus = await self.weg.annehmen(n, kanal or self.kanal())
+            sofort = len(self.spur)
+            while self._offen:
+                await self._offen.pop(0)
+            return aus, sofort
+        aus, self.sofort = asyncio.run(lauf())
+        return aus
+
+    def warten(self, s):
+        self.jetzt += s
+        self.epoche += s
+
+    def was(self, *arten):
+        return [e for e in self.spur if e[0] in arten]

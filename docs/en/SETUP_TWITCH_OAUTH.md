@@ -63,6 +63,10 @@ approve.
 After that the refresh token is stored. The counter runs and renews itself. You
 can close the tunnel.
 
+**Since v5.36: reconnect once** if the bot should delete single lines on Twitch. It
+needs the permission `moderator:manage:chat_messages`, which older connections do not
+have. Everything else keeps working without it, timeouts included.
+
 ## The old manual token
 
 `TWITCH_EVENTSUB_TOKEN` keeps working as a fallback if it is set — but it

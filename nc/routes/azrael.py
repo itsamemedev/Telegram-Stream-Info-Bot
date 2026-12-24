@@ -203,7 +203,10 @@ def api_azrael_react():
         _nc_azrael.CONTEXT.update(text=str(ctx)[:400], ts=time.time())
     try:
         # v5.13.1: der Betreiber wartet im Deck — Vorrang wie ein Gespraech.
-        text, err = _c().run_async(mod.react(statement, context=ctx, zweck="gespraech"),
+        # v5.36: der Haken „in den Chat" entscheidet allein. Bis dahin ging die
+        # Reaktion auch ohne ihn in alle Chats, und mit ihm zweimal nach Kick.
+        text, err = _c().run_async(mod.react(statement, context=ctx, zweck="gespraech",
+                                             in_chats=bool(d.get("push_chat"))),
                                    timeout=_zahl("AI_FLASK_TIMEOUT", 300))
     except RuntimeError as e:
         return _fehler(e)
@@ -212,11 +215,6 @@ def api_azrael_react():
     if err or not text:
         return jsonify(ok=False,
                        error=err or _t("keine Antwort von der KI (llama-server oder Cloud-Basis)")), 502
-    if d.get("push_chat"):
-        try:
-            _c().run_async(mod.send_message(_nc_i18n.t(f"AZRAEL: {text}")), timeout=15)
-        except Exception:
-            pass
     return jsonify(ok=True, reaction=text)
 
 

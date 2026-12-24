@@ -66,7 +66,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 comandos"]:::ein --> BOT
     TT["🎥 TikTok<br/>detección en directo + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolito · 30.022 líneas"]:::core
+    BOT["bot.py<br/>monolito · 29.725 líneas"]:::core
     BOT -->|configure| NC["nc/ — 185 módulos<br/>39 blueprints"]:::lib
     BOT --> BRAIN["brain/ — 19 agentes vigilantes"]:::brain
     BOT --> DB[("SQLite o MariaDB<br/>+ ajustes")]:::db
@@ -331,6 +331,22 @@ En Telegram, `/quelle ‹nombre›` mide cada vía hacia la dirección del strea
 Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
+
+## 🆕 Novedades en v5.36
+
+**“Reglas de la casa” (5.36.0)** — Kick, Twitch y YouTube se moderan igual, y el
+filtro acierta con quien debe. De 144 líneas de chat inofensivas marcaba 64, ahora 6,
+y detecta más de lo que de verdad tiene que irse.
+
+- El odio lleva en todas partes a una expulsión temporal inmediata. La publicidad
+  ajena recibe primero un aviso, y quien recibe el aviso tiene tiempo de reaccionar.
+- Las infracciones desaparecen del chat. Se puede desactivar en el panel.
+- AZRAEL ya no se responde a sí mismo y escribe cada respuesta una sola vez.
+- La moderación sigue funcionando mientras la IA piensa.
+- Si una plataforma rechaza algo, el registro y el panel dicen por qué.
+
+**Actívala una vez tras actualizar:** los interruptores de la moderación nunca se
+guardaban y volvían a “apagado” en cada reinicio. A partir de ahora se quedan.
 
 ## 🆕 Novedades en v5.35
 
@@ -779,7 +795,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.35.0** — “Resistencia” (2026.12) |
+| Versión actual | **5.36.0** — “Reglas de la casa” (2026.12) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |

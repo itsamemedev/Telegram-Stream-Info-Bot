@@ -57,13 +57,14 @@ FELD_GANZZAHL = _t("Das Feld „{feld}“ muss eine ganze Zahl sein.")
 FELD_ZAHL = _t("Das Feld „{feld}“ muss eine Zahl sein.")
 FELD_TEXTLISTE = _t("Das Feld „{feld}“ muss eine Liste aus Texten sein.")
 FELD_GANZZAHLLISTE = _t("Das Feld „{feld}“ muss eine Liste aus ganzen Zahlen sein.")
+FELD_SCHALTER = _t("Das Feld „{feld}“ muss ja oder nein sein (true oder false).")
 FELD_BEREICH = _t("Das Feld „{feld}“ muss zwischen {min} und {max} liegen.")
 FELD_HOECHSTENS = _t("Das Feld „{feld}“ darf höchstens {max} sein.")
 FELD_MINDESTENS = _t("Das Feld „{feld}“ muss mindestens {min} sein.")
 
 _SAETZE = {"text": FELD_TEXT, "ganzzahl": FELD_GANZZAHL, "zahl": FELD_ZAHL,
            "textliste": FELD_TEXTLISTE, "ganzzahlliste": FELD_GANZZAHLLISTE,
-           "bereich": FELD_BEREICH}
+           "bereich": FELD_BEREICH, "schalter": FELD_SCHALTER}
 
 # Typnamen fuer die Antwort (`art`). Deutsch wie die Satzschluessel, damit ein
 # Aufrufer, der darauf verzweigt, nicht Pythons Klassennamen lernen muss.

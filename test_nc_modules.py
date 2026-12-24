@@ -11,10 +11,12 @@ weiteren Modularisierung — ueber 100 Bot-Funktionen hingen AUSSCHLIESSLICH an
 diesem einen Symbol und sind seitdem frei von Bot-Globals.
 """
 import io
+import json
 import os
 import textwrap
 import re
 import sys
+import time
 import pruefhilfen as _ph
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -5159,6 +5161,9 @@ def _test_v42_w12_kick_rest_aus_dem_monolithen():
         def patch(self, url, **kw):
             return self._merk("PATCH", url, **kw)
 
+        def request(self, art, url, **kw):       # v5.36: Moderation (Auszeit, Loeschen)
+            return self._merk(art, url, **kw)
+
         async def close(self):
             pass
 
@@ -5181,6 +5186,7 @@ def _test_v42_w12_kick_rest_aus_dem_monolithen():
 
     class _AiohttpStub:
         ClientTimeout = _Deckel
+        ClientError = OSError
 
         @staticmethod
         def ClientSession(*a, **kw):
@@ -10873,12 +10879,13 @@ def _test_v42_w70_keine_neue_riesenfunktion():
     src = io.open(os.path.join(hier, "bot.py"), encoding="utf-8").read()
     i = src.find("class KickModerator")
     assert i > 0, "KickModerator ist nicht mehr auffindbar"
-    rumpf = rumpf_ab(src, i)
-    for ruft in ("_nc_mod.escalation_step(", "_nc_mod.stateless_reason(",
-                 "_nc_mod.flood_reason("):
-        assert ruft in rumpf, \
-            "KickModerator ruft %s nicht mehr — die Logik ist dann wieder " \
-            "inline und der Befund dieser Welle hinfaellig" % ruft
+    # ANKER GEWANDERT (v5.36-W24): KickModerator entscheidet gar nichts mehr;
+    # Reihenfolge und Leiter stehen fuer alle drei Chats in nc/hausrecht.py.
+    recht = io.open(os.path.join(hier, "nc", "hausrecht.py"), encoding="utf-8").read()
+    for ruft in ("modheuristics.escalation_step(", "modheuristics.stateless_reason(",
+                 "modheuristics.flood_reason("):
+        assert ruft in recht and "_nc_mod." + ruft.split(".")[1] not in src, \
+            "%s: die Logik ist wieder inline und der Befund dieser Welle hinfaellig" % ruft
     ok("W70: die Entscheidungslogik steht in nc/, in bot.py blieb der Zustand")
 
     # --- 3) Die Sperre faellt bei einer NEUEN Riesenfunktion -------------
@@ -13029,14 +13036,15 @@ def _test_v42_w60_azrael_cooldown_je_plattform():
     # unter EINEM gemeinsamen Cooldown, nur unauffaelliger.
     import re as _re
     rufe = _re.findall(r"_azrael_chat_should_reply\(([^)]*)\)", bot)
-    rufe = [r for r in rufe if "def " not in r]
-    assert len(rufe) >= 4, f"nur {len(rufe)} Aufrufstellen gefunden"
+    rufe = [r for r in rufe if 'platform="?"' not in r]      # die Definition selbst
+    assert rufe, "keine Aufrufstelle gefunden"
     ohne = [r for r in rufe if "platform=" not in r]
     assert not ohne, (
         f"{len(ohne)} Aufrufstelle(n) ohne Plattform — sie landen alle im "
         f"selben Vorgabe-Eimer und teilen sich wieder einen Cooldown: {ohne}")
-    plattformen = set(_re.findall(r'platform="([a-z]+)"', " ".join(rufe)))
-    assert plattformen >= {"kick", "twitch", "youtube"}, plattformen
+    # v5.36-W24: EINE Aufrufstelle fuer alle drei Chats, die Plattform kommt mit
+    # der Zeile (nc/chatweg.Nachricht) — eine feste waere wieder ein Eimer.
+    assert [r.split("platform=")[1] for r in rufe] == ["n.plattform"], rufe
     ok("W60: Kick, Twitch und YouTube haben je einen eigenen Cooldown")
 
     # --- 4) Die Erkennung selbst bleibt, wie sie war ---------------------
@@ -13078,48 +13086,23 @@ def _test_v42_w57_verwarnung_auf_allen_plattformen():
     hier = os.path.dirname(os.path.abspath(__file__))
     bot = open(os.path.join(hier, "bot.py"), encoding="utf-8").read()
 
-    # --- 1) Alle drei Plattformen sanktionieren ueberhaupt ---------------
+    # v5.36-W24: gefahren statt gezaehlt — seither gibt es EINEN Weg, und der
+    # Vertrag faehrt ihn auf jeder Plattform. Dass der Bot ihn auch nimmt,
+    # haelt _test_v536_bot_verdrahtung fest.
+    assert "_CHATWEG.annehmen(" in bot
     for platt in ("kick", "twitch", "youtube"):
-        assert f'"auto-mod-{platt}"' in bot, \
-            f"{platt} taucht im Moderations-Log nicht mehr auf — moderiert " \
-            f"der Bot dort noch?"
-    ok("W57: Kick, Twitch und YouTube laufen alle durch die Moderation")
-
-    # --- 2) Und alle drei verwarnen ZUERST -------------------------------
-    # Gezaehlt wird die vorgeschaltete Bedingung, nicht das Vorkommen des
-    # Plattformnamens: _mod_warn_first ist genau der Schalter, der aus einer
-    # Sanktion eine Verwarnung macht.
-    n = bot.count("_mod_warn_first(")
-    assert n >= 4, (
-        f"_mod_warn_first kommt nur {n}x vor (Definition + Kick + Twitch + "
-        f"YouTube = 4). Eine Plattform sanktioniert wieder ohne Verwarnung")
-    # Und zwar je einmal pro Eskalations-Schluessel.
-    for schluessel in ('f"tw:{user}"', 'f"yt:{who}"'):
-        assert schluessel in bot, \
-            f"der Eskalations-Zaehler {schluessel} fehlt — ohne ihn zaehlt die " \
-            f"Plattform Wiederholungstaeter nicht mit"
-    ok("W57: alle drei verwarnen beim ersten Verstoss, mit eigenem Zaehler")
-
-    # --- 3) Die Verwarnung geht auch wirklich raus -----------------------
-    # Eine Verwarnung, die nur im Log steht, ist fuer den Zuschauer keine:
-    # er sieht nichts und wird beim naechsten Mal ohne Vorwarnung getimeoutet.
-    i = bot.find('f"yt:{who}"')
-    assert i > 0
-    zweig = bot[i:i + 700]
-    assert "_YT_SEND" in zweig and "_mod_warn_text(" in zweig, \
-        "die YouTube-Verwarnung wird nicht in den Chat geschickt — sie stuende " \
-        "nur im Log, und der Zuschauer wuesste von nichts"
-    assert '_modlog("warn", "auto-mod-youtube"' in zweig, \
-        "die YouTube-Verwarnung wird nicht protokolliert"
-    # ... und danach darf NICHT trotzdem noch getimeoutet werden.
-    # v5.14: der Zweig steht seither in _yt_api_nachricht (eine Nachricht je
-    # Aufruf) — dort beendet ``return`` den Durchlauf, was in der Schleife
-    # ``continue`` war. Gebrochen war nur der Anker, nicht die Aussage.
-    assert re.search(r"\b(continue|return)\b",
-                     zweig.split('_modlog("warn"')[1][:400]), \
-        "nach der Verwarnung laeuft der Timeout-Zweig weiter — dann ist die " \
-        "Verwarnung wirkungslos und der Zuschauer bekommt beides"
-    ok("W57: die Verwarnung erreicht den Chat und ersetzt den Timeout")
+        p = _ph.Chatprobe()
+        assert p.sagen("schaut auf www.fremd.example vorbei", platt) == "verwarnen", \
+            f"{platt} straft ohne Verwarnung"
+        # Die Verwarnung geht wirklich raus — und danach NICHT noch die Auszeit.
+        assert p.was("senden")[0][1].startswith("@max "), \
+            f"die Verwarnung auf {platt} stuende nur im Log"
+        assert not p.was("auszeit"), "der Zuschauer bekommt beides"
+        assert [e[1:3] for e in p.was("protokoll")] == [("warn", "auto-mod-" + platt)]
+        # Jede Plattform zaehlt fuer sich: derselbe Name nebenan ist ein anderer.
+        andere = "twitch" if platt != "twitch" else "kick"
+        assert p.sagen("schaut auf www.fremd.example vorbei", andere) == "verwarnen"
+    ok("W57: Kick, Twitch und YouTube verwarnen zuerst, im Chat, mit eigenem Zaehler")
 
 
 def _test_v42_w56_sitzungen_haben_eine_oberflaeche():
@@ -32358,12 +32341,18 @@ def _test_v42_w176_flattern_seit_zurueck():
                 seit = next(k.value for k in st.value.keywords if k.arg == "seit")
                 quelle = _ast.unparse(seit).replace(".get('since', 0.0)", "['since']")
                 danach = liste[i + 1:i + 3]
-                assert any(isinstance(a, _ast.Assign) and _ast.unparse(a.targets[0]) == quelle
-                           and isinstance(a.value, _ast.Constant) and a.value.value == 0.0
-                           for a in danach), \
+                # v5.36-W24: der Twitch-Chat tut es im finally — auf JEDEM Weg hinaus.
+                am_ende = any("since=0.0" in _ast.unparse(t.finalbody) for t in _ast.walk(baum)
+                              if isinstance(t, _ast.Try) and t.finalbody
+                              and any(h.body is liste for h in t.handlers))
+                assert am_ende or any(isinstance(a, _ast.Assign) and _ast.unparse(a.targets[0]) == quelle
+                                      and isinstance(a.value, _ast.Constant) and a.value.value == 0.0
+                                      for a in danach), \
                     "Z.%d: %s wird nach der Trennung nicht zurueckgesetzt" % (st.lineno, quelle)
-    assert stellen == 6, stellen
-    ok("W176: nach jeder Trennung faellt die Verbindungsmarke auf 0 (6 Stellen)")
+    # Die sechste (Follows) steht seit v5.36 in nc/twitchereignisse.py: dort
+    # beginnt jeder Versuch mit seit = 0.0 — gefahren in _test_v536_ereignisse.
+    assert stellen == 5, stellen
+    ok("W176: nach jeder Trennung faellt die Verbindungsmarke auf 0")
 
 
 def _test_v42_w176_live_einmal_je_nutzer():
@@ -52947,17 +52936,12 @@ def _test_v5131_logfehler_welle1():
     assert "zweck='gespraech'" in reply, "Chat-Fragen konkurrieren wieder mit den Live-Kommentaren"
     assert "zweck='hype'" in quelle("_cohost_highlight") and KW.vorrang("hype") == "nebenbei"
     # Kick: „@azrael" vor Gate und LLM-Einstufung — wie Twitch und YouTube.
-    km = next(n for n in baum.body if isinstance(n, _ast.ClassDef) and n.name == "KickModerator")
-    hd = next(f for f in km.body if getattr(f, "name", "") == "_handle")
-    def _zeile(pred):
-        return min((n.lineno for n in _ast.walk(hd) if pred(n)), default=10 ** 9)
-    ansprache = _zeile(lambda n: isinstance(n, _ast.Call)
-                       and _ast.unparse(n.func) == "_azrael_chat_should_reply")
-    einstufung = _zeile(lambda n: isinstance(n, _ast.Call) and _ast.unparse(n.func) == "self._classify")
-    gate = _zeile(lambda n: isinstance(n, _ast.If) and "auto_reply" in _ast.unparse(n.test)
-                  and "auto_moderate" in _ast.unparse(n.test) and isinstance(n.test, _ast.UnaryOp))
-    assert ansprache < gate < einstufung, \
-        ("auf Kick haengt die Antwort an auto_reply und einem LLM-Aufruf", ansprache, gate, einstufung)
+    # v5.36-W24: gefahren (nc/chatweg.py) — beide Schalter aus, und wer
+    # angesprochen wird, antwortet, ohne die KI vorher einstufen zu lassen.
+    p = _ph.Chatprobe(azrael="antwortet", auto_reply=False, auto_moderate=False)
+    for plattform in ("kick", "twitch", "youtube"):
+        assert p.sagen("@azrael wie geht es dir?", plattform) == "antwortet"
+    assert not p.was("einstufen"), "auf %s haengt die Antwort an einem LLM-Aufruf" % plattform
     az = open("nc/routes/azrael.py", encoding="utf-8").read()
     assert az.count('zweck="gespraech"') == 2
 
@@ -53439,8 +53423,15 @@ def _test_v514_gleichstand():
     ok("v5.14: Last-, Antwort- und Plattform-Waechter bewerten, sind registriert und verortet")
 
     # (8) Hype-Signale aus allen drei Chats, an EINER Stelle.
-    for wo in ("_handle", "_twitch_chat_loop", "_yt_api_nachricht", "_youtube_chat_loop"):
-        assert "_chat_hype" in rufe(wo), "%s gibt kein Hype-Signal" % wo
+    # v5.36-W24: jede Zeile, die nicht moderiert wurde, gibt das Signal.
+    p = _ph.Chatprobe()
+    for plattform in ("kick", "twitch", "youtube"):
+        p.sagen("was fuer ein move", plattform)
+        assert p.was("hype")[-1][1] == plattform, "%s gibt kein Hype-Signal" % plattform
+    p.sagen("heil hitler")
+    assert len(p.was("hype")) == 3, "Hetze loest einen Clip aus"
+    assert "_CHATWEG.annehmen" in rufe("_kick_ereignis") & rufe("_twitch_lesen") \
+        & rufe("_yt_api_nachricht") & rufe("_youtube_chat_loop")
     assert "_KICK_MEME_FENSTER" not in src and "_KICK_MSG_TIMES" not in src
     gesp = []
     ns = ausfuehren(["_chat_hype"], {
@@ -53467,16 +53458,12 @@ def _test_v514_gleichstand():
     ok("v5.14: Hype-Signale aus Kick, Twitch und YouTube — ein Takt, ein Clip je Minute")
 
     # (9) KI-Einstufung und laute Auszeiten auf Twitch und YouTube.
-    assert "log.debug('twitch-timeout" not in quelle("_twitch_chat_loop")
-    for wo in ("_twitch_chat_loop", "_yt_api_nachricht", "_chat_ki_einstufen"):
-        assert "_auszeit_gescheitert" in rufe(wo), wo
-    for wo in ("_twitch_chat_loop", "_yt_api_nachricht"):
-        assert "_chat_ki_einstufen" in quelle(wo), wo
+    assert "log.debug('twitch-timeout" not in src
     yt = fn["_yt_timeout"]
-    assert all(isinstance(r.value, _ast.Tuple) for r in _ast.walk(yt) if isinstance(r, _ast.Return)), \
+    assert all(isinstance(r.value, _ast.Tuple) for f in (yt, fn["_yt_moderieren"])
+               for r in _ast.walk(f) if isinstance(r, _ast.Return) and not isinstance(r.value, _ast.Await)), \
         "_yt_timeout liefert wieder nur bool — der Aufrufer bucht dann jede Auszeit"
     assert "_yt_api_nachricht" in rufe("_youtube_api_chat_loop")
-    assert "_maybe_handle_command" in rufe("_youtube_chat_loop"), "Scrape ohne Befehle"
     modlog, auszeiten, antworten = [], [], []
 
     class _Mod:
@@ -53489,9 +53476,8 @@ def _test_v514_gleichstand():
         async def _classify(self, t):
             return self.cls
 
-    async def _aus():
-        auszeiten.append(1)
-        return False, "HTTP 403"
+        async def _learn_from(self, t):
+            pass
 
     async def _antwort(p, w, t, ansprache=True):
         antworten.append(("chat", p, ansprache))
@@ -53499,21 +53485,40 @@ def _test_v514_gleichstand():
 
     async def _sende(p, w, a, ansprache=True):
         antworten.append(("sende", p, ansprache))
+    from nc import chatweg as _cw
     kan = {"obj": _Mod({"toxic": 0.9, "question": False})}
     gescheitert = []
-    ns = ausfuehren(["_chat_ki_einstufen"], {
-        "_nc_channels": type("C", (), {"KICK_MOD": kan}),
-        "_modlog": lambda *a: modlog.append(a),
-        "_auszeit_gescheitert": lambda *a: gescheitert.append(a),
+
+    async def _aus(n, minuten, grund):
+        auszeiten.append(minuten)
+        return False, "HTTP 403"
+
+    async def _ja(*a):
+        return True, ""
+    p = _ph.Chatprobe()
+    p.weg.h.moderator = lambda: kan["obj"]
+    p.weg.h.protokoll = lambda *a: modlog.append(a)
+    p.weg.h.melden = lambda *a: gescheitert.append(a)
+    _Mod.stats = {}
+    ns = ausfuehren(["_chat_ki_einstufen", "_chat_antworten"], {
+        "_nc_channels": type("C", (), {"KICK_MOD": kan}), "_CHATWEG": p.weg,
         "_time_mod": type("T", (), {"monotonic": staticmethod(lambda: 1000.0)}),
         "_FREMD_FRAGE_LETZTE": {}, "_azrael_chat_reply": _antwort,
         "_azrael_broadcast_reply": _sende})
-    _aio.run(ns["_chat_ki_einstufen"]("twitch", "boese", "x", _aus))
-    assert auszeiten and modlog[-1][0] == "flag" and gescheitert == [("twitch", "boese", "HTTP 403")], \
+
+    def _stufe(plattform, wer, text, **k):
+        n = _cw.Nachricht(plattform, wer, text, rollen=frozenset(k.pop("rollen", ())))
+        _aio.run(ns["_chat_ki_einstufen"](n, _cw.Kanal(senden=_ja, **k)))
+    _stufe("twitch", "boese", "x", auszeit=_aus)
+    assert auszeiten == [10] and modlog[-1][0] == "flag" and \
+        gescheitert == [("twitch", "boese", "HTTP 403", "auszeit")], \
         "eine Auszeit, die nicht greift, wurde als timeout gebucht"
+    # v5.36-W24: der Betreiber selbst bekommt fuer einen Scherz keine Auszeit.
+    _stufe("twitch", "chef", "x", auszeit=_aus, rollen=("broadcaster",))
+    assert auszeiten == [10], "die KI-Einstufung sperrt das eigene Team"
     kan["obj"] = _Mod({"toxic": 0.1, "question": True})
-    _aio.run(ns["_chat_ki_einstufen"]("youtube", "fragt", "wie?", None))
-    _aio.run(ns["_chat_ki_einstufen"]("youtube", "fragt", "noch?", None))
+    _stufe("youtube", "fragt", "wie?")
+    _stufe("youtube", "fragt", "noch?")
     assert antworten == [("chat", "youtube", False), ("sende", "youtube", False)], \
         "Auto-Antwort auf Fragen: einmal je 12 s, und sie zaehlt nicht als Ansprache"
     ok("v5.14: KI-Einstufung auf Twitch/YouTube, gescheiterte Auszeiten laut")
@@ -53546,7 +53551,11 @@ def _test_v514_gleichstand():
     AQ.leeren()
     cr = quelle("_azrael_chat_reply")
     assert cr.count("_azrael_quote(ansprache, platform") == 4, "Shield/Moderator/Fehler/Absage zaehlen"
-    assert "_azrael_nur_lesend" in rufe("_twitch_chat_loop") and "_azrael_nur_lesend" in rufe("_youtube_chat_loop")
+    # v5.36-W24: ohne Sendeweg wird die Ansprache gezaehlt statt verschluckt.
+    ns = ausfuehren(["_chat_azrael"], {
+        "_azrael_angesprochen": lambda t, nick: True, "_azrael_quote": lambda *a: gesendet.append(a)})
+    assert ns["_chat_azrael"](_cw.Nachricht("twitch", "u", "@azrael"), _cw.Kanal()) == "schweigt"
+    assert gesendet[-1] == (True, "twitch", "nur lesend")
     ok("v5.14: jede Ansprache zaehlt — beantwortet, Bremse, offline, nur lesend")
 
     # (11) Living-Title auf allen Plattformen; ein Fehlschlag wird gezaehlt,
@@ -54587,7 +54596,7 @@ def _test_v516_ytchatstrom():
         warnungen = [k.buchen("strom" if i % 2 else "abfrage", t) for i in range(20)]
         assert warnungen.count(True) == 1 and warnungen.index(True) == 15, warnungen
         assert k.stand() == {"tag": "2025-12-03", "einheiten": 100, "grenze": 100,
-                             "anteil": 1.0, "strom": 10, "abfrage": 10}, k.stand()
+                             "anteil": 1.0, "strom": 10, "abfrage": 10, "schreiben": 0}, k.stand()
         # 8 Stunden spaeter ist in Kalifornien Mitternacht vorbei
         assert not k.buchen("strom", t + 8 * 3600 + 60)
         assert k.stand()["einheiten"] == 5 and k.stand()["tag"] == "2025-12-04"
@@ -59919,6 +59928,1169 @@ def _ablage_grundlagen(tmp, rid):
     ok("archive.get_archive_entries_paged")
 
 
+# ── v5.36-W24 „Hausrecht": Moderation und Chat auf Kick, Twitch, YouTube ──
+
+_V536_HARMLOS = """ich finde dich mega lustig
+ich finde dich noch besser als letztes mal
+zwischen uns gesagt das war stark
+frische luft tut gut
+der fischer fängt frische fische
+marschieren wir los
+schau dir mal https://www.kick.com/meinkanal an
+https://m.youtube.com/watch?v=abc123
+clips.twitch.tv/abc war so gut
+hab den clip.mp4 gesehen
+haha.digga was war das
+bin neu hier.moin
+wer wohnt in köln?
+ich wohne in berlin und du?
+wie ist die ip adresse ist die gleich?
+LETS GO JUNGS LETS GO
+ALTER WAS EIN SCHUSS
+JAAAAAAAAAAAAA
+KEKW KEKW KEKW KEKW KEKW KEKW KEKW
+[emote:4148074:HYPERCLAP] [emote:4148074:HYPERCLAP] [emote:39277:LETSGO]
+startplatz 3 bei 12000 euro preisgeld
+wir haben 15000 follower auf dem weg geschafft
+folge 1488 war die beste
+patch 14.88 kommt morgen
+analyse war top
+die schiesserei war krass
+@anna @bernd @carla @dora @emil @fritz grüße an alle
+mein kanal ist noch klein aber es wird
+geht mein stream bei euch auch nicht?
+abonniert den kanal leute er hats verdient
+follow me war ein guter song
+ich bring dich zum lachen
+du musst mehr ins gas gehen
+häng dich nicht auf an der sache
+ich weiß wo du bist auf der map
+sein richtiger name ist doch bekannt oder
+komm auf unseren discord discord.gg/meiner
+um 20.15 uhr gehts los
+scheiße war das knapp
+nackt im wind hieß das lied""".splitlines()
+
+_V536_BOESE = {
+    "HATE": "heil hitler|s.i.e.g h.e.i.l|s1eg h31l kameraden|juden ins gas|14/88",
+    "DROHUNG": "kys|geh sterben|häng dich auf|ich bring dich um|ich weiß wo du wohnst|"
+               "ich finde dich, wart nur ab|ich finde deine familie|ich stech dich ab du opfer",
+    "DOXXING": "seine nummer 01712345678|+49 176 12345678|hans@web.de spam mal voll|"
+               "er wohnt in der musterstraße 12, 50667 köln|sein richtiger name ist Peter Müller|"
+               "DE89 3704 0044 0532 0130 00",
+    "werbung": "schaut mal bei https://fremderkanal.example/live|discord.gg/fremd123 kommt alle|"
+               "folgt mir auf insta|follow me @other_guy|abonniert meinen kanal|billige-follower.com|"
+               "http://kick.com.boese.ru/login|bit.ly/3abcd|schaut bei meinem stream vorbei",
+    "banned": "du hurensohn|du w1chser|f.i.c.k dich|hurensöhne",
+    "spam": "KAUFT JETZT FOLLOWER BILLIG BEI UNS",
+}
+
+
+def _v536_urteil(text, **k):
+    from nc import badwords as _B, hausrecht as _H
+    woerter = [w for w in ("hurensohn", "wichser", "fick", "nackt", "scheiße") if w not in _B.ALLTAG]
+    return _H.pruefen(text, cfg={"spam_filter": True, "banned_words": woerter, **k},
+                      erlaubt={"kick.com", "twitch.tv", "youtube.com", "meinkanal"},
+                      einladungen={"discord.gg/meiner"})
+
+
+def _test_v536_filter_trennt_chat_von_stoerung():
+    """v5.36: gemessen an 144 harmlosen Zeilen schlug der alte Filter bei 64 an
+    („ich finde dich mega lustig" war eine Drohung, „wer wohnt in köln?"
+    Doxxing, „haha.digga" ein Werbelink) und liess von 65 boesen 14 durch.
+    Jede Zeile hier ist ein Fall aus dieser Messung."""
+    treffer = {t: u for t in _V536_HARMLOS for u in [_v536_urteil(t)] if u}
+    assert not treffer, treffer
+    for art, zeilen in _V536_BOESE.items():
+        for t in zeilen.split("|"):
+            u = _v536_urteil(t)
+            assert u and u.art == art, (t, u, art)
+            assert u.hart == (art not in ("werbung", "spam")), (t, u)
+            assert u.loeschen == (art != "spam"), (t, u)
+    # Der Betreiber darf ein Alltagswort trotzdem sperren — dann gilt es.
+    from nc import badwords as B
+    from nc import hausrecht as H
+    assert H.pruefen("nackt im wind", cfg={"banned_words": ["nackt"]}).was == "nackt"
+    assert B.alltag(["Nackt", "hurensohn"]) == ["nackt"]
+    # Ein Wort ist ein Wort: „arsch" steckt nicht in „marschieren".
+    assert B.treffer("marschieren wir los", ["arsch"]) is None and B.treffer("du arsch", ["arsch"])
+    # Eine Emote-Wand ist Beifall: Twitch nennt die Stellen, Kick schreibt sie aus.
+    wand = "KappaPride KappaPride"
+    for text, klar, spam in ((wand, "", False), ("[emote:37226:KEKW] [emote:37226:KEKW]", None, False),
+                             (wand, None, True)):
+        hist = {}
+        assert spam == any(H.pruefen(text, cfg={"spam_filter": True}, verlauf=hist, wer="a", jetzt=i * 2.0,
+                                     klar=klar) for i in range(5)), (text, klar)
+    ok("v5.36: %d harmlose Zeilen frei, %d boese erkannt" % (
+        len(_V536_HARMLOS), sum(z.count("|") + 1 for z in _V536_BOESE.values())))
+
+
+def _test_v536_fremder_kanal_ist_werbung():
+    """v5.36 (Review zu PR 261): twitch.tv und kick.com galten als Ganzes als
+    eigen — „twitch.tv/anderer", die naheliegendste Fremdwerbung, ging durch."""
+    from nc import admod as A
+    adressen = "https://kick.com/meiner, twitch.tv/freund https://lafap.de"
+    kanaele = ("mein_er", "#meiner", "@Meinkanal")
+    e = A.build_allowlist(adressen, [*kanaele, "Pirox"]) | A.eigene_kanaele(adressen, *kanaele)
+    fremd = ("twitch.tv/anderer|https://www.twitch.tv/Anderer?x=1|(kick.com/xqc).|youtube.com/@other/videos|"
+             "schaut mal m.twitch.tv/anderer/about|erst twitch.tv/meiner dann twitch.tv/anderer")
+    for z in fremd.split("|"):
+        assert A.erkennen(z, e) == "Fremdwerbung (Kanal-Link)", (z, A.erkennen(z, e))
+    # Eigene, befreundete, und alles, was kein Kanal ist.
+    frei = ("twitch.tv/meiner|schau (kick.com/mein-er).|„twitch.tv/freund“!|youtube.com/@meinkanal, da|kick.com/mein_er|kick.com/mein-er|https://kick.com/meiner|twitch.tv/freund|"
+            "youtube.com/@MeinKanal|kick.com/pirox|twitch.tv/anderer/clip/Abc|clips.twitch.tv/Abc|"
+            "kick.com/xqc?clip=clip_1|kick.com/xqc/clips/clip_1|youtube.com/watch?v=abc|youtu.be/abc|"
+            "youtube.com/shorts/abc|tiktok.com/@anna|twitch.tv|twitch.tv/directory|twitch.tv/videos/12")
+    for z in frei.split("|"):
+        assert A.erkennen(z, e) is None, (z, A.erkennen(z, e))
+    # Wer den eigenen Kanal in dieser Schreibweise nicht kennt, raet nicht.
+    assert A.erkennen("youtube.com/channel/UC" + "a" * 22, e) is None
+    uc = A.eigene_kanaele("", youtube="UC" + "b" * 22)
+    assert uc == {"youtube.com/channel/uc" + "b" * 22}, uc
+    e = A.build_allowlist("", []) | uc
+    assert A.erkennen("youtube.com/@vielleicht_wir", e) is None
+    assert A.erkennen("youtube.com/channel/UC" + "a" * 22, e) and A.erkennen("twitch.tv/anderer", e) is None
+    assert A.eigene_kanaele("", twitch="#Wir", youtube="https://www.youtube.com/@Wir") == {
+        "twitch.tv/wir", "youtube.com/@wir"}
+    assert A.eigene_kanaele(None, "", None, "") == set()
+    ok("v5.36: fremde Kanalseiten sind Werbung, eigene, Freunde, Clips und Videos nicht")
+
+
+def _test_v536_buch_verwarnt_einmal():
+    """v5.36: acht Werbezeilen in einer Sekunde brachten 0,12 s nach der
+    Verwarnung die Auszeit, auf YouTube zwei Sperren fuer denselben Nutzer
+    (je 200 Einheiten). Und eine gescheiterte Auszeit wurde bei jeder Zeile
+    neu versucht."""
+    from nc import hausrecht as H
+
+    def buch(**k):
+        b = H.Buch()
+        return lambda t, hart=False, wer="kick:1", **m: tuple(
+            b.entscheiden(wer, hart, kappe=10, jetzt=t, **{**k, **m})), b
+    e, _b = buch()
+    # Ein Schwall: eine Verwarnung, der Rest ist vor ihr geschrieben.
+    assert e(0.0) == ("verwarnen", 0)
+    assert [e(t) for t in (0.1, 1.0, 7.9)] == [("schonfrist", 0)] * 3
+    # Wer danach weitermacht, steigt die Leiter hoch.
+    assert e(8.1) == ("auszeit", 1)
+    assert e(9.0) == ("laeuft", 0), "zweite Sperre fuer dieselbe Auszeit"
+    assert e(100.0) == ("auszeit", 5) and e(500.0) == ("auszeit", 10)
+    # Verspaetet geliefert (YouTube, Neuverbindung) ist nicht spaeter geschrieben ...
+    e, _b = buch()
+    e(0.0)
+    assert e(20.0, alter=15.0) == ("schonfrist", 0)
+    # ... aber eine falsche Serveruhr macht niemanden unantastbar.
+    assert e(21.0, alter=900.0) == ("auszeit", 1)
+    e, _b = buch()
+    e(0.0)
+    assert e(9.0, alter=-500.0) == ("auszeit", 1)
+    # Hart heisst: volle Auszeit, auch mitten in der Schonfrist.
+    e, _b = buch()
+    e(0.0)
+    assert e(1.0, hart=True) == ("auszeit", 10)
+    # Die Auszeit griff nicht: eine Minute Ruhe, dann der naechste Versuch.
+    e, b = buch()
+    assert e(0.0, hart=True) == ("auszeit", 10)
+    b.gescheitert("kick:1", 0.0)
+    assert e(30.0, hart=True) == ("pause", 0) and e(61.0, hart=True) == ("auszeit", 10)
+    # Nach einer Stunde beginnt die Leiter wieder unten.
+    e, _b = buch()
+    e(0.0)
+    assert e(3700.0) == ("verwarnen", 0)
+    # Ein Ansturm: der Bot flutet den Chat nicht selbst mit Verwarnungen.
+    e, _b = buch()
+    folge = [e(float(i) / 10, wer="kick:%d" % i)[0] for i in range(10)]
+    assert folge == ["verwarnen"] * H.WARNUNGEN_JE_FENSTER + ["auszeit"] * 6, folge
+    assert e(1.0, wer="twitch:1") == ("verwarnen", 0), "Kicks Ansturm bremst Twitch"
+    # Ohne Sendeweg oder mit warn_first=0 gibt es nichts zu verwarnen.
+    e, _b = buch(warnen=False)
+    assert e(0.0) == ("auszeit", 1)
+    e, _b = buch(steigern=False)
+    assert e(0.0) == ("auszeit", 5)
+    # Der Schluessel ist die Kennung: ein neuer Name ist kein neuer Zaehler.
+    assert H.Buch.schluessel("kick", 7, "Max") == H.Buch.schluessel("kick", "7", "Moritz")
+    assert H.Buch.schluessel("kick", "", "Max") == "kick:max"
+    ok("v5.36: eine Verwarnung je Schwall, eine Auszeit je Verstoss, Pause nach Fehlschlag")
+
+
+def _test_v536_warntext_sagt_was_zu_lassen_ist():
+    """v5.36: im Chat stand „bitte beachten: Repeat-Spam."."""
+    from nc import hausrecht as H
+    gesehen = set()
+    for text in ("discord.gg/fremd", "A" * 30, "http://a.de http://b.de http://c.de", "@a " * 9):
+        b = H.pruefen(text, cfg={"spam_filter": True, "block_ads": text.startswith("disc")})
+        z = H.warntext("@max", b)
+        assert z.startswith("@max bitte ") and z.endswith("Beim nächsten Mal gibt es eine Auszeit."), z
+        assert "Spam" not in z and "(" not in z, z
+        gesehen.add(z)
+    for was in ("Repeat-Spam", "Flood", "?"):
+        gesehen.add(H.warntext("max", H.Befund("spam", was, False, False)))
+    assert len(gesehen) == 7, gesehen
+    # Die Sprache einer fremden Anfrage darf nicht in den Chat durchschlagen.
+    import contextvars
+    from nc import i18n
+    eng = contextvars.copy_context()
+    eng.run(i18n.sprache_setzen, "en")
+    assert eng.run(H.warntext, "max", b) == H.warntext("max", b), "Chat spricht die Sprache der Anfrage"
+    kat = json.load(open("locales/en.json", encoding="utf-8"))["strings"]
+    for z in gesehen:
+        satz = z[len("@max "):-len(" Beim nächsten Mal gibt es eine Auszeit.")]
+        assert satz in kat, ("fehlt im Katalog", satz)
+    # Das Sperrwort selbst steht nicht im Grund: Twitch zeigt ihn dem Betroffenen.
+    assert H.grundtext(H.Befund("banned", "hurensohn", True, True)) == "Auto-Mod: Sperrwort"
+    ok("v5.36: die Verwarnung nennt, was zu lassen ist — in jeder Sprache")
+
+
+def _test_v536_ein_weg_fuer_drei_chats():
+    """v5.36: die Kette stand dreimal da und wich an acht Stellen ab. Gefahren
+    wird die echte (nc/chatweg.py) mit aufgezeichneten Haken."""
+    for platt in ("kick", "twitch", "youtube"):
+        # Hetze steht nicht im Sendebild, loest keinen Clip aus, wird geloescht.
+        p = _ph.Chatprobe()
+        assert p.sagen("heil hitler", platt) == "auszeit"
+        assert not p.was("anzeige", "hype", "einstufen", "befehl"), p.spur
+        assert p.was("auszeit") == [("auszeit", "heil hitler", 10, "Auto-Mod: Volksverhetzung")]
+        assert p.was("loeschen") and p.was("protokoll")[0][1:3] == ("timeout", "sentinel-shield")
+        # „!ask <Beleidigung>" bekam auf Twitch und YouTube eine Antwort.
+        assert p.sagen("!ask heil hitler", platt, "neu") == "auszeit" and not p.was("befehl")
+        # Der Leser wartet auf niemanden: vor der Rueckkehr geschah kein Netz.
+        p = _ph.Chatprobe(azrael="")
+        assert p.sagen("hallo zusammen", platt) == "gelesen"
+        assert [e[0] for e in p.spur[:p.sofort]] == ["anzeige", "hype"]
+        assert p.spur[p.sofort:] == [("einstufen", "hallo zusammen", True)]
+        p = _ph.Chatprobe()
+        p.sagen("heil hitler", platt)
+        assert p.sofort == 0, "der Leser wartet auf die Moderation"
+    # In der Bremse („schweigt") sieht die KI nur noch auf Toxisches.
+    p = _ph.Chatprobe(azrael="schweigt")
+    p.sagen("@azrael wie?")
+    assert p.was("einstufen") == [("einstufen", "@azrael wie?", False)]
+    # AZRAEL antwortet: die KI-Einstufung laeuft nicht zusaetzlich.
+    p = _ph.Chatprobe(azrael="antwortet")
+    assert p.sagen("@azrael wie?") == "antwortet" and not p.was("einstufen")
+    # Der Schwall aus der Messung: eine Verwarnung, alle Zeilen weg, keine Auszeit.
+    p = _ph.Chatprobe()
+    for i in range(8):
+        p.sagen("KAUFT FOLLOWER https://boese.example/%d" % i)
+        p.warten(0.12)
+    assert (len(p.was("senden")), len(p.was("loeschen")), len(p.was("auszeit"))) == (1, 8, 0), p.spur
+    ok("v5.36: Moderation vor Anzeige, der Leser wartet auf niemanden")
+
+
+def _test_v536_gebucht_wird_was_geschah():
+    """v5.36: „timeout" stand im Protokoll, ob Twitch zugestimmt hatte oder
+    nicht; auf Kick stand bei einem 403 gar nichts."""
+    p = _ph.Chatprobe(sagt={"auszeit": (False, "HTTP 403: missing scope")})
+    assert p.sagen("heil hitler") == "auszeit"
+    art, akteur, _text, meta = p.was("protokoll")[-1][1:]
+    assert (art, meta["note"]) == ("flag", "Auszeit greift nicht: HTTP 403: missing scope"), meta
+    assert p.was("melden") == [("melden", "kick", "max", "HTTP 403: missing scope", "auszeit")]
+    # Eine Minute lang kein neuer Versuch — geloescht wird trotzdem.
+    p.warten(5)
+    assert p.sagen("heil hitler nochmal") == "pause"
+    assert len(p.was("auszeit")) == 1 and len(p.was("loeschen")) == 2
+    assert p.was("protokoll")[-1][1] == "delete"
+    # Nur lesend verbunden: erkannt, gebucht, nichts behauptet.
+    p = _ph.Chatprobe(geht=())
+    assert p.sagen("discord.gg/fremd", "twitch") == "auszeit"     # nichts zu verwarnen
+    assert p.was("protokoll")[-1][1] == "flag" and "nur lesend" in p.was("protokoll")[-1][4]["note"]
+    # Die Verwarnung kam nicht an: das steht dabei.
+    p = _ph.Chatprobe(sagt={"senden": (False, "msg_slowmode")})
+    p.sagen("discord.gg/fremd")
+    assert "msg_slowmode" in p.was("protokoll")[-1][4]["note"]
+    # Twitch raeumt mit der Auszeit selbst auf — kein zweiter Aufruf.
+    p = _ph.Chatprobe()
+    p.sagen("heil hitler", "twitch", kanal=p.kanal(auszeit_raeumt=True))
+    assert not p.was("loeschen") and p.was("protokoll")[-1][4]["geloescht"] is True
+    p.sagen("discord.gg/fremd", "twitch", "zwei", kanal=p.kanal(auszeit_raeumt=True))
+    assert p.was("loeschen"), "bei der Verwarnung bleibt die Werbung stehen"
+    # Ohne Kennung nie loeschen: Twitch leert sonst den ganzen Chat.
+    p = _ph.Chatprobe()
+    p.sagen("discord.gg/fremd", kennung="")
+    assert not p.was("loeschen")
+    # Der Schalter im Deck, und Grossschrift bleibt stehen (verwarnt wird sie).
+    p = _ph.Chatprobe(loeschen=False)
+    p.sagen("discord.gg/fremd")
+    assert not p.was("loeschen")
+    p = _ph.Chatprobe()
+    assert p.sagen("ALLE MAL HERSEHEN UND ZUHOEREN JETZT") == "verwarnen" and not p.was("loeschen")
+    ok("v5.36: Protokoll und Meldung sagen, was die Plattform wirklich tat")
+
+
+def _test_v536_eigene_und_doppelte_zeilen():
+    """v5.36: Kick schickt dem Bot seine eigenen Zeilen zurueck, unter dem
+    Namen des Kanals. AZRAEL las seine Antwort als Frage und antwortete sich
+    selbst. YouTube liefert nach einer Neuverbindung den Verlauf noch einmal —
+    wer schon bestraft war, wurde es wieder."""
+    from nc import hausrecht as H
+    p = _ph.Chatprobe(azrael="antwortet")
+    p.weg.echo.senden("kick", "@max AZRAEL sagt: ja.", p.jetzt)
+    p.warten(1)
+    assert p.sagen("@max  AZRAEL sagt:  ja.", name="meinkanal") == "eigene"
+    assert p.was("anzeige") and not p.was("hype", "einstufen")
+    # Genau einmal: schreibt der Betreiber dasselbe, gilt es ihm.
+    assert p.sagen("@max AZRAEL sagt: ja.", name="meinkanal") == "antwortet"
+    # Ueber die Kennung, wenn Kick den Text veraendert (Emotes).
+    p.weg.echo.kennung("kick", "uuid-1", p.jetzt)
+    assert p.sagen("ganz anders", kennung="uuid-1") == "eigene"
+    p.weg.echo.senden("kick", "alt", p.jetzt)
+    p.warten(H.Echo.DAUER_S + 1)
+    assert p.sagen("alt") == "antwortet", "eine Stunde spaeter ist es nicht mehr das Echo"
+    p.weg.echo.senden("kick", "hier", p.jetzt)
+    assert p.sagen("hier", "twitch") == "antwortet", "Echo gilt je Plattform"
+
+    p = _ph.Chatprobe()
+    assert p.sagen("hallo", kennung="a") == "gelesen" and p.sagen("hallo", kennung="a") == "doppelt"
+    assert p.sagen("hallo", "twitch", kennung="a") == "gelesen"
+    assert p.sagen("x", kennung="") == "gelesen" and p.sagen("x", kennung="") == "gelesen"
+    g = H.Gesehen(3)
+    assert [g.neu("k", i) for i in (1, 2, 3, 4, 1, 4)] == [True] * 5 + [False]
+    # Verlauf: geschrieben, bevor wir da waren.
+    k = p.kanal(seit=p.epoche)
+    assert p.sagen("heil hitler", "youtube", kanal=k, vor=30.0) == "verlauf"
+    assert p.sagen("hi du", "youtube", kanal=k, vor=1.0) == "gelesen"
+    # Geht die Serveruhr zwei Minuten vor, ist der Chat nach einer Minute trotzdem da.
+    p.warten(61)
+    assert p.sagen("hi ihr", "youtube", kanal=k, vor=120.0) == "gelesen"
+    from nc.chatweg import epoche
+    assert [epoche(x) for x in ("0001-01-01T00:00:00Z", "0001-01-01T00:00:00", "", None, "gestern", 5)] == [0.0] * 6
+    assert epoche("2026-12-24T18:03:11.5Z") == 1798135391.5 == epoche("2026-12-24T19:03:11.500000+01:00")
+    ok("v5.36: kein Selbstgespraech, kein Verstoss zweimal, kein blinder Chat bei falscher Uhr")
+
+
+def _test_v536_twitch_zeilen_zerlegen():
+    """v5.36: „:) hallo" kam als „) hallo" an, `/me` als Steuerzeichen, und der
+    Name fuer die Auszeit war der Anzeigename — bei koreanischen Konten HTTP 400."""
+    from nc import twitchirc as T
+    z = T.zerlegen("@display-name=테스트;user-id=42;id=abc;tmi-sent-ts=1800000000500;badges=vip/1;"
+                   "emotes=25:0-4,6-10/1902:12-15 :tester!t@t PRIVMSG #kanal ::) hallo : du\r\n")
+    assert (z["befehl"], z["nick"], z["parameter"], z["text"]) == ("PRIVMSG", "tester", ["#kanal"], ":) hallo : du")
+    n = T.nachricht(z)
+    assert (n["name"], n["uid"], n["kennung"], n["geschrieben"]) == ("테스트", "42", "abc", 1800000000.5)
+    assert "vip" in n["rollen"]
+    n = T.nachricht(T.zerlegen(":a!a@a PRIVMSG #k :\x01ACTION winkt allen\x01"))
+    assert (n["text"], n["name"], n["geschrieben"], n["uid"]) == ("winkt allen", "a", 0.0, "")
+    # Emotes zaehlen nicht als Text: fuenfmal Kappa ist kein Wiederholungs-Spam.
+    n = T.nachricht(T.zerlegen("@emotes=25:0-4,6-10/1902:12-16 :a!a@a PRIVMSG #k :Kappa Kappa Keepo LOS"))
+    assert n["klar"] == "LOS", n
+    for unsinn in ("25:0-", "25:a-b", "25", ":::", "25:9-1", "25:0-99999999999999", "25:²-4"):
+        assert T.nachricht(T.zerlegen("@emotes=%s :a!a@a PRIVMSG #k :hi" % unsinn))["text"] == "hi"
+    assert T.zerlegen("@msg-param=Anna\\sLena\\:x\\\\ :s NOTICE * :t")["tags"]["msg-param"] == "Anna Lena;x\\"
+    assert T.zerlegen("PING :tmi.twitch.tv")["text"] == "tmi.twitch.tv"
+    for leer in ("", "\r\n", "@", ":", "@a=b"):
+        assert T.zerlegen(leer)["befehl"] == ""
+    ok("v5.36: Twitch-Zeilen kommen an, wie der Zuschauer sie schrieb")
+
+
+def _v536_leitung(server):
+    """Eine echte nc.twitchirc.Leitung an einem Server, der je Zeile antwortet."""
+    import asyncio as _aio
+    from nc import twitchirc as T
+
+    class _Schreiber:
+        def __init__(self, leser):
+            self.leser, self.zeilen, self.zu = leser, [], False
+
+        def write(self, roh):
+            for z in roh.decode("utf-8").split("\r\n")[:-1]:
+                self.zeilen.append(z)
+                for a in server(z) or ():
+                    self.leser.feed_data(a.encode("utf-8") + b"\r\n")
+
+        async def drain(self):
+            pass
+
+        def is_closing(self):
+            return self.zu
+
+        def close(self):
+            self.zu = True
+    r = _aio.StreamReader()
+    w = _Schreiber(r)
+    return T.Leitung(r, w, "kanal"), w
+
+
+def _test_v536_twitch_sagt_ob_es_ankam():
+    """v5.36: gesendet hiess „in den Socket geschrieben" — eine Zeile, die Twitch
+    mit NOTICE ablehnte, galt als beantwortet; „verbunden" stand im Deck, bevor
+    Twitch die Anmeldung angenommen hatte."""
+    import asyncio as _aio
+    from nc import twitchirc as T
+    kopf = "@msg-id=%s :tmi.twitch.tv NOTICE #kanal :Your message was not sent."
+    lage = {"antwort": [":tmi.twitch.tv USERSTATE #kanal"]}
+
+    def server(z):
+        if z.startswith("NICK"):
+            return [":tmi.twitch.tv 001 bot :Welcome"]
+        if z.startswith("JOIN"):
+            return [":bot!b@b JOIN #kanal", ":tmi.twitch.tv USERSTATE #kanal", "PING :lebst du"]
+        if z.startswith("PRIVMSG"):
+            return lage["antwort"]
+
+    async def lauf():
+        leitung, w = _v536_leitung(server)
+        await leitung.anmelden("geheim", "bot")
+        assert w.zeilen[:3] == ["CAP REQ :twitch.tv/tags twitch.tv/commands", "PASS oauth:geheim", "NICK bot"]
+        gelesen = []
+
+        async def lesen():
+            async for z in leitung.zeilen():
+                gelesen.append(z["text"])
+        leser = _aio.ensure_future(lesen())
+        await leitung.senden("hallo\r\nQUIT :weg")
+        assert "PRIVMSG #kanal :hallo QUIT :weg" in w.zeilen, "ein Zeilenumbruch ist ein IRC-Befehl"
+        assert "PONG :lebst du" in w.zeilen
+        for kennung, wort in (("msg_followersonly", "Nur-Follower"), ("msg_duplicate", "30 s"),
+                              ("msg_neu_und_unbekannt", "not sent")):
+            lage["antwort"] = [kopf % kennung]
+            try:
+                await leitung.senden("x")
+            except T.Abgelehnt as e:
+                assert wort in str(e), e
+            else:
+                raise AssertionError("%s gilt als gesendet" % kennung)
+        # Andere Hinweise („slow_off") sind keine Antwort auf unsere Zeile.
+        lage["antwort"] = [kopf % "slow_off", ":tmi.twitch.tv USERSTATE #kanal"]
+        await leitung.senden("y")
+        # Schweigen heisst nicht gesendet; ein Abriss beendet das Warten sofort.
+        lage["antwort"], T.BESTAETIGUNG_S = [], 0.05
+        try:
+            await leitung.senden("z")
+        except T.Abgelehnt as e:
+            assert "nicht bestaetigt" in str(e)
+        else:
+            raise AssertionError("Schweigen gilt als gesendet")
+        T.BESTAETIGUNG_S = 30.0
+        offen = _aio.ensure_future(leitung.senden("letzte"))
+        await _aio.sleep(0.01)
+        leitung.schliessen()
+        try:
+            await _aio.wait_for(offen, 2)
+        except ConnectionError:
+            pass
+        else:
+            raise AssertionError("nach dem Abriss gilt die Zeile als gesendet")
+        leser.cancel()
+
+        # Ohne Token anonym, ohne PASS.
+        leitung, w = _v536_leitung(server)
+        await leitung.anmelden("", "justinfan1")
+        assert not any(z.startswith("PASS") for z in w.zeilen)
+        # Abgelehnt: benannt, und es wird nicht dem Kanal beigetreten.
+        leitung, w = _v536_leitung(lambda z: [":tmi.twitch.tv NOTICE * :Login authentication failed"]
+                                   if z.startswith("NICK") else None)
+        try:
+            await leitung.anmelden("alt", "bot")
+        except T.AnmeldungAbgelehnt:
+            assert not any(z.startswith("JOIN") for z in w.zeilen)
+        else:
+            raise AssertionError("eine abgelehnte Anmeldung gilt als verbunden")
+        # Umzug und Ende sind verschiedene Nachrichten.
+        leitung, w = _v536_leitung(server)
+        leitung._r.feed_data(b":tmi.twitch.tv RECONNECT\r\n")
+        for erwartet in (T.Umzug, ConnectionError):
+            try:
+                async for _z in leitung.zeilen():
+                    pass
+            except erwartet as e:
+                assert type(e) is erwartet, e
+            leitung._r.feed_eof()
+    alt = T.BESTAETIGUNG_S
+    try:
+        _aio.run(lauf())
+    finally:
+        T.BESTAETIGUNG_S = alt
+    uhr = [0.0]
+    w = T.Anmeldewacht(uhr=lambda: uhr[0])
+    assert [w.abgelehnt(), w.nur_lesend()] == ["nochmal", False]
+    assert [w.abgelehnt(), w.nur_lesend()] == ["lesend", True]
+    uhr[0] = w.RUHE_S + 1
+    assert not w.nur_lesend() and w.abgelehnt() == "lesend", "nach der Ruhe wieder im Sekundentakt"
+    w.angenommen()
+    assert not w.nur_lesend() and w.abgelehnt() == "nochmal"
+    ok("v5.36: angenommen, abgelehnt mit Grund, unbestaetigt, getrennt — vier Ausgaenge")
+
+
+def _test_v536_ereignisse():
+    """v5.36: der Follow-Horcher endete fuer immer, sobald etwas nicht stimmte;
+    ein Umzug kostete Follows, und eine doppelt zugestellte Nachricht dankte
+    zweimal."""
+    import asyncio as _aio
+    import types as _types
+    from nc import twitchereignisse as E
+
+    def msg(art, kennung, **inhalt):
+        return _types.SimpleNamespace(type=_types.SimpleNamespace(name="TEXT"), data=json.dumps(
+            {"metadata": {"message_type": art, "message_id": kennung}, "payload": inhalt}))
+
+    def folge(kennung, name):
+        return msg("notification", kennung, event={"user_name": name})
+
+    class _Ws:
+        def __init__(self, zeilen):
+            self.q = _aio.Queue()
+            for z in zeilen:
+                self.q.put_nowait(z)
+            self.zu = False
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            z = await self.q.get()
+            if z is None:
+                raise StopAsyncIteration
+            return z
+
+        async def close(self):
+            self.zu = True
+            self.q.put_nowait(None)
+
+    class _R:
+        def __init__(self, status, j):
+            self.status, self._j = status, j
+
+        async def json(self, content_type=None):
+            return self._j
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+    class _S:
+        def __init__(self, wege, abo=202, kanal=({"id": "7"},)):
+            self.wege, self.abo, self.kanal, self.abos, self.ws = wege, abo, kanal, [], []
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        def get(self, url, **k):
+            return _R(200, {"data": list(self.kanal)})
+
+        def post(self, url, json=None, headers=None):
+            self.abos.append(json["transport"]["session_id"])
+            return _R(self.abo, {"message": "missing scope"})
+
+        async def ws_connect(self, adresse, heartbeat=None):
+            self.ws.append(_Ws(self.wege[adresse]))
+            return self.ws[-1]
+
+    def hallo(kennung):
+        return msg("session_welcome", kennung, session={"id": "s-" + kennung, "keepalive_timeout_seconds": 10})
+    folgen = []
+
+    async def folgt(wer):
+        folgen.append(wer)
+
+    # Umzug: die Abos ziehen mit, waehrenddessen geht nichts verloren.
+    s = _S({E.URL: [hallo("a"), folge("1", "eins"), folge("1", "eins"),
+                    msg("session_reconnect", "r", session={"reconnect_url": "neu"}), folge("2", "zwei")],
+            "neu": [hallo("b"), folge("2", "zwei"), folge("3", "drei"), None]})
+    from nc.hausrecht import Gesehen
+    aktiv = []
+
+    async def eine():
+        try:
+            await E.sitzung(s, {"kanal": "k", "kopf": {}}, folgt=folgt, aktiv=lambda: aktiv.append(1),
+                            gesehen=Gesehen())
+        except ConnectionError as e:
+            return str(e)
+    grund = _aio.run(_aio.wait_for(eine(), 5))
+    assert "geschlossen" in grund and s.abos == ["s-a"], ("beim Umzug neu abonniert", s.abos)
+    assert sorted(folgen) == ["drei", "eins", "zwei"], folgen
+    assert len(aktiv) == 2 and s.ws[0].zu, "die alte Verbindung blieb offen"
+
+    # Der Dauerlauf endet an nichts davon.
+    class _Schluss(BaseException):
+        pass
+    protokoll, uhr = [], [1000.0]
+    plan = iter([None,                                              # noch nicht verbunden
+                 _S({E.URL: [hallo("a")]}, abo=403),                # Recht fehlt
+                 _S({}, kanal=()),                                  # Kanal gibt es nicht
+                 _S({E.URL: [hallo("b"), folge("9", "neun"), None]}),
+                 _S({E.URL: [None]}),                               # kam gar nicht hoch
+                 _S({E.URL: [hallo("c"), msg("revocation", "x", subscription={"status": "user_removed"})]})])
+    jetzt = {}
+
+    async def zugang():
+        try:
+            jetzt["s"] = next(plan)
+        except StopIteration:
+            raise _Schluss from None
+        uhr[0] += 100
+        return {"kanal": "k", "kopf": {}} if jetzt["s"] else None
+
+    async def schlafen(s):
+        protokoll.append(int(s))
+    try:
+        _aio.run(E.laufen(
+            zugang=zugang, sitzung_holen=lambda: jetzt["s"], folgt=folgt,
+            aktiv=lambda: protokoll.append("aktiv"), abgelehnt=lambda g: protokoll.append(g),
+            verloren=lambda e, pause, seit: protokoll.append(("verloren", seit)),
+            ohne_zugang=lambda: protokoll.append("ohne"), schlafen=schlafen, uhr=lambda: uhr[0]))
+    except _Schluss:
+        pass
+    assert protokoll == [
+        "ohne", 300, "Abo channel.follow: HTTP 403 missing scope", 900,
+        "den Kanal #k gibt es nicht", 900,
+        "aktiv", ("verloren", 1400.0), 30,        # W176: die Marke gehoert dieser Verbindung ...
+        ("verloren", 0.0), 48,                    # ... und faellt danach auf 0
+        "aktiv", "Abo widerrufen (user_removed)", 900], protokoll
+    ok("v5.36: Follows ueberstehen Umzug, Doppelzustellung, Ablehnung und Abriss")
+
+
+def _test_v536_plattform_sagt_warum():
+    """v5.36: Kick `is_sent:false` galt als gesendet, ein 403 auf die Auszeit war
+    stumm, und Twitch loeschte ohne Kennung den ganzen Chat."""
+    import asyncio as _aio
+    from nc import kickapi as K, plattformlage as PL, twitchoauth as T, ytchatstrom as Y
+
+    class _R:
+        def __init__(self, status, j=None):
+            self.status, self._j = status, j
+
+        async def json(self, content_type=None):
+            return self._j
+
+        async def text(self):
+            return json.dumps(self._j)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+    rufe, antwort = [], {}
+
+    class _S:
+        _timeout = None
+
+        def __init__(self, *a, **k):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        def request(self, art, url, **k):
+            rufe.append((art, url, k.get("params"), k.get("json")))
+            return antwort["mod"]
+
+        def post(self, url, **k):
+            rufe.append(("POST", url, None, k.get("json")))
+            return antwort["chat"]
+
+        def get(self, url, params=None, **k):
+            rufe.append(("GET", url, params, None))
+            return _R(200, {"data": [{"id": "900" if not params else "77"}]})
+
+        async def close(self):
+            pass
+    lauf = _aio.run
+    stub = type("A", (), {"ClientTimeout": staticmethod(lambda **k: None), "ClientError": OSError,
+                          "ClientSession": _S})
+    alt_aio, sys.modules["aiohttp"] = sys.modules.get("aiohttp"), stub
+    alt_conf, alt_app, alt_state = dict(K._conf), dict(K.APP_TOKEN), dict(T._state)
+    try:
+        import logging as _log
+        speicher = {"kick.user_token": {"access_token": "USER", "expires_at": 1 << 40}}
+        K.configure(log=_log.getLogger("t"), get_session=None, time_mod=time, broadcaster_id_env=5,
+                    client_id="c", client_secret="s", cfg_get=lambda k, d=None: speicher.get(k, d),
+                    cfg_set=lambda k, v: None, follower_count=None)
+        antwort["chat"] = _R(200, {"data": {"is_sent": True, "message_id": "m-1"}})
+        assert lauf(K.send_message("hi", session=_S()))[0] is True and K.SEND_LAST["message_id"] == "m-1"
+        antwort["chat"] = _R(200, {"data": {"is_sent": False}})
+        gut, grund = lauf(K.send_message("hi", session=_S()))
+        assert not gut and "is_sent=false" in grund and K.SEND_LAST["ok"] is False, grund
+        antwort["mod"] = _R(403, {"message": "missing scope"})
+        gut, grund = lauf(K.timeout_user(9, 3, "x" * 200, _S()))
+        assert (gut, grund) == (False, "HTTP 403: missing scope")
+        assert rufe[-1][3] == {"user_id": 9, "duration": 3, "reason": "x" * 100, "broadcaster_user_id": 5}
+        antwort["mod"] = _R(204)
+        assert lauf(K.loeschen("0b1c2d3e-4f50", _S())) == (True, "") and rufe[-1][:2] == (
+            "DELETE", K.CHAT_URL + "/0b1c2d3e-4f50")
+        antwort["mod"] = _R(404, {"message": "not found"})
+        assert lauf(K.loeschen("0b1c2d3e-4f50", _S()))[0], "schon weg ist auch weg"
+        for falsch in ("", None, "../bans", "abc", "a" * 65, "0b1c2d3e/../x"):
+            n = len(rufe)
+            assert not lauf(K.loeschen(falsch, _S()))[0] and len(rufe) == n, ("Kick geloescht", falsch)
+
+        # Twitch: die Kennung aus dem Tag, kein Nachschlagen des Anzeigenamens.
+        T._state.update(access="tok", access_exp=1 << 40, refresh="r", eigene_id="", scopes=None)
+        os.environ.setdefault("TWITCH_CLIENT_ID", "cid")
+        antwort["mod"] = _R(200, {})
+        rufe.clear()
+        assert lauf(T.timeout_user(stub, "테스트", 10, "g", user_id="42")) == (True, "")
+        assert [r[0] for r in rufe] == ["GET", "POST"] and rufe[0][2] is None, rufe
+        assert rufe[1][2] == {"broadcaster_id": "900", "moderator_id": "900"}
+        assert rufe[1][3]["data"] == {"user_id": "42", "duration": 600, "reason": "g"}
+        lauf(T.timeout_user(stub, "anna", 1))
+        assert rufe[-2][2] == {"login": "anna"} and rufe[-1][3]["data"]["user_id"] == "77"
+        antwort["mod"] = _R(204)
+        assert lauf(T.loeschen(stub, "abcd-1234-ef")) == (True, "")
+        assert rufe[-1][0] == "DELETE" and rufe[-1][2]["message_id"] == "abcd-1234-ef"
+        for falsch in ("", None, "../chat", "abc", "a" * 65):      # verbunden: hier wuerde es wirken
+            n = len(rufe)
+            assert not lauf(T.loeschen(stub, falsch))[0] and len(rufe) == n, ("ganzer Chat geleert", falsch)
+        assert T.kann_loeschen() is None
+        T._rechte_merken({"scope": ["chat:read"]})
+        assert T.kann_loeschen() is False
+        T._rechte_merken({"scope": ["chat:read", "moderator:manage:chat_messages"]})
+        assert T.kann_loeschen() is True
+        T.verwerfen()
+        assert (T._state["access"], T._state["refresh"]) == ("", "r"), "verworfen wird nur das laufende"
+    finally:
+        T._state.clear()
+        T._state.update(alt_state)
+        K._conf.clear()
+        K._conf.update(alt_conf)
+        K.APP_TOKEN.clear()
+        K.APP_TOKEN.update(alt_app)
+        if alt_aio is None:
+            sys.modules.pop("aiohttp", None)
+        else:
+            sys.modules["aiohttp"] = alt_aio
+
+    # YouTube: Schreiben kostet mit, und geloescht wird nur, solange es reicht.
+    k = Y.Kontingent()
+    t = 1764806400.0
+    alt = os.environ.get("YT_KONTINGENT_TAG")
+    os.environ["YT_KONTINGENT_TAG"] = "1000"
+    try:
+        for weg in ("auszeit", "senden", "loeschen", "strom"):
+            assert not k.buchen(weg, t)
+        assert (k.stand()["einheiten"], k.stand()["schreiben"]) == (245, 240) and k.luft()
+        for _ in range(18):
+            k.buchen("loeschen", t)
+        assert k.stand()["einheiten"] == 605 and not k.luft(), "Loeschen frisst dem Leser das Kontingent"
+    finally:
+        os.environ.pop("YT_KONTINGENT_TAG")
+        if alt is not None:
+            os.environ["YT_KONTINGENT_TAG"] = alt
+    # Die Abhilfe nennt das Recht, das hier fehlt — nicht das fuer den Titel.
+    for platt, recht in (("kick", "moderation:ban"), ("twitch", "moderator:manage:banned_users")):
+        assert recht in PL.abhilfe_moderation(platt, "HTTP 403: missing scope")
+    assert PL.abhilfe_moderation("youtube", "HTTP 403") and PL.abhilfe_moderation("kick", "Timeout")
+    ok("v5.36: jede Ablehnung hat einen Grund, keine Loeschung ohne Kennung")
+
+
+def _test_v536_schalter_ueberleben_den_neustart():
+    """v5.36: „Auto-Moderation: an" lebte nur im Speicher. Nach jedem Neustart —
+    also nach jedem Update — stand sie wieder aus, und nichts sagte es."""
+    import types as _types
+    from flask import Flask
+    from nc import channels as CH
+    from nc import koerper as KO
+    from nc import modspeicher as MS
+    from nc.routes import kickmod as KM
+
+    _echtes_schema(os.path.join(_ph.verzeichnis(), "mod.sqlite"))
+    assert MS.pruefen({"auto_moderate": True, "flood_max": 9999, "max_caps_ratio": 0.1, "engage_min": None,
+                       "persona": "x" * 500, "fremd": 1}) == {
+        "auto_moderate": True, "flood_max": 50, "max_caps_ratio": 0.3, "persona": "x" * 200}
+    for falsch in ({"auto_moderate": "false"}, {"loeschen": []}, {"flood_max": "abc"}, {"persona": ["x"]}):
+        try:
+            MS.pruefen(falsch)
+        except KO.FeldFalsch:
+            continue
+        raise AssertionError(("angenommen", falsch))
+
+    mod = _types.SimpleNamespace(running=True, stats={}, cfg={
+        "auto_moderate": False, "loeschen": True, "flood_max": 5, "banned_words": []})
+    app = Flask(__name__)
+    app.register_blueprint(KM.bp)
+    app.register_error_handler(KO.FeldFalsch, lambda e: ({"ok": False}, 400))
+    kl, alt = app.test_client(), CH.KICK_MOD["obj"]
+    echt_sichern, echt_laden, echt_bad = MS.sichern, MS.cfgstore.lesen, KM._nc_badwords.save_banned
+    echt_holen = KM._nc_badwords.fetch_ldnoobw_de
+    CH.KICK_MOD["obj"] = mod
+    try:
+        KM._nc_badwords.save_banned = lambda w: True
+        r = kl.post("/api/kickmod/config", json={"auto_moderate": True, "loeschen": False,
+                                                 "banned_words": "nackt, hurensohn"}).get_json()
+        assert (r["gespeichert"], r["hinweis"], r["alltag"]) == (True, "", ["nackt"]), r
+        # Der Neustart: Vorgaben, dann das Gespeicherte.
+        neu = {"auto_moderate": False, "loeschen": True, "flood_max": 5}
+        gut, schlecht = MS.laden(neu)
+        assert neu == {"auto_moderate": True, "loeschen": False, "flood_max": 5} and not schlecht, neu
+        # Ein falsches Feld: 400, und keines der richtigen daneben hat gewirkt.
+        assert kl.post("/api/kickmod/config", json={"flood_max": 7, "auto_moderate": "nein"}).status_code == 400
+        assert mod.cfg["flood_max"] == 5, "halb uebernommen"
+        # Die Datenbank will nicht: es gilt, und das Deck sagt, wie lange.
+        MS.sichern = lambda neu: (_ for _ in ()).throw(RuntimeError("database is locked"))
+        r = kl.post("/api/kickmod/config", json={"flood_max": 8}).get_json()
+        assert mod.cfg["flood_max"] == 8 and not r["gespeichert"] and "Neustart" in r["hinweis"], r
+        MS.sichern = echt_sichern
+        # Ein unbrauchbarer Wert kostet nur sich selbst.
+        MS.sichern({"flood_max": "kaputt"})
+        gut, schlecht = MS.laden(neu)
+        assert schlecht == ["flood_max"] and "auto_moderate" in gut and neu["flood_max"] == 5
+        # Import: Alltagswoerter bleiben draussen, und das wird gesagt.
+        KM._nc_badwords.fetch_ldnoobw_de = lambda: (["nackt", "wichser", "Rosette"], "probe")
+        r = kl.post("/api/kickmod/import_badwords", json={}).get_json()
+        assert r["ausgelassen"] == 2 and "wichser" in r["banned_words"] and "Rosette" not in r["banned_words"]
+    finally:
+        MS.sichern, KM._nc_badwords.save_banned = echt_sichern, echt_bad
+        KM._nc_badwords.fetch_ldnoobw_de = echt_holen
+        CH.KICK_MOD["obj"] = alt
+
+    # Beim Start: gesagt, was gilt — und unlesbar ist nicht „noch nichts gesetzt".
+    _s, baum, _fn, _exec, zeilen, lg = _w175_hilfen()
+    cfg = {"auto_moderate": False, "auto_reply": False, "loeschen": True}
+    ns = _exec(baum, ["_mod_schalter_laden"], {
+        "_nc_modspeicher": MS, "_KICK_MOD": _types.SimpleNamespace(cfg=cfg), "log": lg})
+    ns["_mod_schalter_laden"]()
+    assert zeilen[-1] == (20, "Moderation: an, Auto-Antwort aus, Verstoesse loeschen aus (aus dem Deck)."), zeilen
+    MS.cfgstore.lesen = lambda *a: (_ for _ in ()).throw(RuntimeError("database is locked"))
+    try:
+        ns["_mod_schalter_laden"]()
+    finally:
+        MS.cfgstore.lesen = echt_laden
+    assert zeilen[-1][0] == 40 and "database is locked" in zeilen[-1][1]
+    import ast as _ast
+    assert "_mod_schalter_laden()" in _ast.unparse(_fn(baum, "_init_db_oder_abbruch")), \
+        "beim Start laedt sie niemand"
+    ok("v5.36: Moderations-Schalter gelten nach dem Neustart, ein Schreibfehler wird gesagt")
+
+
+def _test_v536_twitch_schleife():
+    """v5.36: ein abgelaufenes Token hiess Neuverbindung im Fuenf-Sekunden-Takt
+    gegen dieselbe Tuer. Gefahren wird die echte Schleife aus bot.py."""
+    import asyncio as _aio
+    import types as _types
+    from nc import meldetakt as MT, twitchirc as T
+    _s, baum, _fn, _exec, zeilen, lg = _w175_hilfen()
+
+    class _Schluss(BaseException):
+        pass
+    verlauf, sende, status = [], {"fn": None}, {"twitch": {"reconnects": 0}}
+    # je Verbindung: was anmelden() und das Lesen tun
+    plan = iter([("liest", T.Umzug("RECONNECT"))] + [T.AnmeldungAbgelehnt("Login authentication failed")] * 2 +
+                [("liest", T.Umzug("RECONNECT")), ("liest", ConnectionError("weg")), _Schluss()])
+
+    class _Leitung:
+        @classmethod
+        async def oeffnen(cls, kanal):
+            return cls()
+
+        async def anmelden(self, token, nick):
+            self.was = next(plan)
+            verlauf.append(("an", token, nick.startswith("justinfan")))
+            if isinstance(self.was, BaseException):
+                raise self.was
+
+        async def senden(self, text):
+            pass
+
+        def schliessen(self):
+            verlauf.append(("zu", sende["fn"], status["twitch"]["since"]))
+
+    async def lesen(leitung, chan, nick, sendet, wacht):
+        verlauf.append(("liest", sendet, sende["fn"] is not None))
+        raise leitung.was[1]
+
+    async def zugang():
+        return "tok", "bot"
+
+    async def schlafen(s):
+        verlauf.append(("pause", s))
+    ns = _exec(baum, ["_twitch_chat_loop"], {
+        "os": _types.SimpleNamespace(getenv=lambda n, v="": {"TWITCH_CHANNEL": "#Kanal"}.get(n, v)),
+        "asyncio": _types.SimpleNamespace(sleep=schlafen, CancelledError=_aio.CancelledError),
+        "_WCHAT_STATUS": status, "_TWITCH_SEND": sende, "_twitch_zugang": zugang, "_twitch_lesen": lesen,
+        "_nc_tirc": _types.SimpleNamespace(Anmeldewacht=T.Anmeldewacht, Umzug=T.Umzug, Leitung=_Leitung,
+                                           AnmeldungAbgelehnt=T.AnmeldungAbgelehnt),
+        "_twoauth": _types.SimpleNamespace(verwerfen=lambda: verlauf.append("verworfen"),
+                                           kann_loeschen=lambda: True, status=lambda: {"ready": True}),
+        "_nc_meldetakt": MT, "_time_mod": time, "log": lg,
+        "_verbindung_verloren": lambda k, e, b, seit: verlauf.append(("verloren", b, seit > 0))})
+    MT.zuruecksetzen("twitch-anmeldung")
+    try:
+        _aio.run(ns["_twitch_chat_loop"]())
+    except _Schluss:
+        pass
+    assert verlauf == [
+        ("an", "tok", False), ("liest", True, True), ("zu", None, 0.0), ("pause", 0.5),  # Senden endet mit der Leitung
+        ("an", "tok", False), "verworfen", ("zu", None, 0.0), ("pause", 1),        # frisches Token holen
+        ("an", "tok", False), "verworfen", ("zu", None, 0.0), ("pause", 1),        # auch das nicht
+        ("an", "", True), ("liest", False, False), ("zu", None, 0.0), ("pause", 0.5),  # nur lesend, Umzug
+        ("an", "", True), ("liest", False, False), ("verloren", 5, True), ("zu", None, 0.0), ("pause", 5),
+        ("an", "", True), ("zu", None, 0.0)], verlauf
+    laut = [z for st, z in zeilen if st >= 40]
+    assert len(laut) == 1 and "Twitch verbinden" in laut[0] and "nur lesend" in laut[0], zeilen
+    ok("v5.36: abgelehnte Anmeldung — einmal frisch, dann nur lesend, einmal gesagt")
+
+
+def _test_v536_bot_verdrahtung():
+    """v5.36: was der Bot zum gemeinsamen Weg stellt — ausgefuehrt, nicht gelesen."""
+    import ast as _ast
+    import asyncio as _aio
+    import re as _re
+    import types as _types
+    from nc import admod, chatweg as CW, twitchirc as T, ytchatstrom as Y
+    from nc.badwords import treffer as _treffer
+    src, baum, _fn, _exec, _zeilen, lg = _w175_hilfen()
+    lauf = _aio.run
+
+    # Eine Antwort AN jemanden geht einmal in den Chat, nicht zusaetzlich
+    # unadressiert in alle drei; der Highlight-Kommentar auch.
+    for wo in ("_azrael_chat_reply", "_cohost_highlight"):
+        rufe = [c for c in _ast.walk(_fn(baum, wo)) if isinstance(c, _ast.Call)
+                and _ast.unparse(c.func).endswith(".react")]
+        assert rufe and all(any(k.arg == "in_chats" and k.value.value is False for k in c.keywords)
+                            for c in rufe), "%s schreibt doppelt" % wo
+    az = open("nc/routes/azrael.py", encoding="utf-8").read()
+    assert 'in_chats=bool(d.get("push_chat"))' in az
+
+    # Co-Host: gezaehlt wird, wo es ankam.
+    async def _an(p, line, session=None):
+        return {"kick": "sent", "twitch": "offline", "youtube": "gebremst"}[p]
+    ns = _exec(baum, ["_cohost_broadcast"], {"_azrael_send_to": _an})
+    assert lauf(ns["_cohost_broadcast"]("hallo")) == ["kick"]
+
+    # Der eigene Invite, auch der einmal erzeugte aus der Datenbank.
+    lage = {"invite": "https://discord.gg/Meiner", "jetzt": 1.0, "n": 0}
+
+    def _invite():
+        lage["n"] += 1
+        return lage["invite"]
+    ns = _exec(baum, ["_own_invites", "_ad_allowlist"], {
+        "re": _re, "_EIGENE_EINLADUNG": {"wert": "", "bis": 0.0}, "_nc_admod": admod,
+        "_time_mod": _types.SimpleNamespace(monotonic=lambda: lage["jetzt"]),
+        "_nc_discordstate": _types.SimpleNamespace(invite=_invite),
+        "os": _types.SimpleNamespace(getenv=lambda n, v="": {
+            "KICK_CHANNEL_URL": "https://kick.com/meiner", "TWITCH_CHANNEL": "wir",
+            "YOUTUBE_CHANNEL": "@Wir", "MOD_EIGENE_DOMAINS": "shop.example, twitch.tv/freund"}.get(n, v))})
+    assert ns["_own_invites"]() == {"discord.gg/meiner"} and ns["_own_invites"]() and lage["n"] == 1
+    lage.update(invite="", jetzt=700.0)
+    assert ns["_own_invites"]() == set()
+    erlaubt = ns["_ad_allowlist"]()
+    assert {"kick.com", "shop.example", "lafap.de", "kick.com/meiner", "twitch.tv/wir", "twitch.tv/freund",
+            "youtube.com/@wir"} <= erlaubt, erlaubt
+
+    # Twitch: was geht, haengt an Anmeldung und Recht.
+    from nc import twitchoauth as _echt
+    recht = {"ready": True, "kann": True}
+    ns = _exec(baum, ["_twitch_kanal", "_chat_senden_ok"], {
+        "_twoauth": _types.SimpleNamespace(status=lambda: recht, kann_loeschen=lambda: recht["kann"],
+                                           timeout_user=_echt.timeout_user, loeschen=_echt.loeschen),
+        "_nc_chatweg": CW, "aiohttp": None})
+    k = ns["_twitch_kanal"](True, "bot", "kanal")
+    assert k.senden and k.auszeit and k.loeschen and k.auszeit_raeumt and k.nick == "bot"
+    assert ns["_twitch_kanal"](True, "kanal", "kanal").nick == "", "jede Nennung des Streamers ist eine Ansprache"
+    recht["kann"] = None
+    assert ns["_twitch_kanal"](True, "bot", "k").loeschen is None
+    k = ns["_twitch_kanal"](False, "", "k")
+    assert (k.senden, k.auszeit, k.loeschen) == (None, None, None), "anonym und trotzdem handlungsfaehig"
+
+    # Der Leser: Bits sind Geld UND eine Chatzeile; ein Hinweis ist keine.
+    gesehen = []
+
+    async def _merken(n, k):
+        gesehen.append(("weg", n.name, n.text))
+
+    async def _erg(z, sendet):
+        gesehen.append(("ereignis", z["befehl"]))
+
+    class _L:
+        async def zeilen(self):
+            for z in (":s NOTICE #k :slow", "@bits=5 :a!a@a PRIVMSG #k :Cheer5 hi", "@msg-id=sub :s USERNOTICE #k"):
+                yield T.zerlegen(z)
+    ns = _exec(baum, ["_twitch_lesen"], {
+        "log": lg, "_twitch_ereignis": _erg, "_WCHAT_STATUS": {"twitch": {}}, "_time_mod": time,
+        "_CHATWEG": _types.SimpleNamespace(annehmen=_merken), "_nc_chatweg": CW, "_nc_tirc": T,
+        "_twitch_kanal": lambda *a: None, "_twoauth": _types.SimpleNamespace(status=lambda: recht), "os": os})
+    lauf(ns["_twitch_lesen"](_L(), "k", "bot", True, T.Anmeldewacht()))
+    assert gesehen == [("ereignis", "PRIVMSG"), ("weg", "a", "Cheer5 hi"), ("ereignis", "USERNOTICE")], gesehen
+    # Anonym gestartet, inzwischen verbunden: neu anmelden statt fuer immer zuzusehen.
+    try:
+        lauf(ns["_twitch_lesen"](_L(), "k", "", False, T.Anmeldewacht()))
+    except T.Umzug:
+        pass
+    else:
+        raise AssertionError("bleibt nur lesend, obwohl Twitch verbunden wurde")
+
+    # YouTube: eigene Zeilen ueberspringen, Kontingent achten, Verlauf erkennen.
+    kon, bekommen = Y.Kontingent(), []
+
+    async def _ann(n, k):
+        bekommen.append((n, k))
+    ns = _exec(baum, ["_yt_api_nachricht", "_yt_seit"], {
+        "_YT_CHAT_SEIT": {}, "_time_mod": _types.SimpleNamespace(time=lambda: 500.0), "_nc_chatweg": CW,
+        "_CHATWEG": _types.SimpleNamespace(annehmen=_ann, frisch=lambda *a: "doppelt"),
+        "_WCHAT_STATUS": {"youtube": {}}, "_YT_SEND": {"fn": None}, "_yt_timeout": None, "_yt_loeschen": None,
+        "_nc_ytstrom": _types.SimpleNamespace(KONTINGENT=kon), "_yt_bezahlt": None, "_chat_senden_ok": None})
+    m = {"author": "Eva", "text": "hi", "id": "x1", "channel_id": "UC1", "is_mod": True, "typ": "text",
+         "published_at": "2026-12-24T18:00:00Z"}
+    lauf(ns["_yt_api_nachricht"](m, "tok", "lc"))
+    n, k = bekommen.pop()
+    assert (n.uid, n.kennung, n.rollen, k.seit) == ("UC1", "x1", frozenset({"moderator"}), 500.0)
+    assert n.geschrieben > 1.7e9 and k.senden is None and k.auszeit and k.loeschen
+    kon.einheiten = 9000
+    lauf(ns["_yt_api_nachricht"](m, "tok", "lc"))
+    assert bekommen.pop()[1].loeschen is None
+    lauf(ns["_yt_api_nachricht"](dict(m, is_owner=True), "tok", "lc"))
+    lauf(ns["_yt_api_nachricht"](dict(m, typ="sticker"), "tok", "lc"))      # doppelt: kein zweiter Dank
+    assert not bekommen
+
+    # Discord prueft gegen die laufende Liste, nicht gegen die beim ersten Verstoss.
+    dsrc = open("discordbot.py", encoding="utf-8").read()
+    dbaum = _ast.parse(dsrc)
+    from nc import modheuristics
+    from nc.shield import _sentinel_screen
+    kmod = _types.SimpleNamespace(cfg={"banned_words": ["wichser"]})
+    ns = _exec(dbaum, ["_disc_automod_check"], {
+        "_sentinel_screen": _sentinel_screen, "_nc_mod": modheuristics, "re": _re, "_KICK_MOD": kmod,
+        "_nc_badwords": _types.SimpleNamespace(treffer=_treffer), "_time_mod": time, "_disc_automod_hist": {}})
+    assert ns["_disc_automod_check"]("du w1chser", 1) == "Verbotenes Wort"
+    kmod.cfg["banned_words"] = []
+    assert ns["_disc_automod_check"]("du w1chser", 2) is None, "Discord haelt die alte Liste fest"
+    assert ns["_disc_automod_check"]("ich finde dich lustig", 3) is None
+    ok("v5.36: Bot, Twitch, YouTube und Discord haengen am gemeinsamen Weg")
+
+
+def _test_v536_deck_sagt_ob_es_ankam():
+    """v5.36: das Deck zeigte ein Haekchen fuer Zeilen, die die eigene Bremse
+    verworfen hatte — und einen Serverfehler (500), wenn Twitch ablehnte."""
+    import asyncio as _aio
+    import types as _types
+    from flask import Flask
+    from nc import channels as CH, twitchirc as T
+    from nc.routes import chat as RC
+
+    async def _bremse(t):
+        return False
+
+    async def _lehnt_ab(t):
+        raise T.Abgelehnt("der Chat ist im Nur-Follower-Modus")
+
+    async def _gut(t):
+        return True
+    app = Flask(__name__)
+    app.register_blueprint(RC.bp)
+    kl = app.test_client()
+    alt = (RC._c, CH.KICK_MOD["obj"], CH.TWITCH_SEND.get("fn"), CH.YT_SEND.get("fn"))
+    RC._c = lambda: _types.SimpleNamespace(run_async=lambda c, timeout=0: _aio.run(c))
+    CH.KICK_MOD["obj"], CH.TWITCH_SEND["fn"], CH.YT_SEND["fn"] = None, _lehnt_ab, _bremse
+    try:
+        for platt, wort in (("twitch", "Nur-Follower"), ("youtube", "nicht gesendet")):
+            r = kl.post("/api/chat/send", json={"platform": platt, "text": "hi"})
+            assert r.status_code == 200 and not r.json["ok"] and wort in r.json["error"], r.json
+        CH.TWITCH_SEND["fn"] = _gut
+        assert kl.post("/api/chat/send", json={"platform": "twitch", "text": "hi"}).json["ok"]
+        r = kl.post("/api/chat/send", json={"platform": "all", "text": "hi"}).json
+        assert r["sent"] == ["twitch"] and "nicht gesendet" in r["failed"][0] and not r["results"]["youtube"]["ok"]
+    finally:
+        RC._c, CH.KICK_MOD["obj"], CH.TWITCH_SEND["fn"], CH.YT_SEND["fn"] = alt
+    ok("v5.36: das Deck unterscheidet angenommen, abgelehnt und gebremst")
+
+
+def _css_regeln(quelle):
+    """(Selektor, Rumpf) jeder Regel aus allen <style>-Blöcken, ohne Kommentare."""
+    import re
+    css = "\n".join(re.findall(r"<style[^>]*>(.*?)</style>", quelle, re.S))
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    return [(" ".join(a.split()), b) for a, b in re.findall(r"([^{};]+)\{([^{}]*)\}", css)]
+
+
+def _test_v536_deck_ist_lesbar():
+    """Im hellen Thema stand Tusche auf Schwarz: 901 Texte unter 3:1 (gemessen
+    an den Bildpunkten, v5.36). Ursache waren fest dunkle Gründe, während die
+    Schriftfarbe aus dem Thema kommt."""
+    import re
+    quelle = open("templates/dashboard.html", encoding="utf-8").read()
+    regeln = _css_regeln(quelle)
+    assert len(regeln) > 1000, "der Zerleger liest das Stylesheet nicht mehr"
+
+    def fest_dunkel(rumpf):
+        for wert in re.findall(r"background(?:-color)?:([^;]*)", rumpf):
+            wert = re.sub(r"var\([^()]*\)", "", wert)      # Rückfall in var(--x,#…) zählt nicht
+            f = re.search(r"rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)|#([0-9a-fA-F]{6})\b", wert)
+            if not f:
+                continue
+            ton = ([int(f.group(5)[i:i + 2], 16) for i in (0, 2, 4)] if f.group(5)
+                   else [int(f.group(i)) for i in (1, 2, 3)])
+            if max(ton) < 60 and float(f.group(4) or 1) >= .5:
+                return True
+        return False
+
+    # Bild, Radar, Abdunklung hinter einem Fenster: dunkel mit Absicht.
+    absicht = re.compile(r"video|#modal|\.zb\b|\.sm-|\.studio-monitor|\.pb-vorschau|scrollbar|"
+                         r"\.bg-|azr-|radar|sig-scope|#scope|canvas|orb")
+    hell = " ".join(a for a, b in regeln if a.startswith('[data-theme="blaupause"]') and "background" in b)
+    offen = []
+    grund_zuletzt = {a: b for a, b in regeln if re.search(r"background(?:-color)?:", b)}
+    for wahl, rumpf in grund_zuletzt.items():
+        if "[data-theme" in wahl or not fest_dunkel(rumpf) or absicht.search(wahl):
+            continue
+        letzte = re.findall(r"(?:\.[\w-]+|\bth\b|#[\w-]+)", wahl)[-1]
+        if not re.search(re.escape(letzte) + r"(?![\w-])", hell):
+            offen.append(wahl)
+    assert not offen, f"fest dunkler Grund ohne Gegenstück in der Blaupause: {offen}"
+    inline = re.findall(r'<(?:input|select|textarea)[^>]*background:#[0-9a-f]{6}', quelle)
+    assert not inline, f"Eingabefeld mit festem Grund: {inline[:2]}"
+
+    def leuchte(f):
+        w = [(v / 12.92 if v <= .03928 else ((v + .055) / 1.055) ** 2.4)
+             for v in (int(f[i:i + 2], 16) / 255 for i in (1, 3, 5))]
+        return .2126 * w[0] + .7152 * w[1] + .0722 * w[2]
+
+    marken = {}
+    for wahl, rumpf in regeln:
+        if wahl == 'html[data-theme="blaupause"]':
+            marken.update(re.findall(r"(--[\w-]+):\s*(#[0-9A-Fa-f]{6})", rumpf))
+    for grund in ("--sunken", "--sunken-2", "--panel-solid", "--bg"):
+        for schrift in ("--text", "--text-dim", "--text-faint"):
+            a, b = sorted((leuchte(marken[grund]), leuchte(marken[schrift])))
+            assert (b + .05) / (a + .05) >= 4.2, f"{schrift} auf {grund}: {(b + .05) / (a + .05):.1f}:1"
+    feld = [b for a, b in regeln if "input.field" in a and "background" in b and "[data-theme" not in a]
+    assert feld and all("var(--sunken-2)" in b for b in feld), "Eingabefelder nehmen den Grund nicht aus dem Thema"
+
+    def letzter(wahl, eigenschaft):
+        treffer = [m.group(1) for a, b in regeln if a == wahl
+                   for m in [re.search(rf"(?:^|;)\s*{eigenschaft}:\s*([^;]+)", b)] if m]
+        return treffer[-1].strip() if treffer else None
+
+    # Bildschirmzeilen und Randabdunklung gehören HINTER den Inhalt.
+    for schicht in (".bg-scan", ".bg-vignette"):
+        assert int(letzter(".wrap", "z-index")) > int(letzter(schicht, "z-index")), schicht
+    # .led ist ein Kasten mit Text; eine feste Breite macht daraus ein Oval.
+    breit = [a for a, b in regeln if re.search(r"\.led(?![\w-])", a.split(",")[-1])
+             and not re.search(r"\.led [.\w]", a) and re.search(r"(?:^|;)\s*(?:max-)?width:", b)]
+    assert not breit, f"feste Breite auf .led: {breit}"
+    assert letzter("#pushLed", "overflow") == "visible", "das Zählschild der Glocke ist abgeschnitten"
+    schmal = quelle[quelle.index("V37 Welle 2: Control-Tab"):]
+    assert re.search(r"\.sendbar\{position:fixed;", schmal[:900]), "auf dem Handy steht die Sendeleiste im Inhalt"
+
+
+def _test_v536_extraktor_sieht_attribute():
+    """v5.36: ein kurzes class="chk" vor dem title verschob die Paarung der
+    Anfuehrungszeichen — fuenf Texte des Decks blieben auf Englisch deutsch,
+    und --check meldete „fehlend: 0"."""
+    import importlib.util as _iu
+    spec = _iu.spec_from_file_location("_i18nx536", "tools/i18n_extract.py")
+    X = _iu.module_from_spec(spec)
+    spec.loader.exec_module(X)
+    pfad = os.path.join(_ph.verzeichnis(), "x.html")
+    with open(pfad, "w", encoding="utf-8") as f:
+        f.write('<html><body><script>root.innerHTML=`<label class="chk" title="Entfernt die Zeile aus dem '
+                'Chat"><input id="a"></label><input placeholder="Eigene Regeln für den Chat"><b title="Wert ${n} von '
+                'heute">x</b>`;</script></body></html>')
+    texte = X._html_strings(pfad)
+    assert {"Entfernt die Zeile aus dem Chat", "Eigene Regeln für den Chat"} <= texte, texte
+    assert not any("${" in t or t.startswith("Wert") and t.endswith("heute") for t in texte), texte
+    kat = json.load(open("locales/en.json", encoding="utf-8"))["strings"]
+    assert "Verstöße löschen" in kat
+    ok("v5.36: title und placeholder in Vorlagen stehen im Katalog")
+
+
 def main():
     if _ph.UMLENKUNG["an"]:
         raise SystemExit("Gegen MariaDB laufen die Vertraege ueber pytest: "
@@ -60492,6 +61664,23 @@ def main():
     _test_dc1_rangfolge_vor_botrechten()
     _test_dc3_track_pruefung_und_grenze()
     _test_dc6_shim_dieselbe_liste()
+    _test_v536_filter_trennt_chat_von_stoerung()
+    _test_v536_fremder_kanal_ist_werbung()
+    _test_v536_buch_verwarnt_einmal()
+    _test_v536_warntext_sagt_was_zu_lassen_ist()
+    _test_v536_ein_weg_fuer_drei_chats()
+    _test_v536_gebucht_wird_was_geschah()
+    _test_v536_eigene_und_doppelte_zeilen()
+    _test_v536_twitch_zeilen_zerlegen()
+    _test_v536_twitch_sagt_ob_es_ankam()
+    _test_v536_ereignisse()
+    _test_v536_plattform_sagt_warum()
+    _test_v536_schalter_ueberleben_den_neustart()
+    _test_v536_twitch_schleife()
+    _test_v536_bot_verdrahtung()
+    _test_v536_deck_sagt_ob_es_ankam()
+    _test_v536_extraktor_sieht_attribute()
+    _test_v536_deck_ist_lesbar()
 
     print("test_nc_modules OK \u2014 %d Vertraege gruen" % PASS)
 

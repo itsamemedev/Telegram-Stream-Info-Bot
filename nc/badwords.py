@@ -27,13 +27,17 @@ ist beim Import teils noch nicht geladen (CLAUDE.md, "Modul-Konstanten
 frieren .env ein").
 """
 
+import functools
 import json
 import os
+import re
 
-# LDNOOBW ist eine freie Basisliste. Substring-Treffer sind fuer Deutsch
-# gewollt (faengt Komposita: "arsch" -> "Arschloch"). Sie ueber-filtert
-# teils — deshalb ist sie im Dashboard reviewbar und die KI-Moderation
-# deckt Kontext und Verschleierung zusaetzlich ab.
+from nc.shield import _shield_normalize as _entarnt
+
+# LDNOOBW ist eine freie Basisliste. Zusammensetzungen sind fuer Deutsch
+# gewollt ("arsch" -> "Arschgeige") — aber am WORTANFANG, siehe treffer().
+# Bis v5.35 zaehlte jede Fundstelle irgendwo im Satz: "ische" traf
+# "zwischen", "arsch" traf "marschieren". Jeder Treffer ist eine Auszeit.
 LDNOOBW_DE_URL = ("https://raw.githubusercontent.com/LDNOOBW/"
                   "List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words/master/de")
 CAP = 300
@@ -49,6 +53,16 @@ FALLBACK_DE = [
     "scheiße", "scheisser", "schiesser", "schnackeln", "schwanzlutscher", "schwuchtel",
     "tittchen", "titten", "vögeln", "vollpfosten", "wichse", "wichsen", "wichser",
 ]
+
+# v5.36-W24: Alltagswoerter der Basisliste. Als Sperrwort trifft jedes davon
+# harmlose Saetze („nackt im wind", „die rosette im fenster"), und ein Treffer
+# ist sofort eine Auszeit. Der Import laesst sie weg; wer eines selbst
+# eintraegt, bekommt es — das Deck nennt dann nur, dass es Alltag trifft.
+ALLTAG = frozenset(
+    "ische nackt rosette popel poppen fratze bratze bonze kimme lümmel mufti möpse nippel "
+    "orgasmus penis pinkeln schiesser schnackeln vollpfosten milf morgenlatte kackwurst "
+    # „scheiße war das knapp": im Spiele-Chat ein Ausruf, keine Beleidigung.
+    "scheiße kacke kacken".split())
 
 _CONF = {"recordings_dir": "."}
 
@@ -134,3 +148,59 @@ def fetch_ldnoobw_de(opener=None):
     except Exception:
         pass
     return list(FALLBACK_DE), "fallback"
+
+
+# ── v5.36-W24: der Vergleich ─────────────────────────────────────────────
+_WORT_RE = re.compile(r"[^\W_]+", re.UNICODE)
+_EMOTE_RE = re.compile(r"\[emote:\d+:[^\]]*\]")
+# Beugungen eines kurzen Sperrworts: „fick" trifft „fickt" und „ficken", nicht
+# „Fickfehler"; „anal" trifft nicht „Analyse".
+_BEUGUNG = ("", "e", "n", "s", "t", "en", "er", "es", "em", "st", "te", "ten", "ern")
+_FALTEN = str.maketrans("äöü", "aou")
+_KURZ, _LANG = 4, 8
+
+
+@functools.lru_cache(maxsize=4)
+def _zerlegt(woerter):
+    """Die Liste einmal in Vergleichsform: (anzeige, wort, gefaltet, mehrteilig)."""
+    aus = []
+    for w in woerter:
+        roh = " ".join(str(w or "").lower().split())
+        if roh:
+            aus.append((str(w), roh, roh.translate(_FALTEN) if len(roh) >= _LANG else None,
+                        " " in roh))
+    return tuple(aus)
+
+
+def _passt(token, wort, gefaltet):
+    if len(wort) <= _KURZ:
+        return token.startswith(wort) and token[len(wort):] in _BEUGUNG
+    if token.startswith(wort) or (len(wort) > 5 and token.endswith(wort)):
+        return True
+    # „arschlöcher", „hurensöhne": der Umlaut der Mehrzahl. Nur bei langen
+    # Woertern — aus „vögeln" wuerde sonst „Vogelnest".
+    return bool(gefaltet) and token.translate(_FALTEN).startswith(gefaltet)
+
+
+def treffer(text, woerter):
+    """-> das getroffene Sperrwort (wie eingetragen) oder None.
+
+    Verglichen wird Wort fuer Wort, am Rohtext und an der enttarnten Form
+    („f1ck", kyrillische Buchstaben, „w.i.c.h.s.e.r"). Mehrteilige Eintraege
+    gelten als ganze Wortfolge."""
+    if not woerter or not text:
+        return None
+    klar = _EMOTE_RE.sub(" ", str(text))
+    formen = {klar.lower(), _entarnt(klar, umlaute=True)}
+    listen = [(_WORT_RE.findall(f), " %s " % " ".join(_WORT_RE.findall(f))) for f in formen]
+    for anzeige, wort, gefaltet, mehrteilig in _zerlegt(tuple(woerter)):
+        for tokens, folge in listen:
+            if (" %s " % wort in folge) if mehrteilig else \
+                    any(_passt(t, wort, gefaltet) for t in tokens):
+                return anzeige
+    return None
+
+
+def alltag(woerter) -> list:
+    """Welche eingetragenen Sperrwoerter treffen Alltagssprache?"""
+    return sorted({str(w).lower() for w in woerter or ()} & ALLTAG)

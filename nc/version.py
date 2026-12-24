@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.35.0"
-CODENAME = "Ausdauer"
+VERSION = "5.36.0"
+CODENAME = "Hausrecht"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,22 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.36.0",
+        "date": "2026-12",
+        "title": "Hausrecht",
+        "highlights": [
+            "Kick, Twitch und YouTube werden jetzt gleich moderiert: Hetze fuehrt ueberall sofort zur Auszeit, Fremdwerbung zur Verwarnung und dann zur Auszeit; bisher tat das nur Kick",
+            "Der Filter trifft weniger Unschuldige: von 144 harmlosen Chatzeilen schlug er bei 64 an, jetzt bei 6, und er erkennt mehr von dem, was wirklich raus muss",
+            "Wer verwarnt wird, hat Zeit zu reagieren; bisher kam die Auszeit manchmal 0,1 Sekunden nach der Verwarnung",
+            "Neu: Verstoesse werden aus dem Chat geloescht, abschaltbar im Deck",
+            "Behoben: die Schalter der Moderation gingen bei jedem Neustart verloren; bitte die Auto-Moderation nach diesem Update einmal einschalten, danach bleibt sie an",
+            "Behoben: AZRAEL antwortete auf Kick sich selbst, und jede Antwort stand zusaetzlich ohne Anrede in allen Chats",
+            "Behoben: solange die KI nachdachte, waren Twitch und YouTube bis zu 50 Sekunden unbeaufsichtigt, und die Antwort ging oft verloren",
+            "Behoben: im hellen Thema war vieles im Deck dunkel auf dunkel, und die Anzeigen oben rechts (LIVE, REC, HP) waren leere Ovale",
+            "Gesendet heisst jetzt angenommen: lehnt eine Plattform eine Zeile oder eine Auszeit ab, stehen Grund und Abhilfe im Log und im Deck",
+        ],
+    },
     {
         "version": "5.35.0",
         "date": "2026-12",

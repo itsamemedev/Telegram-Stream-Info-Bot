@@ -96,7 +96,6 @@ if discord is not None:
 # Aliase auf nc-Register. Direkt statt ueber den Kontext, weil sie ohnehin
 # bot-frei sind und der Bot sie nie neu bindet — ein Kontextfeld waere hier
 # nur eine zweite Signatur, an der etwas driften kann.
-_load_banned_words_file = _nc_badwords.load_banned
 _NEXT_CHECK_AT = _nc_brainstate.NEXT_CHECK_AT
 _AI_CALL_TS = _nc_azrael.CALL_TS
 _restream_active = _nc_channels.restream_active
@@ -3286,7 +3285,6 @@ async def _error_channel_loop():
 
 
 _disc_automod_hist = {}
-_disc_banned_cache = {"words": None}
 
 
 def _disc_automod_check(content, user_id):
@@ -3297,22 +3295,17 @@ def _disc_automod_check(content, user_id):
     hard = _sentinel_screen(c)                      # V37-W-SHIELD
     if hard:
         return f"🛑 {hard[0]}: {hard[1]}"
-    letters = [ch for ch in c if ch.isalpha()]
-    if len(letters) >= 10:
-        up = sum(1 for ch in letters if ch.isupper())
-        if up / max(1, len(letters)) >= 0.85:
-            return "CAPS-Spam"
+    if _nc_mod.is_caps_spam(c, max_ratio=0.85):
+        return "CAPS-Spam"
     if len(re.findall(r"https?://|www\.", c, re.I)) > 3:
         return "Link-Spam"
     if c.count("@") > 6:
         return "Mention-Spam"
-    if _disc_banned_cache["words"] is None:
-        try:
-            _disc_banned_cache["words"] = set(w.lower() for w in _load_banned_words_file())
-        except Exception:
-            _disc_banned_cache["words"] = set()
-    bw = _disc_banned_cache["words"]
-    if bw and (set(re.findall(r"[a-zA-ZäöüÄÖÜß]+", c.lower())) & bw):
+    # v5.36: die Liste des laufenden Moderators, mit demselben Vergleich wie
+    # Kick, Twitch und YouTube. Bis dahin hielt Discord die beim ERSTEN Verstoss
+    # gelesene Fassung bis zum Neustart fest — was im Deck dazukam oder
+    # wegfiel, galt hier nie — und sah weder „f1ck" noch „hurensöhne".
+    if _nc_badwords.treffer(c, _KICK_MOD.cfg.get("banned_words") if _KICK_MOD else ()):
         return "Verbotenes Wort"
     now = _time_mod.monotonic()
     h = _disc_automod_hist.setdefault(user_id, [])
@@ -3320,8 +3313,4 @@ def _disc_automod_check(content, user_id):
     _disc_automod_hist[user_id] = [(t, m) for (t, m) in h if now - t <= 8]
     _nc_mod.prune_history(_disc_automod_hist, now, 8)   # W14: kein Dauerwachstum
     recent = _disc_automod_hist.get(user_id, [])
-    if len(recent) > 6:
-        return "Flood"
-    if sum(1 for (_t, m) in recent if m == c.lower()) >= 4:
-        return "Repeat-Spam"
-    return None
+    return _nc_mod.flood_reason([m for (_t, m) in recent], c.lower(), flood_max=6, repeat_min=4)

@@ -59,6 +59,10 @@ passt der Redirect nicht. Dann System-Tab → **Twitch verbinden** → zustimmen
 Danach ist der Refresh-Token gespeichert. Der Zähler läuft und erneuert sich
 selbst. Den Tunnel kannst du schließen.
 
+**Seit v5.36 einmal neu verbinden**, wenn der Bot auf Twitch einzelne Zeilen löschen
+soll: Dafür braucht er das Recht `moderator:manage:chat_messages`, das ältere
+Verbindungen nicht haben. Ohne es funktioniert alles andere weiter, auch die Auszeit.
+
 ## Der alte manuelle Token
 
 `TWITCH_EVENTSUB_TOKEN` funktioniert weiter als Fallback, falls gesetzt — läuft
