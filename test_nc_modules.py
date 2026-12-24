@@ -60025,6 +60025,37 @@ def _test_v536_filter_trennt_chat_von_stoerung():
         len(_V536_HARMLOS), sum(z.count("|") + 1 for z in _V536_BOESE.values())))
 
 
+def _test_v536_fremder_kanal_ist_werbung():
+    """v5.36 (Review zu PR 261): twitch.tv und kick.com galten als Ganzes als
+    eigen — „twitch.tv/anderer", die naheliegendste Fremdwerbung, ging durch."""
+    from nc import admod as A
+    adressen = "https://kick.com/meiner, twitch.tv/freund https://lafap.de"
+    kanaele = ("mein_er", "#meiner", "@Meinkanal")
+    e = A.build_allowlist(adressen, [*kanaele, "Pirox"]) | A.eigene_kanaele(adressen, *kanaele)
+    fremd = ("twitch.tv/anderer|https://www.twitch.tv/Anderer?x=1|(kick.com/xqc).|youtube.com/@other/videos|"
+             "schaut mal m.twitch.tv/anderer/about|erst twitch.tv/meiner dann twitch.tv/anderer")
+    for z in fremd.split("|"):
+        assert A.erkennen(z, e) == "Fremdwerbung (Kanal-Link)", (z, A.erkennen(z, e))
+    # Eigene, befreundete, und alles, was kein Kanal ist.
+    frei = ("twitch.tv/meiner|schau (kick.com/mein-er).|„twitch.tv/freund“!|youtube.com/@meinkanal, da|kick.com/mein_er|kick.com/mein-er|https://kick.com/meiner|twitch.tv/freund|"
+            "youtube.com/@MeinKanal|kick.com/pirox|twitch.tv/anderer/clip/Abc|clips.twitch.tv/Abc|"
+            "kick.com/xqc?clip=clip_1|kick.com/xqc/clips/clip_1|youtube.com/watch?v=abc|youtu.be/abc|"
+            "youtube.com/shorts/abc|tiktok.com/@anna|twitch.tv|twitch.tv/directory|twitch.tv/videos/12")
+    for z in frei.split("|"):
+        assert A.erkennen(z, e) is None, (z, A.erkennen(z, e))
+    # Wer den eigenen Kanal in dieser Schreibweise nicht kennt, raet nicht.
+    assert A.erkennen("youtube.com/channel/UC" + "a" * 22, e) is None
+    uc = A.eigene_kanaele("", youtube="UC" + "b" * 22)
+    assert uc == {"youtube.com/channel/uc" + "b" * 22}, uc
+    e = A.build_allowlist("", []) | uc
+    assert A.erkennen("youtube.com/@vielleicht_wir", e) is None
+    assert A.erkennen("youtube.com/channel/UC" + "a" * 22, e) and A.erkennen("twitch.tv/anderer", e) is None
+    assert A.eigene_kanaele("", twitch="#Wir", youtube="https://www.youtube.com/@Wir") == {
+        "twitch.tv/wir", "youtube.com/@wir"}
+    assert A.eigene_kanaele(None, "", None, "") == set()
+    ok("v5.36: fremde Kanalseiten sind Werbung, eigene, Freunde, Clips und Videos nicht")
+
+
 def _test_v536_buch_verwarnt_einmal():
     """v5.36: acht Werbezeilen in einer Sekunde brachten 0,12 s nach der
     Verwarnung die Auszeit, auf YouTube zwei Sperren fuer denselben Nutzer
@@ -60835,12 +60866,14 @@ def _test_v536_bot_verdrahtung():
         "_time_mod": _types.SimpleNamespace(monotonic=lambda: lage["jetzt"]),
         "_nc_discordstate": _types.SimpleNamespace(invite=_invite),
         "os": _types.SimpleNamespace(getenv=lambda n, v="": {
-            "KICK_CHANNEL_URL": "https://kick.com/meiner", "MOD_EIGENE_DOMAINS": "shop.example, forum.example"}.get(n, v))})
+            "KICK_CHANNEL_URL": "https://kick.com/meiner", "TWITCH_CHANNEL": "wir",
+            "YOUTUBE_CHANNEL": "@Wir", "MOD_EIGENE_DOMAINS": "shop.example, twitch.tv/freund"}.get(n, v))})
     assert ns["_own_invites"]() == {"discord.gg/meiner"} and ns["_own_invites"]() and lage["n"] == 1
     lage.update(invite="", jetzt=700.0)
     assert ns["_own_invites"]() == set()
     erlaubt = ns["_ad_allowlist"]()
-    assert {"kick.com", "shop.example", "forum.example", "lafap.de"} <= erlaubt, erlaubt
+    assert {"kick.com", "shop.example", "lafap.de", "kick.com/meiner", "twitch.tv/wir", "twitch.tv/freund",
+            "youtube.com/@wir"} <= erlaubt, erlaubt
 
     # Twitch: was geht, haengt an Anmeldung und Recht.
     from nc import twitchoauth as _echt
@@ -61632,6 +61665,7 @@ def main():
     _test_dc3_track_pruefung_und_grenze()
     _test_dc6_shim_dieselbe_liste()
     _test_v536_filter_trennt_chat_von_stoerung()
+    _test_v536_fremder_kanal_ist_werbung()
     _test_v536_buch_verwarnt_einmal()
     _test_v536_warntext_sagt_was_zu_lassen_ist()
     _test_v536_ein_weg_fuer_drei_chats()

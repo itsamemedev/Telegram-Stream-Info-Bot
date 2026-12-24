@@ -18252,13 +18252,13 @@ _AZRAEL_CONTEXT["text"] = os.getenv("AZRAEL_STREAM_CONTEXT", "").strip()
 def _ad_allowlist():
     """Eigene Domains/Kanalnamen, die NICHT als Fremdwerbung gelten.
        v4.0-W56: Aufbaulogik nach nc/admod.py extrahiert (bitgenau geprüft)."""
-    return _nc_admod.build_allowlist(
-        " ".join((os.getenv("KICK_CHANNEL_URL", ""), os.getenv("MOD_EIGENE_DOMAINS", ""),
-                  # Dieselbe Vorgabe wie in nc/marketing.py: was der Bot selbst
-                  # bewirbt, ist keine Fremdwerbung.
-                  os.getenv("MARKETING_WEBSITE_URL", "https://lafap.de"))),
-        [os.getenv(ev, "") for ev in ("KICK_CHANNEL", "TWITCH_CHANNEL",
-                                      "YOUTUBE_CHANNEL", "STREAMER_NAME")])
+    # Die Website mit derselben Vorgabe wie in nc/marketing.py: was der Bot
+    # selbst bewirbt, ist keine Fremdwerbung.
+    adressen = " ".join((os.getenv("KICK_CHANNEL_URL", ""), os.getenv("MOD_EIGENE_DOMAINS", ""),
+                         os.getenv("MARKETING_WEBSITE_URL", "https://lafap.de")))
+    kanaele = [os.getenv(ev, "") for ev in ("KICK_CHANNEL", "TWITCH_CHANNEL", "YOUTUBE_CHANNEL")]
+    return (_nc_admod.build_allowlist(adressen, [*kanaele, os.getenv("STREAMER_NAME", "")])
+            | _nc_admod.eigene_kanaele(adressen, *kanaele))
 
 
 _EIGENE_EINLADUNG = {"wert": "", "bis": 0.0}

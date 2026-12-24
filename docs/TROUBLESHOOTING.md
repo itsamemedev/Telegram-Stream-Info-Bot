@@ -114,7 +114,7 @@ Deck)`. Fehlt „aus dem Deck", hat dort noch niemand etwas gespeichert.
 | `Auszeit fuer … greift nicht (HTTP 403 …)` | dem Bot fehlt das Recht | die Plattform im Deck neu verbinden; der genaue Name des Rechts steht daneben |
 | `Zeile nicht angenommen (…)` | die Plattform hat abgelehnt, der Grund steht in der Klammer | meist eine Chat-Einstellung (Nur-Follower, langsamer Modus) |
 | `Twitch … nur lesend` | das Token gilt nicht mehr | im Deck „Twitch verbinden" |
-| Der eigene Shop gilt als Werbung | die Adresse ist dem Bot unbekannt | `MOD_EIGENE_DOMAINS=shop.example` |
+| Der eigene Shop oder der Kanal eines Freundes gilt als Werbung | die Adresse ist dem Bot unbekannt | `MOD_EIGENE_DOMAINS=shop.example twitch.tv/freund` |
 | Gewöhnliche Wörter werden bestraft | sie stehen in der Sperrliste | das Deck nennt sie unter der Liste; dort streichen |
 
 ---

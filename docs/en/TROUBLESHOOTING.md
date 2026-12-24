@@ -115,7 +115,7 @@ Deck)`. Without “aus dem Deck” nobody has saved anything there yet.
 | `Auszeit fuer … greift nicht (HTTP 403 …)` | the bot lacks the permission | reconnect the platform in the dashboard; the exact name of the permission is next to it |
 | `Zeile nicht angenommen (…)` | the platform refused, the reason is in the brackets | usually a chat setting (followers only, slow mode) |
 | `Twitch … nur lesend` | the token is no longer valid | “Twitch verbinden” in the dashboard |
-| Your own shop counts as advertising | the bot does not know the address | `MOD_EIGENE_DOMAINS=shop.example` |
+| Your own shop or a friend's channel counts as advertising | the bot does not know the address | `MOD_EIGENE_DOMAINS=shop.example twitch.tv/friend` |
 | Ordinary words are punished | they are in the banned list | the dashboard names them below the list; remove them there |
 
 ---

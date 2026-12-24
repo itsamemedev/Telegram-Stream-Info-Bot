@@ -74,8 +74,12 @@ knapp" ein Sperrwort.
 - **Verstöße löschen:** Hetze, Sperrwörter und Fremdwerbung verschwinden aus dem Chat.
   Abschaltbar im Deck. Auf YouTube nur, solange weniger als 60 % des Tageskontingents
   verbraucht sind, sonst fehlte es dem Leser.
-- **`MOD_EIGENE_DOMAINS`:** Adressen, die im Chat erlaubt sind, etwa der eigene Shop.
-  Die eigene Website und die eigenen Kanäle sind es ohnehin.
+- **Links auf fremde Kanäle sind Werbung.** `twitch.tv/anderer`, `kick.com/anderer` und
+  `youtube.com/@anderer` gingen bisher durch, weil die ganze Plattform als eigen galt.
+  Clips, einzelne Videos und TikTok-Profile bleiben erlaubt.
+- **`MOD_EIGENE_DOMAINS`:** Adressen, die im Chat erlaubt sind, etwa der eigene Shop
+  oder der Kanal eines Freundes (`twitch.tv/freund`). Die eigene Website und die
+  eigenen Kanäle sind es ohnehin.
 - **Alltagswörter in der Sperrliste** nennt das Deck beim Namen. Die deutsche
   Basisliste enthält zum Beispiel „nackt" und „Rosette"; beim Import bleiben sie jetzt
   draußen.

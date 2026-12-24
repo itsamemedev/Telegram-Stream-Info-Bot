@@ -70,6 +70,61 @@ def eigene_domain(domain, erlaubt) -> bool:
     return any(d == e or d.endswith("." + e) for e in erlaubt if e)
 
 
+# Erste Pfadteile, die auf Kick und Twitch kein Kanalname sind.
+_KEIN_KANAL = frozenset(
+    "directory downloads jobs turbo settings subscriptions inventory wallet drops search login signup store "
+    "prime videos video friends following browse categories category clips clip dashboard terms-of-service "
+    "privacy-policy community-guidelines dmca-policy".split())
+_KANAL_REITER = ("about", "videos", "schedule", "home", "followers", "chat")
+
+
+def kanalseite(domain, pfad) -> str:
+    """„twitch.tv/name", wenn die Adresse eine KANALSEITE ist, sonst "" — ein
+    Clip, ein Video oder die Startseite wirbt fuer niemanden. TikTok fehlt mit
+    Absicht: von dort kommen die Streams, ueber deren Macher im Chat geredet wird."""
+    host = (domain or "").lower().removeprefix("www.").removeprefix("m.")
+    weg, _, frage = (pfad or "").lower().partition("?")
+    teile = [x for x in (s.strip(".,;:!)]}\"'“”„…") for s in weg.split("#")[0].split("/")) if x]
+    kopf, seite = (teile[0] if teile else ""), ""
+    if host in ("twitch.tv", "kick.com"):
+        if kopf and kopf not in _KEIN_KANAL and "clip=" not in frage \
+                and (len(teile) == 1 or teile[1] in _KANAL_REITER):
+            # Kick macht aus dem Unterstrich im Namen einen Bindestrich.
+            seite = "%s/%s" % (host, kopf.replace("_", "-") if host == "kick.com" else kopf)
+    elif host == "youtube.com" and kopf.startswith("@"):
+        seite = "youtube.com/" + kopf
+    elif host == "youtube.com" and kopf == "channel" and len(teile) > 1:
+        seite = "youtube.com/channel/" + teile[1]
+    return seite
+
+
+def eigene_kanaele(adressen, kick="", twitch="", youtube="") -> set:
+    """Die eigenen Kanalseiten in der Form von `kanalseite`. `adressen` darf auch
+    die Kanaele von Freunden nennen (MOD_EIGENE_DOMAINS=twitch.tv/freund)."""
+    namen = [("kick.com", kick), ("twitch.tv", twitch), ("youtube.com", youtube)]
+    text = adressen or ""
+    for host, name in namen:
+        n = (name or "").strip().lstrip("#").lower()
+        if n and "/" not in n:
+            n = n.lstrip("@")
+            if host == "youtube.com":
+                n = "channel/" + n if n.startswith("uc") and len(n) == 24 else "@" + n
+            n = "%s/%s" % (host, n)
+        text += " " + n
+    return {k for m in URL_RE.finditer(text) for k in [kanalseite(m.group(2), m.group(3))] if k}
+
+
+def fremder_kanal(domain, pfad, erlaubt) -> bool:
+    k = kanalseite(domain, pfad)
+    name = k.rpartition("/")[2]
+    if not k or k in erlaubt or name.lstrip("@") in erlaubt:
+        return False
+    # „Fremd" kann nur sagen, wer den eigenen Kanal in derselben Schreibweise
+    # kennt: @name und channel/UC… koennen derselbe sein.
+    form = k[:len(k) - len(name)] + ("@" if name.startswith("@") else "")
+    return any(e.startswith(form) for e in erlaubt)
+
+
 def _ist_link(schema, domain, pfad) -> bool:
     d = domain.lower()
     if schema or d.startswith("www."):
@@ -86,8 +141,12 @@ def erkennen(text, erlaubt, eigene_einladungen=()):
         if not any(seg.startswith(e) or e in seg for e in eigene_einladungen):
             return "Fremdwerbung (Invite-Link)"
     for m in URL_RE.finditer(t):
-        if not _ist_link(*m.groups()) or eigene_domain(m.group(2), erlaubt) \
-                or eigene_domain(m.group(2), _EINLADUNG_DOMAINS):
+        if not _ist_link(*m.groups()) or eigene_domain(m.group(2), _EINLADUNG_DOMAINS):
+            continue
+        if eigene_domain(m.group(2), erlaubt):
+            # Die Plattform ist unsere, der Kanal darauf noch lange nicht.
+            if fremder_kanal(m.group(2), m.group(3), erlaubt):
+                return "Fremdwerbung (Kanal-Link)"
             continue
         return "Fremdwerbung (Link)"
     if AUFRUF_RE.search(t):
