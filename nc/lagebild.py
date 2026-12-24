@@ -95,11 +95,18 @@ def restream_lage(st: dict) -> str:
     ohne = st.get("ohne_fortschritt_s") or 0
     tot = st.get("targets_dead") or []
     ziele = st.get("targets") or {}
+    # v5.35-W23: der Sender ueberlebt einen Leitungsausfall und laeuft in
+    # Echtzeit weiter — an ihm selbst ist davon nichts mehr zu sehen.
+    leitungen = [l.get("lage")
+                 for t in [st] + [r or {} for r in (st.get("relays") or {}).values()]
+                 for l in (t.get("leitungen") or {}).values()]
+    ab = [l for l in leitungen if l in ("weg", "aus")]
     if not st.get("live") or (st.get("backoff_s") or 0) > 0 \
-            or ohne >= GESTOERT_AB_S or (ziele and len(tot) >= len(ziele)):
+            or ohne >= GESTOERT_AB_S or (ziele and len(tot) >= len(ziele)) \
+            or (ab and len(ab) == len(leitungen)):
         return "gestoert"
-    if tot or _lahm(st) or any(_lahm(r, relay=True)
-                               for r in (st.get("relays") or {}).values()):
+    if tot or ab or "eng" in leitungen or _lahm(st) \
+            or any(_lahm(r, relay=True) for r in (st.get("relays") or {}).values()):
         return "langsam"
     return "gesund"
 

@@ -235,7 +235,9 @@ def api_check_timing():
                    "eventlog_tage": c["EVENTLOG_RETENTION_DAYS"],
                    "ailog_tage": c["AI_LOG_RETENTION_DAYS"],
                    "snapshots_ausduennen_ab_tage": c["SNAPSHOT_THIN_AFTER_DAYS"],
-                   "overlay_tage_ohne_spenden": c["OVERLAY_RETENTION_DAYS"]})
+                   "overlay_tage_ohne_spenden": c["OVERLAY_RETENTION_DAYS"],
+                   "fristen": c["PROTOKOLL_FRISTEN"],
+                   "lauf": dict(c["PROTOKOLL_LAUF"])})
 
 
 @bp.route("/api/system/preflight")

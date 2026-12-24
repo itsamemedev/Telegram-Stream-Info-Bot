@@ -73,7 +73,7 @@
 |---|---|
 | **Live detection** | Adaptive polling · anti-flap hysteresis · subscriber-stream detection · proxy/SOCKS support · cookie rotation |
 | **Recording** | Three-stage recorder fallback · preflight GET before spawn · suffix fallback for CDN quirks · recording watchdog against frozen captures · S3 backup (optional) |
-| **Restream** | Kick / Twitch / YouTube in parallel · `tee` with `onfail=ignore` · forced transcode with multiple targets · target verification through the platform APIs · resume after restart · safe test push without broadcast risk · cap on concurrent restreams |
+| **Restream** | Kick / Twitch / YouTube in parallel · `tee`, each target with its own buffer and its own reconnect · forced transcode with multiple targets · target verification through the platform APIs · resume after restart · safe test push without broadcast risk · cap on concurrent restreams |
 | **Chat & moderation** | SENTINEL-SHIELD (doxxing / hate / threats) · shared moderation heuristic across Kick, Twitch, YouTube · foreign-advertising detection with an own-channel allowlist · banned words · timeout escalation |
 | **AI (AZRAEL)** | Chat answers when addressed · live reactions to the broadcast · speech output (Piper) · persona system · multi-backend: Anthropic (with key) → local ik_llama.cpp with Qwen3-14B-Uncensored (preferred as soon as it runs) → free APIs · budget and tier control |
 | **Brain (`brain/`)** | State machine · rule-based tier-1 decisions with a why-log · long-term memory · knowledge graph (triple store) · semantic search · forecasts · weekly report |
@@ -121,7 +121,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 slash commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>live detection + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolith · 29,857 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
+    BOT["bot.py<br/>monolith · 30,027 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
     BOT -->|configure| NC["nc/ — 185 domain modules<br/>39 blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — own brain.db<br/>rules · memory · knowledge graph<br/>19 watchdog agents"]:::brain
@@ -566,7 +566,7 @@ python3 -m pytest -k w145          # one wave on its own
 python3 tools/ncpatch.py find "donations"      # where is something in bot.py?
 ```
 
-`bot.py` has 29,857 lines and is never read in full — the navigation map
+`bot.py` has 30,027 lines and is never read in full — the navigation map
 `.claude/INDEX.md` knows 397 routes and 710 functions with line numbers. Before
 every pull request the full verification chain from
 **[`docs/en/CONTRIBUTING.md`](docs/en/CONTRIBUTING.md)** runs: lint, templates,
@@ -584,6 +584,26 @@ deploy/      Prometheus, Grafana, alert rules      docs/      guides, changelog
 ```
 
 ---
+
+## 🆕 New in v5.35
+
+**“Endurance” (5.35.0)** — when the line to one platform fails, the others keep
+broadcasting. Until now everything hung on one shared sender, and a hiccup at
+Twitch took Kick down with it after half a minute. Now every target reconnects on
+its own, and the dashboard shows for each target what really arrives there.
+
+- After a complete network outage the broadcast is back in about 5 seconds instead
+  of 25.
+- If Telegram could not be reached, the LIVE message is delivered later, and the
+  recording no longer waits for it.
+- The bot now cleans up its logs every day by itself. Until now the retention
+  periods in the dashboard applied only when somebody typed `/cleanup`.
+- Large histories load faster: with a year of data the watchlist takes 0.03
+  instead of 2 seconds.
+
+**Read this before updating:** the first run deletes every log row older than its
+retention period. To keep them, raise the periods first, see the
+[changelog](docs/CHANGELOG.md).
 
 ## 🆕 New in v5.34
 
@@ -1141,10 +1161,10 @@ Every wave on its own: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Current version | **5.34.0** — “Seamless” (2026.12) |
+| Current version | **5.35.0** — “Endurance” (2026.12) |
 | Flask routes | 403 (34 in `bot.py` · 369 in `nc/routes/`) |
 | Discord slash commands | 67 |
-| Domain modules | 254 in `nc/` (+42 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
+| Domain modules | 258 in `nc/` (+42 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
 | Sentinel agents | 19 |
 | Configuration variables | ~659 |
 | Languages | German (source), English, Spanish |

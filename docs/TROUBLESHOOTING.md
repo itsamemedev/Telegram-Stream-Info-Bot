@@ -90,6 +90,20 @@ nichts ankam.
 `nc/restream_guard.py` gegen Neustart-Schleifen stehen im README unter
 **[📡 Restream](../README.md#-restream)**.
 
+### Eine Plattform bekommt nichts, die anderen laufen
+
+Seit v5.35 verbindet sich jedes Ziel selbst neu; der Sender läuft dabei weiter.
+Unter *Control → Restream-Zustand* steht je Ziel, was ankommt:
+
+| Anzeige | Bedeutung | Abhilfe |
+|---|---|---|
+| `Leitung weg, verbindet neu` | die Gegenstelle bestätigt nichts mehr | warten; der Grund steht daneben |
+| `Leitung zu eng` | es kommt weniger an, als der Encoder erzeugt | `RESTREAM_BITRATE_K` senken |
+| `aufgegeben` | dieses Ziel wird nicht mehr versucht | der Wächter baut den Sender neu auf |
+
+„DNS kennt … nicht" ist ein Problem des Servers, nicht der Plattform. Das Verhalten
+vor v5.35 stellt `RESTREAM_SELBSTHEILUNG=0` wieder her.
+
 ---
 
 ## Eine Sicherung zurückholen

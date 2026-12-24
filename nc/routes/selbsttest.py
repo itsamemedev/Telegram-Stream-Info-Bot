@@ -173,7 +173,11 @@ def api_selftest():
         # ── Kick: welcher Ausgang ist tot? ──────────────────────────────
         for zielname, tf in ((_mgr().tee_fehler() if _mgr() else {}) or {}).items():   # v4.0-W116
             alter = time.time() - (tf.get("ts") or 0)
-            if alter < 3600:
+            if tf.get("leitung"):                # v5.35-W23: gemessen, JETZT
+                _st_befund(b, "rot", "Restream", f"Ziel '{zielname}': {tf['msg']}",
+                           "Sind alle Ziele weg, das Netz des Servers pruefen. Ist es "
+                           "nur dieses: Stream-Schluessel und Status der Plattform.")
+            elif alter < 3600:
                 _st_befund(b, "rot", "Restream",
                            f"ffmpeg meldet Ziel '{zielname}' abgelehnt "
                            f"(vor {int(alter)}s): {(tf.get('msg') or '')[:160]}",

@@ -170,6 +170,11 @@ Danach einmal verdichten, damit der Plattenplatz auch zurueckkommt:
 
 Abschalten geht ueber die .env (CHECKS_RETENTION_DAYS=0, CHECKS_MAX_ROWS=0).
 
+Nachtrag v5.35: "beim ersten Start" stimmte nicht, gekuerzt wurde nur bei
+/cleanup. Seither raeumt der Bot 15 Minuten nach dem Start und danach taeglich
+auf, alle neun Protokolltabellen (nc/protokollpflege.py). 0 schaltet eine Frist
+ab. Wann zuletzt aufgeraeumt wurde, steht im Deck unter "Aufbewahrung".
+
 ## 7b. Was NICHT geaendert wurde und warum
 
 Connection-Pooling fuer SQLite wurde geprueft und verworfen: db_conn()

@@ -9,6 +9,79 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.35.0] — 2026-12-24 · „Ausdauer" (Netzausfall und Dauerbetrieb)
+
+Zwei Fragen an einen Bot, der rund um die Uhr läuft: Was passiert, wenn das Netz
+ausfällt? Und was wächst, wenn er wochenlang nicht neu startet? Beides ist am
+echten Prozess gemessen, mit gekappten Leitungen und einer Datenbank mit einem
+Jahr Daten.
+
+| Netzausfall | bis 5.34 | jetzt |
+|---|---:|---:|
+| Nur Twitch weg, 60 s: Kick | nach 29 s auch weg, kam im Messfenster nicht zurück | läuft durch |
+| Nur Twitch weg: Twitch wieder da nach | — | 0,7 s |
+| Alles weg, 80 s: Sendung wieder da nach | 23–25 s | 5,2 s |
+| Telegram weg, Streamer geht live: Aufnahme beginnt nach | 17 s | sofort |
+| … und die LIVE-Meldung | kam nie | kommt nach |
+
+| Ein Jahr Daten, MariaDB | bis 5.34 | jetzt |
+|---|---:|---:|
+| Beobachtungsliste | 2,03 s | 0,03 s |
+| Zeitreihe in der Statistik | 1,82 s | 0,02 s |
+| Datenbankübersicht | 0,76 s | 0,10 s |
+| Alle Abfragen des Decks zusammen | 13,2 s | 6,3 s |
+
+### Behoben
+
+- **Eine Störung bei einer Plattform nahm die anderen mit.** Kick, Twitch und
+  YouTube hängen an einem gemeinsamen Sender. Nahm ein Ziel nichts mehr an, ohne
+  die Verbindung zu schließen, wartete der Sender, und nach einer halben Minute
+  standen alle. Jetzt hat jedes Ziel seinen eigenen Faden mit eigenem Puffer und
+  verbindet sich selbst neu.
+- **Die LIVE-Meldung ging verloren**, wenn Telegram gerade nicht erreichbar war,
+  und die Aufnahme wartete auf die Zustellung. Jetzt beginnt sie sofort. Die
+  Meldung wird bis zu zehn Minuten lang nachgereicht, aber nur, solange sie noch
+  stimmt. Für „OFFLINE" gilt dasselbe.
+- **Die Aufbewahrungsfristen im Deck setzte niemand durch.** Sie galten nur, wenn
+  jemand `/cleanup` schrieb. Zwei Tabellen hatten gar keine Frist, darunter die
+  KI-Statistik mit rund 157 MB im Jahr. Die Obergrenze für die Prüfungen
+  scheiterte unter MariaDB jedes Mal und verwarf dabei auch die Löschung nach
+  Alter. Jetzt räumt der Bot 15 Minuten nach dem Start und danach täglich auf.
+- **Reste aus zerlegten Uploads** blieben ebenfalls bis zum nächsten `/cleanup`
+  auf der Platte.
+- **Der Wechsel auf den Kick-Ersatzserver** (`KICK_INGEST_URL_BACKUP`) stand im
+  Log, gesendet wurde aber weiter an den ausgefallenen. Jetzt greift er, und zwar
+  schon, wenn Kick eine Minute lang nicht antwortet und der Ersatz es tut.
+- **Im Deck überlappten** Bitrate und Bildrate auf dem Handy.
+
+### Neu
+
+- **Je Ziel steht im Deck, was dort ankommt:** Bitrate, Laufzeit, Rückstand,
+  Abrisse und der Grund. Gemessen wird am Kernel, was die Gegenstelle bestätigt
+  hat, nicht, was der Sender losgeschickt hat. Lagebild, Selbsttest und Wächter
+  lesen dieselbe Messung.
+- **Zu enge Leitung:** Kommt ein Ziel nicht hinterher, steht es im Log mit
+  Abhilfe, und die Lastdrossel senkt die Bitrate.
+- **Unter „Aufbewahrung"** stehen jetzt alle neun Fristen und wann zuletzt
+  aufgeräumt wurde.
+
+### Gut zu wissen
+
+- **Der erste Lauf nach dem Update löscht viel auf einmal:** alle Protokollzeilen,
+  die älter sind als ihre Frist. Bei einem Jahr Daten waren es 1,6 Millionen
+  Zeilen in knapp zwei Minuten, im Hintergrund; kein anderer Schreiber wartete
+  länger als 0,06 Sekunden. **Spenden, Buchungen, Aufnahmen und ihre Texte bleiben
+  unangetastet**, ebenso der jüngste Aufnahmeversuch je Streamer.
+- Wer mehr behalten will, stellt die Fristen **vor** dem Neustart hoch:
+  `CHECKS_RETENTION_DAYS`, `EVENTLOG_RETENTION_DAYS`, `AI_LOG_RETENTION_DAYS`,
+  `AI_STATS_RETENTION_DAYS` (neu, 60), `ATTEMPTS_RETENTION_DAYS` (neu, 365),
+  `OVERLAY_RETENTION_DAYS`, `MODLOG_RETENTION_DAYS`, `AUDITLOG_RETENTION_DAYS`,
+  `SNAPSHOT_THIN_AFTER_DAYS`. `0` heißt „nie löschen".
+- Das eigene Neuverbinden der Ziele lässt sich mit `RESTREAM_SELBSTHEILUNG=0`
+  abschalten.
+
+---
+
 ## [5.34.0] — 2026-12-24 · „Nahtlos" (Neustart ohne Verlust)
 
 Jedes Update braucht einen Neustart. Diese Fassung hat gemessen, was dabei

@@ -649,7 +649,7 @@ def quell_eingang(source_url):
     return cmd
 
 
-def build(source_url, ingest_url, stream_key, transcode=False, tts_fifo=None, rid=None, only_target=None, relay_profile=False, html_ov_fifo=None, targets=None, avatar_feed=None, drossel=0, tonlos=False, bruecke=False, chat_fifo=None, leinwand=None):
+def build(source_url, ingest_url, stream_key, transcode=False, tts_fifo=None, rid=None, only_target=None, relay_profile=False, html_ov_fifo=None, targets=None, avatar_feed=None, drossel=0, tonlos=False, bruecke=False, chat_fifo=None, leinwand=None, heilung=False):
     """ffmpeg-Relay: zieht die TikTok-Quelle und pusht per RTMP(S)/FLV an Kick/AWS-IVS.
        Input-Flags spiegeln den BEWÄHRTEN Aufnahme-Pfad (_build_native_cmd): FLV =
        eine saubere Dauerverbindung (bevorzugt); HLS braucht +genpts+igndts, weil
@@ -659,7 +659,8 @@ def build(source_url, ingest_url, stream_key, transcode=False, tts_fifo=None, ri
        (CFR, 2s-Keyframes) + optionales gebranntes Overlay.
        -progress pipe:1 → maschinenlesbare Health-Daten auf stdout.
        leinwand: (Breite, Hoehe) fuer HTML-/Text-Layout hinter der Bruecke,
-       siehe nc.ffmpeg_filters.leinwand; das Studio hat seine eigene."""
+       siehe nc.ffmpeg_filters.leinwand; das Studio hat seine eigene.
+       heilung: jedes Ziel ueber den fifo-Muxer (nc/restream_targets.py)."""
     # V37-INDEP: only_target erzwingt EIN konkretes Ausgabeziel (unabhängiger
     # Modus, ein Prozess pro Plattform). Sonst Standard: Kick-Ingest + tee.
     target = only_target or (_normalize_ingest(ingest_url) + "/" + stream_key)
@@ -673,7 +674,10 @@ def build(source_url, ingest_url, stream_key, transcode=False, tts_fifo=None, ri
     # Leinwand. Beides kostet Last, ohne dass etwas aus dem Bild faellt.
     fps = max(15, min(60, drossel_fps(RESTREAM_FPS, drossel)))
     gop = fps * 2                                   # IVS/Kick: Keyframe-Intervall ≤ 2s
-    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "warning", "-nostats",
+    # v5.35-W23: `level+info`, weil der fifo-Muxer „wieder da" nur auf dieser
+    # Stufe sagt. nc.zielleitung.Zeilenfilter wirft den Rest wieder heraus.
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel",
+           "level+info" if heilung else "warning", "-nostats",
            "-progress", "pipe:1"]
     if bruecke:
         # v4.2-W130: der Sender liest die Sendebruecke (nc/sendebruecke.py)
@@ -993,7 +997,7 @@ def build(source_url, ingest_url, stream_key, transcode=False, tts_fifo=None, ri
         cmd += ["-muxdelay", "0", "-muxpreload", "0"]
     if only_target:
         # Unabhängiger Modus: genau EIN Ziel, eigener Prozess, kein tee.
-        cmd += _nc_rst.single_output_args(target)
+        cmd += _nc_rst.single_output_args(target, heilung)
     else:
         # v4.0-W77: GLEICHSTELLUNG — alle konfigurierten Plattformen als flache,
         # gleichberechtigte Zielliste (kein Primär mehr). `targets` reicht der
@@ -1004,7 +1008,7 @@ def build(source_url, ingest_url, stream_key, transcode=False, tts_fifo=None, ri
             overrides={"kick": (ingest_url, stream_key)})
         if not _tgts:
             _tgts = [("kick", target)]      # Notausgang: nie ohne Ziel senden
-        cmd += _nc_rst.build_output_args(_tgts)
+        cmd += _nc_rst.build_output_args(_tgts, heilung)
         if len(_tgts) > 1:
             log.info("Restream MULTISTREAM (tee) aktiv — gleichberechtigt: %s "
                      "(alle onfail=ignore)", ", ".join(n for n, _ in _tgts))

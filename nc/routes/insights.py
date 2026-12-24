@@ -82,7 +82,7 @@ def api_insights_reliability():
             rows = conn.execute(
                 "SELECT username, COUNT(*) AS total, "
                 "SUM(CASE WHEN " + _ERFOLG_SQL + " THEN 1 ELSE 0 END) AS ok "
-                "FROM recording_attempts GROUP BY username "
+                "FROM recording_attempts GROUP BY " + _nc_stats.JE_NUTZER + " "
                 "HAVING COUNT(*) >= 1").fetchall()
         out = []
         for r in rows:
@@ -188,7 +188,7 @@ def api_insights_leaderboard():
             rows = conn.execute(
                 "SELECT username, COUNT(*) AS total, "
                 "SUM(CASE WHEN " + _ERFOLG_SQL + " THEN 1 ELSE 0 END) AS ok "
-                "FROM recording_attempts GROUP BY username").fetchall()
+                "FROM recording_attempts GROUP BY " + _nc_stats.JE_NUTZER).fetchall()
             # v5.28: das Deck hat eine Spalte „Aufnahmen", geliefert wurde sie
             # nie — sie zeigte in jeder Zeile „—". Ohne Papierkorb (ARC-9).
             aufn = {r["username"]: int(r["n"]) for r in conn.execute(

@@ -65,19 +65,54 @@ def active_targets(overrides=None):
     return out
 
 
-def _slot(url, soft=True):
+# ── v5.35-W23: jedes Ziel hat seinen eigenen Faden ────────────────────────
+# Der `tee`-Muxer schreibt seine Ziele der Reihe nach, im selben Faden wie der
+# Encoder. Gemessen an zwei Zielen: faellt die Leitung zu Twitch aus, steht
+# zehn Sekunden spaeter auch Kick, und dann stirbt der Sender. `onfail=ignore`
+# hilft dagegen nicht — es greift bei einem FEHLER, nicht beim Warten.
+#
+# Der `fifo`-Muxer gibt jedem Ziel eine Schlange und einen Faden. Klemmt eines,
+# laeuft nur seine Schlange voll und wird verworfen; reisst es ab, verbindet er
+# es neu. Der Sender ueberlebt damit auch den Ausfall der ganzen Leitung.
+#
+#   Schlange   rund 77 Pakete je Sekunde (30 Bilder, 47 Tonstuecke) → 13 s.
+#   Zeitlimit  8 s ohne Fortschritt am Socket. Ein kurzer Haenger heilt in der
+#              Verbindung selbst (TCP wiederholt), ein laengerer nicht mehr: die
+#              Abstaende der Wiederholung wachsen auf bis zu zwei Minuten.
+#   Versuche   alle 5 s, 180-mal: eine Viertelstunde bei sofortiger Absage,
+#              39 Minuten bei einer toten Leitung. Danach gibt der Muxer das
+#              Ziel auf wie frueher, und der Waechter uebernimmt.
+FIFO_SCHLANGE = 1000
+FIFO_ZEITLIMIT_US = 8_000_000
+FIFO_WARTEN_S = 5
+FIFO_VERSUCHE = 180
+_FIFO = (("queue_size", FIFO_SCHLANGE), ("drop_pkts_on_overflow", 1),
+         ("attempt_recovery", 1), ("recover_any_error", 1),
+         ("restart_with_keyframe", 1), ("recovery_wait_time", FIFO_WARTEN_S),
+         ("max_recovery_attempts", FIFO_VERSUCHE))
+
+
+def _slot(url, soft=True, heilung=False):
     of = ":onfail=ignore" if soft else ""
-    return f"[f=flv{of}:flvflags=no_duration_filesize]{url}"
+    # Das Zeitlimit gehoert HIERHER und nicht in `fifo_options`: sobald ein
+    # Ziel eigene Optionen traegt, ersetzt der tee-Muxer `format_opts` durch
+    # sie (tee.c, open_slave). Dort eingetragen verschwand es ohne ein Wort,
+    # und ein stummes Ziel hing, bis TCP aufgab.
+    zl = f":rw_timeout={FIFO_ZEITLIMIT_US}" if heilung else ""
+    return f"[f=flv{of}:flvflags=no_duration_filesize{zl}]{url}"
 
 
-def build_output_args(targets):
+def build_output_args(targets, heilung=False):
     """ffmpeg-Ausgabe für eine FLACHE Zielliste [(name, url), …] — alle gleich.
 
     - 0 Ziele → [] (Aufrufer muss vorher prüfen; ohne Ziel kein Sinn).
-    - 1 Ziel  → schlichtes -f flv (bewährter Single-Pfad, identisch zu früher).
+    - 1 Ziel  → `single_output_args`.
     - >1 Ziel → tee-Muxer, JEDES Ziel mit onfail=ignore (echte Gleichbehandlung:
       fällt eine Plattform, senden die anderen weiter; der geteilte TikTok-Input
       reißt nicht ab).
+
+    `heilung` (v5.35): jedes Ziel über den `fifo`-Muxer, siehe oben. Ohne sie
+    ist es der Bau von davor — ein Ziel, das abreißt, bleibt weg.
 
     URLs bleiben ROH (kein Backslash-Escaping der ':' ) — der Bot startet ffmpeg
     über exec (keine Shell); der tee-Muxer parst rtmps://host:443/app/key korrekt.
@@ -86,14 +121,25 @@ def build_output_args(targets):
     if not urls:
         return []
     if len(urls) == 1:
-        return ["-f", "flv", "-flvflags", "no_duration_filesize", urls[0]]
-    outs = [_slot(u, soft=True) for u in urls]
-    return ["-flags", "+global_header", "-f", "tee", "|".join(outs)]
+        return single_output_args(urls[0], heilung)
+    outs = [_slot(u, soft=True, heilung=heilung) for u in urls]
+    fifo = (["-use_fifo", "1", "-fifo_options",
+             ":".join(f"{k}={v}" for k, v in _FIFO)] if heilung else [])
+    return ["-flags", "+global_header", "-f", "tee"] + fifo + ["|".join(outs)]
 
 
-def single_output_args(target):
-    """Ausgabe-Argumente für GENAU EIN Ziel (unabhängiger Relay-Prozess)."""
-    return ["-f", "flv", "-flvflags", "no_duration_filesize", target]
+def single_output_args(target, heilung=False):
+    """Ausgabe-Argumente für GENAU EIN Ziel (Kick allein oder ein
+    unabhängiger Relay-Prozess)."""
+    if not heilung:
+        return ["-f", "flv", "-flvflags", "no_duration_filesize", target]
+    # `fifo` verlangt keinen globalen Kopf, FLV braucht ihn: ohne das Flag
+    # stuenden SPS/PPS nur im Strom, und das Ziel bekaeme nie ein Bild.
+    raus = ["-flags", "+global_header", "-f", "fifo", "-fifo_format", "flv"]
+    for k, v in _FIFO:
+        raus += ["-" + k, str(v)]
+    return raus + ["-format_opts", "rw_timeout=%d:flvflags=no_duration_filesize"
+                   % FIFO_ZEITLIMIT_US, target]
 
 
 # ──────────────────────────────────────────────────────────────────────────

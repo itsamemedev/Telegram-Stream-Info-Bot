@@ -28,7 +28,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **29.857 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **30.027 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -44,7 +44,7 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
 `find` antwortet aus `.claude/INDEX.md` — 403 Routen (34 in `bot.py`, 369 in
-`nc/routes/`), 68 Slash-Commands, 740 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`nc/routes/`), 68 Slash-Commands, 746 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -73,7 +73,7 @@ Auf diesem Windows-Rechner heißt der Interpreter **`python`** (3.13.12);
     brain_bridge.py      Adapter Bot ↔ brain/ (M2)
     brain/               KI-Kern: state, rules, router, agents, memory,
                          semantic, knowledge, scheduler, llm, report
-    nc/                  254 Fachmodule: db, scraping, restream, oauth, ledger,
+    nc/                  258 Fachmodule: db, scraping, restream, oauth, ledger,
                          i18n, …
     nc/routes/           42 Flask-Blueprints mit 369 weiteren API-Routen
     locales/             de.json, en.json, es.json — der Übersetzungskatalog
@@ -279,13 +279,13 @@ es gibt keinen stillen `except`, sondern ein **stilles `return`**.
 und drei ganz ohne Zeile; `_whisper_transcribe` verschluckte jeden Fehler auf
 `debug`. Ein `log.debug` erscheint in einem INFO- oder ERROR-Log **nie** —
 für den Betreiber ist ein Fehlerpfad auf `debug` dasselbe wie `pass`.
-`tools/blindstellen.py` misst diese Klasse, Bestand **532** (v5.6-W197: drei
+`tools/blindstellen.py` misst diese Klasse, Bestand **534** (v5.6-W197: drei
 verschwanden mit totem Code; v5.8-W200: sechs begründet dazu; v5.9-W202: vier;
 v5.11-W209: eine, s. u.; v5.11.4: eine weniger — die Upload-Schlange liest
 streng statt still `[]` zu liefern; v5.12.1: zwei, s. u.; v5.14: zwölf, s. u.;
 v5.17: zehn, s. u.; v5.20: vier, s. u.; v5.23: zwei, s. u.; v5.24: eine
 weniger — der orjson-Provider mit seinem `return False` ist weg; v5.27:
-eine, s. u.; v5.28: sechs weniger, s. u.; v5.33: sieben, s. u.), und wie bei
+eine, s. u.; v5.28: sechs weniger, s. u.; v5.33: sieben, s. u.; v5.35: zwei, s. u.), und wie bei
 W65/W66 wird nur das Wachstum gesperrt. Die zehn aus v4.2-W130 sind keine
 Fehlerpfade, sondern der TS-Paketleser der Sendebrücke: `None` heißt dort
 „dieses Paket trägt keinen Zeitstempel", rund 4000-mal je Sekunde. Eine
@@ -408,6 +408,11 @@ Elternprozess als Befund liest.
 v5.34 ließ die Summe bei 993 stehen: das `kill()` je Aufnahme und das stille `pass`
 am Ende einer Deck-Aufnahme sind weg, dazu kam `nc.neustart._befehl()` — kein
 Prozess unter dieser Kennung heißt „nichts zu beenden".
+Und die zwei aus v5.35: `nc.tcpmessung.zerlegen()` → `None` heißt „ein Socket ohne
+TCP-Angaben", im Schnappschuss der Alltag, und `nc.zielleitung.Zeilenfilter` →
+`None` „Plauderei des fifo-Muxers, nichts fürs Log". Was wirklich fehlt (kein
+sock_diag, ein Kernel ohne bestätigte Bytes), wirft und wird gedrosselt gemeldet.
+`stillecheck` fiel auf 989.
 
 **ffprobe öffnet jeden Decoder — und gibt auf, wenn einer nicht aufgeht.**
 Am 26./27.11. scheiterten Discord- und Telegram-Uploads in Serie: „Alle Teile
@@ -1141,8 +1146,8 @@ Die größte Funktion steht ohnehin nicht in `bot.py`:
 `discordbot.py` wurde in v4.2-W15 aus `bot.py` herausgelöst, genau gegen dieses
 Problem. Die Masse zog um, statt zu schrumpfen. `tools/monolith.py` misst deshalb den **ganzen**
 Produktionscode und zählt, wie viele Funktionen über einer Stufe liegen —
-seit v5.33 sind das 56 über 100, 15 über 200, 8 über 300 und 1 über 500
-Zeilen, dazu 18 über 50, 1 über 100 und keine über 150 Verzweigungen (v5.22:
+seit v5.35 sind das 54 über 100, 15 über 200, 8 über 300 und 1 über 500
+Zeilen, dazu 17 über 50, 1 über 100 und keine über 150 Verzweigungen (v5.22:
 `nc/evolution.write_build` fiel von 52 auf 50, als das Schreiben nach
 `json_atomar` zog). Gezählt
 wird die Anzahl, nicht die Länge: eine Sperre, die jede zusätzliche
@@ -1984,6 +1989,47 @@ Wege machen denselben Übergang geltend (`claim_live_transition`), und was am Nu
 hing, stand nur am langsameren. **Hängt etwas an einem Übergang, hängt es am
 Übergang, nicht an einem der Wege dorthin** (`_live_ende_global`).
 
+**`onfail=ignore` schützt vor einem Fehler, nicht vor Schweigen.** Der `tee`-Muxer
+schreibt seine Ziele nacheinander. Nimmt eines nichts mehr an, ohne die Verbindung
+zu schließen (gekappte Leitung, kein RST), kommt kein Fehler: der Schreibaufruf
+wartet, und mit ihm alle anderen. Gemessen: Twitch stumm, 29 s später war Kick weg.
+Seit v5.35 steckt jedes Ziel in einem eigenen `fifo` (`nc/restream_targets.py`), und
+`rw_timeout` steht **in den Klammern des Ziels**: außen gesetzt überschreibt `tee`
+die `format_opts`. Das hat eine Kehrseite: der Sender läuft jetzt in Echtzeit
+weiter, während eine Plattform nichts bekommt, und jede Anzeige, die nur ihn
+ansieht, meldet grün. Deshalb misst `nc/tcpmessung.py`, was der Kernel als
+**bestätigt** meldet. **Wer etwas ausfallsicher macht, baut dazu, woran man den
+Ausfall noch erkennt.**
+
+**„Weiß ich nicht" ist kein „weg".** Kick und Twitch liegen teils hinter denselben
+Adressen, und DNS dreht sich. Ein Socket, der sich keinem Ziel zuordnen lässt, wird
+nicht geraten; die Lage heißt dann „steht" ohne Zahl. An „weg" hängen Meldung,
+Selbsttest und Ersatz-Ingest, ein geratenes „weg" wäre ein Fehlalarm bei laufender
+Sendung.
+
+**Eine Meldung, die zugestellt werden muss, hält nichts auf und verfällt.** Die
+Aufnahme wartete auf die LIVE-Meldung, und nach zwei Fehlversuchen war die Meldung
+weg. `_live_melden` stößt nur an und liefert nach, solange der Zustand in der
+Datenbank noch zu ihr passt; eine LIVE-Meldung zu einem beendeten Stream wäre
+schlimmer als keine. Nachgeliefert wird nur bei „netz": `BadRequest` erbt in
+python-telegram-bot von `NetworkError` und heilt nicht von selbst.
+
+**Eine Frist, die niemand durchsetzt, ist eine Behauptung.** Das Deck zeigte fünf
+Aufbewahrungsfristen, durchgesetzt hat sie nur `/cleanup`. Und der Zeilendeckel
+lief unter MariaDB nie: `DELETE … WHERE id IN (SELECT … LIMIT n)` ist dort
+Fehler 1235, und weil beides in einer Transaktion stand, verwarf er auch die
+Löschung nach Alter. Seither `nc/protokollpflege.py`: eine Regel je Tabelle, eigene
+Schleife, 900 Sätze je Stück mit Commit und Pause (ein großes DELETE hielt andere
+Schreiber 0,97 s auf, so sind es 0,06 s). **Eine neue Protokolltabelle braucht dort
+eine Regel** — ein Vertrag liest das Schema und fällt sonst.
+
+**Ein Index macht nicht jede Abfrage schneller.** `idx_rec_attempts_user` brachte
+die Beobachtungsliste von 2 s auf 0,03 s und machte `GROUP BY username` über die
+ganze Tabelle langsamer: SQLite und MariaDB laufen dann den Index entlang und holen
+jede Zeile einzeln. `nc.stats.JE_NUTZER` gruppiert deshalb über einen Ausdruck, den
+der Index nicht trägt. **Wer einen Index anlegt, misst auch die Abfragen, die ihn
+nicht brauchen.**
+
 **Ein Satz mit einem Wert darin übersetzt sich nicht im Browser.** `T()` schlägt
 den ganzen Text nach, und „3 Aufnahme(n): @anna" steht in keinem Katalog. Eine
 Route, die so einen Satz liefert, reicht `aktive_sprache()` an die Quelle
@@ -2032,7 +2078,7 @@ Ledger-Einträge sind append-only mit Hash-Kette; Korrektur = Gegenbuchung.
 
 ## Sicherheit
 
-`.env` hat rund 663 Variablen und enthält Cookies, OAuth-Tokens und Stream-Keys — sie
+`.env` hat rund 666 Variablen und enthält Cookies, OAuth-Tokens und Stream-Keys — sie
 liegt nie im Archiv und wird nie ausgegeben. Beim Logging von
 `streamlink`/`ffmpeg`-Kommandos werden Cookie-Header redacted (F4); dieser
 Redact-Pfad darf bei Änderungen an der Kommandozeile nicht umgangen werden. Das

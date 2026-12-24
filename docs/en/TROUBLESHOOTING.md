@@ -91,6 +91,20 @@ periodically (Kick keyless, Twitch Helix, YouTube Data API). The four rules in
 `nc/restream_guard.py` against restart loops are in the README under
 **[📡 Restream](../../README.en.md#-restream)**.
 
+### One platform receives nothing, the others are fine
+
+Since v5.35 every target reconnects on its own while the sender keeps running.
+*Control → restream health* shows for each target what arrives:
+
+| Shown | Meaning | What to do |
+|---|---|---|
+| `Line down, reconnecting` | the other side acknowledges nothing any more | wait; the reason is next to it |
+| `Line too slow` | less arrives than the encoder produces | lower `RESTREAM_BITRATE_K` |
+| `given up` | this target is not tried any more | the watchdog rebuilds the sender |
+
+“DNS kennt … nicht” (unknown to DNS) is a problem of the server, not of the
+platform. `RESTREAM_SELBSTHEILUNG=0` restores the behaviour before v5.35.
+
 ---
 
 ## Restoring a backup
