@@ -35,6 +35,10 @@ Gerechnet ab dem Start des Prozesses, auf einem Rechner ohne andere Last.
   Beim nächsten Start wird sie eingetragen und hochgeladen.
 - **Ein Upload, der gerade lief**, geht nach dem Neustart weiter, auch wenn noch
   kein Ziel feststand.
+- **Ein Absturz mitten im Upload** kostete bisher den Rest: Sobald die Aufnahme
+  fertig war, stand nur noch im Speicher, wohin sie noch muss. Das steht jetzt
+  auch auf der Platte (`recordings/nachlauf.json`), und der nächste Start schickt
+  sie an die Ziele, die sie noch nicht haben.
 - **OFFLINE und LIVE im Wechsel:** Die Adresse eines Streams läuft nach rund einer
   halben Stunde ab, die Aufnahme wechselt dann auf eine neue. Jeder dieser Wechsel
   meldete „OFFLINE" und Sekunden später „LIVE" mit Klingeln. Gemeldet wird das Ende

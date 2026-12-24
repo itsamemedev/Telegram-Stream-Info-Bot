@@ -1562,23 +1562,41 @@ def _upload_queue_add(chat_id, filepath, username, started_at, ended_at,
         f"außerhalb Fenster {UPLOAD_WINDOW_START:02d}–{UPLOAD_WINDOW_END:02d} Uhr"),
         username, "Discord" if ziel == "discord" else f"chat {chat_id}")
 
-def _upload_nach_neustart(username, datei, beginn, ende, grund, nachbereiten=True):
+def _upload_nach_neustart(username, datei, beginn, ende, grund, nachbereiten=True, ziele=None):
     """v5.34-W22: eine Aufnahme, die ein Neustart beendet hat, fuer alle Ziele
     einreihen — dieselben wie im Normalweg. -> Zahl der Ziele (synchron).
 
     Bis hier stand am Stopp „steht im Deck, kein Upload": das Stueck vor jedem
     Update kam nie in der Gruppe an. Einmal gemessen, ob es ankam, hing am
-    Timing zwischen zwei Abbruechen."""
-    with db_conn() as conn:
-        zeilen = _nc_trackingdb.empfaenger(conn, username)
-    ziele = _telegram_ziele([z["group_id"] for z in zeilen if not z["paused"]], username)
-    if _nc_dcaufnahme.an():
-        ziele = list(ziele) + ["discord"]
+    Timing zwischen zwei Abbruechen. `ziele`: nur noch diese, die anderen
+    haben sie schon."""
+    if ziele is None:
+        with db_conn() as conn:
+            zeilen = _nc_trackingdb.empfaenger(conn, username)
+        ziele = _telegram_ziele([z["group_id"] for z in zeilen if not z["paused"]], username)
+        if _nc_dcaufnahme.an():
+            ziele = list(ziele) + ["discord"]
     for ziel in ziele:
         dc = ziel == "discord"
         _upload_queue_add(None if dc else ziel, datei, username, beginn, ende,
                           ziel="discord" if dc else None, grund=grund, nachbereiten=nachbereiten)
     return len(ziele)
+
+
+def _nachlauf_pfad() -> str:
+    return os.path.join(RECORDINGS_DIR, _nc_neustart.NACHLAUF)
+
+
+async def _nachlauf_vermerk(tat, datei, **felder):
+    """v5.34-W22: Vermerk auf der Platte, was fuer `datei` noch aussteht
+    (nc.neustart.nachlauf_*). Er zaehlt nur nach einem harten Abbruch — scheitert
+    er, laufen Eintrag und Upload trotzdem weiter."""
+    try:
+        await asyncio.to_thread(tat, _nachlauf_pfad(), datei, **felder)
+    except Exception as e:
+        log.error("Vermerk fuer %s nicht geschrieben (%s: %s) — stuerzt der Bot vor dem Ende "
+                  "des Uploads ab, muss er von Hand nachgeholt werden.",
+                  os.path.basename(datei), type(e).__name__, e)
 
 
 def _telegram_ziele(roh, username=""):
@@ -10562,7 +10580,7 @@ async def _rec_auto_abschalten(data_dead, tid, username, bot_app, chat_id):
 
 
 async def _aufnahme_verteilen(bot_app, offen, output_file, username, started_at,
-                              ended_at, defer):
+                              ended_at, defer, merken=None):
     """Upload an alle Fan-Out-Ziele: Telegram-Chats und "discord".
 
     `offen` gehoert dem Aufrufer: ein Ziel verlaesst die Liste erst, wenn es
@@ -10576,7 +10594,12 @@ async def _aufnahme_verteilen(bot_app, offen, output_file, username, started_at,
     Aufnahme und drei Chats eine gute Stunde. Telegram zaehlt seine Grenzen je
     Chat (rund 20 Nachrichten je Minute in einer Gruppe), Discord je Kanal;
     gleichzeitig ueberschreitet keines davon. Geteilt wird die Aufnahme
-    trotzdem nur einmal (telegramversand._teile_holen)."""
+    trotzdem nur einmal (telegramversand._teile_holen).
+
+    v5.34-W22: `merken(offen)` haelt nach jedem Ziel fest, was noch fehlt —
+    auf der Platte, denn ein Absturz nimmt `offen` mit."""
+    if merken:
+        await merken(offen)
     if defer:
         while offen:
             ziel = offen[0]
@@ -10586,6 +10609,8 @@ async def _aufnahme_verteilen(bot_app, offen, output_file, username, started_at,
                                     username, started_at, ended_at,
                                     ziel="discord" if dc else None)
             offen.pop(0)
+            if merken:
+                await merken(offen)
         return
 
     async def _ein_ziel(ziel):
@@ -10595,6 +10620,8 @@ async def _aufnahme_verteilen(bot_app, offen, output_file, username, started_at,
             await split_and_send_video(ziel, output_file, bot_app, username,
                                        started_at=started_at, ended_at=ended_at)
         offen.remove(ziel)      # erst nach dem Versand: ein Abbruch laesst es stehen
+        if merken:
+            await merken(offen)
 
     # return_exceptions: ein Ziel, das wider Erwarten wirft, reisst die anderen
     # nicht mit (beide Versandwege werfen nach Vertrag nicht). Ein Abbruch von
@@ -10932,6 +10959,11 @@ async def handle_recording_finished(proc, tid, chat_id, username, output_file,
 
         # v4.2-W131: Platz frei, sobald ffmpeg weg ist (Begruendung dort).
         if proc.returncode is not None:
+            # v5.34-W22 (Review #259): VOR dem Freigeben. Danach weiss die
+            # Datenbank nicht mehr, dass diese Datei noch aussteht.
+            await _nachlauf_vermerk(
+                _nc_neustart.nachlauf_merken, output_file, username=username, tracking_id=tid,
+                beginn=_iso(started_at), ende=_iso(datetime.now(timezone.utc)))
             await _aufnahme_platz_frei(tid, proc)
             platz_frei[0] = True
 
@@ -11074,8 +11106,10 @@ async def handle_recording_finished(proc, tid, chat_id, username, output_file,
             # Upload an alle Fan-Out Chats und (W175) nach Discord.
             nachlauf["offen"] = list(target_chats) + (
                 ["discord"] if _nc_dcaufnahme.an() else [])
-            await _aufnahme_verteilen(bot_app, nachlauf["offen"], output_file, username,
-                                      started_at, ended_at, _defer)
+            await _aufnahme_verteilen(
+                bot_app, nachlauf["offen"], output_file, username, started_at, ended_at, _defer,
+                merken=lambda offen: _nachlauf_vermerk(
+                    _nc_neustart.nachlauf_merken, output_file, ziele=list(offen)))
         else:
             # Kein File oder leer
             if file_exists:
@@ -11204,6 +11238,7 @@ async def handle_recording_finished(proc, tid, chat_id, username, output_file,
         if not platz_frei[0]:      # sonst naehme es der Folgeaufnahme die Sperre
             clear_recording(tid)
         _aufnahme_chat_ausklang(username)      # v4.2-W161
+        await _nachlauf_vermerk(_nc_neustart.nachlauf_fertig, output_file)
 
 # -----------------------------
 # Flask Dashboard
@@ -28525,16 +28560,60 @@ def _absturz_reste_sichern():
                       "Aufnahmeordner: %s", r["username"], type(e).__name__, e, r["datei"])
 
 
+def _nachlauf_nachholen():
+    """v5.34-W22 (Review #259): Aufnahmen, die beim harten Abbruch schon fertig,
+    aber noch nicht eingetragen oder nicht ueberall angekommen waren.
+
+    Der Vermerk geht erst weg, wenn alles steht: scheitert der Eintrag (Datenbank
+    gesperrt), versucht es der naechste Start wieder. Synchron, laeuft im Thread."""
+    pfad = _nachlauf_pfad()
+    try:
+        ausstehend = _nc_uschlange.lesen(pfad)
+    except _nc_uschlange.SchlangeUnlesbar as e:
+        if not e.inhalt:
+            raise
+        log.error("Absturz: der Vermerk ueber fertige Aufnahmen ist unlesbar (%s) — "
+                  "beiseitegelegt als %s. Fehlende Uploads von Hand aus dem Deck senden.",
+                  e, _nc_uschlange.beiseite(pfad))
+        return
+    with _UPLOAD_QUEUE_LOCK:
+        schlange = _upload_queue_schreibbar()
+    for r in ausstehend:
+        datei, name = r["datei"], r["username"]
+        try:
+            ziele = _nc_neustart.nachlauf_ziele(r, schlange)
+            if _nc_lage.sichern_beim_stopp(datei):
+                beginn, ende = (datetime.fromisoformat(r[k]) if r.get(k) else None
+                                for k in ("beginn", "ende"))
+                with db_conn() as conn:
+                    drin = _nc_neustart.eingetragen(conn, datei)
+                n = _upload_nach_neustart(name, datei, beginn, ende, "Absturz vor dem Ende des "
+                                          "Uploads", nachbereiten=not drin, ziele=ziele)
+                _nc_neustart.nachlauf_merken(pfad, datei, ziele=[])     # eingereiht, nicht noch mal
+                if not drin and add_recording(
+                        name, datei, tracking_id=r.get("tracking_id"), started_at=beginn,
+                        ended_at=ende, duration_secs=(int((ende - beginn).total_seconds())
+                                                      if beginn and ende else None)) is None:
+                    raise RuntimeError("nicht eingetragen, der Upload ist eingereiht")
+                log.warning("Absturz: Aufnahme @%s war fertig, %s%d Ziel(e) eingereiht: %s", name,
+                            "" if drin else "nachgetragen, ", n, datei)
+            _nc_neustart.nachlauf_fertig(pfad, datei)
+        except Exception as e:
+            log.error("Absturz: Aufnahme @%s NICHT nachgeholt (%s: %s) — der naechste Start "
+                      "versucht es wieder: %s", name, type(e).__name__, e, datei)
+
+
 def _start_aufraeumen():
     """F29: was der letzte Lauf offen liess. Erst retten, dann die Sperren
     loesen — recording=1 blockiert sonst jede neue Aufnahme dieses Nutzers, bis
-    der Reaper nach 60 s kommt. Zwei Schritte, zwei Fangstellen: scheitert das
+    der Reaper nach 60 s kommt. Jeder Schritt fuer sich gefangen: scheitert das
     Retten, muessen die Sperren trotzdem weg."""
-    try:
-        _absturz_reste_sichern()
-    except Exception as e:
-        log.error("Startaufraeumen: unterbrochene Aufnahmen nicht geprueft (%s: %s).",
-                  type(e).__name__, e)
+    for schritt in (_absturz_reste_sichern, _nachlauf_nachholen):
+        try:
+            schritt()
+        except Exception as e:
+            log.error("Startaufraeumen: unterbrochene Aufnahmen nicht geprueft (%s: %s).",
+                      type(e).__name__, e)
     try:
         with db_conn() as conn:
             _nc_neustart.versuche_schliessen(conn, datetime.now(timezone.utc).isoformat())

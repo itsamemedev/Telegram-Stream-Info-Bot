@@ -19,11 +19,14 @@ from __future__ import annotations
 import contextlib
 import os
 import signal
+import threading
 import time
 from datetime import datetime, timezone
 
 from nc import aufnahmesitzung as _sitzung
 from nc import i18n as _i18n
+from nc import uploadschlange as _schlange
+from nc.evolution import json_atomar
 
 
 def _t(s, **kw):
@@ -135,6 +138,55 @@ def rest_beenden(pid, datei, frist_s=5.0, schlafen=time.sleep) -> str:
                 return wie
             schlafen(0.1)
     return wie
+
+
+# ── Vermerk: fertige Aufnahmen, die noch nicht ueberall angekommen sind ──────
+# Sobald ffmpeg weg ist, loest der Bot die Sperre am Tracking — die naechste
+# Aufnahme soll nicht auf den Upload warten (v4.2-W131). Ab da stand nur im
+# Speicher, dass diese Datei noch eingetragen und verschickt werden muss, und
+# das dauert bei grossen Aufnahmen viele Minuten. Ein harter Abbruch in dieser
+# Zeit kostete Eintrag oder Upload, und kein Start fand sie (Review #259).
+NACHLAUF = "nachlauf.json"
+_NACHLAUF_SPERRE = threading.Lock()
+
+
+def _nachlauf_aendern(pfad, datei, neu):
+    """Den Eintrag zu `datei` ersetzen; `neu(alt)` -> Eintrag oder None (weg)."""
+    with _NACHLAUF_SPERRE:
+        alle = _schlange.lesen(pfad)
+        alt = next((e for e in alle if e.get("datei") == datei), None)
+        eintrag = neu(alt)
+        if eintrag == alt:
+            return
+        rest = [e for e in alle if e.get("datei") != datei]
+        json_atomar(pfad, rest + ([eintrag] if eintrag else []))
+
+
+def nachlauf_merken(pfad, datei, **felder):
+    """Festhalten, was fuer eine fertige Aufnahme noch aussteht.
+
+    Felder: username, tracking_id, beginn, ende (ISO) und `ziele`, sobald sie
+    feststehen. Ohne `ziele` heisst der Eintrag „noch nichts verschickt". Fehlt
+    der erste Vermerk (Platte voll), hilft ein Ziel ohne Namen niemandem."""
+    _nachlauf_aendern(pfad, datei, lambda alt: {**(alt or {}), "datei": datei, **felder}
+                      if alt or felder.get("username") else None)
+
+
+def nachlauf_fertig(pfad, datei):
+    """Eingetragen und ueberall angekommen (oder eingereiht): Eintrag weg."""
+    _nachlauf_aendern(pfad, datei, lambda _alt: None)
+
+
+def nachlauf_ziele(eintrag, schlange) -> list | None:
+    """Wohin muss eine Aufnahme nach dem Start noch? -> Ziele, None = an alle.
+
+    `schlange` sind die Eintraege, die schon auf den Upload warten. Starb der
+    Prozess zwischen Einreihen und Vermerk, stuende das Ziel sonst doppelt an."""
+    schon = [e.get("ziel") or e.get("chat_id") for e in schlange
+             if e.get("file") == eintrag["datei"]]
+    if eintrag.get("ziele") is None:
+        return [] if schon else None
+    return [z for z in eintrag["ziele"] if z not in schon]
 
 
 def zeiten(beginn_iso, datei) -> tuple:

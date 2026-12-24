@@ -47785,6 +47785,12 @@ def _test_v534_upload_nach_dem_neustart():
             _aio.run(ns["_upload_rest_sichern"]({"offen": offen, "ende": None}, datei, "anna", None))
             assert [(a, z) for a, z, _g, _n in schlange] == soll, (offen, schlange)
 
+        # Nur noch die genannten Ziele — nicht wieder alle (Absturz mitten im Upload).
+        del schlange[:]
+        assert ns["_upload_nach_neustart"]("anna", datei, beginn, None, "g", ziele=[-2]) == 1
+        assert ns["_upload_nach_neustart"]("anna", datei, beginn, None, "g", ziele=[]) == 0
+        assert [a for a, _z, _g, _n in schlange] == [-2], schlange
+
         # Nachbereiten: einmal je Datei, vor dem ersten Ziel; Groesse und Stempel folgen.
         lage = {"was": "nachgeruestet"}
         folge = []
@@ -47900,6 +47906,7 @@ def _test_v534_absturz_wird_nachgetragen():
                 c.commit()
         ns, zeilen, _b = _v534_bot(
             ["_absturz_reste_sichern", "_start_aufraeumen", "_iso"], add_recording=_rec,
+            _nachlauf_nachholen=lambda: None,       # eigener Vertrag, s. unten
             _upload_nach_neustart=lambda u, d, b, e, g: schlange.append((u, d, g)))
         stand["kaputt"] = "anna"
         ns["_absturz_reste_sichern"]()
@@ -47954,6 +47961,124 @@ def _test_v534_absturz_wird_nachgetragen():
                                get_last_recording_attempt=lambda t, o=letzter: (o, "native-flv"))
         assert ns["decide_preferred_recorder"](1) == soll, letzter
     ok("v5.34: nach einem Absturz sind die Aufnahmen eingetragen, eingereiht und mit richtiger Dauer da")
+
+
+def _test_v534_nachlauf_ueberlebt_absturz():
+    """v5.34-W22 (Review #259): sobald ffmpeg weg ist, gibt der Bot die Sperre am
+    Tracking frei. Bis zum letzten Upload stand danach nur im Speicher, dass die
+    Datei noch aussteht — ein harter Abbruch kostete Eintrag oder Upload."""
+    import ast as _ast
+    import asyncio as _aio
+    from datetime import datetime as _dt, timezone as _tz
+    from nc import dbwrap as W
+    from nc import neustart as N
+    from nc import uploadschlange as US
+    alt = _v531_db()
+    try:
+        tmp = _ph.verzeichnis("nc-pruef-v534n-")
+        pfad = os.path.join(tmp, N.NACHLAUF)
+        d = {n: _ph.attrappe(os.path.join(tmp, n + ".mp4"), g) for n, g in (
+            ("anna", 900_000), ("ben", 900_000), ("carl", 900_000), ("dora", 100), ("emil", 900_000))}
+        beginn = _dt(2026, 12, 24, 1, 0, tzinfo=_tz.utc)
+        ende = _dt(2026, 12, 24, 1, 10, tzinfo=_tz.utc)
+        for i, n in enumerate(d, 1):
+            N.nachlauf_merken(pfad, d[n], username=n, tracking_id=i, beginn=beginn.isoformat(),
+                              ende=ende.isoformat())
+        N.nachlauf_merken(pfad, d["ben"], ziele=[-1, -2, "discord"])
+        N.nachlauf_merken(pfad, d["ben"], ziele=[-2, "discord"])
+        N.nachlauf_merken(pfad, "/weg/namenlos.mp4", ziele=[-1])
+        assert [(e["username"], e.get("ziele")) for e in US.lesen(pfad)] == [
+            ("anna", None), ("carl", None), ("dora", None), ("emil", None), ("ben", [-2, "discord"])]
+
+        with W.db_conn() as c:
+            for n in ("ben", "carl"):
+                c.execute("INSERT INTO recordings (username, filepath, created_at) VALUES (?,?,'x')",
+                          (n, d[n]))
+            c.commit()
+        # @ben: -2 wartet schon in der Schlange. @carl: alles eingereiht, nur der
+        # Vermerk blieb stehen. @emil: die Datenbank nimmt den Eintrag nicht.
+        schlange = [{"file": d["ben"], "chat_id": -2}, {"file": d["carl"], "chat_id": -1}]
+        rein, hoch, stand = [], [], {"kaputt": "emil"}
+
+        def _rec(user, datei, **k):
+            if user == stand["kaputt"]:
+                return None                 # so meldet add_recording ein Scheitern
+            rein.append((user, k["tracking_id"], k["duration_secs"], k["started_at"], k["ended_at"]))
+            with W.db_conn() as c:
+                c.execute("INSERT INTO recordings (username, filepath, created_at) VALUES (?,?,'x')",
+                          (user, datei))
+                c.commit()
+            return 1
+
+        def _hoch(user, datei, b, e, grund, nachbereiten=True, ziele=None):
+            hoch.append((user, b, e, nachbereiten, ziele))
+            return 1
+        import threading as _th
+        ns, zeilen, baum = _v534_bot(
+            ["_nachlauf_nachholen", "_nachlauf_pfad", "_nachlauf_vermerk"], RECORDINGS_DIR=tmp,
+            _nc_uschlange=US, _UPLOAD_QUEUE_LOCK=_th.Lock(),
+            _upload_queue_schreibbar=lambda: schlange, add_recording=_rec, _upload_nach_neustart=_hoch)
+        ns["_nachlauf_nachholen"]()
+        assert rein == [("anna", 1, 600, beginn, ende)], rein
+        assert sorted(hoch, key=lambda h: h[0]) == [
+            ("anna", beginn, ende, True, None), ("ben", beginn, ende, False, ["discord"]),
+            ("carl", beginn, ende, False, []), ("emil", beginn, ende, True, None)], hoch
+        assert [(e["username"], e["ziele"]) for e in US.lesen(pfad)] == [("emil", [])], \
+            "der Vermerk ist weg, obwohl die Zeile fehlt — oder ein erledigter blieb"
+        assert [lvl for lvl, z in zeilen if d["emil"] in z] == [40], zeilen
+        stand["kaputt"] = ""
+        ns["_nachlauf_nachholen"]()
+        assert rein[1][0] == "emil" and hoch[-1][0] == "emil" and hoch[-1][4] == [], \
+            ("der zweite Start holt den Eintrag nicht nach oder sendet doppelt", rein, hoch)
+        assert US.lesen(pfad) == []
+
+        # Unlesbar: weggelegt und laut, der Start geht weiter.
+        with open(pfad, "w", encoding="utf-8") as f:
+            f.write("[{")
+        del zeilen[:]
+        ns["_nachlauf_nachholen"]()
+        assert [lvl for lvl, _z in zeilen] == [40] and not os.path.exists(pfad), zeilen
+        assert len([x for x in os.listdir(tmp) if ".kaputt-" in x]) == 1
+
+        # Scheitert der Vermerk, laeuft der Upload trotzdem — aber nicht still.
+        del zeilen[:]
+
+        def _voll(*_a, **_k):
+            raise OSError(28, "No space left on device")
+        _aio.run(ns["_nachlauf_vermerk"](_voll, d["anna"]))
+        assert [lvl for lvl, _z in zeilen] == [40], zeilen
+    finally:
+        W.configure_db(db_path=alt[0], backend=alt[1])
+
+    # Nach jedem Ziel steht auf der Platte, was noch fehlt — in beiden Wegen.
+    async def _sende(*_a, **_k):
+        await _aio.sleep(0)
+    ns, _z, baum = _v534_bot(["_aufnahme_verteilen"], split_and_send_video=_sende,
+                             _aufnahme_nach_discord=_sende, _upload_queue_add=lambda *a, **k: None)
+    for spaeter in (False, True):
+        staende = []
+
+        async def _merken(offen, ziel=staende):
+            ziel.append(list(offen))
+        _aio.run(ns["_aufnahme_verteilen"](None, [-1, "discord"], "/r/a.mp4", "anna", None, None,
+                                           spaeter, merken=_merken))
+        assert staende[0] == [-1, "discord"] and staende[-1] == [] and len(staende) == 3, staende
+
+    # Reihenfolge im echten Ablauf: vermerken, DANN die Sperre freigeben; weg erst
+    # ganz am Ende. Und der Start sieht nach.
+    hrf = next(n for n in baum.body if getattr(n, "name", "") == "handle_recording_finished")
+    rufe = [(c.lineno, _ast.unparse(c)) for c in _ast.walk(hrf) if isinstance(c, _ast.Call)]
+    merk = [z for z, t in rufe if t.startswith("_nachlauf_vermerk(_nc_neustart.nachlauf_merken")]
+    frei = next(z for z, t in rufe if t.startswith("_aufnahme_platz_frei("))
+    assert len(merk) == 2 and min(merk) < frei, "die Sperre ist frei, bevor der Vermerk steht"
+    aussen = next(n for n in hrf.body if isinstance(n, _ast.Try) and n.finalbody)
+    assert "nachlauf_fertig" in _ast.unparse(aussen.finalbody[-1]) and \
+        sum("nachlauf_fertig" in t for _z2, t in rufe) == 1, "der Vermerk geht zu frueh oder nie weg"
+    start = next(n for n in baum.body if getattr(n, "name", "") == "_start_aufraeumen")
+    schleife = next(n for n in _ast.walk(start) if isinstance(n, _ast.For))
+    assert _ast.unparse(schleife.iter) == "(_absturz_reste_sichern, _nachlauf_nachholen)" and \
+        isinstance(schleife.body[0], _ast.Try)
+    ok("v5.34.0-W22: eine fertige Aufnahme uebersteht den Absturz bis zum letzten Upload")
 
 
 def _test_v534_offline_nur_am_ende():
@@ -59320,6 +59445,7 @@ def main():
     _test_v534_stopp_in_reihenfolge()
     _test_v534_upload_nach_dem_neustart()
     _test_v534_absturz_wird_nachgetragen()
+    _test_v534_nachlauf_ueberlebt_absturz()
     _test_v534_offline_nur_am_ende()
     _test_v534_sendung_sofort_wieder_da()
     _test_v534_neustart_sagt_was_laeuft()
