@@ -66,7 +66,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 comandos"]:::ein --> BOT
     TT["🎥 TikTok<br/>detección en directo + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolito · 29.508 líneas"]:::core
+    BOT["bot.py<br/>monolito · 30.022 líneas"]:::core
     BOT -->|configure| NC["nc/ — 185 módulos<br/>39 blueprints"]:::lib
     BOT --> BRAIN["brain/ — 19 agentes vigilantes"]:::brain
     BOT --> DB[("SQLite o MariaDB<br/>+ ajustes")]:::db
@@ -331,6 +331,25 @@ En Telegram, `/quelle ‹nombre›` mide cada vía hacia la dirección del strea
 Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
+
+## 🆕 Novedades en v5.35
+
+**“Resistencia” (5.35.0)** — si falla la conexión con una plataforma, las demás
+siguen emitiendo. Hasta ahora todo dependía de un único emisor, y un corte en
+Twitch arrastraba también a Kick al cabo de medio minuto. Ahora cada destino se
+reconecta solo, y el panel muestra, destino por destino, lo que llega de verdad.
+
+- Tras un corte total de red la emisión vuelve en unos 5 segundos en vez de 25.
+- Si Telegram no respondía, el aviso de LIVE llega más tarde, y la grabación ya no
+  lo espera.
+- El bot limpia ahora sus registros cada día por sí mismo. Hasta ahora los plazos
+  del panel solo valían si alguien escribía `/cleanup`.
+- Los historiales grandes cargan antes: con un año de datos la lista de seguimiento
+  tarda 0,03 segundos en vez de 2.
+
+**Antes de actualizar:** la primera pasada borra todas las filas de registro más
+antiguas que su plazo. Para conservarlas, sube antes los plazos; véase el
+[changelog](docs/CHANGELOG.md).
 
 ## 🆕 Novedades en v5.34
 
@@ -760,7 +779,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.34.0** — “Sin cortes” (2026.12) |
+| Versión actual | **5.35.0** — “Resistencia” (2026.12) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |

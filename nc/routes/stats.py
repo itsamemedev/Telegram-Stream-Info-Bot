@@ -279,14 +279,19 @@ def api_stats_timeline():
         out = []
         with db_conn() as conn:
             for i in range(days - 1, -1, -1):
-                day = (datetime.now(timezone.utc) - timedelta(days=i)).date().isoformat()
+                tag = (datetime.now(timezone.utc) - timedelta(days=i)).date()
+                day = tag.isoformat()
+                # v5.35-W23: `date(started_at)=?` liest je Tag die ganze
+                # Tabelle, ein Bereich nur den Index (1,8 s -> siehe CHANGELOG).
+                bereich = (day, (tag + timedelta(days=1)).isoformat())
                 a = conn.execute(
                     "SELECT COUNT(*) AS att, "
                     "SUM(CASE WHEN outcome IN ('ok','stall_killed_partial') THEN 1 ELSE 0 END) AS ok "
-                    "FROM recording_attempts WHERE date(started_at)=?", (day,)).fetchone()
+                    "FROM recording_attempts WHERE started_at>=? AND started_at<?",
+                    bereich).fetchone()
                 rec = conn.execute(
                     "SELECT COUNT(*) AS n, COALESCE(SUM(file_size),0)/1048576.0 AS mb "
-                    "FROM recordings WHERE date(created_at)=?", (day,)).fetchone()
+                    "FROM recordings WHERE created_at>=? AND created_at<?", bereich).fetchone()
                 out.append({"date": day, "attempts": int(a["att"] or 0),
                             "successes": int(a["ok"] or 0),
                             "recordings": int(rec["n"] or 0), "mb": round(rec["mb"] or 0)})

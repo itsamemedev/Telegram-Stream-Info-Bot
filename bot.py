@@ -831,6 +831,8 @@ import nc.videoteil as _nc_videoteil  # noqa: E402
 # der Chat-Moderation. Beide rechnen nur — ohne ffmpeg, ohne Prozess, ohne
 # Sprachmodell — und sind deshalb ohne laufenden Stream nachpruefbar.
 import nc.restreamgesundheit as _nc_rgesund  # noqa: E402
+import nc.leitungswacht as _nc_lwacht  # noqa: E402
+import nc.zielleitung as _nc_leitung  # noqa: E402
 import nc.modki as _nc_modki  # noqa: E402
 # v4.2-W177: Brain-Wissen (Fakten + letzte Sendung) in AZRAELs Antworten.
 import nc.azraelkontext as _nc_azraelkontext  # noqa: E402
@@ -1014,6 +1016,7 @@ from nc import backupcfg as _nc_backup     # v4.1-W24: Sicherung, Aufbewahrung
 from nc import geocache as _nc_geocache   # v4.1-W25: Adress-Cache, EIN Schreibweg
 from nc import abwehrlage as _nc_abwehrlage  # v5.8-W199: Sperrliste + SSH-Angriffe
 from nc import tgantwort as _nc_tgantwort  # v5.8-W200: wann AZRAEL in Telegram antwortet
+from nc import protokollpflege as _nc_protokoll   # v5.35-W23: Fristen der Protokolle
 from nc import eventlog as _nc_eventlog   # v4.1-W29: Protokoll ohne Blockade
 from nc import dashauth as _nc_dashauth   # v4.1-W30: ist das Deck offen?
 from nc import webserver as _nc_webserver  # v4.2-W84: Server + Bindung
@@ -4105,6 +4108,16 @@ CROWDSEC_BOUNCER_KEY = os.getenv("CROWDSEC_BOUNCER_KEY", "").strip()
 CROWDSEC_LAPI_URL = os.getenv("CROWDSEC_LAPI_URL", "").strip()
 MODLOG_RETENTION_DAYS   = _env_int("MODLOG_RETENTION_DAYS", 120)
 AUDITLOG_RETENTION_DAYS = _env_int("AUDITLOG_RETENTION_DAYS", 180)
+# v5.35-W23: zwei Tabellen ohne Frist (Zahlen und Begruendung: nc/protokollpflege.py).
+AI_STATS_RETENTION_DAYS = _env_int("AI_STATS_RETENTION_DAYS", 60)
+ATTEMPTS_RETENTION_DAYS = _env_int("ATTEMPTS_RETENTION_DAYS", 365)
+_PROTOKOLL_FRISTEN = {
+    "tiktok_checks": CHECKS_RETENTION_DAYS, "event_log": EVENTLOG_RETENTION_DAYS,
+    "ai_log": AI_LOG_RETENTION_DAYS, "ai_interactions": AI_STATS_RETENTION_DAYS,
+    "overlay_events": OVERLAY_RETENTION_DAYS, "kick_mod_log": MODLOG_RETENTION_DAYS,
+    "audit_log": AUDITLOG_RETENTION_DAYS, "recording_attempts": ATTEMPTS_RETENTION_DAYS,
+    "profile_snapshots": SNAPSHOT_THIN_AFTER_DAYS}
+_PROTOKOLL_LAUF = {}                 # letzter Lauf: ts, weg, fehler — /api/system/performance
 
 # F21: Manuelles Archiv auf separater Festplatte. Komplett unabhängig vom
 # Telegram-Recording-Flow. ARCHIVE_DIR sollte auf einem anderen Mount-Point
@@ -6897,6 +6910,38 @@ async def recstatus(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(_nc_i18n.t("\n".join(lines)), parse_mode=ParseMode.HTML)
 
 
+def _reste_entfernen(teile_ab_h):
+    """Liegengebliebene Probe- und Teil-Dateien im Aufnahme-Ordner loeschen.
+    -> (Proben, Teile). Seit v5.35 auch taeglich, bis dahin nur bei /cleanup."""
+    jetzt, proben, teile = _time_mod.time(), 0, 0
+
+    def weg(f, alter_s):
+        n = 0
+        try:
+            if os.path.getmtime(f) < jetzt - alter_s:
+                os.remove(f)
+                n = 1
+        except OSError as e:
+            if not isinstance(e, FileNotFoundError):   # sonst: der Versand war schneller
+                log.warning("Rest %s nicht geloescht: %s", os.path.basename(f), e)
+        return n
+
+    for f in glob.glob(os.path.join(RECORDINGS_DIR, "_probe_*.mp4")):     # /teststream
+        proben += weg(f, 86400)
+    # F69: Orphan-Teile aus split_and_send_video (Bot-Restart, OOM mitten im
+    # Split) — nutzlos ohne ihren Upload, fressen aber Disk. AUF-2: das Glob
+    # "*_part_*.mp4" traf auch die AUFNAHME eines Nutzers „dj_part_x". Jetzt
+    # nur die exakte Erzeugerform (nc.videoteil.ist_rest), nichts, was ein
+    # laufender Versand noch braucht (in_arbeit: er loescht jeden Teil erst
+    # nach dessen Upload, und das dauert oft ueber eine Stunde).
+    for f in glob.glob(os.path.join(RECORDINGS_DIR, "*.mp4")):
+        if _nc_videoteil.ist_rest(f) and not _nc_videoteil.in_arbeit(f):
+            teile += weg(f, teile_ab_h * 3600)
+    if proben or teile:
+        log.info("Reste entfernt: %d Probe-, %d Teil-Datei(en).", proben, teile)
+    return proben, teile
+
+
 async def cleanup(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """F19: räumt verwaiste recording=1 Locks weg + alte Probe-Dateien."""
     if not _is_authorized(update): return
@@ -6944,154 +6989,17 @@ async def cleanup(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 log.info(f"cleanup: stuck-lock @{r['username']} (id={tid_}, {age}) freigegeben")
         conn.commit()
 
-    # Probe-Dateien (vom /teststream) > 24h alt
-    cleaned_probes = 0
-    cutoff = datetime.now(timezone.utc).timestamp() - 86400
-    try:
-        for f in glob.glob(os.path.join(RECORDINGS_DIR, "_probe_*.mp4")):
-            try:
-                if os.path.getmtime(f) < cutoff:
-                    os.remove(f); cleaned_probes += 1
-            except OSError: pass
-    except Exception: pass
-
-    # F69: Orphan-Teile aus split_and_send_video (Bot-Restart, OOM mitten im
-    # Split) — nutzlos ohne ihren Upload, fressen aber Disk. AUF-2: das Glob
-    # "*_part_*.mp4" traf auch die AUFNAHME eines Nutzers „dj_part_x". Jetzt
-    # nur die exakte Erzeugerform (nc.videoteil.ist_rest), nichts, was ein
-    # laufender Versand noch braucht (in_arbeit: er loescht jeden Teil erst
-    # nach dessen Upload, und das dauert oft ueber eine Stunde), und nur > 1 h.
-    cleaned_orphan_parts = 0
-    try:
-        for f in (g for g in glob.glob(os.path.join(RECORDINGS_DIR, "*.mp4"))
-                  if _nc_videoteil.ist_rest(g) and not _nc_videoteil.in_arbeit(g)):
-            try:
-                if os.path.getmtime(f) < datetime.now(timezone.utc).timestamp() - 3600:
-                    os.remove(f); cleaned_orphan_parts += 1
-                    log.info(f"cleanup: orphan part-file entfernt: {os.path.basename(f)}")
-            except OSError: pass
-    except Exception: pass
-
-    # Recording-Attempts älter als 30 Tage
-    cleaned_attempts = 0
-    try:
-        with db_conn() as conn:
-            cutoff_iso = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
-            cur = conn.execute(
-                "DELETE FROM recording_attempts WHERE started_at < ?", (cutoff_iso,))
-            cleaned_attempts = cur.rowcount or 0
-            conn.commit()
-    except Exception: pass
-
-    # B122-PERF: tiktok_checks hatte als EINZIGE Log-Tabelle keine Aufraeumung.
-    # Sie waechst mit jedem Live-Check — bei adaptivem Polling um Zehntausende
-    # Zeilen pro Tag, jede mit dem kompletten Profil-JSON. Gemessen: 3 Mio
-    # Zeilen = 403 MB Datei, und die Aggregate in get_stats() stiegen dabei
-    # auf 635 ms pro Aufruf.
-    #
-    # Fachlich ist die Tabelle ein Verlaufsprotokoll: gelesen wird sie nur
-    # fuer die letzten 50 Eintraege (get_all_checks) und fuer Gesamtsummen.
-    # Aeltere Zeilen haben keinen Leser. Deshalb Kappung nach Alter UND ein
-    # harter Zeilen-Deckel, falls jemand die Tage hochsetzt.
-    cleaned_checks = 0
-    try:
-        with db_conn() as conn:
-            if CHECKS_RETENTION_DAYS > 0:
-                cut_checks = (datetime.now(timezone.utc)
-                              - timedelta(days=CHECKS_RETENTION_DAYS)).isoformat()
-                cur = conn.execute(
-                    "DELETE FROM tiktok_checks WHERE created_at < ?", (cut_checks,))
-                cleaned_checks = cur.rowcount or 0
-            if CHECKS_MAX_ROWS > 0:
-                row = conn.execute("SELECT COUNT(*) FROM tiktok_checks").fetchone()
-                over = (row[0] if row else 0) - CHECKS_MAX_ROWS
-                if over > 0:
-                    conn.execute(
-                        "DELETE FROM tiktok_checks WHERE id IN "
-                        "(SELECT id FROM tiktok_checks ORDER BY id ASC LIMIT ?)",
-                        (over,))
-                    cleaned_checks += over
-            if cleaned_checks:
-                conn.commit()
-                _nc_stats.invalidate_stats_cache()   # Cache sofort invalidieren
-    except Exception as e:
-        log.warning("Retention tiktok_checks fehlgeschlagen: %s", e)
-
-    # ── B127-PERF: die uebrigen Log-Tabellen ────────────────────────────
-    cleaned_events = cleaned_ailog = thinned_snaps = cleaned_overlay = 0
-    cleaned_modlog = cleaned_audit = 0
-    try:
-        with db_conn() as conn:
-            _now = datetime.now(timezone.utc)
-
-            if EVENTLOG_RETENTION_DAYS > 0:
-                _cut = (_now - timedelta(days=EVENTLOG_RETENTION_DAYS)).isoformat()
-                cleaned_events = conn.execute(
-                    "DELETE FROM event_log WHERE ts < ?", (_cut,)).rowcount or 0
-
-            if AI_LOG_RETENTION_DAYS > 0:
-                # B127: bis hierher war diese Einstellung wirkungslos.
-                _cut = (_now - timedelta(days=AI_LOG_RETENTION_DAYS)).isoformat()
-                cleaned_ailog = conn.execute(
-                    "DELETE FROM ai_log WHERE created_at < ?", (_cut,)).rowcount or 0
-
-            if SNAPSHOT_THIN_AFTER_DAYS > 0:
-                # AUSDUENNEN statt loeschen: jenseits der Frist bleibt pro
-                # User und Kalendertag der juengste Snapshot stehen. Die
-                # Wachstumskurve bleibt damit ueber Jahre lesbar, waehrend
-                # die stuendlichen Zwischenwerte verschwinden.
-                _cut = (_now - timedelta(days=SNAPSHOT_THIN_AFTER_DAYS)).isoformat()
-                thinned_snaps = conn.execute(
-                    "DELETE FROM profile_snapshots WHERE captured_at < ? "
-                    "AND id NOT IN (SELECT MAX(id) FROM profile_snapshots "
-                    "               WHERE captured_at < ? "
-                    "               GROUP BY username, substr(captured_at,1,10))",
-                    (_cut, _cut)).rowcount or 0
-
-            if OVERLAY_RETENTION_DAYS > 0:
-                # SONDERFALL GELD: 'donation' wird NIE geloescht. Diese Zeilen
-                # speisen das Spendenziel und die Gegenprobe der Finanzamt-
-                # Auswertung (nc/ledger.crosscheck). Sie zu kappen wuerde
-                # Einnahmen aus der Historie verschwinden lassen — genau der
-                # Fehler, den das Ledger-Design vermeiden soll.
-                # Follows und Gifts sind Reichweite, kein Geld, und duerfen weg.
-                _cut = (_now - timedelta(days=OVERLAY_RETENTION_DAYS)).isoformat()
-                cleaned_overlay = conn.execute(
-                    "DELETE FROM overlay_events WHERE ts < ? AND kind <> 'donation'",
-                    (_cut,)).rowcount or 0
-
-            # W15 (Audit-Runde 3): kick_mod_log und audit_log hatten INSERTs,
-            # aber NIE ein DELETE — sie wuchsen unbegrenzt (jede AZRAEL-Chatzeile
-            # und jeder Schreibzugriff landet dort). Ueber Monate blaeht das die
-            # DB auf: langsamere Abfragen, groessere Backups, Plattendruck.
-            if MODLOG_RETENTION_DAYS > 0:
-                _cut = (_now - timedelta(days=MODLOG_RETENTION_DAYS)).isoformat()
-                cleaned_modlog = conn.execute(
-                    "DELETE FROM kick_mod_log WHERE ts < ?", (_cut,)).rowcount or 0
-            if AUDITLOG_RETENTION_DAYS > 0:
-                _cut = (_now - timedelta(days=AUDITLOG_RETENTION_DAYS)).isoformat()
-                cleaned_audit = conn.execute(
-                    "DELETE FROM audit_log WHERE created_at < ?", (_cut,)).rowcount or 0
-
-            if (cleaned_events or cleaned_ailog or thinned_snaps or cleaned_overlay
-                    or cleaned_modlog or cleaned_audit):
-                conn.commit()
-            if cleaned_modlog or cleaned_audit:
-                log.info("Retention: %d Mod-Log- und %d Audit-Zeilen entfernt.",
-                         cleaned_modlog, cleaned_audit)
-    except Exception as e:
-        log.warning("Retention Log-Tabellen fehlgeschlagen: %s", e)
+    cleaned_probes, cleaned_orphan_parts = await asyncio.to_thread(_reste_entfernen, 1)
+    # v5.35-W23: dieselbe Pflege wie die Tagesschleife, nicht im Event-Loop —
+    # der erste Lauf findet Monate vor.
+    weg, fehler = await asyncio.to_thread(_protokolle_kuerzen)
 
     rows = [
         ("Orphan-Locks", cleaned_locks),
-        ("Checks (>%dd)" % CHECKS_RETENTION_DAYS, cleaned_checks),
-        ("Event-Log (>%dd)" % EVENTLOG_RETENTION_DAYS, cleaned_events),
-        ("AI-Log (>%dd)" % AI_LOG_RETENTION_DAYS, cleaned_ailog),
-        ("Snapshots ausgeduennt", thinned_snaps),
-        ("Overlay ohne Spenden (>%dd)" % OVERLAY_RETENTION_DAYS, cleaned_overlay),
+    ] + [("%s (>%dd)" % (t, _PROTOKOLL_FRISTEN[t]), fehler.get(t) or weg.get(t, 0))
+         for t in _PROTOKOLL_FRISTEN] + [
         ("Probe-Files (>24h)", cleaned_probes),
         ("Orphan-Parts (>1h)", cleaned_orphan_parts),       # F69
-        ("Attempts (>30d)", cleaned_attempts),
     ]
     body = pre_table([(k, str(v)) for k, v in rows], align='left')
     await msg.edit_text(_nc_i18n.t(f"🧹 <b>CLEANUP</b>\n{body}"), parse_mode=ParseMode.HTML)
@@ -7452,6 +7360,35 @@ async def _db_vacuum_loop():
         except Exception as e:
             _loop_fehler("_db_vacuum_loop", e)
             await asyncio.sleep(3600)
+
+
+def _protokolle_kuerzen():
+    """Die Protokolltabellen auf ihre Fristen kuerzen (nc/protokollpflege.py).
+    -> ({tabelle: geloescht}, {tabelle: fehler}). Sync — Aufrufer per to_thread."""
+    ab = _time_mod.monotonic()
+    weg, fehler = _nc_protokoll.pflegen(_PROTOKOLL_FRISTEN, {"tiktok_checks": CHECKS_MAX_ROWS})
+    if weg.get("tiktok_checks"):
+        _nc_stats.invalidate_stats_cache()
+    _PROTOKOLL_LAUF.update(ts=_time_mod.time(), weg=weg, fehler=fehler)
+    if any(weg.values()):
+        log.info("Protokollpflege: %s Zeilen ueber ihrer Frist geloescht (%s) in %.0f s.",
+                 sum(weg.values()), ", ".join("%s %d" % z for z in weg.items() if z[1]),
+                 _time_mod.monotonic() - ab)
+    return weg, fehler
+
+
+async def _protokoll_loop():
+    """v5.35-W23: einmal am Tag, von selbst. Bis dahin hing das an /cleanup."""
+    await asyncio.sleep(900)             # nicht ins Startgedraenge
+    while True:
+        try:
+            await asyncio.to_thread(_reste_entfernen, 24)
+            fehler = (await asyncio.to_thread(_protokolle_kuerzen))[1]
+            if fehler:
+                raise RuntimeError("; ".join("%s: %s" % z for z in fehler.items()))
+        except Exception as e:
+            _loop_fehler("_protokoll_loop", e)
+        await asyncio.sleep(24 * 3600)
 
 
 async def _daily_summary_loop(bot_app):
@@ -9025,13 +8962,17 @@ _TG_TEXT_ABGELEHNT = ("can't parse entities", "message is too long",
                       "text must be non-empty", "message text is empty")
 
 
-async def _safe_send(bot, chat_id: int, text: str, lang: str = None, **kwargs) -> bool:
+async def _safe_send(bot, chat_id: int, text: str, lang: str = None, bericht=None,
+                     **kwargs) -> bool:
     """Sendet eine Nachricht und behandelt typische Telegram-Fehler kontrolliert.
        Gibt True bei Erfolg, False sonst. Wirft NIE eine Exception nach außen.
        - RetryAfter: einmalig nach Cooldown nochmal probieren.
        - Forbidden / BadRequest 'chat not found': Chat als tot markieren.
        - NetworkError: einmal kurz warten, dann zweiter Versuch.
        Alle Fehler werden geloggt, NICHT an den User zurückgesendet.
+
+       `bericht` (Liste, v5.35-W23): bekommt "netz", wenn es an der Verbindung
+       lag und nicht an Chat oder Text — dann lohnt ein spaeterer Versuch.
 
        v4.1-W6: hier laeuft ALLES zusammen, was der Bot nach Telegram schickt —
        deshalb steht die Uebersetzung genau hier und nicht an 90 Aufrufstellen.
@@ -9072,6 +9013,8 @@ async def _safe_send(bot, chat_id: int, text: str, lang: str = None, **kwargs) -
                 ok = ok and r is True
             continue
         ok = ok and r is True
+        if r == "netz" and bericht is not None:
+            bericht.append(r)
     return ok
 
 
@@ -9097,9 +9040,10 @@ def _tg_abgelehnt_melden(grund: str, chat_id, text: str) -> None:
 
 
 async def _safe_send_eins(bot, chat_id: int, text: str, **kwargs):
-    """Ein Versuch mit der Fehlerbehandlung von _safe_send. -> True, False
-       oder "abgelehnt" (Telegram hat den Text selbst verworfen: entities,
-       Laenge, leer — der Aufrufer entscheidet ueber den Rueckweg)."""
+    """Ein Versuch mit der Fehlerbehandlung von _safe_send. -> True, False,
+       "abgelehnt" (Telegram hat den Text selbst verworfen: entities,
+       Laenge, leer — der Aufrufer entscheidet ueber den Rueckweg) oder "netz"
+       (auch der zweite Versuch kam nicht durch)."""
     try:
         await bot.send_message(chat_id, text, **kwargs)
         return True
@@ -9128,7 +9072,8 @@ async def _safe_send_eins(bot, chat_id: int, text: str, **kwargs):
             return True
         except Exception as e2:
             log.warning(f"Send retry failed | chat={chat_id} | err={e2}")
-            return False
+            return ("netz" if isinstance(e2, (NetworkError, RetryAfter))
+                    and not isinstance(e2, BadRequest) else False)
     except Forbidden as e:
         log.warning(f"Forbidden (Bot blockiert/raus) | chat={chat_id} | err={e}")
         _mark_dead(chat_id)
@@ -9149,7 +9094,8 @@ async def _safe_send_eins(bot, chat_id: int, text: str, **kwargs):
             return True
         except Exception as e2:
             log.warning(f"Send retry failed | chat={chat_id} | err={e2}")
-            return False
+            return ("netz" if isinstance(e2, (NetworkError, RetryAfter))
+                    and not isinstance(e2, BadRequest) else False)
     except TelegramError as e:
         log.warning(f"TelegramError | chat={chat_id} | err={e}")
         return False
@@ -9436,9 +9382,9 @@ async def _handle_single_tracking(t, bot_app):
                     text += (f"\n\n📺 <b>Direkt-Stream ({kind})</b> — in VLC öffnen"
                              f"{ttl_note}:\n<code>{html.escape(stream_url)}</code>")
                 # Ins Melde-Thema, nicht in den Hauptchannel (_send_live_notice).
-                await _send_live_notice(bot_app.bot, _tg_chat, text,
-                                        reply_markup=kb, parse_mode=ParseMode.HTML,
-                                        disable_notification=False)
+                _live_melden(bot_app.bot, _tg_chat, text, tid, True,
+                             reply_markup=kb, parse_mode=ParseMode.HTML,
+                             disable_notification=False)
         else:
             log.debug(f"@{username} LIVE-Transition schon von anderem Worker behandelt – kein Notif.")
     elif not is_live and old_last_live:
@@ -9464,9 +9410,8 @@ async def _handle_single_tracking(t, bot_app):
             else:
                 text = (f"⚫ <b>OFFLINE · @{safe(username)}</b>\n"
                         f"<i>Stream beendet</i>")
-                await _send_live_notice(bot_app.bot, chat_id, text,
-                                        parse_mode=ParseMode.HTML,
-                                        disable_notification=True)
+                _live_melden(bot_app.bot, chat_id, text, tid, False,
+                             parse_mode=ParseMode.HTML, disable_notification=True)
         else:
             log.debug(f"@{username} OFFLINE-Transition schon behandelt – kein Notif.")
     elif is_live:
@@ -9929,6 +9874,7 @@ async def check_all_trackings(bot_app):
     # blieb die Zuschauerkurve leer und das VACUUM lief nie.
     _spawn(_viewer_sample_loop(), name="viewer-sampler")           # V37
     _spawn(_db_vacuum_loop(), name="db-vacuum")                    # V37 (F82 bleibt separat)
+    _spawn(_protokoll_loop(), name="protokollpflege")              # v5.35-W23
     if DAILY_SUMMARY_CHAT_ID:
         _spawn(_daily_summary_loop(bot_app), name="daily-summary")
         log.info(f"Daily-Summary aktiv: täglich {DAILY_SUMMARY_HOUR:02d}:00 "
@@ -9963,6 +9909,7 @@ async def check_all_trackings(bot_app):
         # B123: Wiederanlauf nach Neustart/Absturz + laufende Zielpruefung.
         _spawn(_restream_resume_after_restart(), name="restream-resume")
         _spawn(_restream_verify_loop(), name="restream-verify")
+        _spawn(_leitungswacht_loop(), name="leitungswacht")
         # YouTube-Restream-Key früh auflösen (per Data API, wenn kein manueller
         # Key gesetzt ist) — sonst wüsste channels/status erst nach dem ersten
         # Sende-Start, ob YouTube ein Ziel ist.
@@ -10177,7 +10124,7 @@ async def _ensure_notify_topic(chat_id, bot):
                                name=_notify_topic_name())
 
 
-async def _send_live_notice(bot, chat_id: int, text: str, **kwargs) -> bool:
+async def _send_live_notice(bot, chat_id: int, text: str, bericht=None, **kwargs) -> bool:
     """Live-/Offline-Meldung senden — im Forum IMMER ins Melde-Thema.
 
        Wird das Thema von Hand gelöscht, antwortet Telegram mit
@@ -10189,7 +10136,7 @@ async def _send_live_notice(bot, chat_id: int, text: str, **kwargs) -> bool:
     tid = await _ensure_notify_topic(chat_id, bot)
     if not tid:
         # Kein Forum (oder TELEGRAM_USE_TOPICS=0) → Themen gibt es hier nicht.
-        return await _safe_send(bot, chat_id, text, **kwargs)
+        return await _safe_send(bot, chat_id, text, bericht=bericht, **kwargs)
     for versuch in (1, 2):
         try:
             await bot.send_message(chat_id, _nc_i18n.t(text), message_thread_id=tid, **kwargs)
@@ -10206,12 +10153,53 @@ async def _send_live_notice(bot, chat_id: int, text: str, **kwargs) -> bool:
             tid = neu
         except Exception:
             break                    # Rate-Limit/Netz → _safe_send kann das
-    ok = await _safe_send(bot, chat_id, text, message_thread_id=tid, **kwargs)
-    if not ok:
+    ok = await _safe_send(bot, chat_id, text, message_thread_id=tid, bericht=bericht, **kwargs)
+    if not ok and not bericht:           # „netz" meldet _live_meldung_zustellen
         log.error("Live-/Offline-Meldung nicht zugestellt (Chat %s, Thema %s). "
                   "Der Hauptchannel ist als Ziel ausgeschlossen. Braucht der Bot "
                   "noch das Recht 'Themen verwalten'?", chat_id, tid)
     return ok
+
+
+# v5.35-W23: gemessen mit totem Telegram — die Aufnahme begann 17 s nach dem
+# Erkennen, weil sie auf die Zustellung wartete (bei einem Rate-Limit waeren es
+# leicht Minuten), und die LIVE-Meldung kam auch danach nie: der Uebergang war
+# schon geltend gemacht. Jetzt laeuft sie nebenher und wird rund zehn Minuten
+# lang nachgeliefert, solange sie noch stimmt.
+_LIVE_NACHLIEFERN_S = (10, 20, 40, 60, 60, 120, 120, 180)
+_LIVE_JUENGSTE = {}                  # (chat, tracking) -> Marke der letzten Meldung
+
+
+def _live_melden(bot, chat_id: int, text: str, tid, live: bool, **kwargs):
+    """Live-/Offline-Meldung zustellen, ohne dass jemand darauf wartet."""
+    return _spawn(_live_meldung_zustellen(bot, chat_id, text, tid, live, **kwargs),
+                  name="live-meldung")
+
+
+async def _live_meldung_zustellen(bot, chat_id: int, text: str, tid, live: bool, **kwargs):
+    art = "LIVE" if live else "OFFLINE"
+    # Offline und wieder live, waehrend Telegram weg war: beide LIVE-Meldungen
+    # stimmen dann — nachgeliefert wird nur die juengste.
+    marke = _LIVE_JUENGSTE[(chat_id, tid)] = object()
+    for pause in (0,) + _LIVE_NACHLIEFERN_S:
+        if pause:
+            await asyncio.sleep(pause)
+            row = await db_async(lambda c: c.execute(
+                "SELECT last_live FROM trackings WHERE id=?", (tid,)).fetchone())
+            if (row is None or bool(row["last_live"]) != live
+                    or _LIVE_JUENGSTE.get((chat_id, tid)) is not marke):
+                log.info("Telegram: %s-Meldung an Chat %s ist ueberholt — wird nicht "
+                         "nachgeliefert.", art, chat_id)
+                return
+        bericht = []
+        if await _send_live_notice(bot, chat_id, text, bericht=bericht, **kwargs):
+            if pause:
+                log.info("Telegram: %s-Meldung an Chat %s nachgeliefert.", art, chat_id)
+            return
+        if not bericht:
+            return                       # Chat oder Text — das heilt nicht von selbst
+    log.error("Telegram: %s-Meldung an Chat %s nicht zugestellt — Telegram war ueber "
+              "%d min nicht erreichbar.", art, chat_id, sum(_LIVE_NACHLIEFERN_S) // 60)
 
 
 _tg_topics_load_into_mem()           # gespeicherte Topic-Zuordnungen laden
@@ -10779,13 +10767,10 @@ async def _offline_melden(bot_app, username, paare, zusatz):
             log.info("@%s OFFLINE — Notification unterdrückt "
                      "(Quiet Hours, chat %s).", username, fchat)
             continue
-        try:
-            await _send_live_notice(
-                bot_app.bot, fchat,
-                f"⚫ <b>OFFLINE · @{safe(username)}</b>\n<i>Stream beendet{zusatz}</i>",
-                parse_mode=ParseMode.HTML, disable_notification=True)
-        except Exception as e:
-            log.warning(f"OFFLINE-Notif chat={fchat} @{username}: {e}")
+        _live_melden(
+            bot_app.bot, fchat,
+            f"⚫ <b>OFFLINE · @{safe(username)}</b>\n<i>Stream beendet{zusatz}</i>",
+            ftid, False, parse_mode=ParseMode.HTML, disable_notification=True)
 
 
 async def handle_recording_finished(proc, tid, chat_id, username, output_file,
@@ -15684,6 +15669,9 @@ class RestreamManager:
         self._monitors = {}         # rid -> Monitor-Task, solange er laeuft
         self._sitzung = {}          # rid -> Zaehler, den jedes stop() erhoeht
         self._im_wiederanlauf = set()   # rids, deren Monitor gerade start() ruft
+        # v5.35-W23: "rid:plattform" -> monotonic, bis wann dieses Ziel OHNE
+        # Selbstheilung faehrt (nc/zielleitung.py, „flattert").
+        self._ohne_heilung = {}
 
     def _set_status(self, rid, status, pid=None, err=None):
         # V37-P5 (BH3-Fix): Registry-Pflege. Der Laufstatus heißt im Manager
@@ -16087,7 +16075,10 @@ class RestreamManager:
         except Exception as e:
             log.debug("Blind-Markierung fehlgeschlagen: %s", e)
 
-    async def _read_stderr(self, proc, sink):
+    async def _read_stderr(self, proc, sink, leitung=None, ziele=()):
+        # v5.35-W23: `leitung` bekommt jede Zeile (nc/zielleitung.py), `ziele`
+        # sind die Adressen, deren Schluessel hier nie durchkommen darf.
+        _filter = _nc_leitung.Zeilenfilter(ziele)
         try:
             while True:
                 chunk = await proc.stderr.readline()
@@ -16101,8 +16092,12 @@ class RestreamManager:
                 # und wanderten mit jedem geteilten Log nach draussen. Hier ist
                 # die einzige Stelle, an der ffmpeg-stderr in den Bot kommt;
                 # deshalb wird genau hier redigiert, vor sink UND vor jedem Log.
-                _line = _redact_stream_urls(chunk.decode("utf-8", "ignore"))
+                _line = _filter(_redact_stream_urls(chunk.decode("utf-8", "ignore")))
+                if _line is None:
+                    continue             # Plauderei der Stufe info
                 sink.append(_line)
+                if leitung is not None:
+                    leitung.zeile(_line, _time_mod.monotonic())
                 # B129: tee-Fehler je ZIEL auswerten.
                 #
                 # Die Zusatzziele (YouTube, Twitch) laufen mit onfail=ignore,
@@ -16167,8 +16162,121 @@ class RestreamManager:
                                  "last_logged": _last_log, "count_at_log": _cal}
                 if len(sink) > 40:
                     del sink[:len(sink) - 40]
-        except Exception:
-            pass
+        except Exception as e:
+            # Liest hier niemand mehr, laeuft die Leitung voll — und dann steht
+            # der Sender in seiner naechsten Meldung.
+            _loop_fehler("restream-stderr", e)
+
+    # ── v5.35-W23: jede Leitung einzeln (nc/zielleitung.py) ───────────────
+    def _heilung(self, rid, namen):
+        """Baut der Sender diese Ziele mit Selbstheilung? -> (an, Ziele ohne).
+
+        Ohne ist fuer eine halbe Stunde das Ziel, das eben noch jede Sekunde
+        angenommen und verworfen hat — nur dieses: die anderen behalten ihren
+        eigenen Faden, sonst risse der naechste Aussetzer wieder alle mit."""
+        jetzt = _time_mod.monotonic()
+        ohne = frozenset(n for n in namen if jetzt < self._ohne_heilung.get(f"{rid}:{n}", 0.0))
+        return _nc_rscfg.selbstheilung() and (len(namen) > 1 or not ohne), ohne
+
+    def _sender(self):
+        """[(rid, Plattform|None, Eintrag)] aller laufenden Senderprozesse."""
+        raus = []
+        for rid, info in list(self._procs.items()):
+            raus.append((rid, None, info))
+            raus += [(rid, pn, e) for pn, e in list((info.get("indep") or {}).items())]
+        return [(r, p, e) for r, p, e in raus if e.get("leitung") is not None
+                and e.get("proc") is not None and e["proc"].returncode is None]
+
+    async def leitungen_pruefen(self, sender):
+        """Eine Runde ueber `_sender()`: messen, verbuchen, handeln."""
+        mess = await self._leitungen_messen([e["proc"].pid for _r, _p, e in sender])
+        jetzt = _time_mod.monotonic()
+        for rid, pname, e in sender:
+            if mess is not None and e["proc"].returncode is None:
+                e["leitung"].messung(mess.get(e["proc"].pid) or [], jetzt)
+                kbit, summe = e["leitung"].summen()
+                if kbit is not None:
+                    # ffmpeg nennt hinter tee und fifo nur „N/A" — seit es
+                    # mehrere Ziele gibt, stand im Deck deshalb ein Strich.
+                    e["health"]["bitrate"] = "%dkbits/s" % kbit
+                    e["health"]["size_mb"] = round(summe / 1048576, 1)
+            for ev in e["leitung"].ereignisse():
+                await self._leitung_ereignis(rid, pname, e, ev)
+            if (e["leitung"].offen() and jetzt - e.get("dns_t", -1e9) >= _nc_lwacht.DNS_S):
+                e["dns_t"] = jetzt
+                _spawn(self._leitung_adressen(e["leitung"]), name="leitung-dns")
+
+    async def _leitungen_messen(self, pids):
+        """-> Messwerte, oder None: dann fuehren ffmpegs eigene Meldungen."""
+        try:
+            mess = await asyncio.to_thread(_nc_lwacht.messen, pids)
+        except OSError as e:
+            laut, weg = _nc_meldetakt.melden("leitungsmessung", type(e).__name__,
+                                             _time_mod.monotonic())
+            if laut:
+                log.warning("Restream: die Leitungen lassen sich nicht messen (%s) — ein "
+                            "Abriss faellt erst an ffmpegs eigener Meldung auf, und das "
+                            "Deck zeigt keine Bitrate je Ziel.%s", e,
+                            _nc_meldetakt.zusatz(weg))
+            return None
+        _nc_meldetakt.zuruecksetzen("leitungsmessung")
+        return mess
+
+    @staticmethod
+    async def _leitung_adressen(leitung):
+        """Neben der Runde: bei totem Netz haengt DNS laenger als ein Takt."""
+        da, fehlt = await asyncio.to_thread(_nc_lwacht.nachschlagen, leitung.offen())
+        for name, menge in da.items():
+            leitung.adressen(name, menge)
+        for name, warum in fehlt.items():
+            leitung.ohne_dns(name, warum)
+
+    async def _leitung_ereignis(self, rid, pname, eintrag, ev):
+        stufe, text = _nc_lwacht.satz(ev, eintrag["leitung"])
+        getattr(log, stufe)("Restream #%s%s: %s", rid, f" [{pname}]" if pname else "", text)
+        if ev.art in ("weg_lang", "flattert", "aus") or (
+                ev.art == "wieder" and ev.dauer_s >= _nc_leitung.LANG_S):
+            log_event("restream.leitung", "info" if ev.art == "wieder" else "warning",
+                      f"Restream #{rid}: {text}", {"id": rid, "ziel": ev.ziel})
+        if ev.art == "flattert":
+            for name in [ev.ziel] if ev.ziel else eintrag["leitung"].namen():
+                self._ohne_heilung[f"{rid}:{name}"] = (
+                    _time_mod.monotonic() + _nc_lwacht.OHNE_HEILUNG_S)
+            await _reap_proc(eintrag["proc"])     # der Wiederanlauf liest _heilung()
+        elif ev.art == "eng" and not pname and (
+                eintrag["leitung"].alle_eng() or ev.versuche >= 2):
+            # Der Encoder merkt davon nichts mehr (die Schlange verwirft), also
+            # sagt es ihm niemand ausser dieser Zeile.
+            eintrag["health"]["drossel_noetig"] = True
+        elif ev.art == "weg_lang" and ev.ziel == "kick":
+            await self._ersatz_ingest(rid, eintrag)
+
+    async def _ersatz_ingest(self, rid, eintrag):
+        """v37 W3b: aufs Backup-Ingest von Kick umschalten.
+
+        Bis v5.34 tat das der Monitor nach fuenf toten Sendern. Mit der
+        Selbstheilung stirbt keiner mehr, also haengt es am langen Ausfall —
+        und nur, wenn das Backup auch antwortet: ist das ganze Netz weg, waere
+        der Wechsel ein Neuaufbau ohne Nutzen."""
+        if (rid in self._failover or not KICK_INGEST_URL_BACKUP or not KICK_STREAM_KEY_BACKUP
+                or await asyncio.to_thread(
+                    _nc_lwacht.unerreichbar, KICK_INGEST_URL_BACKUP,
+                    _nc_leitung.url_port(KICK_INGEST_URL_BACKUP))):
+            return
+        self._failover.add(rid)
+        log.warning("Restream #%s: Kick-Ingest antwortet nicht → Failover auf Backup-Ingest.", rid)
+        log_event("restream.failover_ingest", "warning",
+                  f"Restream #{rid} → Backup-Ingest", {"id": rid})
+        await _reap_proc(eintrag["proc"])
+
+    def heilt_selbst(self, platt):
+        """Verbindet ein Sender dieses Ziel gerade selbst neu? Dann ist ein
+        Neuaufbau des ganzen Senders keine Hilfe, sondern reisst die anderen mit.
+        Ausnahme YouTube bei einer Absage: dort ist es meist der Schluessel, und
+        den holt nur der Neuaufbau frisch."""
+        return any(e["leitung"].heilt(platt)
+                   and not (platt == "youtube" and e["leitung"].abgelehnt(platt))
+                   for _r, _p, e in self._sender())
 
     async def _stall_watch(self, rid, proc, pname=None):
         """v4.0-W113/W115: Waechter gegen den STILLEN Restream-Ausfall.
@@ -16253,6 +16361,51 @@ class RestreamManager:
         except Exception as e:
             _loop_fehler(f"restream-stall-watch{_wer}", e)
 
+    def _ziel_zugaenge(self, rid, row):
+        """v5.35-W23 aus start() herausgeloest: wohin dieser Restream sendet.
+        -> (Kick-Ingest, Kick-Key, {plattform: (ingest, key)})"""
+        # B138: Herkunft von Ingest/Key festhalten. Die DB-Spalten des Ziels
+        # schlagen die .env — ein im Dashboard angelegtes Kick-Ziel mit altem
+        # stream_key ignoriert JEDE .env-Aktualisierung, auch nach Neustart.
+        # Genau das erzeugt dauerhaft 'Input/output error' auf die Kick-Ingest,
+        # waehrend START_HIER zum wirkungslosen Schritt ".env aktualisieren"
+        # raet. Ohne diese Zeile ist von aussen nicht unterscheidbar, ob der
+        # Bot den frischen oder den alten Key sendet.
+        _src_ingest = "db" if (row["ingest_url"] or "").strip() else "env"
+        _src_key = "db" if (row["stream_key"] or "").strip() else "env"
+        ingest = (row["ingest_url"] or KICK_INGEST_URL).strip()
+        key = (row["stream_key"] or KICK_STREAM_KEY).strip()
+        # v37 W3b: Multi-Kick-Failover — wenn dieses Ziel auf Backup umgeschaltet ist.
+        # v5.35-W23: stand bis hierher HINTER der Zielliste. Seit W77 baut der
+        # Sender aus ihr und nicht mehr aus `ingest`/`key` — die Zeile „nutze
+        # Backup-Ingest" kam ins Log, gesendet wurde weiter an den toten.
+        if rid in self._failover and KICK_INGEST_URL_BACKUP and KICK_STREAM_KEY_BACKUP:
+            ingest = KICK_INGEST_URL_BACKUP
+            key = KICK_STREAM_KEY_BACKUP
+            _src_ingest = _src_key = "env-backup"
+            log.info("Restream #%d: nutze Backup-Ingest (Failover aktiv).", rid)
+        # v4.0-W77: GLEICHSTELLUNG — flache, gleichberechtigte Zielliste dieses
+        # Restreams. Kick nutzt die (ggf. per Row übersteuerte) ingest/key; Twitch/
+        # YouTube nehmen ihre Pro-Restream-Overrides (tw_*/yt_*), sonst die globalen
+        # Env-Ziele. Keine Plattform ist „primär".
+        def _rowcol(r, name, default=""):
+            try:
+                return (r[name] or default)
+            except (KeyError, IndexError, TypeError):
+                return default
+        _row_overrides = {
+            "kick": (ingest, key),
+            "twitch": (_rowcol(row, "tw_ingest"), _rowcol(row, "tw_key")),
+            "youtube": (_rowcol(row, "yt_ingest"), _rowcol(row, "yt_key")),
+        }
+        if ingest and key:
+            # Key NIE im Klartext (F4): Laenge + Quersumme reichen, um den benutzten
+            # Key gegen den im Kick-Dashboard zu vergleichen, ohne ihn preiszugeben.
+            log.info("Restream #%d Kick-Ziel: %s/<key> (ingest=%s, key=%s, len=%d, fp=%05d)",
+                     rid, _normalize_ingest(ingest), _src_ingest, _src_key,
+                     len(key), sum(key.encode("utf-8")) % 65536)
+        return ingest, key, _row_overrides
+
     @_nc_rutil.ein_start_je_ziel       # v4.2-W132: kein Doppelstart desselben Ziels
     async def start(self, rid, _attempts=0, _src_watch=False, _pause=False):
         """_pause (v5.13): Pausen-Sendung der 24/7-Sendung — ohne Quelle, nur
@@ -16308,45 +16461,10 @@ class RestreamManager:
             "SELECT * FROM restreams WHERE id=?", (rid,)).fetchone())
         if not row:
             return {"ok": False, "error": "Ziel nicht gefunden"}
-        # B138: Herkunft von Ingest/Key festhalten. Die DB-Spalten des Ziels
-        # schlagen die .env — ein im Dashboard angelegtes Kick-Ziel mit altem
-        # stream_key ignoriert JEDE .env-Aktualisierung, auch nach Neustart.
-        # Genau das erzeugt dauerhaft 'Input/output error' auf die Kick-Ingest,
-        # waehrend START_HIER zum wirkungslosen Schritt ".env aktualisieren"
-        # raet. Ohne diese Zeile ist von aussen nicht unterscheidbar, ob der
-        # Bot den frischen oder den alten Key sendet.
-        _src_ingest = "db" if (row["ingest_url"] or "").strip() else "env"
-        _src_key = "db" if (row["stream_key"] or "").strip() else "env"
-        ingest = (row["ingest_url"] or KICK_INGEST_URL).strip()
-        key = (row["stream_key"] or KICK_STREAM_KEY).strip()
-        # v4.0-W77: GLEICHSTELLUNG — flache, gleichberechtigte Zielliste dieses
-        # Restreams. Kick nutzt die (ggf. per Row übersteuerte) ingest/key; Twitch/
-        # YouTube nehmen ihre Pro-Restream-Overrides (tw_*/yt_*), sonst die globalen
-        # Env-Ziele. Keine Plattform ist „primär".
-        def _rowcol(r, name, default=""):
-            try:
-                return (r[name] or default)
-            except (KeyError, IndexError, TypeError):
-                return default
-        _row_overrides = {
-            "kick": (ingest, key),
-            "twitch": (_rowcol(row, "tw_ingest"), _rowcol(row, "tw_key")),
-            "youtube": (_rowcol(row, "yt_ingest"), _rowcol(row, "yt_key")),
-        }
-        # v37 W3b: Multi-Kick-Failover — wenn dieses Ziel auf Backup umgeschaltet ist
-        if rid in self._failover and KICK_INGEST_URL_BACKUP and KICK_STREAM_KEY_BACKUP:
-            ingest = KICK_INGEST_URL_BACKUP
-            key = KICK_STREAM_KEY_BACKUP
-            _src_ingest = _src_key = "env-backup"
-            log.info("Restream #%d: nutze Backup-Ingest (Failover aktiv).", rid)
+        ingest, key, _row_overrides = self._ziel_zugaenge(rid, row)
         if not ingest or not key:
             self._set_status(rid, "error", err="Ingest-URL oder Stream-Key fehlt")
             return {"ok": False, "error": "Ingest-URL oder Stream-Key fehlt (Kick-Dashboard)"}
-        # Key NIE im Klartext (F4): Laenge + Quersumme reichen, um den benutzten
-        # Key gegen den im Kick-Dashboard zu vergleichen, ohne ihn preiszugeben.
-        log.info("Restream #%d Kick-Ziel: %s/<key> (ingest=%s, key=%s, len=%d, fp=%05d)",
-                 rid, _normalize_ingest(ingest), _src_ingest, _src_key,
-                 len(key), sum(key.encode("utf-8")) % 65536)
         self._set_status(rid, "starting")
         # Ein Reconnect (_attempts>0) folgt immer auf einen Abbruch — die letzte
         # Quell-URL ist verbrannt. Den 15s-Cache hier zu befragen hiesse, exakt
@@ -16549,6 +16667,8 @@ class RestreamManager:
                                                rid)
         _independent = (RESTREAM_MULTI_MODE == "independent" and _multi)
         _leinwand = await asyncio.to_thread(_bruecke_leinwand, _bruecke_an, rid, src)
+        _fuer = _targets[:1] if _independent else _targets
+        _heilung, _ohne = self._heilung(rid, [n for n, _u in _fuer])
         # v4.2-W179: VOR dem try. Stand `_kw = {}` erst hinter Kommandobau und
         # Overlay-Schreiben, endete jeder Fehler dort im except mit
         # UnboundLocalError (`if _kw:`) — der Status blieb auf „starting", und
@@ -16567,7 +16687,7 @@ class RestreamManager:
                                           avatar_feed=_av_feed,
                                           drossel=_drossel_stufe(rid),
                                           tonlos=rid in self._tonlos,
-                                          chat_fifo=_chat_fifo)
+                                          chat_fifo=_chat_fifo, heilung=_heilung)
             else:
                 cmd = _build_restream_cmd(src, ingest, key, transcode, tts_fifo=tts_fifo, rid=rid,
                                           html_ov_fifo=_html_ov, targets=_targets,
@@ -16575,7 +16695,7 @@ class RestreamManager:
                                           drossel=_drossel_stufe(rid),
                                           tonlos=rid in self._tonlos,
                                           bruecke=_bruecke_an, chat_fifo=_chat_fifo,
-                                          leinwand=_leinwand)
+                                          leinwand=_leinwand, heilung=_heilung, ohne=_ohne)
             if RESTREAM_OVERLAY:
                 # Textdateien anlegen, BEVOR drawtext sie öffnet — abgewartet,
                 # aber im Thread (W179): os.replace stand unter Plattenlast bis
@@ -16618,6 +16738,8 @@ class RestreamManager:
                                     "attempts": _attempts, "transcode": transcode,
                                     "kick_url": _kick_url, "base_url": _base_url,
                                     "tee_targets": _tee_targets,
+                                    "leitung": _nc_leitung.Leitungen(
+                                        _fuer, _time_mod.monotonic(), _heilung, _ohne),
                                     "src_watch": _src_watch,     # v4.2-W179: ueber Reconnects
                                     "health": {"bitrate": None, "fps": None, "frame": 0, "drop": 0,
                                                "speed": None, "out_time": "00:00:00", "size_mb": 0}}
@@ -17080,11 +17202,13 @@ class RestreamManager:
             while mein is not None and self._procs.get(rid) is mein:
                 try:
                     _started = _time_mod.monotonic()
+                    _heilung = self._heilung(rid, [pname])[0]
                     cmd = _build_restream_cmd(cur_url, "", "", transcode,
                                               tts_fifo=None, rid=rid,
                                               only_target=purl,
                                               relay_profile=True,
-                                              tonlos=rid in self._tonlos)
+                                              tonlos=rid in self._tonlos,
+                                              heilung=_heilung)
                     # v4.0-W115: stdout ist jetzt eine PIPE statt DEVNULL.
                     # Der cmd traegt seit jeher -progress pipe:1 — es hat nur
                     # nie jemand zugehoert. Damit hatten die unabhaengigen
@@ -17097,6 +17221,8 @@ class RestreamManager:
                         stderr=asyncio.subprocess.PIPE)
                     slot = mein.setdefault("indep", {})
                     _eintrag = {"proc": p, "started": _time_mod.monotonic(),
+                                "leitung": _nc_leitung.Leitungen(
+                                    [(pname, purl)], _time_mod.monotonic(), _heilung),
                                 "health": {"bitrate": None, "fps": None,
                                            "frame": 0, "drop": 0, "speed": None,
                                            "out_time": "00:00:00", "size_mb": 0}}
@@ -17114,7 +17240,8 @@ class RestreamManager:
                     # Sekundentakt. Der Relay stand dann tot da, ohne rc, ohne
                     # Reconnect, und der Grund war nirgends zu sehen.
                     _sink = []
-                    _etask = asyncio.create_task(self._read_stderr(p, _sink))
+                    _etask = asyncio.create_task(self._read_stderr(
+                        p, _sink, _eintrag["leitung"], (purl,)))
                     rc = await p.wait()
                     _etask.cancel()
                     _ptask.cancel()      # v4.0-W115
@@ -17274,7 +17401,8 @@ class RestreamManager:
         # v4.0-W113: der Stillstands-Waechter muss unterscheiden koennen,
         # ob KEIN Fortschritt kommt oder ob nur der Leser gestorben ist.
         info["prog_task"] = prog_task
-        err_task = asyncio.create_task(self._read_stderr(proc, sink))
+        err_task = asyncio.create_task(self._read_stderr(
+            proc, sink, info.get("leitung"), [u for _n, u in info.get("tee_targets") or ()]))
         rc = await proc.wait()
         for t in (prog_task, err_task):
             t.cancel()
@@ -17349,9 +17477,14 @@ class RestreamManager:
         if _src_err:
             self._failover.discard(rid)   # v37 W3b: bei Stream-Ende Failover zurücksetzen
             self._srcspin.pop(rid, None)  # v4.0-W113: Serie endet mit der Quelle
-            self._set_status(rid, "stopped", pid=None, err="Quelle offline — Slot frei (Failover)")
+            # v5.35-W23: „unknown" ist nicht „offline" — bei totem Netz stand hier,
+            # der Streamer habe aufgehoert (W102, eine Stelle weiter).
+            _wie = ("offline" if _nc_resolvergrund.quelle_lage(_src_err)
+                    == _nc_resolvergrund.LAGE_OFFLINE else f"nicht erreichbar ({_src_err})")
+            self._set_status(rid, "stopped", pid=None,
+                             err=f"Quelle {_wie} — Slot frei (Failover)")
             log_event("restream.failover", "info",
-                      f"Restream #{rid}: Quelle @{row['source_username']} offline → Slot frei",
+                      f"Restream #{rid}: Quelle @{row['source_username']} {_wie} → Slot frei",
                       {"id": rid})
             return
         # B138: Abgelaufene Quell-URL — die Quelle ist nachweislich NOCH LIVE
@@ -17816,7 +17949,21 @@ class RestreamManager:
                      f"({len(_belegt) + 1}/{RESTREAM_MAX_CONCURRENT})")
             await self.start(r["id"], _src_watch=True)   # V37-SRCFAIL
 
-    def tee_fehler(self, ttl_s=None):
+    def _leitungsfehler(self, rid=None):
+        """v5.35-W23: Ziele, deren Leitung JETZT weg ist, in der Form von
+        `_tee_fail`. Gelesen statt gemerkt: sendet das Ziel wieder, ist der
+        Eintrag im selben Moment verschwunden."""
+        jetzt, raus = _time_mod.monotonic(), {}
+        for r, _p, e in self._sender():
+            if rid is not None and r != rid:
+                continue
+            for name, l in e["leitung"].lage(jetzt).items():
+                if l["lage"] in (_nc_leitung.WEG, _nc_leitung.AUS):
+                    raus[name] = {"ts": _time_mod.time(), "msg": _nc_lwacht.zeile(l),
+                                  "count": l["versuche"], "leitung": True}
+        return raus
+
+    def tee_fehler(self, ttl_s=None, rid=None):
         """v4.0-W116: die tee-Ziel-Fehler, die JETZT noch gelten.
 
         _tee_fail wurde in _read_stderr geschrieben und an fuenf Stellen
@@ -17835,7 +17982,7 @@ class RestreamManager:
             getattr(self, "_tee_fail", None), ttl, _time_mod.time())
         if verfallen:
             self._tee_fail = frisch
-        return dict(frisch)
+        return {**frisch, **self._leitungsfehler(rid)}
 
     def tee_fehler_klaeren(self, platt):
         """Ein Ziel sendet nachweislich wieder — seinen Altfehler loeschen."""
@@ -17899,6 +18046,10 @@ class RestreamManager:
                             now - ((info.get("watch") or {}).get("advanced")
                                    or info["started"])),
                         "stillstaende": self._stallkills.get(rid, 0),
+                        # v5.35-W23: je Ziel, ob die Leitung steht und was
+                        # dort ankommt — gemessen, nicht gefolgert.
+                        "leitungen": (info["leitung"].lage(now)
+                                      if info.get("leitung") is not None else {}),
                         # v4.0-W115: die unabhaengigen Relays (Twitch/YouTube
                         # im independent-Modus) waren im Panel bisher gar nicht
                         # vertreten — sie liefen ohne -progress und hatten
@@ -17913,10 +18064,12 @@ class RestreamManager:
                                       now - ((_e.get("watch") or {}).get("advanced")
                                              or _e.get("started", now))),
                                   "stillstaende": self._stallkills.get(
-                                      f"{rid}:{_pn}", 0)}
+                                      f"{rid}:{_pn}", 0),
+                                  "leitungen": (_e["leitung"].lage(now)
+                                                if _e.get("leitung") is not None else {})}
                             for _pn, _e in list((info.get("indep") or {}).items())},
                         # B129: was ffmpeg selbst ueber die Zusatzziele sagt
-                        "tee_fehler": self.tee_fehler()}   # v4.0-W116
+                        "tee_fehler": self.tee_fehler(rid=rid)}   # v4.0-W116
         return out
 
 
@@ -21740,10 +21893,30 @@ async def _restream_platform_state():
     for name, r in (("twitch", res[1]), ("youtube", res[2])):
         out[name] = (_nc_guard.UNKNOWN if isinstance(r, Exception)
                      else _nc_guard.classify(r))
-    return out
+    # v5.35-W23: was sich gerade selbst neu verbindet, ist kein Fall fuer den
+    # Neuaufbau — er braechte dasselbe und kostete die Ziele, die noch senden.
+    return {n: (_nc_guard.UNKNOWN if z == _nc_guard.OFFLINE and _RESTREAM_MGR.heilt_selbst(n)
+                else z) for n, z in out.items()}
 
 
 _restream_active_platforms = _nc_rscfg.active_platforms   # v4.1-W22
+
+
+async def _leitungswacht_loop():
+    """v5.35-W23: alle zwei Sekunden nachsehen, was bei jedem Ziel ankommt.
+
+    Eine Abfrage kostet 1,5 ms, unabhaengig von der Zahl der Ziele; ohne
+    laufenden Sender passiert nichts (nc/leitungswacht.py)."""
+    while True:
+        laeuft = None
+        try:
+            laeuft = _RESTREAM_MGR._sender()
+            if laeuft:
+                await _RESTREAM_MGR.leitungen_pruefen(laeuft)
+        except Exception as e:
+            _loop_fehler("_leitungswacht_loop", e)
+        _hb("leitungswacht")
+        await asyncio.sleep(_nc_lwacht.TAKT_S if laeuft else _nc_lwacht.RUHE_S)
 
 
 async def _restream_verify_loop():
@@ -29675,6 +29848,8 @@ _nc_ctx.configure(
         "CHECKS_RETENTION_DAYS": CHECKS_RETENTION_DAYS,
         "EVENTLOG_RETENTION_DAYS": EVENTLOG_RETENTION_DAYS,
         "AI_LOG_RETENTION_DAYS": AI_LOG_RETENTION_DAYS,
+        "PROTOKOLL_FRISTEN": _PROTOKOLL_FRISTEN,
+        "PROTOKOLL_LAUF": _PROTOKOLL_LAUF,
         "SNAPSHOT_THIN_AFTER_DAYS": SNAPSHOT_THIN_AFTER_DAYS,
         "OVERLAY_RETENTION_DAYS": OVERLAY_RETENTION_DAYS,
         # Referenzen, keine Kopien: der Bot schreibt in diese Dicts weiter

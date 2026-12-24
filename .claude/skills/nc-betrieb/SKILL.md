@@ -119,6 +119,13 @@ erlaubt)? Server-IP regional geblockt (Test von anderer IP)? Der `tee` führt Ki
 mit `onfail=ignore`, ein Kick-Blip nimmt TikTok deshalb nicht mit runter. Altes
 hartes Verhalten: `RESTREAM_KICK_HARD=1`.
 
+**Ein Ziel ist weg, die anderen laufen.** Seit v5.35 der Normalfall eines
+Ausfalls: jedes Ziel hängt im `fifo`-Muxer und verbindet sich selbst neu, der
+Sender wird **nicht** neu gebaut. Im Log steht `Restream #1: twitch — …` mit
+Dauer, Grund und Abhilfe, im Deck die Zeile je Ziel. Gemessen wird, was der Kernel
+als bestätigt meldet (`nc/tcpmessung.py`), nicht was ffmpeg loswird.
+`RESTREAM_SELBSTHEILUNG=0` stellt das alte Verhalten her.
+
 **YouTube-Restream nicht aktiv.** Der RTMP-Key kommt automatisch über die
 YouTube-Data-API. Voraussetzung: `YOUTUBE_ENABLED=1`, YouTube im Dashboard
 verbunden, **und** ein Live-Stream in YouTube Studio angelegt. Grund steht im Log

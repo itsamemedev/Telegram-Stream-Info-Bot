@@ -208,6 +208,14 @@ def bruecke_offline() -> float:
     return float(max(0, _zahl(os.getenv("RESTREAM_BRUECKE_OFFLINE_S", "120"), 120)))
 
 
+def selbstheilung() -> bool:
+    """v5.35-W23: verbindet der Sender ein abgerissenes Ziel selbst neu?
+
+    Vorgabe an. `0` baut den Sender wie bis v5.34 — fuer den Fall, dass ein
+    ffmpeg den `fifo`-Muxer nicht kennt (`ffmpeg -h muxer=fifo`)."""
+    return _flag(os.getenv("RESTREAM_SELBSTHEILUNG", "1"))
+
+
 def dauersendung() -> bool:
     """v5.13: 24/7-Sendung — RESTREAM_DAUERSENDUNG, Vorgabe aus.
 

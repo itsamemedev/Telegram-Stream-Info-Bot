@@ -20,6 +20,11 @@ log = logging.getLogger("TikTokBot")
 # eine Aufnahme (Datei liegt da, wird versendet), also zaehlt es mit.
 ERFOLG = ("ok", "stall_killed_partial")
 ERFOLG_SQL = "outcome IN ('ok','stall_killed_partial')"
+# v5.35-W23: Gruppierung fuer Zaehlungen ueber ALLE Versuche. Mit dem blossen
+# Spaltennamen nehmen beide Datenbanken den Index (username, started_at) als
+# Reihenfolge und holen jede Zeile einzeln — doppelt so langsam wie einmal
+# durchlesen (gemessen: 221 gegen 133 ms). Die Spalte ist NOT NULL.
+JE_NUTZER = "COALESCE(username,'')"
 
 
 def get_per_user_stats(limit: int = 20, sort_by: str = "rec_count") -> list:
@@ -53,8 +58,9 @@ def get_per_user_stats(limit: int = 20, sort_by: str = "rec_count") -> list:
         att_rows = conn.execute(
             "SELECT username, "
             "COUNT(*) AS attempts, "
-            "SUM(CASE WHEN " + ERFOLG_SQL + " THEN 1 ELSE 0 END) AS ok_count "
-            "FROM recording_attempts GROUP BY username").fetchall()
+            "SUM(CASE WHEN " + ERFOLG_SQL + " THEN 1 ELSE 0 END) AS ok_count, "
+            "SUM(CASE WHEN " + ERFOLG_SQL + " AND file_size > 0 THEN file_size ELSE 0 END) AS total "
+            "FROM recording_attempts GROUP BY " + JE_NUTZER).fetchall()
         att_map = {}
         for r in att_rows:
             att = r["attempts"] or 0
@@ -78,11 +84,7 @@ def get_per_user_stats(limit: int = 20, sort_by: str = "rec_count") -> list:
 
         # 5. Recording-Bytes-Summe per User — aus recording_attempts
         # (recordings-Tabelle hat keinen size_bytes-Spalte)
-        size_rows = conn.execute(
-            "SELECT username, SUM(file_size) AS total FROM recording_attempts "
-            "WHERE " + ERFOLG_SQL + " AND file_size > 0 "
-            "GROUP BY username").fetchall()
-        size_map = {r["username"]: (r["total"] or 0) for r in size_rows}
+        size_map = {r["username"]: int(r["total"] or 0) for r in att_rows}
 
     # Union der Usernames
     all_users = set(rec_map) | set(att_map) | set(tr_map)

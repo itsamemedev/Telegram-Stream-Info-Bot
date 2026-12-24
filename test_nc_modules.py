@@ -5765,6 +5765,10 @@ def _test_v42_w16_relaykommando():
     ok("W16: copy bleibt copy, Transcode setzt x264 und 2s-Keyframes")
 
     # --- 8) only_target sendet an genau EIN Ziel, ohne tee ---------------
+    # v5.35-W23: nur das genannte Ziel verliert das Wiederverbinden.
+    tee = _rc.build(FLV, "", "", targets=[("kick", "rtmps://a/app/K"), ("twitch", "rtmp://b/app/T")],
+                    heilung=True, ohne={"twitch"})[-1].split("|")
+    assert ["attempt_recovery=0" in z for z in tee] == [False, True], tee
     einzel = _rc.build(FLV, "rtmps://a/app", "K", only_target="rtmps://b/app/K2")
     assert not any(str(a).startswith("[f=flv") or "onfail=" in str(a) for a in einzel), \
         "only_target baut trotzdem einen tee"
@@ -33103,16 +33107,20 @@ def _w179_manager(baum, namen, extra):
     klasse = _ast.ClassDef(name="RM", bases=[], keywords=[], body=koerper, decorator_list=[],
                            type_params=[])
     from nc import restreamstate as _rs
+    from nc import zielleitung as _zl
     # ANKER GEWANDERT (v5.13, nicht der Vertrag): stop() beendet eine Pause
     # (nc.restreamstate), start() fragt die 24/7-Sendung ab und baut den
     # Fueller ueber _restream_fueller_cmd. In diesen Attrappen ist sie aus.
     ns = {"asyncio": _aio, "log": _lg.getLogger("w179"), "_time_mod": _t,
           "log_event": lambda *a, **k: None, "_COMMUNITY_PINGED": {},
-          "_nc_rsstate": _rs, "_restream_fueller_cmd": lambda rid=None: []}
+          "_nc_rsstate": _rs, "_restream_fueller_cmd": lambda rid=None: [],
+          # v5.35-W23: jeder Senderstart legt die Buchfuehrung der Leitungen an.
+          "_nc_leitung": _zl}
     ns.update(extra)
     _cfg = ns.get("_nc_rscfg")
-    if _cfg is not None and not hasattr(_cfg, "dauersendung"):
-        _cfg.dauersendung = lambda: False
+    for _name, _vorgabe in (("dauersendung", False), ("selbstheilung", True)):
+        if _cfg is not None and not hasattr(_cfg, _name):
+            setattr(_cfg, _name, lambda w=_vorgabe: w)
     mod = _ast.fix_missing_locations(_ast.Module(body=[klasse], type_ignores=[]))
     exec(compile(mod, "bot.py", "exec"), ns)
     return ns["RM"]
@@ -43403,9 +43411,17 @@ def _test_auf2_splitreste_exakt():
         ("die echten Reste werden nicht mehr gefunden", gefunden)
 
     # (4) Telegram /cleanup: dieselbe Erkennung, kein Glob auf "_part_".
+    # ANKER GEWANDERT (v5.35-W23): das Loeschen steht in `_reste_entfernen`,
+    # weil die taegliche Pflege es auch braucht. Beide rufen dieselbe Stelle.
     baum = _ast.parse(open("bot.py", encoding="utf-8").read())
-    fn = next(n for n in baum.body if isinstance(n, _ast.AsyncFunctionDef)
-              and n.name == "cleanup")
+    fn = next(n for n in baum.body if isinstance(n, _ast.FunctionDef)
+              and n.name == "_reste_entfernen")
+    for wer in ("cleanup", "_protokoll_loop"):
+        ruft = next(n for n in baum.body if getattr(n, "name", "") == wer)
+        assert any(isinstance(n, _ast.Name) and n.id == "_reste_entfernen"
+                   for n in _ast.walk(ruft)), wer + " raeumt die Reste nicht mehr weg"
+        assert not any(isinstance(n, _ast.Constant) and "_part_" in str(n.value)
+                       for n in _ast.walk(ruft)), wer
     texte = {k.value for k in _ast.walk(fn) if isinstance(k, _ast.Constant)
              and isinstance(k.value, str)}
     assert not any("_part_" in t for t in texte), \
@@ -43736,7 +43752,7 @@ def _rst_start_manager(baum, ueber=None):
                               "_anlauf_abraeumen", "_live_ping",
                               "_nebenlaeufer_abraeumen", "_relays_abraeumen",
                               "_bruecke_abraeumen", "_monitor_eintragen", "_deckel_grund",
-                              "_belegt"}, ns)
+                              "_belegt", "_ziel_zugaenge", "_heilung"}, ns)
     m = RM()
     m._set_status = lambda rid, st, pid=None, err=None: spur["status"].append(st)
     m._set_desired = lambda rid, on: spur["soll"].append(on)
@@ -48125,10 +48141,19 @@ def _test_v534_offline_nur_am_ende():
     async def _notiz(*a, **k):
         global_.append((k.get("kind") or k.get("opening"), k.get("stats")))
 
-    async def _senden(_bot, ziel, text, **k):
+    # ANKER GEWANDERT (v5.35-W23): zugestellt wird nebenher (`_live_melden`),
+    # damit eine Aufnahme nicht auf Telegram wartet. Dass ein toter Chat die
+    # anderen nicht aufhaelt, folgt jetzt daraus.
+    async def _senden(_bot, ziel, text, tid, live, **k):
         if ziel == -7:
             raise RuntimeError("weg")
         chat.append((ziel, text))
+        assert live is False and tid, (tid, live)
+
+    def _live_melden(*a, **k):
+        t = _aio.ensure_future(_senden(*a, **k))
+        t.add_done_callback(lambda x: x.exception())
+        return t
 
     def _claim(tid, going_live):
         frei = tid not in anspruch
@@ -48137,7 +48162,7 @@ def _test_v534_offline_nur_am_ende():
     ruhe = {"an": False}
     ns, zeilen, baum = _v534_bot(
         ["_offline_melden", "_live_ende_global", "_live_sitzung_fortsetzen"],
-        _is_quiet_hours=lambda: ruhe["an"], claim_live_transition=_claim, _send_live_notice=_senden,
+        _is_quiet_hours=lambda: ruhe["an"], claim_live_transition=_claim, _live_melden=_live_melden,
         safe=str, ParseMode=_ty.SimpleNamespace(HTML="HTML"), _nc_livemeldung=M,
         _LIVE_SESSION_START=starts, _ACTIVE_TIER={},
         _nc_geschuetzt=_ty.SimpleNamespace(zuruecksetzen=lambda *a, **k: None),
@@ -48157,9 +48182,11 @@ def _test_v534_offline_nur_am_ende():
         assert not starts, "der Start unter anderer Schreibweise bleibt stehen"
         assert M.live_an("anna") is True, "der zweite Stream gilt nicht als neues LIVE"
         await ns["_offline_melden"](app, "anna", [(1, -1)], "")
+        await _aio.sleep(0)
         assert len(chat) == 2, "zweimal OFFLINE fuer denselben Uebergang"
         ruhe["an"] = True
         await ns["_offline_melden"](app, "anna", [(9, -1)], "")
+        await _aio.sleep(0)
         assert len(chat) == 2 and 9 in anspruch, "Ruhezeit: der Anspruch muss trotzdem gelten"
     _aio.run(_melden())
     import ast as _ast
@@ -48365,6 +48392,989 @@ def _test_v534_neustart_sagt_was_laeuft():
         js.index("apiPost('/api/update/restart'"), js
     assert "l&&l.ok?l.text:" in js and "brechen ab" not in js
     ok("v5.34: Deck und Telegram sagen vor dem Neustart, was laeuft und was damit passiert")
+
+
+def _v535_v(inode, ip="1.1.1.1", port=1935, ack=0, zustand=1, stau=0, stumm=0, rtt=20.0, rein=3000):
+    from nc.tcpmessung import Verbindung
+    return Verbindung(inode, zustand, ip, port, ack, stau, stumm, rtt, rein)
+
+
+_V535_ZIELE = [("kick", "rtmps://kick.test:443/app/sk_kick_geheim"),
+               ("twitch", "rtmp://twitch.test/app/live_twitch_geheim"),
+               ("youtube", "rtmp://yt.test/live2/yt-geheim-1234")]
+
+
+def _v535_buch(namen=("kick", "twitch"), heilung=True):
+    """Leitungen mit bekannten Adressen: kick 1.1.1.1:443, twitch 2.2.2.2:1935."""
+    from nc.zielleitung import Leitungen
+    b = Leitungen([z for z in _V535_ZIELE if z[0] in namen], 0.0, heilung)
+    for name, ip in (("kick", "1.1.1.1"), ("twitch", "2.2.2.2"), ("youtube", "3.3.3.3")):
+        b.adressen(name, {ip})
+    return b
+
+
+def _test_v535_jedes_ziel_eigener_faden():
+    """v5.35-W23, gemessen: faellt die Leitung zu EINEM Ziel aus, stand der
+    ganze Sender — `tee` schreibt der Reihe nach, `onfail=ignore` greift bei
+    einem Fehler, nicht beim Warten. Gefahren wird das echte ffmpeg gegen ein
+    Ziel, das annimmt und dann nicht mehr liest."""
+    import shutil as _sh
+    import socket as _so
+    import subprocess as _sp
+    import threading as _th
+    import time as _t
+    from nc import restream_targets as RT
+    from nc import restreamcfg as RC
+
+    zwei = [("kick", "rtmps://k:443/app/a"), ("twitch", "rtmp://t/app/b")]
+    # Ohne Schalter genau der Bau von davor.
+    assert RT.build_output_args(zwei) == [
+        "-flags", "+global_header", "-f", "tee",
+        "[f=flv:onfail=ignore:flvflags=no_duration_filesize]rtmps://k:443/app/a|"
+        "[f=flv:onfail=ignore:flvflags=no_duration_filesize]rtmp://t/app/b"]
+    assert RT.build_output_args(zwei[:1]) == ["-f", "flv", "-flvflags",
+                                              "no_duration_filesize", zwei[0][1]]
+    mit = RT.build_output_args(zwei, True)
+    opt = mit[mit.index("-fifo_options") + 1]
+    assert mit[mit.index("-use_fifo") + 1] == "1" and "drop_pkts_on_overflow=1" in opt \
+        and "attempt_recovery=1" in opt and "recover_any_error=1" in opt, mit
+    # Das Zeitlimit wirkt nur in der Klammer des Ziels: der tee-Muxer ersetzt
+    # `format_opts` durch die Optionen des Ziels, ohne ein Wort zu sagen.
+    assert "rw_timeout" not in opt and mit[-1].count(":rw_timeout=%d]" % RT.FIFO_ZEITLIMIT_US) == 2, mit
+    eins = RT.build_output_args(zwei[:1], True)
+    assert eins[-1] == zwei[0][1] and "fifo" in eins and "+global_header" in eins \
+        and "rw_timeout=%d" % RT.FIFO_ZEITLIMIT_US in eins[eins.index("-format_opts") + 1], eins
+    # Ein Ziel, das staendig hinauswirft, verliert nur das Wiederverbinden —
+    # seinen eigenen Faden behaelt es, und die anderen behalten beides.
+    zk, zt = RT.build_output_args(zwei, True, {"twitch"})[-1].split("|")
+    assert zk == mit[-1].split("|")[0] and zt == (
+        "[f=flv:onfail=ignore:flvflags=no_duration_filesize:rw_timeout=%d"
+        ":fifo_options=attempt_recovery=0]rtmp://t/app/b" % RT.FIFO_ZEITLIMIT_US), (zk, zt)
+    assert RT.build_output_args(zwei[:1], True, {"kick"}) == RT.build_output_args(zwei[:1])
+    assert "fifo" not in " ".join(RT.build_output_args(zwei, False, {"twitch"}))
+    alt = os.environ.pop("RESTREAM_SELBSTHEILUNG", None)
+    try:
+        assert RC.selbstheilung() is True, "die Vorgabe ist aus"
+        os.environ["RESTREAM_SELBSTHEILUNG"] = "0"
+        assert RC.selbstheilung() is False
+    finally:
+        os.environ.pop("RESTREAM_SELBSTHEILUNG", None)
+        if alt is not None:
+            os.environ["RESTREAM_SELBSTHEILUNG"] = alt
+
+    if not _sh.which("ffmpeg"):
+        print("  (kein ffmpeg — echter Lauf uebersprungen)")
+        return
+
+    def _lauf(heilung, dauer, ohne=()):
+        """-> (KB des gesunden Ziels je Halbsekunde, Verbindungen des stummen)"""
+        halt, menge, besuche = _th.Event(), [0], []
+
+        def _gesund(s):
+            c, _a = s.accept()
+            with c:
+                while not halt.is_set():
+                    d = c.recv(1 << 16)
+                    if not d:
+                        return
+                    menge[0] += len(d)
+
+        def _stumm(s):
+            while not halt.is_set():
+                try:
+                    besuche.append(s.accept()[0])        # angenommen, nie gelesen
+                except OSError:
+                    return
+        horcher = []
+        for wer in (_gesund, _stumm):
+            s = _so.socket()
+            s.setsockopt(_so.SOL_SOCKET, _so.SO_RCVBUF, 65536)
+            s.bind(("127.0.0.1", 0))
+            s.listen(16)
+            horcher.append(s)
+            _th.Thread(target=wer, args=(s,), daemon=True).start()
+        ziele = [(n, "tcp://127.0.0.1:%d" % s.getsockname()[1]) for n, s in zip("ab", horcher)]
+        limit, warten = RT.FIFO_ZEITLIMIT_US, RT._FIFO
+        RT.FIFO_ZEITLIMIT_US = 1_000_000
+        RT._FIFO = tuple((k, 1 if k == "recovery_wait_time" else v) for k, v in warten)
+        try:
+            aus = RT.build_output_args(ziele, heilung, ohne)
+        finally:
+            RT.FIFO_ZEITLIMIT_US, RT._FIFO = limit, warten
+        p = _sp.Popen(["ffmpeg", "-hide_banner", "-loglevel", "error", "-re", "-f", "lavfi", "-i",
+                       "testsrc2=s=640x360:r=25,noise=alls=60:allf=t", "-c:v", "flv", "-g", "25",
+                       "-q:v", "2", "-map", "0:v"] + aus, stdin=_sp.DEVNULL,
+                      stdout=_sp.DEVNULL, stderr=_sp.DEVNULL)
+        verlauf = []
+        try:
+            ende = _t.monotonic() + dauer
+            while _t.monotonic() < ende:
+                _t.sleep(0.5)
+                verlauf.append(menge[0] // 1024)
+        finally:
+            p.kill()
+            p.wait()
+            halt.set()
+            for s in horcher + besuche:
+                s.close()
+        return verlauf, len(besuche)
+
+    # Nebeneinander: beide Laeufe messen gegen die Uhr (-re), nicht gegen die CPU.
+    erg = {}
+    faeden = [_th.Thread(target=lambda h=h, o=o: erg.__setitem__(o or h, _lauf(h, 7.0, o)))
+              for h, o in ((True, ()), (False, ()), (True, "b"))]
+    for t in faeden:
+        t.start()
+    for t in faeden:
+        t.join()
+    mit_heilung, besuche = erg[True]
+    assert mit_heilung[-1] > mit_heilung[-5] > mit_heilung[-9] > 0, \
+        ("das stumme Ziel haelt das gesunde an", mit_heilung)
+    assert besuche >= 2, "das stumme Ziel wird nicht neu verbunden"
+    # Dasselbe stumme Ziel ohne Wiederverbinden: EIN Versuch, und das gesunde
+    # laeuft trotzdem durch.
+    verlauf, besuche = erg["b"]
+    assert besuche == 1 and verlauf[-1] > verlauf[-5] > verlauf[-9] > 0, (besuche, verlauf)
+    ohne_heilung, _b = erg[False]
+    assert ohne_heilung[-1] == ohne_heilung[-5], \
+        ("Gegenprobe: der alte Bau haelt nicht mehr an — dann prueft der Vertrag nichts", ohne_heilung)
+    ok("v5.35: ein stummes Ziel haelt die anderen nicht an und wird neu verbunden")
+
+
+def _test_v535_leitungsbuch():
+    """v5.35-W23: der Sender ueberlebt einen Ausfall — also sagt niemand mehr,
+    dass etwas fehlt, ausser diesem Buch. Falsch „weg" waere so teuer wie
+    falsch „steht": an „weg" haengen Meldung, Selbsttest und Ersatz-Ingest."""
+    from nc import zielleitung as Z
+    v = _v535_v
+
+    # (1) Normalbetrieb: je Ziel die Rate aus dem, was BESTAETIGT ist.
+    b = _v535_buch()
+    assert b.lage(0.0)["kick"]["lage"] == Z.VERBINDET
+    for i in range(1, 6):
+        b.messung([v(11, port=443, ack=i * 750_000), v(12, "2.2.2.2", ack=i * 500_000)], i * 2.0)
+    lage = b.lage(10.0)
+    assert (lage["kick"]["lage"], lage["kick"]["kbit"]) == (Z.STEHT, 3000), lage
+    assert lage["twitch"]["kbit"] == 2000 and not b.ereignisse(), lage
+    assert b.summen() == (3000, 3_750_000), b.summen()
+    assert b.offen() == [], "ein stehendes Ziel wird weiter nachgeschlagen"
+
+    # (2) Twitch bekommt keine Bestaetigung mehr: weg nach 6 s, kick bleibt.
+    b.messung([v(11, port=443, ack=4_500_000), v(12, "2.2.2.2", ack=2_500_000, stau=9000, stumm=5000)], 12.0)
+    assert b.ereignisse() == [], "fuenf Sekunden sind noch keine Nachricht"
+    # Stille allein ist keine: ohne Rueckstand gab es nichts zu bestaetigen.
+    b.messung([v(11, port=443, ack=5_250_000), v(12, "2.2.2.2", ack=2_500_000, stau=0, stumm=7000)], 13.0)
+    assert b.ereignisse() == []
+    b.messung([v(11, port=443, ack=5_250_000), v(12, "2.2.2.2", ack=2_500_000, stau=9000, stumm=7000)], 14.0)
+    (e,) = b.ereignisse()
+    assert (e.art, e.ziel) == ("weg", "twitch") and 6.9 < e.dauer_s < 7.1, e
+    lage = b.lage(14.0)
+    assert lage["twitch"]["lage"] == Z.WEG and lage["twitch"]["kbit"] == 0 \
+        and lage["twitch"]["rtt_ms"] is None and lage["kick"]["lage"] == Z.STEHT, lage
+    assert b.heilt("twitch") and not b.heilt("kick") and b.allein() == "andere"
+    b.zeile("[fifo @ 0xaa] Error opening rtmp://twitch.test/app/<KEY> Connection timed out", 20.0)
+    b.messung([v(11, port=443, ack=8_900_000)], 60.0)
+    assert b.ereignisse() == [], "eine Minute ist noch nicht um"
+    b.messung([v(11, port=443, ack=9_000_000)], 70.0)
+    (e,) = b.ereignisse()
+    assert e.art == "weg_lang" and e.grund == "Connection timed out" and e.versuche == 1, e
+    b.messung([v(11, port=443, ack=9_100_000)], 72.0)
+    assert b.ereignisse() == [], "der lange Ausfall wird je Messung neu gemeldet"
+    b.messung([v(11, port=443, ack=9_200_000), v(13, "2.2.2.2", ack=1000)], 74.0)
+    (e,) = b.ereignisse()
+    assert e.art == "wieder" and 66 < e.dauer_s < 68, e
+    b.messung([v(11, port=443, ack=9_300_000), v(13, "2.2.2.2", ack=601_000)], 76.0)
+    lage = b.lage(76.0)["twitch"]
+    assert lage["lage"] == Z.STEHT and lage["abrisse"] == 1 and lage["grund"] == "" and lage["kbit"] == 2400, lage
+
+    # (3) Die Quelle liest derselbe Prozess: sie ist kein Sendeweg. Und ein
+    # Socket, der nicht zuzuordnen ist, heisst „weiss ich nicht", nie „weg".
+    b = Z.Leitungen(_V535_ZIELE[1:], 0.0)            # twitch und youtube, beide 1935
+    b.adressen("twitch", {"2.2.2.2"})
+    for t in range(2, 60, 2):
+        b.messung([v(12, "2.2.2.2", ack=t * 1000), v(14, "9.9.9.9", ack=t * 200_000, rein=100)], float(t))
+    assert b.ereignisse() == [] and b.lage(60.0)["youtube"]["lage"] == Z.STEHT, b.lage(60.0)
+    b = Z.Leitungen(_V535_ZIELE[1:], 0.0)
+    for t in range(2, 60, 2):
+        b.messung([v(12, "8.8.8.8", ack=t * 200_000, rein=9), v(14, "9.9.9.9", ack=t * 200_000, rein=9)], float(t))
+    assert b.ereignisse() == [] and b.lage(60.0)["youtube"]["kbit"] is None, b.lage(60.0)
+    b = Z.Leitungen(_V535_ZIELE[1:2], 0.0)
+    for t in range(2, 40, 2):
+        b.messung([v(15, "9.9.9.9", ack=200_000, rein=t * 900_000)], float(t))
+    assert [e.art for e in b.ereignisse()] == ["weg"], "die Quelle gilt als Leitung zum Ziel"
+
+    # Zwei Ziele hinter DENSELBEN Adressen (Kick und Twitch: beide AWS IVS) —
+    # die Reihenfolge der Sockets im Kernel aendert sich, die Zuordnung nicht.
+    b = Z.Leitungen([("a", "rtmp://a.test/x/k"), ("b", "rtmp://b.test/x/k")], 0.0)
+    b.adressen("a", {"5.5.5.5"})
+    b.adressen("b", {"5.5.5.5"})
+    for i in range(1, 9):
+        paar = [v(21, "5.5.5.5", ack=i * 250_000), v(22, "5.5.5.5", ack=i * 750_000)]
+        b.messung(paar[::-1] if i > 2 else paar, i * 2.0)
+    assert [(z["kbit"], z["abrisse"]) for z in b.lage(16.0).values()] == [(1000, 0), (3000, 0)], b.lage(16.0)
+    assert not b.ereignisse()
+    # Ein Socket im Auf- oder Abbau steht noch da und sendet doch nichts.
+    b = _v535_buch(("kick",))
+    b.messung([v(11, port=443, ack=750_000)], 2.0)
+    for t in range(4, 14, 2):
+        b.messung([v(11, port=443, ack=750_000, zustand=5)], float(t))
+    assert [e.art for e in b.ereignisse()] == ["weg"], "ein Socket im Abbau gilt als stehende Leitung"
+
+    # (4) Zu eng: Rueckstand in drei Messungen hintereinander, gemeldet mit Ruhe.
+    b = _v535_buch(("kick",))
+    arten = []
+    for i in range(1, 120):
+        b.messung([v(11, port=443, ack=i * 250_000, stau=600_000)], i * 2.0)
+        arten += [(e.art, e.versuche, i) for e in b.ereignisse()]
+    assert [a[:2] for a in arten] == [("eng", 1), ("eng", 2)] and arten[0][2] == 4, arten
+    assert b.alle_eng() and b.lage(238.0)["kick"]["lage"] == Z.ENG
+    b.messung([v(11, port=443, ack=30_500_000, stau=0)], 240.0)
+    assert not b.alle_eng() and b.lage(240.0)["kick"]["lage"] == Z.STEHT
+
+    # (5) Annehmen und gleich wieder rauswerfen: genau EINE Meldung, nie ohne Ende.
+    b = _v535_buch()
+    arten = []
+    for i in range(1, 40):
+        b.messung([v(11, port=443, ack=i * 750_000), v(100 + i, "2.2.2.2", ack=900)], i * 2.0)
+        arten += [(e.art, e.ziel) for e in b.ereignisse()]
+    assert arten == [("flattert", "twitch")], arten
+    ohne = _v535_buch(heilung=False)
+    for i in range(1, 40):
+        ohne.messung([v(11, port=443, ack=i * 750_000), v(100 + i, "2.2.2.2", ack=900)], i * 2.0)
+    assert ohne.ereignisse() == [] and not ohne.heilt("twitch")
+
+    # (6) Ohne Messung (kein sock_diag) fuehren ffmpegs Zeilen.
+    b = _v535_buch()
+    b.zeile("[rtmp @ 0xbb] Server error: stream key rejected", 3.0)
+    b.zeile("[fifo @ 0xaa] Error opening rtmp://twitch.test/app/<KEY> Operation not permitted", 3.1)
+    (e,) = b.ereignisse()
+    assert (e.art, e.ziel, e.grund) == ("weg", "twitch", "stream key rejected") and b.abgelehnt("twitch"), e
+    assert b.lage(30.0)["kick"]["lage"] == Z.STEHT and b.lage(30.0)["kick"]["kbit"] is None
+    b.zeile("[fifo @ 0xaa] Recovery successful", 9.0)
+    assert [e.art for e in b.ereignisse()] == ["wieder"] and not b.abgelehnt("twitch")
+    b.zeile("[fifo @ 0xaa] Maximal number of 180 recovery attempts reached.", 900.0)
+    (e,) = b.ereignisse()
+    assert (e.art, e.ziel) == ("aus", "twitch") and b.lage(900.0)["twitch"]["lage"] == Z.AUS
+    assert not b.heilt("twitch"), "ein aufgegebenes Ziel heilt sich nicht mehr selbst"
+    b.zeile("[tee @ 0xcc] Slave muxer #0 failed: Broken pipe, continuing with 1/2 slaves.", 901.0)
+    assert b.lage(901.0)["kick"]["lage"] == Z.AUS and b.allein() == "alle"
+    # Aufgeben kommt nach dem Ausfall: dann heilt nichts mehr, der Waechter
+    # muss neu bauen. Und die Rate von vorhin steht nicht weiter da.
+    b = _v535_buch()
+    for i in range(1, 6):
+        b.messung([v(11, port=443, ack=i * 750_000), v(12, "2.2.2.2", ack=i * 500_000)], i * 2.0)
+    b.zeile("[tee @ 0xcc] Slave muxer #0 failed: Broken pipe, continuing with 1/2 slaves.", 11.0)
+    assert b.lage(11.0)["kick"]["kbit"] == 0 and b.lage(11.0)["twitch"]["kbit"] == 2000, b.lage(11.0)
+    b.zeile("[fifo @ 0xaa] Error opening rtmp://twitch.test/app/<KEY> Connection refused", 12.0)
+    for t in (14.0, 22.0):
+        b.messung([], t)
+    assert b.heilt("twitch") and b.lage(22.0)["twitch"]["kbit"] == 0, b.lage(22.0)
+    b.zeile("[fifo @ 0xaa] Maximal number of 180 recovery attempts reached.", 900.0)
+    assert not b.heilt("twitch") and b.lage(900.0)["twitch"]["lage"] == Z.AUS
+
+    # (6b) Ein Ziel ohne Wiederverbinden: weg heisst weg, der Waechter ist dran.
+    b = Z.Leitungen(_V535_ZIELE[:2], 0.0, True, {"twitch"})
+    assert b.namen() == ["kick", "twitch"] and b.verbindet("kick") and not b.verbindet("twitch")
+    b.messung([], 21.0)
+    b.messung([], 28.0)
+    assert [e.art for e in b.ereignisse()] == ["weg", "weg"]
+    assert b.heilt("kick") and not b.heilt("twitch"), "der Waechter wartet auf etwas, das nie kommt"
+    b.zeile("[tee @ 0xaa] Slave muxer #1 failed: Broken pipe, continuing with 1/2 slaves.", 29.0)
+    b.zeile("[tee @ 0xaa] Slave muxer #0 failed: Broken pipe, continuing with 0/2 slaves.", 29.0)
+    assert [(e.art, e.ziel) for e in b.ereignisse()] == [("aus", "kick")], "der tee-Muxer sagt es selbst"
+
+    # (7) DNS: ffmpeg sagt „Input/output error". Der Mensch braucht den Namen.
+    b = _v535_buch(("twitch",))
+    b.ohne_dns("twitch", "DNS kennt twitch.test nicht: Temporary failure")
+    b.messung([], 21.0)
+    b.messung([], 28.0)
+    (e,) = b.ereignisse()
+    assert e.art == "weg" and e.grund.startswith("DNS kennt twitch.test"), e
+    b.zeile("[fifo @ 0xaa] Error opening rtmp://twitch.test/app/<KEY> Input/output error", 29.0)
+    assert b.lage(29.0)["twitch"]["grund"].startswith("DNS kennt")
+    assert b.allein() == "einzig"
+    b.adressen("twitch", {"2.2.2.2"})
+    assert b.lage(29.0)["twitch"]["grund"] == "Input/output error"
+
+    # (8) Ganzes Netz weg, und zwei Ziele auf EINEM Port kommen mit neuen
+    # Adressen zurueck. Welcher Socket wohin gehoert, ist unklar — dass beide
+    # senden, nicht. Bis zur Nachlese blieben beide fuer immer „weg".
+    b = _v535_buch(("twitch", "youtube"))
+    for i in range(1, 4):
+        b.messung([v(21, "2.2.2.2", ack=i * 500_000), v(22, "3.3.3.3", ack=i * 500_000)], i * 2.0)
+    for t in range(8, 40, 2):
+        b.messung([], float(t))
+    assert [e.art for e in b.ereignisse()] == ["weg", "weg"]
+    b.messung([v(31, "8.8.8.1", ack=600_000)], 40.0)       # erst einer von zweien
+    assert not b.ereignisse() and {x["lage"] for x in b.lage(40.0).values()} == {Z.WEG}, (
+        "ein Socket fuer zwei Ziele: welches zurueck ist, weiss niemand")
+    assert len(b.offen()) == 2, "unklar, und das DNS wird nicht mehr gefragt"
+    b.messung([v(31, "8.8.8.1", ack=900_000), v(32, "8.8.8.2", ack=600_000)], 42.0)
+    assert [(e.art, e.ziel) for e in b.ereignisse()] == [("wieder", "twitch"), ("wieder", "youtube")]
+    assert {(x["lage"], x["kbit"]) for x in b.lage(42.0).values()} == {(Z.STEHT, None)}
+    b.adressen("twitch", {"8.8.8.2"})                      # das DNS klaert, welcher es ist
+    for i in range(2, 5):
+        b.messung([v(31, "8.8.8.1", ack=i * 900_000), v(32, "8.8.8.2", ack=i * 600_000)], 40.0 + i * 2)
+    zahl = {n: (x["kbit"], x["abrisse"]) for n, x in b.lage(48.0).items()}
+    assert zahl == {"twitch": (2400, 1), "youtube": (3600, 1)}, zahl
+    ok("v5.35: das Leitungsbuch — weg, wieder, eng, flattert, aus, und nie geraten")
+
+
+def _test_v535_saetze_nennen_abhilfe():
+    """Jede Meldung sagt, was zu tun ist — und keine behauptet etwas ueber
+    andere Ziele, das nicht stimmt."""
+    from nc import leitungswacht as W
+    from nc.zielleitung import Ereignis as E
+    zwei, eins = _v535_buch(), _v535_buch(("kick",))
+    for b in (zwei, eins):
+        b.messung([], 21.0)
+    stufe, text = W.satz(E("weg", "twitch", 7.0, "x", 0), zwei)
+    assert stufe == "warning" and "verbindet sich selbst neu" in text and "senden weiter" in text, text
+    assert "senden weiter" not in W.satz(E("weg", "kick", 7.0, "", 0), eins)[1]
+    assert "baut neu auf" in W.satz(E("weg", "kick", 7.0, "", 0), _v535_buch(("kick",), False))[1]
+    from nc.zielleitung import Leitungen as _L
+    halb = _L(_V535_ZIELE[:2], 0.0, True, {"twitch"})
+    assert "baut neu auf" in W.satz(E("weg", "twitch", 7.0, "", 0), halb)[1]
+    assert "verbindet sich selbst" in W.satz(E("weg", "kick", 7.0, "", 0), halb)[1]
+    lang = W.satz(E("weg_lang", "kick", 125.0, "g", 3), eins)
+    assert lang[0] == "error" and "2 min" in lang[1] and "(g)" in lang[1] and "KEIN Ziel" not in lang[1], lang
+    zwei.messung([], 40.0)
+    assert "KEIN Ziel sendet" in W.satz(E("weg_lang", "kick", 61.0, "", 3), zwei)[1]
+    assert W.satz(E("wieder", "kick", 5.0, "", 1), eins)[0] == "info"
+    assert "RESTREAM_BITRATE_K" in W.satz(E("eng", "kick", 5.0, "", 1), eins)[1]
+    fl = W.satz(E("flattert", "", 90.0, "", 8), zwei)
+    assert fl[0] == "error" and "eines der Ziele" in fl[1] and "30 min lang nicht mehr von selbst" in fl[1], fl
+    z = zwei.lage(40.0)["kick"]
+    assert "verbindet selbst neu" in W.zeile(z) and "aufgegeben" in W.zeile(dict(z, lage="aus"))
+    # DNS und Erreichbarkeit nennen ihren Grund, statt ihn zu schlucken.
+    import socket as _so
+    echt = _so.getaddrinfo
+
+    def _dns(host, port, **k):
+        if host == "weg.test":
+            raise _so.gaierror(-3, "Temporary failure in name resolution")
+        return [(2, 1, 6, "", ("7.7.7.7", port)), (2, 1, 6, "", ("7.7.7.8", port))]
+    _so.getaddrinfo = _dns
+    try:
+        da, fehlt = W.nachschlagen([("kick", "da.test", 443), ("twitch", "weg.test", 1935)])
+    finally:
+        _so.getaddrinfo = echt
+    assert da == {"kick": {"7.7.7.7", "7.7.7.8"}}, da
+    assert "weg.test" in fehlt["twitch"] and "Temporary failure" in fehlt["twitch"], fehlt
+    s = _so.socket()
+    s.bind(("127.0.0.1", 0))
+    s.listen(1)
+    port = s.getsockname()[1]
+    try:
+        assert W.unerreichbar("rtmp://127.0.0.1/app", port) == ""
+    finally:
+        s.close()
+    assert "refused" in W.unerreichbar("rtmp://127.0.0.1/app", port).lower()
+    ok("v5.35: die Leitungsmeldungen nennen Dauer, Grund und Abhilfe")
+
+
+def _test_v535_schluessel_nie_im_log():
+    """Eine Plattform wiederholt den Schluessel in ihrer Absage — der
+    Redact-Pfad kennt ihn nur als Teil einer Adresse. Und auf der Stufe info
+    draengte ffmpegs Plauderei die Fehlerzeile aus dem Auszug."""
+    from nc.zielleitung import Zeilenfilter, url_port
+    f = Zeilenfilter([u for _n, u in _V535_ZIELE] + ["rtmp://x/app/kurz"])
+    assert f("[rtmp @ 0x1f] [error] Server error: key live_twitch_geheim is in use\n") == \
+        "[rtmp @ 0x1f] Server error: key <KEY> is in use\n"
+    assert f("Stream mapping sk_kick_geheim") == "Stream mapping <KEY>", "Fortsetzung nach einer Fehlerzeile"
+    assert f("[libx264 @ 0x2a] [info] frame I:12") is None
+    assert f("   Fortsetzung der Bilanz") is None, "die Fortsetzung einer info-Zeile bleibt draussen"
+    assert f("[fifo @ 0xabc] [info] Recovery successful") == "[fifo @ 0xabc] Recovery successful"
+    assert f("[tee @ 0x1] [warning] Slave muxer #1 failed") == "[tee @ 0x1] Slave muxer #1 failed"
+    assert f("[error] Conversion failed!") == "Conversion failed!"
+    assert "kurz" in f("[error] kurz gesagt"), "drei Buchstaben sind kein Schluessel"
+    assert [url_port(u) for u in ("rtmp://a/b", "rtmps://a/b", "rtmp://a:1936/b", "x", None)] \
+        == [1935, 443, 1936, 0, 0]
+    # Im Bot laeuft jede Zeile erst durch den Redact-Pfad, dann durch diesen Filter.
+    src = open("bot.py", encoding="utf-8").read()
+    assert "_filter(_redact_stream_urls(chunk.decode(" in src
+    import ast as _ast
+    rufe = [n for n in _ast.walk(_ast.parse(src)) if isinstance(n, _ast.Call)
+            and _ast.unparse(n.func) == "self._read_stderr"]
+    assert len(rufe) == 2 and all(len(n.args) == 4 for n in rufe), \
+        "ein Leser kennt die Schluessel seiner Ziele nicht"
+    ok("v5.35: kein Stream-Schluessel im Log, auch nicht aus der Absage der Plattform")
+
+
+def _test_v535_kernel_nennt_bestaetigte_bytes():
+    """nc/tcpmessung.py an einer echten Verbindung dieses Prozesses."""
+    import socket as _so
+    from nc import tcpmessung as T
+    horcher = _so.socket()
+    horcher.bind(("127.0.0.1", 0))
+    horcher.listen(1)
+    port = horcher.getsockname()[1]
+    c = _so.create_connection(("127.0.0.1", port))
+    d, _a = horcher.accept()
+    try:
+        c.sendall(b"x" * 40_000)
+        n = 0
+        while n < 40_000:
+            n += len(d.recv(1 << 16))
+        try:
+            je = T.verbindungen([os.getpid(), 2 ** 22 + 1])
+        except OSError as e:
+            print("  (sock_diag hier nicht verfuegbar: %s)" % e)
+            return
+        assert je[2 ** 22 + 1] == [], "ein beendeter Prozess hat keine Verbindung"
+        v = next(x for x in je[os.getpid()] if x.port == port)
+        assert v.inode == os.fstat(c.fileno()).st_ino and v.ip == "127.0.0.1", v
+        assert v.zustand == T.STEHT and v.bestaetigt >= 40_000 and v.empfangen == 0 and v.stau == 0, v
+        d.sendall(b"y" * 500)
+        c.recv(1000)
+        v = next(x for x in T.verbindungen([os.getpid()])[os.getpid()] if x.port == port)
+        assert v.empfangen == 500, v
+        assert port not in [x.port for x in T.verbindungen([1 << 21])[1 << 21]]
+    finally:
+        for s in (c, d, horcher):
+            s.close()
+    # Ein aelterer Kernel nennt die Bytes nicht: laut, nicht als Null.
+    kurz = bytearray(T._NACHRICHT) + bytes([104 + 4, 0, T._INET_DIAG_INFO, 0]) + bytes(104)
+    try:
+        T.zerlegen(bytes(kurz), _so.AF_INET)
+        raise AssertionError("ein kurzes tcp_info wird als 0 Bytes gelesen")
+    except OSError as e:
+        assert "4.1" in str(e), e
+    assert T.zerlegen(bytes(T._NACHRICHT), _so.AF_INET) is None, "ohne tcp_info kein Messwert"
+    ok("v5.35: der Kernel nennt je Verbindung, was bestaetigt ist")
+
+
+def _v535_ns(ns, baum, namen):
+    """Modul-Konstanten aus bot.py nachtragen, statt ihre Werte abzuschreiben."""
+    import ast as _ast
+    for n in baum.body:
+        if isinstance(n, _ast.Assign) and getattr(n.targets[0], "id", "") in namen:
+            ns[n.targets[0].id] = _ast.literal_eval(n.value)
+    return ns
+
+
+def _test_v535_manager_handelt_nach_leitung():
+    """v5.35-W23: was der Manager aus einem Ereignis macht. Der Sender wird nur
+    dann neu gebaut, wenn das dem Ziel wirklich hilft — sonst riss jede
+    Stoerung bei Twitch auch Kick mit."""
+    import ast as _ast
+    import asyncio as _aio
+    import types as _ty
+    from nc import leitungswacht as LW
+    from nc import meldetakt as MT
+    from nc import restream_guard as RG
+    from nc import restreamcfg as RC
+    from nc import restreamgesundheit as GES
+    from nc import zielleitung as Z
+    _s, baum, _fn, _exec, zeilen, lg = _w175_hilfen()
+    geerntet, ereignisse, erreichbar, messwert = [], [], {"grund": ""}, {}
+
+    async def _ernte(p):
+        geerntet.append(p.pid)
+        p.returncode = -15
+
+    async def _im_thread(f, *a):
+        return f(*a)
+    aio = _ty.SimpleNamespace(to_thread=_im_thread, sleep=_aio.sleep, CancelledError=_aio.CancelledError)
+
+    def _messen(pids):
+        if isinstance(messwert.get("wirft"), Exception):
+            raise messwert["wirft"]
+        return {p: messwert.get(p, []) for p in pids}
+    wacht = _ty.SimpleNamespace(messen=_messen, unerreichbar=lambda u, p: erreichbar["grund"],
+                                nachschlagen=lambda o: ({"kick": {"1.1.1.1"}}, {"twitch": "DNS kennt es nicht"}),
+                                satz=LW.satz, zeile=LW.zeile, OHNE_HEILUNG_S=LW.OHNE_HEILUNG_S, DNS_S=LW.DNS_S)
+    ns = {"asyncio": aio, "_nc_lwacht": wacht, "_nc_leitung": Z, "_nc_rscfg": RC, "_nc_meldetakt": MT,
+          "_nc_rgesund": GES, "_reap_proc": _ernte, "log": lg, "RESTREAM_TEE_FAIL_TTL_S": 900,
+          "_spawn": lambda c, name=None: _aio.ensure_future(c),
+          "log_event": lambda art, stufe, text, extra=None: ereignisse.append((art, stufe, extra)),
+          "KICK_INGEST_URL_BACKUP": "rtmps://ersatz.test/app", "KICK_STREAM_KEY_BACKUP": "k"}
+    RM = _w179_manager(baum, {"__init__", "_heilung", "_sender", "leitungen_pruefen",
+                              "_leitungen_messen", "_leitung_adressen", "_leitung_ereignis",
+                              "_ersatz_ingest", "heilt_selbst", "_leitungsfehler", "tee_fehler"}, ns)
+
+    def _bau(namen=("kick", "twitch"), rid=7, pid=100):
+        m = RM()
+        m._procs[rid] = {"proc": _ty.SimpleNamespace(pid=pid, returncode=None), "health": {},
+                         "leitung": _v535_buch(namen)}
+        return m, m._procs[rid]
+    E = Z.Ereignis
+
+    async def _los():
+        # Die Runde: messen, verbuchen, Bitrate ins Deck (ffmpeg sagt hinter tee N/A).
+        m, e = _bau()
+        for i in range(1, 4):
+            messwert[100] = [_v535_v(11, port=443, ack=i * 2_000_000), _v535_v(12, "2.2.2.2", ack=i * 1000)]
+            await m.leitungen_pruefen(m._sender())
+            await _aio.sleep(0.01)
+        assert e["health"]["bitrate"].endswith("kbits/s") and e["health"]["size_mb"] == 5.7, e["health"]
+        # Fehlt einem Ziel der Socket, wird sein DNS nachgeschlagen — mit Grund.
+        messwert[100] = [_v535_v(11, port=443, ack=8_000_000)]
+        await m.leitungen_pruefen(m._sender())
+        await _aio.sleep(0.01)
+        assert e["leitung"]._z["twitch"].dns == "DNS kennt es nicht", "der DNS-Fehler geht verloren"
+        # Ohne Kernelmessung laeuft es weiter und wird EINMAL gesagt.
+        MT.zuruecksetzen("leitungsmessung")
+        messwert["wirft"] = OSError("verweigert")
+        del zeilen[:]
+        for _i in range(5):
+            await m.leitungen_pruefen(m._sender())
+        assert len([z for z in zeilen if "nicht messen" in z[1]]) == 1, zeilen
+        messwert.pop("wirft")
+
+        # weg: kein Neuaufbau, und der Waechter laesst das Ziel in Ruhe.
+        e["leitung"]._weg(e["leitung"]._z["twitch"], 1.0, 8.0)
+        e["leitung"].ereignisse()
+        await m._leitung_ereignis(7, None, e, E("weg", "twitch", 7.0, "", 0))
+        assert geerntet == [] and m.heilt_selbst("twitch") and not m.heilt_selbst("kick")
+        f = m.tee_fehler(rid=7)
+        assert set(f) == {"twitch"} and f["twitch"]["leitung"] and "Leitung weg" in f["twitch"]["msg"], f
+        assert m.tee_fehler(rid=8) == {}, "der Fehler eines Restreams steht bei einem anderen"
+        # YouTube bei einer Absage: dort hilft nur der Neuaufbau (Schluessel).
+        my, ey = _bau(("kick", "youtube"))
+        z = ey["leitung"]._z["youtube"]
+        z.weg_seit, z.abgelehnt = 1.0, True
+        assert not my.heilt_selbst("youtube")
+        z.abgelehnt = False
+        assert my.heilt_selbst("youtube")
+
+        # Kick lange weg: aufs Ersatz-Ingest, aber nur, wenn es antwortet.
+        erreichbar["grund"] = "timed out"
+        await m._leitung_ereignis(7, None, e, E("weg_lang", "kick", 61.0, "", 9))
+        assert geerntet == [] and 7 not in m._failover, "Umschalten bei totem Netz"
+        erreichbar["grund"] = ""
+        await m._leitung_ereignis(7, None, e, E("weg_lang", "twitch", 61.0, "", 9))
+        assert geerntet == [] and 7 not in m._failover, "ein Twitch-Ausfall schaltet Kick um"
+        await m._leitung_ereignis(7, None, e, E("weg_lang", "kick", 61.0, "", 9))
+        assert geerntet == [100] and 7 in m._failover
+        await m._leitung_ereignis(7, None, e, E("weg_lang", "kick", 61.0, "", 9))
+        assert geerntet == [100], "zweimal umgeschaltet"
+        assert ("restream.failover_ingest", "warning", {"id": 7}) in ereignisse
+
+        # Flattern: genau ein Neuaufbau, danach verbindet sich DIESES Ziel eine
+        # halbe Stunde nicht selbst neu. Die erste Fassung nahm es allen: der
+        # naechste Aussetzer riss wieder alle mit, so lange der Sender lebte.
+        del geerntet[:], ereignisse[:]
+        m, e = _bau()
+        beide = ["kick", "twitch"]
+        assert m._heilung(7, beide) == (True, frozenset())
+        await m._leitung_ereignis(7, None, e, E("flattert", "twitch", 90.0, "", 8))
+        assert geerntet == [100] and m._heilung(7, beide) == (True, {"twitch"})
+        assert m._heilung(8, beide) == (True, frozenset()), "die Frist gilt fuer alle Restreams"
+        # Allein im Sender (nur ein Ziel, oder ein Relay) heisst das: der alte Bau.
+        assert m._heilung(7, ["twitch"])[0] is False and m._heilung(7, ["kick"])[0] is True
+        assert ereignisse == [("restream.leitung", "warning", {"id": 7, "ziel": "twitch"})], ereignisse
+        m._ohne_heilung["7:twitch"] = 0.0
+        assert m._heilung(7, beide) == (True, frozenset()), "das Ziel bleibt fuer immer ohne"
+        # ffmpeg hat nicht gesagt, welches: dann keines, aber jedes in seinem Faden.
+        await m._leitung_ereignis(7, None, e, E("flattert", "", 90.0, "", 8))
+        assert m._heilung(7, beide) == (True, set(beide))
+
+        # Zu eng: der Encoder merkt nichts, die Drossel erfaehrt es hier.
+        m, e = _bau()
+        await m._leitung_ereignis(7, None, e, E("eng", "twitch", 5.0, "", 1))
+        assert "drossel_noetig" not in e["health"], "ein einzelnes enges Ziel drosselt sofort alle"
+        await m._leitung_ereignis(7, None, e, E("eng", "twitch", 5.0, "", 2))
+        assert e["health"]["drossel_noetig"] is True
+        # Ein kurzer Aussetzer steht im Log, nicht im Ereignisprotokoll.
+        del ereignisse[:]
+        await m._leitung_ereignis(7, None, e, E("wieder", "twitch", 9.0, "", 1))
+        assert ereignisse == []
+        await m._leitung_ereignis(7, None, e, E("wieder", "twitch", 90.0, "", 1))
+        assert ereignisse == [("restream.leitung", "info", {"id": 7, "ziel": "twitch"})]
+    _aio.run(_los())
+
+    # Die Zielpruefung: was sich selbst heilt, ist kein Fall fuer den Neuaufbau.
+    async def _tot():
+        return {"configured": True, "live": False}
+    heilt = {"twitch"}
+    nsp = _exec(baum, ["_restream_platform_state"], {
+        "asyncio": _aio, "_KICK_MOD": None, "_twitch_channel_status": _tot, "_youtube_channel_status": _tot,
+        "_nc_guard": RG, "_time_mod": __import__("time"), "RESTREAM_VERIFY_S": 120,
+        "_RESTREAM_MGR": _ty.SimpleNamespace(tee_fehler=lambda: {}, heilt_selbst=lambda n: n in heilt)})
+    r = _aio.run(nsp["_restream_platform_state"]())
+    assert r["twitch"] == RG.UNKNOWN and r["youtube"] == RG.OFFLINE, r
+    heilt.clear()
+    assert _aio.run(nsp["_restream_platform_state"]())["twitch"] == RG.OFFLINE
+
+    # Der echte start() reicht es durch: an ffmpeg UND an die Buchfuehrung.
+    gebaut = {}
+    m, spur, _w = _rst_start_manager(baum, {
+        "_nc_rst": _ty.SimpleNamespace(active_targets=lambda overrides=None: _V535_ZIELE[:2]),
+        "_build_restream_cmd": lambda *a, **k: gebaut.update(k) or ["ffmpeg", "-i", "x"]})
+    m._ohne_heilung["7:twitch"] = float("inf")
+    erg, _lebt = _rst_lauf(m, 7)
+    assert erg.get("ok") and gebaut["heilung"] is True and gebaut["ohne"] == {"twitch"}, (erg, gebaut)
+    buch = m._procs[7]["leitung"]
+    assert buch.verbindet("kick") and not buch.verbindet("twitch")
+
+    # Der Bot faehrt die Runde wirklich, und ihr Ausfall ist laut.
+    lauf = _fn(baum, "_leitungswacht_loop")
+    assert "_loop_fehler" in {getattr(n.func, "id", "") for n in _ast.walk(lauf) if isinstance(n, _ast.Call)}
+    gestartet = {_ast.unparse(n.args[0]) for n in _ast.walk(baum) if isinstance(n, _ast.Call)
+                 and getattr(n.func, "id", "") == "_spawn" and n.args}
+    assert "_leitungswacht_loop()" in gestartet and "_protokoll_loop()" in gestartet
+    ok("v5.35: der Manager baut nur neu, wo es hilft — Ersatz-Ingest, Flattern, Drossel")
+
+
+def _test_v535_live_meldung_kommt_nach():
+    """v5.35-W23, gemessen mit totem Telegram: die LIVE-Meldung kam nie, und
+    die Aufnahme begann 17 s spaeter, weil sie auf die Zustellung wartete."""
+    import ast as _ast
+    import asyncio as _aio
+    import types as _ty
+    from nc import meldetakt as MT
+    from nc import tghtml as TGH
+    _s, baum, _fn, _exec, zeilen, lg = _w175_hilfen()
+
+    class _TE(Exception):
+        pass
+    fehler = {n: type(n, (_TE,), {}) for n in ("Forbidden", "ChatMigrated", "NetworkError")}
+    fehler["BadRequest"] = type("BadRequest", (fehler["NetworkError"],), {})      # wie im echten Paket
+    fehler["RetryAfter"] = type("RetryAfter", (_TE,), {"retry_after": 1})
+    lage, gesendet, geschlafen = {"wirft": None, "live": 1, "nach": None}, [], []
+
+    class _Bot:
+        async def send_message(self, chat_id, text, **kw):
+            if lage["wirft"]:
+                raise lage["wirft"]("x")
+            gesendet.append((chat_id, text, kw))
+
+    async def _schlafen(s):
+        geschlafen.append(s)
+        if lage["nach"]:
+            lage["nach"](sum(geschlafen))
+        await _aio.sleep(0)          # wie das echte: andere kommen dran
+
+    async def _kein_thema(chat, bot):
+        return None
+
+    async def _db(f):
+        return f(_ty.SimpleNamespace(execute=lambda q, a: _ty.SimpleNamespace(
+            fetchone=lambda: None if lage["live"] is None else {"last_live": lage["live"]})))
+    ns = _exec(baum, ["_safe_send", "_safe_send_eins", "_tg_html_modus", "_tg_abgelehnt_melden",
+                      "_send_live_notice", "_live_melden", "_live_meldung_zustellen"], _v535_ns(dict(
+        fehler, TelegramError=_TE, _TG_MIGRIERT={}, _nc_tghtml=TGH, _nc_meldetakt=MT,
+        _time_mod=__import__("time"), _is_dead=lambda c: False, _mark_dead=lambda c: None,
+        _nc_i18n=_ty.SimpleNamespace(t=lambda t, l=None: t), log=lg, db_async=_db,
+        _ensure_notify_topic=_kein_thema,
+        _spawn=lambda c, name=None: _aio.ensure_future(c), _LIVE_JUENGSTE={},
+        asyncio=_ty.SimpleNamespace(sleep=_schlafen, to_thread=_aio.to_thread)),
+        baum, ("_TG_TEXT_ABGELEHNT", "_LIVE_NACHLIEFERN_S")))
+
+    def _fahren(live=True):
+        del gesendet[:], geschlafen[:], zeilen[:]
+        _aio.run(ns["_live_meldung_zustellen"](_Bot(), -1, "🔴 LIVE", 5, live, reply_markup="kb"))
+        return [t for s, t in zeilen if s >= 40]
+
+    # Netz da: einmal, sofort, mit allen Angaben.
+    assert _fahren() == [] and gesendet == [(-1, "🔴 LIVE", {"reply_markup": "kb"})] and geschlafen == []
+    # Netz weg, nach 60 s wieder da: sie kommt nach.
+    lage["wirft"] = fehler["NetworkError"]
+    lage["nach"] = lambda s: s >= 60 and lage.update(wirft=None)
+    assert _fahren() == [] and len(gesendet) == 1, (gesendet, geschlafen)
+    assert any("nachgeliefert" in t for _s2, t in zeilen), zeilen
+    # Inzwischen offline: eine LIVE-Meldung waere jetzt falsch.
+    lage.update(wirft=fehler["NetworkError"], live=0, nach=lambda s: s >= 10 and lage.update(wirft=None))
+    assert _fahren() == [] and gesendet == [] and any("ueberholt" in t for _s2, t in zeilen), zeilen
+    lage.update(wirft=fehler["NetworkError"], live=0)
+    _fahren(live=False)
+    assert len(gesendet) == 1, "die OFFLINE-Meldung gilt als ueberholt"
+    lage.update(wirft=fehler["NetworkError"], live=None)
+    _fahren()
+    assert gesendet == [], "ein geloeschtes Tracking meldet sich noch"
+    # Telegram bleibt weg: genau eine laute Zeile, und ein Ende.
+    lage.update(wirft=fehler["NetworkError"], live=1, nach=None)
+    laut = _fahren()
+    assert len(laut) == 1 and "10 min nicht erreichbar" in laut[0] and gesendet == [], laut
+    # Kein Netzproblem: das heilt nicht von selbst, also kein zweiter Anlauf.
+    for art in ("BadRequest", "Forbidden"):
+        lage["wirft"] = fehler[art]
+        _fahren()
+        assert sum(geschlafen) < 10, (art, geschlafen)
+
+    # Auch nicht, wenn die Ablehnung erst im zweiten Versuch kommt (sie erbt im
+    # echten Paket von NetworkError).
+    lage.update(wirft=fehler["NetworkError"], nach=lambda s: lage.update(wirft=fehler["BadRequest"]))
+    _fahren()
+    assert sum(geschlafen) < 10 and gesendet == [], geschlafen
+    lage["nach"] = None
+
+    # Offline und wieder live waehrend des Ausfalls: danach EINE Meldung.
+    lage.update(wirft=fehler["NetworkError"], live=1)
+    del gesendet[:], geschlafen[:]
+
+    async def _zweimal():
+        erste = _aio.ensure_future(ns["_live_meldung_zustellen"](_Bot(), -1, "alt", 5, True))
+        while not geschlafen:
+            await _aio.sleep(0)
+        lage["nach"] = lambda s: lage.update(wirft=None)
+        await _aio.gather(erste, ns["_live_meldung_zustellen"](_Bot(), -1, "neu", 5, True))
+    _aio.run(_zweimal())
+    assert [t for _c, t, _k in gesendet] == ["neu"], "zwei LIVE-Meldungen fuer einen Stream: %r" % gesendet
+    lage["nach"] = None
+
+    # Niemand wartet darauf: beide Meldewege stossen nur an.
+    for wer in ("_handle_single_tracking", "_offline_melden"):
+        k = _fn(baum, wer)
+        rufe = [n for n in _ast.walk(k) if isinstance(n, _ast.Call)]
+        gewartet = [_ast.unparse(n.value.func) for n in _ast.walk(k)
+                    if isinstance(n, _ast.Await) and isinstance(n.value, _ast.Call)]
+        assert any(_ast.unparse(n.func) == "_live_melden" for n in rufe), wer
+        assert not {"_live_melden", "_send_live_notice", "_safe_send"} & set(gewartet), (wer, gewartet)
+    ok("v5.35: LIVE und OFFLINE werden nachgeliefert, solange sie stimmen — und halten nichts auf")
+
+
+def _test_v535_protokolle_werden_gekuerzt():
+    """v5.35-W23: die Fristen, die das Deck als „Aufbewahrung" zeigt, setzte nur
+    /cleanup durch. `ai_interactions` und `recording_attempts` hatten gar
+    keine, und der Zeilendeckel lief unter MariaDB nie (Fehler 1235)."""
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+    from nc import dbwrap as W
+    from nc import protokollpflege as P
+    jetzt = _dt(2026, 12, 20, 12, tzinfo=_tz.utc)
+
+    def vor(tage, stunde=0):
+        return (jetzt - _td(days=tage) + _td(hours=stunde)).isoformat()
+    alt_db = _v531_db()
+    alt_stueck, P.STUECK = P.STUECK, 7
+    try:
+        with W.db_conn() as c:
+            for i in range(20):
+                c.execute("INSERT INTO tiktok_checks (username, created_at) VALUES (?,?)",
+                          ("a", vor(90 if i < 11 else 1)))
+            for art, t in (("gift", 90), ("donation", 90), ("donation", 400), ("gift", 1)):
+                c.execute("INSERT INTO overlay_events (kind, ts) VALUES (?,?)", (art, vor(t)))
+            # Aufnahmeversuche: der juengste je Nutzer bleibt, auch wenn er alt ist —
+            # daran haengt „zuletzt aufgenommen".
+            for wer, t in (("alt", 500), ("alt", 450), ("neu", 500), ("neu", 2)):
+                c.execute("INSERT INTO recording_attempts (username, started_at) VALUES (?,?)", (wer, vor(t)))
+            # Schnappschuesse: ueber der Frist einer je Nutzer und Tag.
+            for wer, t, h in (("a", 200, 1), ("a", 200, 3), ("a", 200, 5), ("b", 200, 1), ("a", 199, 1),
+                              ("a", 1, 1), ("a", 1, 2)):
+                c.execute("INSERT INTO profile_snapshots (username, payload, follower_count, "
+                          "captured_at) VALUES (?,'{}',?,?)", (wer, h, vor(t, h)))
+            c.commit()
+        fristen = {r.tabelle: 0 for r in P.REGELN}
+        fristen.update(tiktok_checks=30, overlay_events=30, recording_attempts=365, profile_snapshots=60)
+        with W.db_conn() as c:       # Frist 0 heisst „behalten", nicht „alles"
+            c.execute("INSERT INTO kick_mod_log (ts) VALUES (?)", (vor(900),))
+            c.commit()
+        pausen, sichtbar = [], []
+
+        def _pause(s):
+            pausen.append(s)
+            with W.db_conn() as c2:    # eine ANDERE Verbindung: ist das Stueck wirklich fertig?
+                sichtbar.append(c2.execute("SELECT COUNT(*) AS n FROM tiktok_checks").fetchone()["n"])
+        weg, fehler = P.pflegen(fristen, {"tiktok_checks": 5}, jetzt, _pause)
+        assert sichtbar[:3] == [13, 9, 5], "die Sperre bleibt ueber die Pause gehalten: %r" % sichtbar
+        assert not fehler, fehler
+        assert {k: v for k, v in weg.items() if v} == {
+            "tiktok_checks": 15, "overlay_events": 1, "recording_attempts": 2, "profile_snapshots": 2}, weg
+        assert pausen and set(pausen) == {P.PAUSE_S}, "ein Stueck am anderen haelt den Schreiber auf"
+        with W.db_conn() as c:
+            def lies(q):
+                return [tuple(dict(z).values()) for z in c.execute(q).fetchall()]
+            assert lies("SELECT kind, COUNT(*) AS n FROM overlay_events GROUP BY kind ORDER BY kind") \
+                == [("donation", 2), ("gift", 1)], "GELD: eine Spende ist geloescht"
+            assert lies("SELECT username, started_at FROM recording_attempts ORDER BY username") \
+                == [("alt", vor(450)), ("neu", vor(2))]
+            assert lies("SELECT username, follower_count FROM profile_snapshots ORDER BY id") \
+                == [("a", 5), ("b", 1), ("a", 1), ("a", 1), ("a", 2)], "je Tag bleibt der letzte Stand"
+            assert lies("SELECT COUNT(*) AS n FROM tiktok_checks") == [(5,)]
+        # Nichts mehr zu tun: nichts geloescht, keine Pause.
+        del pausen[:]
+        weg, fehler = P.pflegen(fristen, {"tiktok_checks": 5}, jetzt, pausen.append)
+        assert not any(weg.values()) and not pausen and not fehler, (weg, fehler)
+        # Eine Tabelle, die nicht geht, haelt die anderen nicht auf.
+        with W.db_conn() as c:
+            c.execute("DROP TABLE event_log")
+            c.execute("INSERT INTO tiktok_checks (username, created_at) VALUES (?,?)", ("a", vor(90)))
+            c.commit()
+        weg, fehler = P.pflegen(dict(fristen, event_log=30), {}, jetzt, pausen.append)
+        assert set(fehler) == {"event_log"} and weg["tiktok_checks"] == 1, (weg, fehler)
+        try:
+            P.pflegen({}, {}, jetzt, pausen.append)
+            raise AssertionError("eine Tabelle ohne Frist wird uebergangen")
+        except KeyError:
+            pass
+    finally:
+        P.STUECK = alt_stueck
+        W.configure_db(db_path=alt_db[0], backend=alt_db[1])
+    ok("v5.35: Protokolle in Stuecken gekuerzt — Spenden, letzter Versuch und Tageskurve bleiben")
+
+
+def _test_v535_pflege_laeuft_von_selbst():
+    """Eine Frist, die niemand durchsetzt, ist eine Behauptung. Dazu: eine neue
+    Protokolltabelle ohne Regel wuechse wieder unbemerkt."""
+    import ast as _ast
+    import asyncio as _aio
+    import re as _re
+    import time as _t
+    import types as _ty
+    from nc import protokollpflege as P
+    from nc import videoteil as V
+    _s, baum, _fn, _exec, zeilen, lg = _w175_hilfen()
+    fristen = next(n.value for n in baum.body if isinstance(n, _ast.Assign)
+                   and getattr(n.targets[0], "id", "") == "_PROTOKOLL_FRISTEN")
+    assert {k.value for k in fristen.keys} == {r.tabelle for r in P.REGELN}, "Regel und Frist laufen auseinander"
+
+    ord_, gemeldet, schlaf = _ph.verzeichnis("nc-pruef-v535-"), [], []
+    for name, tage in (("_probe_1.mp4", 2), ("_probe_2.mp4", 0), ("a.mp4_part_000.mp4", 2),
+                       ("tiktok_live_1_dj_part_x_20261119_101010.mp4", 2), ("b.mp4_part_000.mp4", 0)):
+        p = _ph.attrappe(os.path.join(ord_, name), 2048)
+        os.utime(p, (_t.time() - tage * 86400 - 60,) * 2)
+
+    class _Ende(BaseException):
+        pass
+
+    async def _schlafen(s):
+        schlaf.append(s)
+        if len(schlaf) > 2:
+            raise _Ende
+
+    def _pflegen(tage, deckel):
+        return {"tiktok_checks": 3, "ai_log": 0}, ({"event_log": "OperationalError: x"} if len(schlaf) > 1 else {})
+    lauf, geleert = {"ts": 0}, []
+    ns = _exec(baum, ["_reste_entfernen", "_protokolle_kuerzen", "_protokoll_loop"], {
+        "os": os, "glob": __import__("glob"), "RECORDINGS_DIR": ord_, "_nc_videoteil": V, "_time_mod": _t,
+        "log": lg, "_nc_protokoll": _ty.SimpleNamespace(pflegen=_pflegen), "_PROTOKOLL_FRISTEN": {},
+        "CHECKS_MAX_ROWS": 5, "_PROTOKOLL_LAUF": lauf,
+        "_nc_stats": _ty.SimpleNamespace(invalidate_stats_cache=lambda: geleert.append(1)),
+        "_loop_fehler": lambda n, e: gemeldet.append((n, str(e))),
+        "asyncio": _ty.SimpleNamespace(sleep=_schlafen, to_thread=_aio.to_thread)})
+    try:
+        _aio.run(ns["_protokoll_loop"]())
+    except _Ende:
+        pass
+    assert schlaf == [900, 86400, 86400], schlaf
+    assert sorted(os.listdir(ord_)) == ["_probe_2.mp4", "b.mp4_part_000.mp4",
+                                        "tiktok_live_1_dj_part_x_20261119_101010.mp4"], os.listdir(ord_)
+    assert gemeldet == [("_protokoll_loop", "event_log: OperationalError: x")], gemeldet
+    assert lauf["weg"]["tiktok_checks"] == 3 and lauf["ts"] > 0 and geleert == [1, 1], (lauf, geleert)
+    assert any("3 Zeilen" in t for _s2, t in zeilen), zeilen
+
+    # Jede Tabelle, die der Bot nur anhaengt, hat eine Regel oder steht hier mit Grund.
+    ohne_frist = {
+        "community_events",       # Termine, von Menschen angelegt
+        "evolution_log",          # eine Zeile je Lauf; die hoechste Fassung zaehlt weiter
+    }
+    alles = open("nc/schema.py", encoding="utf-8").read()
+    protokolle = set(_re.findall(r"CREATE TABLE IF NOT EXISTS (\w*(?:_log|_checks|_events|_attempts|_snapshots))\b", alles))
+    fehlt = protokolle - {r.tabelle for r in P.REGELN} - ohne_frist
+    assert not fehlt, "Protokolltabelle ohne Frist: %r" % sorted(fehlt)
+    ok("v5.35: die Protokollpflege laeuft taeglich von selbst, meldet Ausfaelle und kennt jede Tabelle")
+
+
+def _test_v535_zaehlen_ohne_alles_zu_lesen():
+    """Die Zeitreihe las je Tag die ganze Tabelle, die Watchlist je Nutzer
+    (1,8 s und 2,0 s auf einem Jahr unter MariaDB). Gleiche Zahlen, anderer Weg."""
+    import inspect as _in
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+    from flask import Flask
+    from nc import ctx as _ncctx
+    from nc import dbwrap as W
+    from nc import stats as S
+    from nc.routes import stats as R
+    alt_db, alt_ctx = _v531_db(), _ncctx._CTX
+    try:
+        heute = _dt.now(_tz.utc).date()
+        gestern = (heute - _td(days=1)).isoformat()
+        with W.db_conn() as c:
+            for wer, wann, status, gr in (
+                    ("a", gestern + "T00:00:00+00:00", "ok", 100),
+                    ("a", gestern + "T23:59:59.9+00:00", "error", 7),
+                    ("b", heute.isoformat() + "T00:00:00+00:00", "ok", 50),
+                    ("b", (heute - _td(days=2)).isoformat() + "T23:59:59+00:00", "stall_killed_partial", 25)):
+                c.execute("INSERT INTO recording_attempts (username, started_at, outcome, file_size) "
+                          "VALUES (?,?,?,?)", (wer, wann, status, gr))
+                c.execute("INSERT INTO recordings (username, filepath, created_at, file_size) VALUES (?,?,?,?)",
+                          (wer, "x.mp4", wann, 1048576))
+            c.commit()
+            plan = " ".join(str(dict(z)) for z in c.execute(
+                "EXPLAIN %sSELECT COUNT(*) AS n FROM recording_attempts WHERE username='a' AND started_at>='2026'"
+                % ("QUERY PLAN " if W.DB_BACKEND == "sqlite" else "")).fetchall())
+            assert "idx_rec_attempts_user" in plan, plan
+            assert W.DB_BACKEND != "sqlite" or "username=? AND started_at>?" in plan, plan
+        _ncctx.configure(recordings_dir=".", log=None, log_event=lambda *a, **k: None,
+                         arg_int=lambda name, *a: 3, ffmpeg_threads_bg=1, ffmpeg_nice_bg=10)
+        app = Flask("v535")
+        app.register_blueprint(R.bp)
+        d = app.test_client().get("/api/stats/timeline?days=3").get_json()
+        assert [(z["attempts"], z["successes"], z["recordings"], z["mb"]) for z in d["timeline"]] == \
+            [(1, 1, 1, 1), (2, 1, 2, 2), (1, 1, 1, 1)], d
+        quelle = _in.getsource(R.api_stats_timeline)
+        assert "WHERE date(" not in quelle, "wieder je Tag die ganze Tabelle"
+        S.invalidate_stats_cache()
+        nutzer = {u["username"]: u for u in S.get_per_user_stats()}
+        assert {k: (int(u["attempt_count"]), int(u["attempt_ok_count"]), int(u["total_bytes"]),
+                    u["last_attempt_outcome"]) for k, u in nutzer.items()} == {
+            "a": (2, 1, 100, "error"), "b": (2, 2, 75, "stall_killed_partial")}, nutzer
+    finally:
+        _ncctx._CTX = alt_ctx
+        W.configure_db(db_path=alt_db[0], backend=alt_db[1])
+        S.invalidate_stats_cache()
+    ok("v5.35: Zeitreihe und Nutzerzahlen ueber Bereich und Index — gleiche Werte")
+
+
+def _test_v535_leitung_wird_gezeigt():
+    """Der Sender laeuft auch dann in Echtzeit, wenn eine Plattform nichts
+    bekommt. Jede Anzeige, die nur ihn ansieht, meldete dann gruen."""
+    import json as _json
+    import shutil as _sh
+    import subprocess as _sp
+    from brain.agents import RestreamSentinelAgent as A
+    from nc import lagebild as L
+    from nc import protokollpflege as P
+    from nc.routes import restream as R
+
+    def lage(leitungen, **k):
+        return L.restream_lage(dict({"live": True, "leitungen": {
+            n: {"lage": x} for n, x in leitungen.items()}}, **k))
+    assert lage({"kick": "steht", "twitch": "verbindet"}) == "gesund"
+    assert lage({"kick": "steht", "twitch": "weg"}) == "langsam"
+    assert lage({"kick": "steht", "twitch": "eng"}) == "langsam"
+    assert lage({"kick": "aus", "twitch": "weg"}) == "gestoert"
+    assert lage({}) == "gesund", "ohne Messung gilt der alte Stand"
+    relay = {"twitch": {"pid": 5, "leitungen": {"twitch": {"lage": "weg"}}}}
+    assert lage({"kick": "steht"}, relays=relay) == "langsam", "ein unabhaengiger Relay ohne Leitung gilt als gesund"
+
+    f = {"twitch": {"ts": __import__("time").time(), "msg": "Leitung weg seit 9 s — verbindet selbst neu",
+                    "leitung": True}}
+    (b,) = A(None, lambda: {"tee_fail": f}).run({})
+    assert b["targets"] == ["twitch"] and "Leitung weg" in b["text"] and "abgelehnt" not in b["text"], b
+    f["kick"] = {"ts": f["twitch"]["ts"], "msg": "Broken pipe"}
+    texte = [x["text"] for x in A(None, lambda: {"tee_fail": f}).run({})]
+    assert len(texte) == 2 and "abgelehnt: kick" in texte[1], texte
+
+    b1, b2 = _v535_buch(("kick",)), _v535_buch(("twitch",))
+    info = {"leitung": b1, "indep": {"twitch": {"leitung": b2}, "alt": {}}}
+    assert list(R._leitungen(info)) == ["kick", "twitch"] and R._leitungen(None) == {} == R._leitungen({})
+
+    if not _sh.which("node"):
+        ok("v5.35: die Leitungen in Lagebild, Waechter und Route (ohne node kein Deck)")
+        return
+    html = open("templates/dashboard.html", encoding="utf-8").read()
+    assert "rsLeitungen(s.leitungen)" in html and "rsPflege(ret.lauf)" in html
+    ab = html.index("function rsFristen(ret){")
+    bis = html.index("\n}\n", html.index("function rsLeitungen(l){")) + 3
+    prog = ("const T=s=>s, esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');\n" + html[ab:bis] + r"""
+const x={kbit:2500,rtt_ms:21.4,abrisse:0,versuche:0,grund:'',seit_s:null,stau_s:0};
+console.log(JSON.stringify([rsLeitungen({kick:{...x,lage:'steht'}}), rsLeitungen({twitch:{...x,lage:'weg',kbit:0,rtt_ms:null,seit_s:75,abrisse:2,grund:'key <b> weg'}}),
+ rsLeitungen({t:{...x,lage:'eng',stau_s:5.2}}), rsLeitungen({t:{...x,lage:'neu<x>'}}), rsLeitungen(undefined), rsPflege({ts:0}),
+ rsPflege({ts:1766000000,weg:{a:3,b:4},fehler:{}}), rsPflege({ts:1766000000,weg:{},fehler:{'x<y':'z'}}),
+ rsFristen({checks_max:5, fristen:%s})]));""" % _json.dumps({r.tabelle: 0 if r.tabelle == "ai_log" else 7 for r in P.REGELN}))
+    r = _sp.run(["node", "-e", prog], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr[-600:]
+    steht, weg, eng, neu, nichts, nie, lief, kaputt, fristen = _json.loads(r.stdout)
+    assert fristen.count("7 Tage") == len(P.REGELN) - 1 and "KI-Log unbegrenzt" in fristen \
+        and "Checks 7 Tage / max 5 Zeilen" in fristen, "eine Frist fehlt in der Anzeige: " + fristen
+    assert "sendet" in steht and "2500 kbit/s" in steht and "21 ms" in steht and "seit" not in steht, steht
+    assert "Leitung weg" in weg and "kbit/s" not in weg and "seit 75 s" in weg and "key &lt;b> weg" in weg, weg
+    assert "5 s Rückstand" in eng and "neu&lt;x>" in neu and nichts == "", (eng, neu)
+    assert "nach 15 Minuten" in nie and "7 Zeilen entfernt" in lief and "nicht gelungen" not in lief, (nie, lief)
+    assert "nicht gelungen: x&lt;y" in kaputt, kaputt
+    ok("v5.35: Lagebild, Waechter, Route und Deck zeigen je Ziel, was ankommt")
 
 
 def _test_v5114_tg1_telegram_start_wiederholt():
@@ -59449,6 +60459,17 @@ def main():
     _test_v534_offline_nur_am_ende()
     _test_v534_sendung_sofort_wieder_da()
     _test_v534_neustart_sagt_was_laeuft()
+    _test_v535_jedes_ziel_eigener_faden()
+    _test_v535_leitungsbuch()
+    _test_v535_saetze_nennen_abhilfe()
+    _test_v535_schluessel_nie_im_log()
+    _test_v535_kernel_nennt_bestaetigte_bytes()
+    _test_v535_manager_handelt_nach_leitung()
+    _test_v535_live_meldung_kommt_nach()
+    _test_v535_protokolle_werden_gekuerzt()
+    _test_v535_pflege_laeuft_von_selbst()
+    _test_v535_zaehlen_ohne_alles_zu_lesen()
+    _test_v535_leitung_wird_gezeigt()
     _test_v5114_tg1_telegram_start_wiederholt()
     _test_v5114_tg2_untrack_wie_stoppknopf()
     _test_v5114_dc5_schleifen_ueberleben_neustartfenster()

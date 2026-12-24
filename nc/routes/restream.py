@@ -178,6 +178,15 @@ def api_restream_health():
     return jsonify(ok=True, streams=out, count=len(out))
 
 
+def _leitungen(info) -> dict:
+    """Hauptsender und unabhaengige Relays eines Restreams in EINER Liste."""
+    jetzt, raus = time.monotonic(), {}
+    for e in [info or {}] + list(((info or {}).get("indep") or {}).values()):
+        if e.get("leitung") is not None:
+            raus.update(e["leitung"].lage(jetzt))
+    return raus
+
+
 def gesundheit() -> list:
     """Je laufendem Restream die ffmpeg-Werte. v5.10-W207: herausgeloest fuer
     den Leitstand der Übersicht, der dieselben Spuren zeigt."""
@@ -197,6 +206,8 @@ def gesundheit() -> list:
             "out_time": h.get("out_time"),
             "slow": bool(h.get("slow_ticks", 0) >= 5 or h.get("slow_warned")),
             "uptime_s": up, "ntargets": (len(tt) if hasattr(tt, "__len__") else 0),
+            # v5.35-W23: je Ziel, was dort ankommt (nc/zielleitung.py)
+            "leitungen": _leitungen(info),
         })
     return out
 

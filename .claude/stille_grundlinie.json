@@ -1,6 +1,6 @@
 {
   "stille_bloecke": {
-    "bot.py": 267,
+    "bot.py": 261,
     "brain/__init__.py": 1,
     "brain/agents.py": 19,
     "brain/llm.py": 3,
@@ -57,6 +57,7 @@
     "nc/kick_oauth.py": 1,
     "nc/kickapi.py": 5,
     "nc/lastzuordnung.py": 2,
+    "nc/leitungswacht.py": 2,
     "nc/logfilters.py": 2,
     "nc/marketing.py": 2,
     "nc/memeklip.py": 1,
@@ -146,5 +147,5 @@
     "nc/ytoauth.py": 4,
     "telegramversand.py": 11
   },
-  "summe": 993
+  "summe": 989
 }

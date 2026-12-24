@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.34.0"
-CODENAME = "Nahtlos"
+VERSION = "5.35.0"
+CODENAME = "Ausdauer"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,20 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.35.0",
+        "date": "2026-12",
+        "title": "Ausdauer",
+        "highlights": [
+            "Faellt die Leitung zu einer Plattform aus, senden die anderen weiter, und das ausgefallene Ziel verbindet sich selbst neu; bisher riss ein Aussetzer bei Twitch nach rund 30 Sekunden auch Kick mit",
+            "Nach einem kompletten Netzausfall ist die Sendung nach rund 5 statt 25 Sekunden wieder da",
+            "Neu im Deck: je Ziel steht, was dort wirklich ankommt, wie lange die Leitung schon weg ist und warum",
+            "Ist eine Leitung auf Dauer zu eng, sagt das Log es mit Abhilfe, und die Drossel spart; bisher fiel es nicht auf, weil der Encoder normal weiterlief",
+            "Behoben: war Telegram gerade nicht erreichbar, ging die LIVE-Meldung verloren und die Aufnahme begann rund 17 Sekunden spaeter; jetzt startet sie sofort, und die Meldung kommt nach",
+            "Behoben: die Aufbewahrungsfristen im Deck galten nur, wenn jemand /cleanup schrieb. Jetzt raeumt der Bot taeglich selbst auf, in kleinen Stuecken und ohne die Datenbank zu blockieren",
+            "Grosse Bestaende laden schneller: mit einem Jahr Daten braucht die Beobachtungsliste 0,03 statt 2 Sekunden",
+        ],
+    },
     {
         "version": "5.34.0",
         "date": "2026-12",

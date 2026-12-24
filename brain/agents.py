@@ -804,8 +804,14 @@ class RestreamSentinelAgent(Agent):
         out: list[dict] = []
         now = time.time()
         tee_fail = h.get("tee_fail") or {}
+        # v5.35-W23: eine Leitung, die gerade weg ist, ist keine Absage — sie
+        # bekommt ihren eigenen Satz, und der Grund steht darin.
+        weg = {name: info for name, info in tee_fail.items() if info.get("leitung")}
+        if weg:
+            out.append({"level": "warn", "targets": list(weg),
+                        "text": "; ".join(f"{n}: {i.get('msg')}" for n, i in weg.items())})
         fresh = [name for name, info in tee_fail.items()
-                 if name != "unbekannt"
+                 if name != "unbekannt" and name not in weg
                  and now - (info.get("ts") or 0) < self.stale_s]
         if fresh:
             out.append({"level": "warn", "targets": fresh,

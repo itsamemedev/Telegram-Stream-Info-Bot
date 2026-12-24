@@ -172,6 +172,11 @@ once afterwards so the disk space actually comes back:
 You can switch it off through the .env (CHECKS_RETENTION_DAYS=0,
 CHECKS_MAX_ROWS=0).
 
+Addendum v5.35: "on the first start" was not true, trimming happened only with
+/cleanup. Since then the bot cleans up 15 minutes after the start and then daily,
+all nine log tables (nc/protokollpflege.py). 0 switches a limit off. The dashboard
+shows the last run under "Retention".
+
 ## 7b. What was NOT changed, and why
 
 Connection pooling for SQLite was evaluated and rejected: `db_conn()` does open

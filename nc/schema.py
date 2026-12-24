@@ -190,6 +190,10 @@ def create_schema(conn, *, pk, txt_idx, txt_long, txt_big, iv, tbl_opts, is_my,
     _create_index_safe(conn,
         "CREATE INDEX IF NOT EXISTS idx_rec_attempts_started ON recording_attempts(started_at DESC)",
         "CREATE INDEX idx_rec_attempts_started ON recording_attempts(started_at)")
+    # v5.35-W23: 41 Abfragen je Aufruf der Watchlist, jede las alle Versuche
+    # (gemessen auf einem Jahr unter MariaDB: 2,0 s).
+    _create_index_safe(conn,
+        "CREATE INDEX IF NOT EXISTS idx_rec_attempts_user ON recording_attempts(username, started_at)")
     _create_index_safe(conn,
         "CREATE INDEX IF NOT EXISTS idx_archive_created ON archive(created_at DESC)",
         "CREATE INDEX idx_archive_created ON archive(created_at)")
