@@ -14576,7 +14576,11 @@ async function updRollback(){
 }
 
 async function updRestart(){
-  if(!confirm(T('Dienst jetzt neu starten?')+'\n\n'+T('Laufende Aufnahmen und Restreams brechen ab.'))) return;
+  /* Der Server sagt, was gerade laeuft; bis v5.33 stand hier immer derselbe
+     Satz, auch wenn nichts lief. */
+  var l=await apiGet('/api/update/restart');
+  if(!confirm(T('Dienst jetzt neu starten?')+'\n\n'
+    +(l&&l.ok?l.text:T('Was gerade läuft, ließ sich nicht abfragen.')))) return;
   var d=await apiPost('/api/update/restart',{});
   if(typeof toast==='function')
     toast(d&&d.ok?(d.summary||T('Neustart läuft')):((d&&d.hint)?(T('Bitte selbst neu starten: ')+d.hint):((d&&d.error)||T('Neustart fehlgeschlagen'))),

@@ -681,7 +681,13 @@ def build(source_url, ingest_url, stream_key, transcode=False, tts_fifo=None, ri
         # Eingangshaertung, der Sender sieht nur einen lokalen TS-Strom mit
         # fortlaufenden Zeitstempeln. Der grosse Puffer faengt das kurze
         # Stocken beim Umschalten ab, ohne dass der Demuxer Pakete verwirft.
+        # v5.34-W22: ohne -analyzeduration probt ffmpeg 5 s, und der Strom kommt
+        # im Takt — also 5 s Dunkelheit bei JEDEM Senderstart (gemessen: Probe
+        # 5 s → erstes Byte nach 4,9 s, 2 s → 1,95 s). Zwei Sekunden reichen:
+        # die Bruecke beginnt auf einem Keyframe, und beide Spuren stehen in
+        # der PMT.
         cmd += ["-reinit_filter", "0", "-thread_queue_size", "4096", "-f", "mpegts",
+                "-analyzeduration", "2000000",
                 "-fflags", "+genpts+igndts+discardcorrupt", "-i", "pipe:0"]
     else:
         cmd += quell_eingang(source_url)

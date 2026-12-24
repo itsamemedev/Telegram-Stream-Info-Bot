@@ -215,10 +215,15 @@ Abräumwege schon (W75/W83); die bleiben, wie sie sind.
   beim Stopp hart beendet und nicht eingetragen — sie lag danach unsichtbar im
   Aufnahmeordner und tauchte unter „Waisen" zum Löschen auf. Jetzt wird ffmpeg
   sauber beendet und die Datei eingetragen; sie steht nach dem Neustart im Deck
-  (ohne Telegram-Upload). Im Log:
+  und geht dann an alle Gruppen und Discord (seit v5.34). Im Log:
 
-      Aufnahme @name beim Stopp gesichert (tiktok_live_….mp4, 412.3 MB, ffmpeg term) — steht im Deck, kein Upload.
-      Herunterfahren in 6.2 s: 2 Aufnahme(n) abgeschlossen, 0 Hilfsprozess(e) beendet.
+      Aufnahme @name beim Stopp gesichert (tiktok_live_….mp4, 412.3 MB, ffmpeg term).
+      Herunterfahren in 0.5 s: 2 Aufnahme(n) abgeschlossen, 0 Hilfsprozess(e) beendet.
+      Upload-Warteschlange: 3 aufgeschobene Upload(s) werden jetzt gesendet.
+
+- **Nach einem Absturz** trägt der nächste Start die Aufnahme nach (v5.34):
+
+      Absturz: Aufnahme @name gerettet: recordings/tiktok_live_….mp4
 
 - **Startzeit:** nach jedem Start steht `Betriebsbereit nach X s` im Log.
 - **Lagebewertung in `/healthz`:** `lage` ist `ok`, `degradiert` oder

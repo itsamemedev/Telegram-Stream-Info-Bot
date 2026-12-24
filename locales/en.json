@@ -1089,7 +1089,6 @@
     "Lastwache": "Load watch",
     "Laufende Aufnahme sauber beenden": "Stop a running recording cleanly",
     "Laufende Aufnahmen": "Running recordings",
-    "Laufende Aufnahmen und Restreams brechen ab.": "Running recordings and restreams will be aborted.",
     "Laufende Sendungen zeigen es ab sofort.": "Running broadcasts show it right away.",
     "Laufender Restream": "Running restream",
     "Laufzeit": "Runtime",
@@ -2910,6 +2909,11 @@
     "{0} Datei(en) eingespielt. Neustart nötig.": "{0} file(s) installed. Restart needed.",
     "Zurückgespielt. Neustart nötig.": "Rolled back. Restart needed.",
     "Vor dem Einspielen wird er auf diesem Rechner zur Probe gestartet.": "Before installing it is started on this machine as a test.",
-    "Startet der neue Stand hier zur Probe nicht, wird nichts geschrieben.": "If the new version fails its test start here, nothing is written."
+    "Startet der neue Stand hier zur Probe nicht, wird nichts geschrieben.": "If the new version fails its test start here, nothing is written.",
+    "Die Sendung ist kurz weg und läuft danach von selbst weiter.": "The broadcast drops out briefly and then continues on its own.",
+    "Gerade laufen {zahl} Aufnahme(n): {namen}. Sie werden gesichert, ausstehende Uploads folgen nach dem Neustart.": "{zahl} recording(s) running: {namen}. They are saved, and pending uploads follow after the restart.",
+    "Gerade läuft keine Aufnahme und keine Sendung.": "No recording and no broadcast is running right now.",
+    "Was gerade läuft, ließ sich nicht abfragen.": "Could not find out what is running right now.",
+    "{zahl} Aufnahme(n) gesichert, ausstehende Uploads folgen nach dem Neustart.": "{zahl} recording(s) saved, pending uploads follow after the restart."
   }
 }

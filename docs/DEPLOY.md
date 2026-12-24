@@ -101,6 +101,8 @@ start() setzt ihn, nur ein ausdrueckliches stop() loescht ihn — ein
 Absturz fasst ihn nicht an. Beim Start nimmt `_restream_resume_after_restart`
 alles wieder auf, was laufen sollte. Vorher hing das allein an
 auto_restream=1; von Hand gestartete Restreams waren nach einem Neustart weg.
+Seit v5.34 beginnt er sofort (vorher 25 s fester Schlaf), und die 24/7-Sendung
+wartet nicht mehr auf die Auto-Schleife.
 
 **b) "online" war nur "Prozess existiert"**
 Bei Multistream tragen Twitch und YouTube im tee-Muxer `onfail=ignore`

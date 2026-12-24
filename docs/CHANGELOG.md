@@ -9,6 +9,59 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.34.0] — 2026-12-24 · „Nahtlos" (Neustart ohne Verlust)
+
+Jedes Update braucht einen Neustart. Diese Fassung hat gemessen, was dabei
+verloren geht: am echten Prozess, mit nachgebautem Telegram, Live-Quelle und
+Sendeziel.
+
+| | bis 5.33 | jetzt |
+|---|---:|---:|
+| Sendung wieder da, Quelle live | 38 s | 7,7 s |
+| 24/7-Pause wieder da, niemand live | 53 s | 5 s |
+| Beenden | 6,2 s | 0,5 s |
+
+Gerechnet ab dem Start des Prozesses, auf einem Rechner ohne andere Last.
+
+### Behoben
+
+- **Laufende Aufnahmen wurden beim Neustart hart beendet.** Der Chat las
+  „OFFLINE · Stream beendet" und nach dem Start ein zweites „LIVE". Ob das Stück
+  danach hochgeladen wurde, hing vom Zufall ab. Jetzt wird es sauber
+  abgeschlossen, eingetragen und nach dem Start an alle Gruppen und Discord
+  geschickt. Im Chat steht dazu nichts Falsches mehr.
+- **Nach einem Absturz** lag die Datei ohne Eintrag im Ordner, also unter
+  „verwaiste Dateien" zum Löschen, und der Versuch stand für immer auf „läuft".
+  Beim nächsten Start wird sie eingetragen und hochgeladen.
+- **Ein Upload, der gerade lief**, geht nach dem Neustart weiter, auch wenn noch
+  kein Ziel feststand.
+- **Ein Absturz mitten im Upload** kostete bisher den Rest: Sobald die Aufnahme
+  fertig war, stand nur noch im Speicher, wohin sie noch muss. Das steht jetzt
+  auch auf der Platte (`recordings/nachlauf.json`), und der nächste Start schickt
+  sie an die Ziele, die sie noch nicht haben.
+- **OFFLINE und LIVE im Wechsel:** Die Adresse eines Streams läuft nach rund einer
+  halben Stunde ab, die Aufnahme wechselt dann auf eine neue. Jeder dieser Wechsel
+  meldete „OFFLINE" und Sekunden später „LIVE" mit Klingeln. Gemeldet wird das Ende
+  jetzt nur, wenn TikTok es bestätigt.
+- **Discord erfuhr vom Ende eines Streams fast nie.** Bilanz, Live-Thread,
+  Gedächtnis und Kapiteltitel hingen am langsameren der beiden Meldewege. Deshalb
+  galt der Streamer dort weiter als live, und sein zweiter Stream seit dem Botstart
+  wurde nicht angekündigt.
+- **Nach jedem Update** nahm die erste Aufnahme je Streamer den Ersatzweg, weil der
+  Neustart als Fehler des Aufnahmewegs zählte.
+- **Aufnahmen aus dem Deck** werden beim Neustart ebenfalls abgeschlossen; scheitert
+  der Eintrag ihres Endes, steht das jetzt im Log.
+
+### Neu
+
+- **Die Rückfrage vor dem Neustart** nennt, was gerade läuft: im Deck am Knopf, in
+  Telegram unter `/update`. Neu: `GET /api/update/restart`.
+
+### Gut zu wissen
+
+- Der Neustart **auf** 5.34.0 wird noch vom alten Stand ausgeführt. Was dabei hart
+  beendet wird, trägt der neue Stand beim Start nach.
+
 ## [5.33.0] — 2026-12-23 · „Generalprobe" (Updates, die nichts kaputt machen)
 
 Der Bot wird nach jeder Welle über die Update-Funktion aktualisiert. Diese

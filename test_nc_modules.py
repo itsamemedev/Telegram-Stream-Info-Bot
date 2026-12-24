@@ -29875,14 +29875,18 @@ def _test_v42_w161_tiefengrund():
         assert G.zuruecksetzen("raum") is True and any("wieder offen" in z for z in zeilen)
     finally:
         G.log.removeHandler(hd); G.log.setLevel(pegel); G._STAND.clear()
-    hst = next(n for n in baum.body if getattr(n, "name", "") == "_handle_single_tracking")
+    # ANKER GEWANDERT (v5.34-W22): das Ende je Nutzer steht in _live_ende_global,
+    # und der Pruef-Worker ruft es im Offline-Zweig.
+    hst = next(n for n in baum.body if getattr(n, "name", "") == "_live_ende_global")
     offline = [c for c in _ast.walk(hst) if isinstance(c, _ast.Call)
                and _ast.unparse(c.func) == "_nc_geschuetzt.zuruecksetzen"
                and any(k.arg == "laut" for k in c.keywords)]
     assert offline, "der Offline-Uebergang laesst den verschlossenen Raum stehen"
-    hz = rumpf_ab(src, src.index("async def _handle_single_tracking("))
+    hz = rumpf_ab(src, src.index("async def _live_ende_global("))
     assert hz.index("_LIVE_SESSION_START.pop(username, None)") < \
-        hz.index("_nc_geschuetzt.zuruecksetzen(username, laut=False)") < \
+        hz.index("_nc_geschuetzt.zuruecksetzen(username, laut=False)")
+    hz = rumpf_ab(src, src.index("async def _handle_single_tracking("))
+    assert hz.index("going_live=False") < hz.index("await _live_ende_global(username)") < \
         hz.index("# Aufnahme starten"), "die Zuruecksetzung steht nicht im Offline-Zweig"
 
     # (3) Der Chat-Waechter einer Aufnahme endet mit ihr (nach Gnadenfrist).
@@ -30772,8 +30776,9 @@ def _test_v42_w168_ein_thema_ein_kanal():
     assert chats == [-100]
     assert ns["_fanout_ziele"]([], 9, -5, "anna") == ([(9, -5)], [-5])
     hrf = rumpf_ab(src, src.index("async def handle_recording_finished("))
-    assert "for ftid, fchat in target_paare:" in hrf and "zip(target_tids" not in hrf
-    assert "fchat is not None" in hrf, "die Offline-Meldung geht an die Guild"
+    # ANKER GEWANDERT (v5.34-W22): die Meldung steht in _offline_melden; dass sie
+    # die Guild auslaesst, faehrt _test_v534_offline_nur_am_ende.
+    assert "_offline_melden(bot_app, username, target_paare" in hrf and "zip(target_tids" not in hrf
     # ANKER GEWANDERT (v4.2-W175): der Durchgang steht in _upload_queue_abarbeiten;
     # (v5.12) der einzelne Eintrag in _upload_queue_eintrag.
     uw = rumpf_ab(src, src.index("async def _upload_queue_eintrag("))
@@ -32373,7 +32378,13 @@ def _test_v42_w176_live_einmal_je_nutzer():
     L.STAND.clear()
 
     src, baum, fn = _w176_bot_baum()
-    h = fn["_handle_single_tracking"]
+    # ANKER GEWANDERT (v5.34-W22): das Ende steht in _live_ende_global, das mit
+    # `if not live_aus: return` beginnt — alles danach laeuft einmal je Nutzer.
+    ende = fn["_live_ende_global"]
+    riegel = next(k for k in ende.body if isinstance(k, _ast.If))
+    assert _ast.unparse(riegel) == "if not _nc_livemeldung.live_aus(username):\n    return" \
+        and ende.body.index(riegel) == 1, _ast.unparse(riegel)
+    h = _ast.Module(body=[fn["_handle_single_tracking"], ende], type_ignores=[])
     eltern = {}
     for n in _ast.walk(h):
         for k in _ast.iter_child_nodes(n):
@@ -32382,8 +32393,7 @@ def _test_v42_w176_live_einmal_je_nutzer():
     def _bedingt(knoten):
         while knoten in eltern:
             knoten = eltern[knoten]
-            if isinstance(knoten, _ast.If) and _ast.unparse(knoten.test) in (
-                    "_erst", "_nc_livemeldung.live_aus(username)"):
+            if knoten is ende or isinstance(knoten, _ast.If) and _ast.unparse(knoten.test) == "_erst":
                 return True
         return False
 
@@ -47569,6 +47579,794 @@ function zeig(r){ els={}; toasts=[]; UPD_SHOWN=0; updRender(r,5); return {det:el
     ok("v5.33: Software-Stand im Deck — Neuigkeiten, CI, Grund, Abhilfe, halber Lauf und Rueckweg")
 
 
+def _v534_bot(namen, **ns):
+    """Funktionen aus bot.py einzeln ausfuehren. -> (Namensraum, Logzeilen, baum)"""
+    import asyncio as _aio
+    import contextlib as _ctx
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+    from nc import betriebslage as L, neustart as N, trackingdb as TD, dbwrap as W
+    _src, baum, _fn, _exec, zeilen, lg = _w175_hilfen()
+
+    async def _db_async(f, *a):
+        with W.db_conn() as c:
+            return f(c, *a)
+    basis = {"asyncio": _aio, "contextlib": _ctx, "os": os, "log": lg, "datetime": _dt,
+             "timedelta": _td, "timezone": _tz, "_nc_lage": L, "_nc_neustart": N,
+             "_nc_trackingdb": TD, "db_conn": W.db_conn, "db_async": _db_async,
+             "_loop_fehler": lambda n, e: zeilen.append((40, "%s: %s" % (n, e)))}
+    basis.update(ns)
+    del zeilen[:]
+    return _exec(baum, namen, basis), zeilen, baum
+
+
+def _v534_lauf(coro_fn):
+    """Mit frischem Stopp-Zustand fahren und ihn zuruecksetzen."""
+    import asyncio as _aio
+    from nc import betriebslage as L
+    alt = dict(L.ZUSTAND)
+    L.ZUSTAND.update(stopp_seit=None, stopp_aufnahmen=0)
+    try:
+        return _aio.run(coro_fn())
+    finally:
+        L.ZUSTAND.clear()
+        L.ZUSTAND.update(alt)
+
+
+def _test_v534_stopp_in_reihenfolge():
+    """v5.34-W22, gemessen am echten Prozess: `run_bot` beendete beim Stopp jede
+    Aufnahme per SIGKILL, BEVOR der geordnete Abschluss lief. Ergebnis rc=-9,
+    „OFFLINE · Stream beendet" im Chat, und der Rest je nach Timing nie
+    hochgeladen. Die Reihenfolge ist: nichts Neues, Aufnahmen, Telegram, Rest."""
+    import ast as _ast
+    import asyncio as _aio
+    from nc import betriebslage as L
+
+    ereignisse = []
+
+    class _Proc:
+        def __init__(self, tot=False):
+            self.tot = tot
+
+        def terminate(self):
+            if self.tot:
+                raise ProcessLookupError
+            ereignisse.append("term")
+            self.ende.set()
+
+    async def _lauf():
+        proc, weg = _Proc(), _Proc(tot=True)
+        proc.ende = _aio.Event()
+        tasks = set()
+
+        async def aufnahme(sek):
+            try:
+                await _aio.sleep(60)
+            except _aio.CancelledError:
+                await _aio.sleep(sek)           # SIGTERM, Eintrag, Schlange
+                ereignisse.append("gesichert")
+                raise
+
+        async def von_hand():
+            await proc.ende.wait()
+            await _aio.sleep(0.02)
+            ereignisse.append("hand")
+
+        async def fremd():
+            await _aio.sleep(60)
+
+        async def chat():
+            try:
+                await _aio.sleep(60)
+            finally:
+                ereignisse.append("chat zu")
+        for name, c in (("finish-anna", aufnahme(0.05)), ("finish-ben", aufnahme(0.3)),
+                        ("manual-rec-3", von_hand()), ("reaper", fremd())):
+            tasks.add(_aio.create_task(c, name=name))
+        w = _aio.create_task(chat())
+        await _aio.sleep(0.01)
+        ns, zeilen, _b = _v534_bot(["_stopp_einleiten", "_aufnahmen_abschliessen", "_start_gesperrt"],
+                                   _background_tasks=tasks, _MANUAL_RECORDINGS={3: proc, 4: weg},
+                                   _AUFNAHME_CHAT_WAECHTER={"anna": w},
+                                   _RESTREAM_MGR=type("M", (), {"_chatguards": {}}))
+        await ns["_aufnahmen_abschliessen"](frist_s=0.15)
+        assert L.ZUSTAND["stopp_aufnahmen"] == 2, L.ZUSTAND
+        assert any("1 Aufnahme(n) nach" in z for lvl, z in zeilen if lvl == 40), zeilen
+        # Zweiter Durchgang: @ben schreibt gerade in die Datenbank. Ein zweiter
+        # Abbruch traefe ihn dort — er wird nur noch abgewartet.
+        assert not L.stoppt()
+        await ns["_stopp_einleiten"]()
+        assert ereignisse.count("gesichert") == 2 and "hand" in ereignisse, ereignisse
+        assert L.ZUSTAND["stopp_aufnahmen"] == 3, L.ZUSTAND
+        assert L.stoppt() and w.cancelled(), "die Chat-Verbindung haengt am Prozessende"
+        assert [t.get_name() for t in tasks if not t.done()] == ["reaper"], \
+            "der Stopp bricht fremde Aufgaben ab"
+        # Ab jetzt beginnt nichts Neues: der naechste Poll startete sonst
+        # dieselbe Aufnahme noch einmal.
+        for art in ("aufnahme", "restream"):
+            assert ns["_start_gesperrt"](art, "x", 0, 9), art
+        seit = L.stopp_beginnt()
+        assert L.stopp_beginnt(seit + 50) == seit, "der Stopp beginnt zweimal"
+        for t in tasks:
+            t.cancel()
+    _v534_lauf(_lauf)
+
+    # In main(): vor dem Telegram-Teil. Und run_bot toetet keine Aufnahme mehr.
+    baum = _ast.parse(io.open("bot.py", encoding="utf-8").read())
+    fn = {n.name: n for n in baum.body if isinstance(n, _ast.AsyncFunctionDef)}
+    zeile = {}
+    for c in _ast.walk(fn["main"]):
+        if isinstance(c, _ast.Call):
+            zeile.setdefault(_ast.unparse(c.func), c.lineno)
+    assert zeile["_stopp_einleiten"] < zeile["bot_task.cancel"] < zeile["_aufraeumen"], zeile
+    assert not [c for c in _ast.walk(fn["run_bot"]) if isinstance(c, _ast.Attribute)
+                and c.attr == "kill"], "run_bot schickt wieder SIGKILL an laufende Aufnahmen"
+    # Der zweite Durchgang bleibt unter der systemd-Frist (60 s, 30 davon sind weg).
+    zweit = next(c for c in _ast.walk(fn["_aufraeumen"]) if isinstance(c, _ast.Call)
+                 and _ast.unparse(c.func) == "_aufnahmen_abschliessen")
+    assert [k.value.value for k in zweit.keywords if k.arg == "frist_s"] == [5.0]
+
+    # Der Abschluss-Handschlag des Chats haelt den Stopp nicht auf.
+    class _Client:
+        async def disconnect(self):
+            await _aio.sleep(20)
+
+    async def _abbau():
+        ns, _z, _b = _v534_bot(["_chat_listener_abbauen"])
+        L.stopp_beginnt()
+        t0 = _aio.get_running_loop().time()
+        await ns["_chat_listener_abbauen"](_Client(), None)
+        return _aio.get_running_loop().time() - t0
+    assert _v534_lauf(_abbau) < 5, "der Stopp wartet auf eine Gegenseite, die nicht antwortet"
+    ok("v5.34: Stopp in Reihenfolge — nichts Neues, Aufnahmen gesichert, dann Telegram, "
+       "Chat-Verbindungen nebenher")
+
+
+def _test_v534_upload_nach_dem_neustart():
+    """v5.34-W22: das Stueck vor jedem Update stand im Deck und kam nie in der
+    Gruppe an („kein Upload"). Jetzt geht es an dieselben Ziele wie sonst, mit
+    geprueftem Ton, und der vorgemerkte Chat geht dabei nicht verloren."""
+    import asyncio as _aio
+    import threading as _th
+    import types as _ty
+    from datetime import datetime as _dt, timezone as _tz
+    from nc import chatnachtrag as C
+    from nc import dbwrap as W
+    alt = _v531_db()
+    try:
+        tmp = _ph.verzeichnis("nc-pruef-v534-")
+        datei = _ph.attrappe(os.path.join(tmp, "a.mp4"), 200_000)
+        with W.db_conn() as c:
+            for g, u, p in ((-1, "anna", 0), (-2, "Anna", 0), (-3, "anna", 1), (-4, "ben", 0)):
+                c.execute("INSERT INTO trackings (group_id, username, added_by, created_at, paused) "
+                          "VALUES (?,?,1,'x',?)", (g, u, p))
+            c.commit()
+        schlange, eingetragen, stand = [], [], {"dc": True, "wirft": False}
+
+        def _add(*a, **k):
+            schlange.append((a[0], k.get("ziel"), k.get("grund"), k.get("nachbereiten")))
+
+        def _rec(*a, **k):
+            if stand["wirft"]:
+                raise RuntimeError("database is locked")
+            eingetragen.append((a, k))
+
+        async def _beenden(proc, term_s=0):
+            return "term"
+        ns, zeilen, _b = _v534_bot(
+            ["_upload_nach_neustart", "_aufnahme_beim_stopp_sichern", "_upload_rest_sichern"],
+            _upload_queue_add=_add, add_recording=_rec, _env_int=lambda n, d: d,
+            _telegram_ziele=lambda roh, user="": [z for z in roh if z < 0],
+            _nc_dcaufnahme=_ty.SimpleNamespace(an=lambda: stand["dc"]),
+            _nc_kind=_ty.SimpleNamespace(beenden=_beenden),
+            _aufnahme_chat_vormerken=lambda *a: False,
+            finish_recording_attempt=lambda *a, **k: None)
+        beginn = _dt.now(_tz.utc)
+
+        def _stopp(d=datei):
+            del schlange[:], eingetragen[:]
+            _aio.run(ns["_aufnahme_beim_stopp_sichern"](None, 1, "anna", d, beginn, 7))
+            return [(a, z) for a, z, _g, _n in schlange]
+        # -3 hat pausiert, -4 verfolgt jemand anderen, -2 schreibt den Namen gross.
+        assert _stopp() == [(-1, None), (-2, None), (None, "discord")], schlange
+        assert len(eingetragen) == 1 and all(n is True and "Neustart" in g for _a, _z, g, n in schlange)
+        stand["dc"] = False
+        assert _stopp() == [(-1, None), (-2, None)]
+        # Die Zeile im Deck fehlt? Der Upload haengt nicht daran.
+        stand["wirft"] = True
+        assert len(_stopp()) == 2 and not eingetragen
+        stand["wirft"] = False
+        kopf = _ph.attrappe(os.path.join(tmp, "kopf.mp4"), 300)
+        assert _stopp(kopf) == [] and not eingetragen, "ein leerer Kopf wird hochgeladen"
+
+        # Abbruch zwischen Eintragen und Verteiler: die Ziele standen noch nicht
+        # fest, und „keine offen" hiess bis hier „fertig".
+        for offen, soll in ((None, [(-1, None), (-2, None)]), ([], []), ([-9], [(-9, None)])):
+            del schlange[:]
+            _aio.run(ns["_upload_rest_sichern"]({"offen": offen, "ende": None}, datei, "anna", None))
+            assert [(a, z) for a, z, _g, _n in schlange] == soll, (offen, schlange)
+
+        # Nur noch die genannten Ziele — nicht wieder alle (Absturz mitten im Upload).
+        del schlange[:]
+        assert ns["_upload_nach_neustart"]("anna", datei, beginn, None, "g", ziele=[-2]) == 1
+        assert ns["_upload_nach_neustart"]("anna", datei, beginn, None, "g", ziele=[]) == 0
+        assert [a for a, _z, _g, _n in schlange] == [-2], schlange
+
+        # Nachbereiten: einmal je Datei, vor dem ersten Ziel; Groesse und Stempel folgen.
+        lage = {"was": "nachgeruestet"}
+        folge = []
+
+        async def _sichern(pfad, wer="?"):
+            folge.append("ton")
+            if lage["was"] == "wirft":
+                raise RuntimeError("ffmpeg")
+            if lage["was"] == "nachgeruestet":
+                _ph.attrappe(pfad, os.path.getsize(pfad) + 1000)
+                os.utime(pfad, ns=(1, 1 + len(folge)))
+            return {"lage": lage["was"], "groesse": 0}
+
+        async def _eintrag(_app, e):
+            folge.append(e["chat_id"])
+
+        async def _schlaf(_s):
+            return None
+        nb, zb, _b = _v534_bot(
+            ["_aufnahme_nachbereiten", "_upload_queue_abarbeiten"], _nc_chatnachtrag=C,
+            _nc_tonspur=_ty.SimpleNamespace(sichern=_sichern), _upload_queue_eintrag=_eintrag,
+            _is_upload_window=lambda _d: True, _upload_queue_schreibbar=lambda: posten,
+            _UPLOAD_QUEUE_LOCK=_th.Lock(), _time_mod=__import__("time"),
+            _nc_uschlange=_ty.SimpleNamespace(faellig=lambda e, _jetzt: True),
+            asyncio=_ty.SimpleNamespace(gather=_aio.gather, to_thread=_aio.to_thread, sleep=_schlaf))
+        with W.db_conn() as c:
+            c.execute("INSERT INTO recordings (username, filepath, created_at, file_size) "
+                      "VALUES ('anna', ?, 'x', 200000)", (datei,))
+            C.vormerken(c, datei, "anna", [(1.0, "ben", "hi")])
+            c.commit()
+
+        def _offen():
+            with W.db_conn() as c:
+                return C.offene(c)[0], c.execute("SELECT file_size FROM recordings").fetchone()[0]
+        posten = [{"file": datei, "chat_id": -1, "username": "anna", "nachbereiten": True},
+                  {"file": datei, "chat_id": -2, "username": "anna", "nachbereiten": True}]
+        _aio.run(nb["_aufnahme_nachbereiten"](posten[0]))
+        e, groesse = _offen()
+        assert groesse == os.path.getsize(datei) == 201_000, groesse
+        assert C.unveraendert(e), "der Nachtrag haelt die Datei fuer schon bearbeitet: Chat verloren"
+        # War die Datei schon vorher eine andere, bleibt der Stempel, wie er ist.
+        os.utime(datei, ns=(5, 5))
+        _aio.run(nb["_aufnahme_nachbereiten"](posten[0]))
+        assert not C.unveraendert(_offen()[0]), "ein zweites Einbrennen in dieselbe Datei"
+        for was in ("ton", "wirft"):
+            lage["was"] = was
+            vorher = _offen()
+            _aio.run(nb["_aufnahme_nachbereiten"](posten[0]))
+            assert _offen() == vorher, was
+        assert [z for lvl, z in zb if lvl == 40], "ein gescheiterter Tonlauf bleibt still"
+        del folge[:], zb[:]
+        _aio.run(nb["_aufnahme_nachbereiten"]({"file": datei + ".weg"}))
+        assert folge == [] and zb == [], "die Schlange verwirft die Datei selbst, einmal genuegt"
+        lage["was"] = "ton"
+        for merker, soll in ((True, ["ton", -1, -2]), (False, [-1, -2])):
+            del folge[:]
+            for p in posten:
+                p["nachbereiten"] = merker
+            _aio.run(nb["_upload_queue_abarbeiten"](None))
+            assert folge == soll, folge
+    finally:
+        W.configure_db(db_path=alt[0], backend=alt[1])
+    ok("v5.34: nach dem Neustart geht die Aufnahme an alle Ziele, mit geprueftem Ton und Chat")
+
+
+def _test_v534_absturz_wird_nachgetragen():
+    """v5.34-W22: nach einem harten Abbruch lag die Datei ohne Zeile im Ordner —
+    „Reste aufraeumen" bietet genau solche zum Loeschen an —, und der Versuch
+    stand fuer immer auf 'running'. Gegen echtes SQL und einen echten Prozess."""
+    import subprocess as _sp
+    import time as _t
+    from datetime import datetime as _dt, timezone as _tz
+    from nc import dbwrap as W
+    from nc import neustart as N
+    alt = _v531_db()
+    kind = fremd = None
+    try:
+        tmp = _ph.verzeichnis("nc-pruef-v534-")
+        gut = _ph.attrappe(os.path.join(tmp, "anna_1.mp4"), 900_000)
+        leer = _ph.attrappe(os.path.join(tmp, "ben_1.mp4"), 100)
+        hand = _ph.attrappe(os.path.join(tmp, "carl_1.mp4"), 500_000)
+        da = _ph.attrappe(os.path.join(tmp, "dora_1.mp4"), 500_000)
+        ende = _t.time() - 3 * 3600
+        for p in (gut, hand):
+            os.utime(p, (ende, ende))
+        beginn = _dt.fromtimestamp(ende - 600, _tz.utc).isoformat()
+        # Der Aufnehmer von @anna lebt noch; die PID von @ben gehoert laengst
+        # einem fremden Prozess.
+        kind = _sp.Popen([sys.executable, "-c", "import time; time.sleep(60)", gut])
+        fremd = _sp.Popen([sys.executable, "-c", "import time; time.sleep(60)", "etwas.txt"])
+        with W.db_conn() as c:
+            for i, (u, d, pid) in enumerate((("anna", gut, kind.pid), ("ben", leer, fremd.pid),
+                                             ("dora", da, None)), 1):
+                c.execute("INSERT INTO trackings (id, group_id, username, added_by, created_at, "
+                          "recording, output_file, pid) VALUES (?,-1,?,1,'x',1,?,?)", (i, u, d, pid))
+                c.execute("INSERT INTO recording_attempts (tracking_id, username, recorder, "
+                          "started_at, outcome) VALUES (?,?,'x',?,'running')", (i, u, beginn))
+            c.execute("INSERT INTO recordings (username, filepath, created_at) VALUES ('dora',?,'x')", (da,))
+            c.execute("INSERT INTO recording_attempts (tracking_id, username, recorder, started_at, "
+                      "outcome) VALUES (9,'emil','x','y','ok')")
+            c.execute("INSERT INTO manual_recordings (username, output_file, started_at, status, "
+                      "max_duration_secs) VALUES ('carl',?,?,'running',600)", (hand, beginn))
+            c.commit()
+        rein, schlange, stand = [], [], {"kaputt": ""}
+
+        def _rec(user, pfad, **k):
+            if user == stand["kaputt"]:
+                raise RuntimeError("kaputt")
+            rein.append((user, pfad, k["duration_secs"], k["sitzung"], k["ended_at"].timestamp()))
+            with W.db_conn() as c:
+                c.execute("INSERT INTO recordings (username, filepath, created_at) VALUES (?,?,'x')",
+                          (user, pfad))
+                c.commit()
+        ns, zeilen, _b = _v534_bot(
+            ["_absturz_reste_sichern", "_start_aufraeumen", "_iso"], add_recording=_rec,
+            _nachlauf_nachholen=lambda: None,       # eigener Vertrag, s. unten
+            _upload_nach_neustart=lambda u, d, b, e, g: schlange.append((u, d, g)))
+        stand["kaputt"] = "anna"
+        ns["_absturz_reste_sichern"]()
+        assert [r[0] for r in rein] == ["carl"], "eine kaputte Aufnahme haelt die anderen auf"
+        assert any(lvl == 40 and "anna_1.mp4" in z for lvl, z in zeilen), zeilen
+        assert kind.wait(5) is not None, "der ueberlebende Aufnehmer schreibt weiter"
+        assert fremd.poll() is None, "eine wiederverwendete PID wurde beendet"
+        stand["kaputt"] = ""
+        del zeilen[:]
+        ns["_start_aufraeumen"]()
+        assert not [z for lvl, z in zeilen if lvl == 40], ("ein leerer Kopf ist kein Fehler", zeilen)
+        assert [(r[0], r[2], r[3]) for r in rein] == [("carl", 600, False), ("anna", 600, True)], rein
+        assert all(abs(r[4] - ende) < 1 for r in rein), "die Zeit bis zum Start zaehlt als Aufnahme"
+        assert schlange == [("anna", gut, "Absturz waehrend der Aufnahme")], schlange
+        with W.db_conn() as c:
+            assert not c.execute("SELECT 1 FROM trackings WHERE recording=1").fetchall()
+            v = {r["username"]: (r["outcome"], r["error"]) for r in
+                 c.execute("SELECT username, outcome, error FROM recording_attempts").fetchall()}
+            m = c.execute("SELECT status, ended_at FROM manual_recordings").fetchone()
+        assert v == {"anna": ("cancelled", N.ABSTURZ), "ben": ("cancelled", N.ABSTURZ),
+                     "dora": ("cancelled", N.ABSTURZ), "emil": ("ok", None)}, v
+        assert m["status"] == "completed" and \
+            abs(_dt.fromisoformat(m["ended_at"]).timestamp() - ende) < 1, dict(m)
+        ns["_start_aufraeumen"]()
+        assert len(rein) == 2 and len(schlange) == 1, "der zweite Start traegt noch einmal ein"
+        # Die Sperren gehen auch dann weg, wenn das Retten ganz ausfaellt.
+        with W.db_conn() as c:
+            c.execute("UPDATE trackings SET recording=1")
+            c.commit()
+
+        def _wirft():
+            raise RuntimeError("platt")
+        ns["_absturz_reste_sichern"] = _wirft
+        ns["_start_aufraeumen"]()
+        with W.db_conn() as c:
+            assert not c.execute("SELECT 1 FROM trackings WHERE recording=1").fetchall()
+        assert N.zeiten(None, gut)[0] == N.zeiten(None, gut)[1]
+        assert N.zeiten("2999-01-01T00:00:00+00:00", gut)[0].timestamp() < _t.time(), \
+            "ein Beginn nach dem Ende ergibt eine negative Dauer"
+        assert N.rest_beenden(None, gut) == "" == N.rest_beenden(fremd.pid, "") and fremd.poll() is None
+    finally:
+        for p in (kind, fremd):
+            if p is not None and p.poll() is None:
+                p.kill()
+                p.wait()
+        W.configure_db(db_path=alt[0], backend=alt[1])
+
+    # Der Neustart ist kein Fehler des Recorders: bis v5.33 erzwang jedes
+    # Update danach fuer jeden Nutzer den Ersatzweg.
+    for letzter, soll in (("cancelled", None), ("ok", None), ("empty", "native_api")):
+        ns, _z, _b = _v534_bot(["decide_preferred_recorder"], Optional=__import__("typing").Optional,
+                               get_last_recording_attempt=lambda t, o=letzter: (o, "native-flv"))
+        assert ns["decide_preferred_recorder"](1) == soll, letzter
+    ok("v5.34: nach einem Absturz sind die Aufnahmen eingetragen, eingereiht und mit richtiger Dauer da")
+
+
+def _test_v534_nachlauf_ueberlebt_absturz():
+    """v5.34-W22 (Review #259): sobald ffmpeg weg ist, gibt der Bot die Sperre am
+    Tracking frei. Bis zum letzten Upload stand danach nur im Speicher, dass die
+    Datei noch aussteht — ein harter Abbruch kostete Eintrag oder Upload."""
+    import ast as _ast
+    import asyncio as _aio
+    from datetime import datetime as _dt, timezone as _tz
+    from nc import dbwrap as W
+    from nc import neustart as N
+    from nc import uploadschlange as US
+    alt = _v531_db()
+    try:
+        tmp = _ph.verzeichnis("nc-pruef-v534n-")
+        pfad = os.path.join(tmp, N.NACHLAUF)
+        d = {n: _ph.attrappe(os.path.join(tmp, n + ".mp4"), g) for n, g in (
+            ("anna", 900_000), ("ben", 900_000), ("carl", 900_000), ("dora", 100), ("emil", 900_000))}
+        beginn = _dt(2026, 12, 24, 1, 0, tzinfo=_tz.utc)
+        ende = _dt(2026, 12, 24, 1, 10, tzinfo=_tz.utc)
+        for i, n in enumerate(d, 1):
+            N.nachlauf_merken(pfad, d[n], username=n, tracking_id=i, beginn=beginn.isoformat(),
+                              ende=ende.isoformat())
+        N.nachlauf_merken(pfad, d["ben"], ziele=[-1, -2, "discord"])
+        N.nachlauf_merken(pfad, d["ben"], ziele=[-2, "discord"])
+        N.nachlauf_merken(pfad, "/weg/namenlos.mp4", ziele=[-1])
+        assert [(e["username"], e.get("ziele")) for e in US.lesen(pfad)] == [
+            ("anna", None), ("carl", None), ("dora", None), ("emil", None), ("ben", [-2, "discord"])]
+
+        with W.db_conn() as c:
+            for n in ("ben", "carl"):
+                c.execute("INSERT INTO recordings (username, filepath, created_at) VALUES (?,?,'x')",
+                          (n, d[n]))
+            c.commit()
+        # @ben: -2 wartet schon in der Schlange. @carl: alles eingereiht, nur der
+        # Vermerk blieb stehen. @emil: die Datenbank nimmt den Eintrag nicht.
+        schlange = [{"file": d["ben"], "chat_id": -2}, {"file": d["carl"], "chat_id": -1}]
+        rein, hoch, stand = [], [], {"kaputt": "emil"}
+
+        def _rec(user, datei, **k):
+            if user == stand["kaputt"]:
+                return None                 # so meldet add_recording ein Scheitern
+            rein.append((user, k["tracking_id"], k["duration_secs"], k["started_at"], k["ended_at"]))
+            with W.db_conn() as c:
+                c.execute("INSERT INTO recordings (username, filepath, created_at) VALUES (?,?,'x')",
+                          (user, datei))
+                c.commit()
+            return 1
+
+        def _hoch(user, datei, b, e, grund, nachbereiten=True, ziele=None):
+            hoch.append((user, b, e, nachbereiten, ziele))
+            return 1
+        import threading as _th
+        ns, zeilen, baum = _v534_bot(
+            ["_nachlauf_nachholen", "_nachlauf_pfad", "_nachlauf_vermerk"], RECORDINGS_DIR=tmp,
+            _nc_uschlange=US, _UPLOAD_QUEUE_LOCK=_th.Lock(),
+            _upload_queue_schreibbar=lambda: schlange, add_recording=_rec, _upload_nach_neustart=_hoch)
+        ns["_nachlauf_nachholen"]()
+        assert rein == [("anna", 1, 600, beginn, ende)], rein
+        assert sorted(hoch, key=lambda h: h[0]) == [
+            ("anna", beginn, ende, True, None), ("ben", beginn, ende, False, ["discord"]),
+            ("carl", beginn, ende, False, []), ("emil", beginn, ende, True, None)], hoch
+        assert [(e["username"], e["ziele"]) for e in US.lesen(pfad)] == [("emil", [])], \
+            "der Vermerk ist weg, obwohl die Zeile fehlt — oder ein erledigter blieb"
+        assert [lvl for lvl, z in zeilen if d["emil"] in z] == [40], zeilen
+        stand["kaputt"] = ""
+        ns["_nachlauf_nachholen"]()
+        assert rein[1][0] == "emil" and hoch[-1][0] == "emil" and hoch[-1][4] == [], \
+            ("der zweite Start holt den Eintrag nicht nach oder sendet doppelt", rein, hoch)
+        assert US.lesen(pfad) == []
+
+        # Unlesbar: weggelegt und laut, der Start geht weiter.
+        with open(pfad, "w", encoding="utf-8") as f:
+            f.write("[{")
+        del zeilen[:]
+        ns["_nachlauf_nachholen"]()
+        assert [lvl for lvl, _z in zeilen] == [40] and not os.path.exists(pfad), zeilen
+        assert len([x for x in os.listdir(tmp) if ".kaputt-" in x]) == 1
+
+        # Scheitert der Vermerk, laeuft der Upload trotzdem — aber nicht still.
+        del zeilen[:]
+
+        def _voll(*_a, **_k):
+            raise OSError(28, "No space left on device")
+        _aio.run(ns["_nachlauf_vermerk"](_voll, d["anna"]))
+        assert [lvl for lvl, _z in zeilen] == [40], zeilen
+    finally:
+        W.configure_db(db_path=alt[0], backend=alt[1])
+
+    # Nach jedem Ziel steht auf der Platte, was noch fehlt — in beiden Wegen.
+    async def _sende(*_a, **_k):
+        await _aio.sleep(0)
+    ns, _z, baum = _v534_bot(["_aufnahme_verteilen"], split_and_send_video=_sende,
+                             _aufnahme_nach_discord=_sende, _upload_queue_add=lambda *a, **k: None)
+    for spaeter in (False, True):
+        staende = []
+
+        async def _merken(offen, ziel=staende):
+            ziel.append(list(offen))
+        _aio.run(ns["_aufnahme_verteilen"](None, [-1, "discord"], "/r/a.mp4", "anna", None, None,
+                                           spaeter, merken=_merken))
+        assert staende[0] == [-1, "discord"] and staende[-1] == [] and len(staende) == 3, staende
+
+    # Reihenfolge im echten Ablauf: vermerken, DANN die Sperre freigeben; weg erst
+    # ganz am Ende. Und der Start sieht nach.
+    hrf = next(n for n in baum.body if getattr(n, "name", "") == "handle_recording_finished")
+    rufe = [(c.lineno, _ast.unparse(c)) for c in _ast.walk(hrf) if isinstance(c, _ast.Call)]
+    merk = [z for z, t in rufe if t.startswith("_nachlauf_vermerk(_nc_neustart.nachlauf_merken")]
+    frei = next(z for z, t in rufe if t.startswith("_aufnahme_platz_frei("))
+    assert len(merk) == 2 and min(merk) < frei, "die Sperre ist frei, bevor der Vermerk steht"
+    aussen = next(n for n in hrf.body if isinstance(n, _ast.Try) and n.finalbody)
+    assert "nachlauf_fertig" in _ast.unparse(aussen.finalbody[-1]) and \
+        sum("nachlauf_fertig" in t for _z2, t in rufe) == 1, "der Vermerk geht zu frueh oder nie weg"
+    start = next(n for n in baum.body if getattr(n, "name", "") == "_start_aufraeumen")
+    schleife = next(n for n in _ast.walk(start) if isinstance(n, _ast.For))
+    assert _ast.unparse(schleife.iter) == "(_absturz_reste_sichern, _nachlauf_nachholen)" and \
+        isinstance(schleife.body[0], _ast.Try)
+    ok("v5.34.0-W22: eine fertige Aufnahme uebersteht den Absturz bis zum letzten Upload")
+
+
+def _test_v534_offline_nur_am_ende():
+    """v5.34-W22, gemessen: jeder geplante Schnitt (alle ~28 min) meldete
+    „OFFLINE · Stream beendet" und Sekunden spaeter „LIVE" mit Klingeln. Und
+    weil dieser Weg den Anspruch fast immer gewann, lief alles, was am Nutzer
+    haengt (Discord-Embed, Bilanz, Gedaechtnis), nie — der zweite Stream seit
+    dem Botstart kam in Discord nicht einmal als LIVE an."""
+    import asyncio as _aio
+    import types as _ty
+    from nc import betriebslage as L
+    from nc import dbwrap as W
+    from nc import livemeldung as M
+    from nc import neustart as N
+
+    gefragt, live = [], {"ist": False}
+
+    async def _info(user, session=None, force_fresh=False):
+        gefragt.append(force_fresh)
+        if live["ist"] == "wirft":
+            raise RuntimeError("Netz")
+        return {"is_live": live["ist"], "info": None}
+    ns, zeilen, _b = _v534_bot(["_stream_vorbei"], _get_live_info=_info, _scraper_session=lambda: None)
+
+    async def _vorbei():
+        f = ns["_stream_vorbei"]
+        assert await f("a", 0, True) is False
+        assert await f("a", 1, False) is False and await f("a", -9, False) is False
+        assert gefragt == [], "ein geplanter Schnitt fragt TikTok"
+        assert await f("a", 0, False) is True and gefragt == [True], "die Antwort kommt aus dem Cache"
+        for ist in (True, None, "wirft"):
+            live["ist"] = ist
+            assert await f("a", 0, False) is False, ist
+        assert zeilen and "Netz" in zeilen[-1][1]
+        live["ist"] = False
+        L.stopp_beginnt()
+        assert await f("a", 0, False) is False, "der Neustart meldet ein Stream-Ende"
+    _v534_lauf(_vorbei)
+
+    # Beide Meldewege rufen das globale Ende, und es laeuft einmal je Nutzer.
+    global_, chat, anspruch = [], [], set()
+    starts = {"Anna": 100.0}
+
+    async def _notiz(*a, **k):
+        global_.append((k.get("kind") or k.get("opening"), k.get("stats")))
+
+    async def _senden(_bot, ziel, text, **k):
+        if ziel == -7:
+            raise RuntimeError("weg")
+        chat.append((ziel, text))
+
+    def _claim(tid, going_live):
+        frei = tid not in anspruch
+        anspruch.add(tid)
+        return frei
+    ruhe = {"an": False}
+    ns, zeilen, baum = _v534_bot(
+        ["_offline_melden", "_live_ende_global", "_live_sitzung_fortsetzen"],
+        _is_quiet_hours=lambda: ruhe["an"], claim_live_transition=_claim, _send_live_notice=_senden,
+        safe=str, ParseMode=_ty.SimpleNamespace(HTML="HTML"), _nc_livemeldung=M,
+        _LIVE_SESSION_START=starts, _ACTIVE_TIER={},
+        _nc_geschuetzt=_ty.SimpleNamespace(zuruecksetzen=lambda *a, **k: None),
+        _nc_raumsperre=_ty.SimpleNamespace(vergessen=lambda *a: None),
+        _collect_session_stats=lambda u, s: s, _discord_post_user=_notiz, _oracle_memorize=_notiz,
+        _director_finalize=_notiz, _discord_live_thread=_notiz, _time_mod=__import__("time"),
+        _spawn=lambda c, name=None: _aio.ensure_future(c))
+    M.STAND.clear()
+
+    async def _melden():
+        app = _ty.SimpleNamespace(bot=None)
+        M.live_an("anna")
+        await ns["_offline_melden"](app, "anna", [(1, -1), (2, -7), (3, None), (4, -4)], " · x")
+        await _aio.sleep(0)
+        assert [z for z, _t in chat] == [-1, -4], ("ein toter Chat haelt die anderen auf", chat)
+        assert len(global_) == 4 and ("offline", 100.0) in global_, global_
+        assert not starts, "der Start unter anderer Schreibweise bleibt stehen"
+        assert M.live_an("anna") is True, "der zweite Stream gilt nicht als neues LIVE"
+        await ns["_offline_melden"](app, "anna", [(1, -1)], "")
+        assert len(chat) == 2, "zweimal OFFLINE fuer denselben Uebergang"
+        ruhe["an"] = True
+        await ns["_offline_melden"](app, "anna", [(9, -1)], "")
+        assert len(chat) == 2 and 9 in anspruch, "Ruhezeit: der Anspruch muss trotzdem gelten"
+    _aio.run(_melden())
+    import ast as _ast
+    rufe = {n.name for n in baum.body if isinstance(n, _ast.AsyncFunctionDef)
+            for c in _ast.walk(n) if isinstance(c, _ast.Call)
+            and _ast.unparse(c.func) == "_live_ende_global"}
+    assert rufe == {"_offline_melden", "_handle_single_tracking"}, rufe
+
+    # Ein Neustart mitten im Stream: der Beginn kommt aus der Sitzung.
+    alt = _v531_db()
+    try:
+        with W.db_conn() as c:
+            c.execute("INSERT INTO recordings (id, username, filepath, created_at, started_at, ended_at, "
+                      "session_id) VALUES (1,'anna','a','x',?,?,1)",
+                      ("2026-12-01T20:00:00+00:00", "2026-12-01T20:30:00+00:00"))
+            c.execute("INSERT INTO recordings (id, username, filepath, created_at, started_at, ended_at, "
+                      "session_id) VALUES (2,'Anna','b','x',?,?,1)",
+                      ("2026-12-01T20:30:05+00:00", "2026-12-01T21:00:00+00:00"))
+            c.commit()
+            anfang = N._sitzung.sekunden("2026-12-01T20:00:00+00:00")
+            jetzt = N._sitzung.sekunden("2026-12-01T21:01:00+00:00")
+            assert N.sitzungsbeginn(c, "ANNA", jetzt) == anfang
+            assert N.sitzungsbeginn(c, "anna", jetzt + 7200) == jetzt + 7200, \
+                "ein alter Stream gilt als derselbe"
+            assert N.sitzungsbeginn(c, "ben", jetzt) == jetzt
+        starts["Anna"] = 5.0
+        lesen, gelesen = ns["db_async"], []
+
+        async def _zaehlt(f):
+            gelesen.append(1)
+            return await lesen(f)
+        ns["db_async"] = _zaehlt
+        _aio.run(ns["_live_sitzung_fortsetzen"]("anna"))
+        assert starts == {"Anna": 5.0}, "ein bekannter Beginn wird ueberschrieben"
+        assert not gelesen, "jeder Live-Check fragt die Datenbank noch einmal"
+        starts.clear()
+        M.STAND.clear()
+        _aio.run(ns["_live_sitzung_fortsetzen"]("anna"))
+        assert list(starts) == ["anna"] and M.live_an("anna") is False, \
+            "nach dem Neustart kaeme ein zweites LIVE"
+        # Unlesbare Datenbank: ab jetzt zaehlen, nicht bei jedem Poll neu fragen.
+        async def _db_weg(_f):
+            raise RuntimeError("database is locked")
+        ns["db_async"] = _db_weg
+        starts.clear()
+        _aio.run(ns["_live_sitzung_fortsetzen"]("anna"))
+        assert list(starts) == ["anna"] and "database is locked" in zeilen[-1][1]
+    finally:
+        M.STAND.clear()
+        W.configure_db(db_path=alt[0], backend=alt[1])
+    ok("v5.34: OFFLINE nur, wenn der Stream endet — und dann auch in Discord, einmal je Nutzer")
+
+
+def _test_v534_sendung_sofort_wieder_da():
+    """v5.34-W22, gemessen: nach dem Start blieb der Kanal 38 s dunkel (Quelle
+    live) bzw. 53 s (24/7, niemand live): 25 s fester Schlaf, dann die
+    45 s der Auto-Schleife, dann 5 s Probe im Sender. Danach 7,7 und 5 s."""
+    import asyncio as _aio
+    import types as _ty
+    from nc import dbwrap as W
+
+    # Die Bruecke beginnt mit einem Keyframe; ffmpegs Vorgabe probte trotzdem 5 s.
+    R, zurueck = _v530_bauer()
+    if R is None:
+        print("  (keine Schrift — Probezeit des Senders nicht geprueft)")
+    else:
+        try:
+            for ziel in ({"only_target": "rtmp://x/app/k"}, {"targets": [("kick", "rtmp://x/k")]}):
+                cmd = R.build("bruecke", "rtmp://x/app", "k", transcode=True, rid=1, bruecke=True, **ziel)
+                vor = cmd[:cmd.index("pipe:0")]
+                assert vor[vor.index("-analyzeduration") + 1] == "2000000", vor
+        finally:
+            zurueck()
+
+    alt = _v531_db()
+    try:
+        with W.db_conn() as c:
+            for i, (u, an, soll) in enumerate((("anna", 1, 1), ("ben", 1, 1), ("carl", 1, 0),
+                                               ("dora", 0, 1)), 1):
+                c.execute("INSERT INTO restreams (id, created_at, label, source_username, enabled, desired) "
+                          "VALUES (?,'x','x',?,?,?)", (i, u, an, soll))
+            c.commit()
+        rufe, lage = [], {"dauer": True, "auto": True, "err": {"anna": "offline"}, "wirft": False}
+
+        class _Mgr:
+            _procs = {}
+
+            async def _resolve_source(self, user):
+                return ("http://x", lage["err"].get(user))
+
+            async def start(self, rid, **k):
+                rufe.append(("start", rid, k))
+
+            async def auto_start_due(self):
+                rufe.append("auto")
+                if lage["wirft"]:
+                    raise RuntimeError("kaputt")
+
+        async def _schlaf(s):
+            rufe.append(("schlaf", s))
+        ns, zeilen, _b = _v534_bot(
+            ["_restream_resume_after_restart"], _RESTREAM_MGR=_Mgr(),
+            asyncio=_ty.SimpleNamespace(sleep=_schlaf, to_thread=_aio.to_thread),
+            _nc_rscfg=_ty.SimpleNamespace(dauersendung=lambda: lage["dauer"]),
+            _auto_on=lambda n, d: lage["auto"])
+
+        def _fahren():
+            del rufe[:]
+            _aio.run(ns["_restream_resume_after_restart"]())
+            return rufe
+        assert _fahren() == [("start", 2, {"_src_watch": True}), "auto"], rufe
+        for k in ("dauer", "auto"):
+            lage[k] = False
+            assert "auto" not in _fahren(), "abgeschaltet und trotzdem gestartet: " + k
+            lage[k] = True
+        # Kein Ziel soll laufen — die 24/7-Sendung faengt trotzdem sofort an.
+        with W.db_conn() as c:
+            c.execute("UPDATE restreams SET desired=0")
+            c.commit()
+        assert _fahren() == ["auto"], rufe
+        lage["wirft"] = True
+        _fahren()
+        assert any("kaputt" in z for _l, z in zeilen), "der Wiederanlauf scheitert still"
+    finally:
+        W.configure_db(db_path=alt[0], backend=alt[1])
+    ok("v5.34: Sendung nach dem Neustart sofort — ohne festen Schlaf, 24/7 beginnt mit der Pause")
+
+
+def _test_v534_neustart_sagt_was_laeuft():
+    """v5.34-W22: vor dem Neustart stand immer „Laufende Aufnahmen und Restreams
+    brechen ab" — auch wenn nichts lief, und seit dieser Welle stimmt es nicht mehr."""
+    import contextvars as _cv
+    import types as _ty
+    from flask import Flask
+    from nc import ctx as X
+    from nc import dbwrap as W
+    from nc import i18n as I
+    from nc import neustart as N
+    from nc import restreamstate as RS
+    from nc import tghtml as H
+    from nc import updatetext as T
+    from nc.routes import ops as O
+    alt, alt_mgr, alt_ctx = _v531_db(), RS.MGR["obj"], X._CTX
+    try:
+        with W.db_conn() as c:
+            assert N.laufend(c, 0) == {"aufnahmen": [], "sendungen": 0,
+                                       "text": "Gerade läuft keine Aufnahme und keine Sendung."}
+            for i in range(12):
+                c.execute("INSERT INTO trackings (group_id, username, added_by, created_at, recording) "
+                          "VALUES (?,?,1,'x',?)", (-i, "u%02d" % (i // 2), 1 if i < 4 else 0))
+            c.execute("INSERT INTO manual_recordings (username, output_file, started_at, status, "
+                      "max_duration_secs) VALUES ('Hand','x','x','running',600)")
+            c.commit()
+            l = N.laufend(c, 2)
+            assert l["aufnahmen"] == ["Hand", "u00", "u01"], l
+            assert "3 Aufnahme(n): @Hand, @u00, @u01." in l["text"] and "Sendung" in l["text"], l
+            for i in range(12):
+                c.execute("UPDATE trackings SET recording=1, username=? WHERE group_id=?", ("n%d" % i, -i))
+            c.commit()
+            assert N.laufend(c, 0)["text"].count("@") == 8, "die Liste sprengt die Rueckfrage"
+        app = Flask("v534")
+        app.register_blueprint(O.bp)
+        X.configure(log=_ty.SimpleNamespace(warning=lambda *a, **k: None, error=lambda *a, **k: None),
+                    cfg={"UPDATE_RESTART_CMD": ""})
+        RS.MGR["obj"] = _ty.SimpleNamespace(_procs={1: {}})
+        r = app.test_client().get("/api/update/restart")
+        assert r.status_code == 200 and r.json["ok"] and r.json["sendungen"] == 1 \
+            and len(r.json["aufnahmen"]) == 13, r.json
+        # Der Browser kann den Satz nicht uebersetzen: die Namen stehen darin.
+        r = app.test_client().get("/api/update/restart", headers={"Accept-Language": "en-US,en"})
+        assert "13 recording(s) running: @" in r.json["text"] and "broadcast" in r.json["text"], r.json
+        RS.MGR["obj"] = None
+        assert app.test_client().get("/api/update/restart").json["sendungen"] == 0
+        with W.db_conn() as c:
+            c.execute("DROP TABLE trackings")
+            c.commit()
+        r = app.test_client().get("/api/update/restart")
+        assert r.status_code == 500 and r.json["ok"] is False, "ein Ausfall liest sich wie „nichts laeuft“"
+    finally:
+        RS.MGR["obj"], X._CTX = alt_mgr, alt_ctx
+        W.configure_db(db_path=alt[0], backend=alt[1])
+
+    lauf = {"ok": True, "written": 3, "plan": {}, "backup": "b.zip", "restart_needed": True}
+    satz = "läuft <3"
+    for t in (T.ergebnis(lauf, False, "sudo x", satz),
+              T.zurueck({"ok": True, "restored": 1, "backup": "b"}, "sudo x", satz)):
+        assert t.endswith("<code>sudo x</code>\n\nläuft &lt;3") and H.pruefen(t) == "", t
+    assert satz not in T.ergebnis({"ok": True, "plan": {}}, True, "x", satz)
+
+    def _en():
+        I.sprache_setzen("en")
+        assert "broadcast" in N._t("Die Sendung ist kurz weg und läuft danach von selbst weiter.")
+    _cv.copy_context().run(_en)
+    # Der Hinweis faellt weg, wenn die Datenbank schweigt — die Antwort nicht.
+    def _weg():
+        raise RuntimeError("database is locked")
+    ns, zeilen, _b = _v534_bot(["_neustart_hinweis"], db_conn=_weg)
+    assert ns["_neustart_hinweis"]() == "" and "database is locked" in zeilen[-1][1]
+    d = io.open("templates/dashboard.html", encoding="utf-8").read()
+    js = d[d.index("async function updRestart("):]
+    js = js[:js.index("\n}\n")]
+    assert js.index("await apiGet('/api/update/restart')") < js.index("confirm(") < \
+        js.index("apiPost('/api/update/restart'"), js
+    assert "l&&l.ok?l.text:" in js and "brechen ab" not in js
+    ok("v5.34: Deck und Telegram sagen vor dem Neustart, was laeuft und was damit passiert")
+
+
 def _test_v5114_tg1_telegram_start_wiederholt():
     """v5.11.4 (TG-1): der Telegram-Start lief genau EINMAL. Nach einem
     Neustart mit kurz unerreichbarem api.telegram.org blieben die Befehle bis
@@ -51380,7 +52178,8 @@ def _test_v5131_logfehler_welle1():
     assert filt.filter(echt_fehler) and echt_fehler.levelno == _lg.ERROR, "echte Fehler bleiben laut"
 
     # (9) Synchrone Platte/DB nicht mehr auf dem Loop (Fundstellen aus dem Log).
-    for name, stelle in (("handle_recording_finished", "asyncio.to_thread(claim_live_transition"),
+    # (v5.34-W22: der Anspruch nach dem Aufnahme-Ende steht in _offline_melden.)
+    for name, stelle in (("_offline_melden", "asyncio.to_thread(claim_live_transition"),
                          ("_resolve_via_ytdlp", "asyncio.to_thread(_ensure_cookie_file_netscape)"),
                          ("_piper_say", "asyncio.to_thread(_tts_cleanup)"),
                          ("_clip_schneiden", "asyncio.to_thread(os.makedirs, CLIP_DIR"),
@@ -58643,6 +59442,13 @@ def main():
     _test_v533_totmann_drossel()
     _test_v533_update_in_telegram()
     _test_v533_deck_update()
+    _test_v534_stopp_in_reihenfolge()
+    _test_v534_upload_nach_dem_neustart()
+    _test_v534_absturz_wird_nachgetragen()
+    _test_v534_nachlauf_ueberlebt_absturz()
+    _test_v534_offline_nur_am_ende()
+    _test_v534_sendung_sofort_wieder_da()
+    _test_v534_neustart_sagt_was_laeuft()
     _test_v5114_tg1_telegram_start_wiederholt()
     _test_v5114_tg2_untrack_wie_stoppknopf()
     _test_v5114_dc5_schleifen_ueberleben_neustartfenster()

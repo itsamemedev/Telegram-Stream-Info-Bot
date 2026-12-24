@@ -96,6 +96,18 @@ def unveraendert(eintrag) -> bool:
     return stempel(eintrag["pfad"]) == (int(eintrag["groesse"]), int(eintrag["mtime_ns"]))
 
 
+def datei_ersetzt(conn, pfad, vorher) -> None:
+    """v5.34-W22: die Tonspur-Reparatur hat die Datei ersetzt, der Chat ist
+    aber noch nicht drin. Der Stempel folgt ihr — sonst liest `unveraendert`
+    „schon bearbeitet" und der Chat faellt weg. Nur, wenn der Stempel bis eben
+    stimmte: war die Datei schon vorher eine andere, bleibt das so stehen."""
+    groesse, mtime_ns = stempel(pfad)
+    conn.execute("UPDATE recordings SET file_size=? WHERE filepath=?", (groesse, pfad))
+    conn.execute("UPDATE " + TABELLE + " SET groesse=?, mtime_ns=? "
+                 "WHERE pfad=? AND groesse=? AND mtime_ns=?",
+                 (groesse, mtime_ns, pfad) + tuple(vorher))
+
+
 def lesen(roh) -> list:
     """JSON aus der Tabelle -> [(t, wer, text)]. Wirft ValueError, wenn der
     Inhalt nicht dieses Format hat — der Aufrufer verwirft den Eintrag dann
