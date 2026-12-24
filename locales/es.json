@@ -2932,6 +2932,25 @@
     "Aufnahmeversuche": "intentos de grabación",
     "Profil-Verlauf lückenlos": "historial de perfil completo",
     "Aufbewahrung": "Conservación",
-    "unbegrenzt": "sin límite"
+    "unbegrenzt": "sin límite",
+    "Beim nächsten Mal gibt es eine Auszeit.": "La próxima vez habrá un tiempo muerto.",
+    "Das Feld „{feld}“ muss ja oder nein sein (true oder false).": "El campo «{feld}» debe ser sí o no (true o false).",
+    "Diese Sperrwörter treffen auch harmlose Sätze:": "Estas palabras prohibidas también coinciden con frases inofensivas:",
+    "Gilt nur bis zum nächsten Neustart: Speichern ist gescheitert.": "Solo vale hasta el próximo reinicio: no se pudo guardar.",
+    "Verstöße löschen": "Borrar infracciones",
+    "bitte etwas langsamer schreiben.": "por favor, escribe un poco más despacio.",
+    "bitte halte dich an die Chat-Regeln.": "por favor, respeta las reglas del chat.",
+    "bitte keine Werbung für fremde Kanäle oder Seiten.": "por favor, nada de publicidad de otros canales o páginas.",
+    "bitte nicht alles in Großbuchstaben.": "por favor, no escribas todo en mayúsculas.",
+    "bitte nicht immer dasselbe schreiben.": "por favor, no escribas siempre lo mismo.",
+    "bitte nicht so viele Leute auf einmal markieren.": "por favor, no menciones a tanta gente a la vez.",
+    "bitte nicht so viele Links auf einmal.": "por favor, no pongas tantos enlaces a la vez.",
+    "Hetze, Sperrwörter und Fremdwerbung aus dem Chat nehmen. Auf Twitch erledigt das bereits die Auszeit.": "Quitar del chat el discurso de odio, las palabras prohibidas y la publicidad ajena. En Twitch ya lo hace el tiempo muerto.",
+    "Aussage / Behauptung aus dem Stream eintippen, auf die AZRAEL reagieren soll…": "Escribe una afirmación del stream a la que AZRAEL deba reaccionar…",
+    "Voller Reaktions-Prompt für AZRAEL… (leer lassen für den eingebauten)": "Prompt de reacción completo para AZRAEL… (dejar vacío para usar el integrado)",
+    "Voller System-Prompt für AZRAEL… (leer lassen für die eingebaute Persona)": "Prompt de sistema completo para AZRAEL… (dejar vacío para usar la persona integrada)",
+    "Woher die Stream-Adressen der letzten Stunde kamen (/healthz → quellen)": "De dónde salieron las direcciones de stream de la última hora (/healthz → quellen)",
+    "Ziel €": "Meta €",
+    "Zu viele Zeilen in kurzer Zeit — diese wurde nicht gesendet.": "Demasiadas líneas en poco tiempo: esta no se envió."
   }
 }

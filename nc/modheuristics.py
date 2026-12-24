@@ -22,18 +22,33 @@ import re
 _LINK_RE = re.compile(r"https?://|www\.", re.I)
 
 
+# v5.36-W24: Emotes sind kein Geschrei. Kick schickt sie als [emote:id:NAME];
+# auf Twitch stehen sie als Wort in der Zeile, die Emote-Wand also als
+# dasselbe Wort zwanzigmal.
+_EMOTE_RE = re.compile(r"\[emote:\d+:[^\]]*\]")
+CAPS_AB = 24
+
+
+def ohne_emotes(text: str) -> str:
+    """Der Text ohne Kicks Emote-Marken."""
+    return " ".join(_EMOTE_RE.sub(" ", text or "").split())
+
+
 def caps_ratio(text: str):
-    """(Großbuchstaben-Anteil, Buchstabenzahl). Nur Buchstaben zählen."""
-    letters = [ch for ch in (text or "") if ch.isalpha()]
+    """(Großbuchstaben-Anteil, Buchstabenzahl). Nur Buchstaben zählen, und
+       jedes Wort einmal: „KEKW KEKW KEKW KEKW" ist eine Emote-Wand."""
+    letters = [ch for w in dict.fromkeys(ohne_emotes(text).split()) for ch in w if ch.isalpha()]
     if not letters:
         return 0.0, 0
     up = sum(1 for ch in letters if ch.isupper())
     return up / max(1, len(letters)), len(letters)
 
 
-def is_caps_spam(text: str, *, max_ratio: float = 0.7, min_letters: int = 10) -> bool:
-    """CAPS-Spam erst ab min_letters Buchstaben UND Anteil >= max_ratio
-       (identisch zur bisherigen Inline-Prüfung im KickModerator)."""
+def is_caps_spam(text: str, *, max_ratio: float = 0.7, min_letters: int = CAPS_AB) -> bool:
+    """CAPS-Spam erst ab min_letters Buchstaben UND Anteil >= max_ratio.
+
+    v5.36: ab 24 statt 10 Buchstaben. „LETS GOOOO", „WAS WAR DAS DENN" und
+    „GG WP NICE GAME" sind Jubel — verwarnt wurden alle drei."""
     ratio, n = caps_ratio(text)
     return n >= min_letters and ratio >= float(max_ratio)
 
@@ -47,7 +62,7 @@ def count_mentions(text: str) -> int:
 
 
 def stateless_reason(text: str, *, max_caps_ratio: float = 0.7, max_links: int = 2,
-                     max_mentions: int = 5, min_caps_letters: int = 10):
+                     max_mentions: int = 8, min_caps_letters: int = CAPS_AB):
     """Zustandslose Spam-Gründe in EXAKT der bisherigen Reihenfolge:
        CAPS → Link → Mention. Gibt den Grund-String zurück, sonst None.
        (Fremdwerbung wird davor separat im Bot geprüft — Allowlist-abhängig.)"""
@@ -60,15 +75,21 @@ def stateless_reason(text: str, *, max_caps_ratio: float = 0.7, max_links: int =
     return None
 
 
+KURZ = 5      # so lang ist ein Ausruf hoechstens
+
+
 def flood_reason(recent_lowers, current_lower, *, flood_max: int = 5, repeat_min: int = 3):
     """recent_lowers = die jüngsten Nachrichten (lowercase) im Flood-Zeitfenster,
        inklusive der aktuellen. Reihenfolge wie bisher: erst Flood, dann Repeat.
          Flood       : mehr als flood_max Nachrichten im Fenster
-         Repeat-Spam : dieselbe Nachricht >= repeat_min mal
+         Repeat-Spam : dieselbe Nachricht >= repeat_min mal — ausser sie ist nur
+                       ein Emote oder ein kurzer Ausruf („gg", „W"): dreimal
+                       hintereinander ist das Jubel, kein Spam (v5.36)
        Der Zeitfenster-/Verlaufszustand bleibt beim Aufrufer (plattformabhängig)."""
     if len(recent_lowers) > int(flood_max):
         return "Flood"
-    if sum(1 for m in recent_lowers if m == current_lower) >= int(repeat_min):
+    if (len(ohne_emotes(current_lower)) > KURZ
+            and sum(1 for m in recent_lowers if m == current_lower) >= int(repeat_min)):
         return "Repeat-Spam"
     return None
 
@@ -157,6 +178,13 @@ def kick_roles(sender_obj):
         elif t in ("staff", "admin", "verified"):
             roles.add(t)
     return roles
+
+
+def youtube_rollen(renderer):
+    """Rollen aus einer gescrapten YouTube-Zeile (authorBadges)."""
+    typen = {((b.get("liveChatAuthorBadgeRenderer") or {}).get("icon") or {}).get("iconType")
+             for b in renderer.get("authorBadges") or [] if isinstance(b, dict)}
+    return frozenset(r for t, r in (("OWNER", "broadcaster"), ("MODERATOR", "moderator")) if t in typen)
 
 
 def is_exempt(roles, exempt=DEFAULT_EXEMPT):

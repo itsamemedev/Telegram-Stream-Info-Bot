@@ -105,6 +105,19 @@ Since v5.35 every target reconnects on its own while the sender keeps running.
 “DNS kennt … nicht” (unknown to DNS) is a problem of the server, not of the
 platform. `RESTREAM_SELBSTHEILUNG=0` restores the behaviour before v5.35.
 
+### Moderation does nothing, or the wrong thing
+
+At startup the log says what applies: `Moderation: an, Auto-Antwort aus, … (aus dem
+Deck)`. Without “aus dem Deck” nobody has saved anything there yet.
+
+| Log or dashboard | Meaning | What to do |
+|---|---|---|
+| `Auszeit fuer … greift nicht (HTTP 403 …)` | the bot lacks the permission | reconnect the platform in the dashboard; the exact name of the permission is next to it |
+| `Zeile nicht angenommen (…)` | the platform refused, the reason is in the brackets | usually a chat setting (followers only, slow mode) |
+| `Twitch … nur lesend` | the token is no longer valid | “Twitch verbinden” in the dashboard |
+| Your own shop counts as advertising | the bot does not know the address | `MOD_EIGENE_DOMAINS=shop.example` |
+| Ordinary words are punished | they are in the banned list | the dashboard names them below the list; remove them there |
+
 ---
 
 ## Restoring a backup

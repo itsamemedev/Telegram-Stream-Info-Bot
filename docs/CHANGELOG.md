@@ -9,6 +9,91 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.36.0] — 2026-12-24 · „Hausrecht" (Moderation und Chat auf Kick, Twitch und YouTube)
+
+Wer wird verwarnt, wer fliegt raus, und kommt an, was der Bot schreibt? Gemessen am
+echten Prozess gegen nachgebaute Chats von Kick, Twitch und YouTube, und mit 209
+Chatzeilen, deren Urteil vorher feststand.
+
+| Filter | bis 5.35 | jetzt |
+|---|---:|---:|
+| Harmlose Zeilen zu Unrecht getroffen (von 144) | 64 | 6 |
+| Hetze, Drohung, Doxxing, Werbung erkannt (von 65) | 51 | 63 |
+
+„ich finde dich mega lustig" galt als Drohung, „wer wohnt in köln?" als Doxxing,
+„haha.digga" als Werbelink, und mit der deutschen Basisliste war „scheiße war das
+knapp" ein Sperrwort.
+
+| Verhalten | bis 5.35 | jetzt |
+|---|---|---|
+| Fünf Werbezeilen in einem Rutsch | Verwarnung, 0,12 s später Auszeit | eine Verwarnung, 8 s Zeit zum Reagieren, die Zeilen verschwinden |
+| Hetze auf Twitch oder YouTube | nur Verwarnung | sofort Auszeit, wie auf Kick |
+| Fremdwerbung auf Twitch und YouTube | ignoriert | wie auf Kick |
+| Während die KI nachdenkt (bis 50 s) | Twitch und YouTube unbeaufsichtigt, AZRAELs Antwort ging verloren | Moderation läuft weiter, die Antwort kommt an |
+| Hetze im Sendebild | stand schon drin, bevor geprüft wurde | wird vorher geprüft |
+
+### Behoben
+
+- **Die Schalter der Moderation überlebten keinen Neustart.** „Auto-Moderation: an"
+  galt nur bis zum nächsten Update, danach stand sie still wieder aus. Jetzt wird
+  gespeichert, und beim Start steht im Log, was gilt.
+- **AZRAEL antwortete auf Kick auf sich selbst.** Der Bot liest seine eigenen Zeilen
+  dort zurück und hielt sie für die eines Zuschauers.
+- **Jede Antwort stand doppelt im Chat:** einmal an den Zuschauer und einmal ohne
+  Anrede in allen drei Chats. Beim Kommentar zu einem Highlight ebenso.
+- **„Gesendet" hieß nur „abgeschickt".** Kicks Ablehnung wurde nicht gelesen, Twitch
+  nicht gefragt. Jetzt zählt, was die Plattform angenommen hat, und der Grund steht
+  im Log und im Deck („der Chat ist im Nur-Follower-Modus").
+- **Eine gescheiterte Auszeit galt als verhängt.** Fehlt dem Bot das Recht, steht
+  das jetzt mit Abhilfe im Log, und im Protokoll steht „markiert" statt „Auszeit".
+- **Auszeiten auf Twitch scheiterten bei koreanischen, japanischen und anderen
+  Anzeigenamen.** Der Bot nimmt jetzt die Nutzerkennung.
+- **Das Twitch-Token läuft ab, der Chat klopfte alle fünf Sekunden weiter an.**
+  Jetzt holt er ein frisches; hilft das nicht, liest er ohne Anmeldung weiter und
+  sagt einmal, was zu tun ist.
+- **Follows auf Twitch gingen verloren,** wenn Twitch die Verbindung umzog, oder
+  wurden doppelt bedankt. Nach einer Ablehnung hörte der Bot bis zum Neustart gar
+  nicht mehr hin.
+- **Nach einem Neustart moderierte YouTube den alten Verlauf noch einmal,** samt
+  Verwarnungen für Zeilen von vor einer Stunde.
+- **Das Deck ist im hellen Thema „Blaupause" wieder lesbar.** Sendeleiste, Menü,
+  Eingabefelder und Tabellenköpfe zeigten dunkle Schrift auf dunklem Grund, und die
+  Bildschirmzeilen lagen über dem Inhalt statt dahinter. Gemessen an allen zehn
+  Ansichten: 901 schwer lesbare Texte vorher, 92 jetzt, das sind ausgegraute Knöpfe
+  und Zierpfeile.
+- **Die Anzeigen oben im Deck zeigen wieder Zahlen.** LIVE, REC, TRACK, HP und die
+  Uhr waren in jedem Thema zu leeren Ovalen gestaucht. Auf dem Handy sitzt die
+  Sendeleiste jetzt am Rand statt im Inhalt.
+- Kleineres: `:) hallo` und `/me` kamen auf Twitch verstümmelt an; Discord prüfte
+  gegen die Sperrwörter vom Tag des Starts; der eigene, vom Bot erzeugte
+  Discord-Link galt als Fremdwerbung; Mods wurden von der KI trotzdem
+  ermahnt; das Engagement-Intervall startete erst nach einem Neustart.
+
+### Neu
+
+- **Verstöße löschen:** Hetze, Sperrwörter und Fremdwerbung verschwinden aus dem Chat.
+  Abschaltbar im Deck. Auf YouTube nur, solange weniger als 60 % des Tageskontingents
+  verbraucht sind, sonst fehlte es dem Leser.
+- **`MOD_EIGENE_DOMAINS`:** Adressen, die im Chat erlaubt sind, etwa der eigene Shop.
+  Die eigene Website und die eigenen Kanäle sind es ohnehin.
+- **Alltagswörter in der Sperrliste** nennt das Deck beim Namen. Die deutsche
+  Basisliste enthält zum Beispiel „nackt" und „Rosette"; beim Import bleiben sie jetzt
+  draußen.
+- Kick, Twitch und YouTube laufen durch **denselben** Weg (`nc/chatweg.py`,
+  `nc/hausrecht.py`). Was für einen Chat gilt, gilt für alle.
+
+### Gut zu wissen
+
+- **Einmal einschalten:** Weil die Schalter nie gespeichert wurden, stehen sie nach
+  diesem Update auf ihrer Vorgabe, die Auto-Moderation also auf „aus". Im Deck unter
+  „AZRAEL SENTINEL“ einmal setzen, danach bleibt es dabei.
+- **Einzelne Zeilen auf Twitch löschen** braucht ein weiteres Recht. Dafür im Deck
+  einmal „Twitch verbinden" klicken. Ohne das leert Twitch weiter alle Zeilen
+  eines Nutzers, sobald er eine Auszeit bekommt.
+- Verwarnungen verjähren nach einer Stunde.
+
+---
+
 ## [5.35.0] — 2026-12-24 · „Ausdauer" (Netzausfall und Dauerbetrieb)
 
 Zwei Fragen an einen Bot, der rund um die Uhr läuft: Was passiert, wenn das Netz

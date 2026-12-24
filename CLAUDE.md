@@ -28,7 +28,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **30.032 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **29.725 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -44,7 +44,7 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
 `find` antwortet aus `.claude/INDEX.md` — 403 Routen (34 in `bot.py`, 369 in
-`nc/routes/`), 68 Slash-Commands, 746 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`nc/routes/`), 68 Slash-Commands, 755 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -73,7 +73,7 @@ Auf diesem Windows-Rechner heißt der Interpreter **`python`** (3.13.12);
     brain_bridge.py      Adapter Bot ↔ brain/ (M2)
     brain/               KI-Kern: state, rules, router, agents, memory,
                          semantic, knowledge, scheduler, llm, report
-    nc/                  258 Fachmodule: db, scraping, restream, oauth, ledger,
+    nc/                  263 Fachmodule: db, scraping, restream, oauth, ledger,
                          i18n, …
     nc/routes/           42 Flask-Blueprints mit 369 weiteren API-Routen
     locales/             de.json, en.json, es.json — der Übersetzungskatalog
@@ -279,13 +279,13 @@ es gibt keinen stillen `except`, sondern ein **stilles `return`**.
 und drei ganz ohne Zeile; `_whisper_transcribe` verschluckte jeden Fehler auf
 `debug`. Ein `log.debug` erscheint in einem INFO- oder ERROR-Log **nie** —
 für den Betreiber ist ein Fehlerpfad auf `debug` dasselbe wie `pass`.
-`tools/blindstellen.py` misst diese Klasse, Bestand **534** (v5.6-W197: drei
+`tools/blindstellen.py` misst diese Klasse, Bestand **537** (v5.6-W197: drei
 verschwanden mit totem Code; v5.8-W200: sechs begründet dazu; v5.9-W202: vier;
 v5.11-W209: eine, s. u.; v5.11.4: eine weniger — die Upload-Schlange liest
 streng statt still `[]` zu liefern; v5.12.1: zwei, s. u.; v5.14: zwölf, s. u.;
 v5.17: zehn, s. u.; v5.20: vier, s. u.; v5.23: zwei, s. u.; v5.24: eine
 weniger — der orjson-Provider mit seinem `return False` ist weg; v5.27:
-eine, s. u.; v5.28: sechs weniger, s. u.; v5.33: sieben, s. u.; v5.35: zwei, s. u.), und wie bei
+eine, s. u.; v5.28: sechs weniger, s. u.; v5.33: sieben, s. u.; v5.35: zwei, s. u.; v5.36: drei, s. u.), und wie bei
 W65/W66 wird nur das Wachstum gesperrt. Die zehn aus v4.2-W130 sind keine
 Fehlerpfade, sondern der TS-Paketleser der Sendebrücke: `None` heißt dort
 „dieses Paket trägt keinen Zeitstempel", rund 4000-mal je Sekunde. Eine
@@ -413,6 +413,14 @@ TCP-Angaben", im Schnappschuss der Alltag, und `nc.zielleitung.Zeilenfilter` →
 `None` „Plauderei des fifo-Muxers, nichts fürs Log". Was wirklich fehlt (kein
 sock_diag, ein Kernel ohne bestätigte Bytes), wirft und wird gedrosselt gemeldet.
 `stillecheck` fiel auf 989.
+Und die drei mehr aus v5.36 (elf neue in `nc/chatweg.py` und `nc/hausrecht.py`, acht
+alte weg): `hausrecht.pruefen()` und `ki_verstoss()` → `None` heißt „nichts zu
+beanstanden", also der Normalfall je Chatzeile, `Chatweg.frisch()` → `""` „diese
+Zeile zählt", `_loeschen()` → `False` „nichts zu löschen", `epoche()` → `0.0`
+„Zeitangabe unbekannt". Was eine Plattform ablehnt, geht durch `Haken.melden`.
+`stillecheck` fiel auf 974, dazu kamen drei, die das Ergebnis selbst sind:
+`epoche()`, `modspeicher.laden()` (der unbrauchbare Schalter steht in der Rückgabe,
+der Bot nennt ihn) und `twitchereignisse.laufen()` (reicht den Fehler an `verloren`).
 
 **ffprobe öffnet jeden Decoder — und gibt auf, wenn einer nicht aufgeht.**
 Am 26./27.11. scheiterten Discord- und Telegram-Uploads in Serie: „Alle Teile
@@ -1146,8 +1154,8 @@ Die größte Funktion steht ohnehin nicht in `bot.py`:
 `discordbot.py` wurde in v4.2-W15 aus `bot.py` herausgelöst, genau gegen dieses
 Problem. Die Masse zog um, statt zu schrumpfen. `tools/monolith.py` misst deshalb den **ganzen**
 Produktionscode und zählt, wie viele Funktionen über einer Stufe liegen —
-seit v5.35 sind das 54 über 100, 15 über 200, 8 über 300 und 1 über 500
-Zeilen, dazu 17 über 50, 1 über 100 und keine über 150 Verzweigungen (v5.22:
+seit v5.36 sind das 51 über 100, 15 über 200, 8 über 300 und 1 über 500
+Zeilen, dazu 16 über 50, 1 über 100 und keine über 150 Verzweigungen (v5.22:
 `nc/evolution.write_build` fiel von 52 auf 50, als das Schreiben nach
 `json_atomar` zog). Gezählt
 wird die Anzahl, nicht die Länge: eine Sperre, die jede zusätzliche
@@ -2046,6 +2054,47 @@ der Befehlsleiste war seit W138 unsichtbar: die Suche lief, der Server
 antwortete, das HTML stand im Dokument. Gefunden hat es ein Bild, nicht der Code.
 **Nach einer Änderung an einem Rahmen alles ansehen, was aus ihm herausragt.**
 
+**Drei Chats, drei Abschriften, drei verschiedene Regeln.** Kick, Twitch und YouTube
+hatten jeder ihre Fassung von „prüfen, anzeigen, antworten, bestrafen". Kick kannte
+Fremdwerbung und Sofortstrafen, die anderen nicht; behoben wurde immer nur an der
+Stelle, an der es auffiel. Seit v5.36 gibt es **einen** Weg (`nc/chatweg.py`), und
+eine Plattform bringt nur mit, was sie kann (`Kanal(senden, auszeit, loeschen)`).
+**Eine neue Regel für den Chat gehört dorthin, nie in einen der drei Leser.**
+
+**Wer liest, darf nicht warten.** Twitch und YouTube riefen die KI in der
+Leseschleife; so lange sie rechnete (bis 50 s), las niemand mit, und Twitch trennte
+wegen des unbeantworteten PING. Der Leser stößt nur an (`Haken.starten`).
+
+**Ein Filter wird an harmlosen Zeilen gemessen, nicht nur an bösen.** Der Shield galt
+als „null Fehlalarme", weil seine Verträge nur die bösen Zeilen prüften und ein paar
+bekannte Ausnahmen. An 144 gewöhnlichen Chatzeilen schlug er bei 64 an. Seither
+stehen beide Listen im Vertrag. **Wer eine Regel verschärft, fährt zuerst die
+harmlosen.**
+
+**Verwarnen heißt, Zeit zu lassen.** Ein Zuschauer, der fünf Zeilen auf einmal
+einfügt, bekam die Verwarnung und 0,12 s später die Auszeit für dieselbe Tat. Eine
+Leiter braucht eine Frist (`FRIST_S`), sie gilt ab der Verwarnung und zählt, wann die
+Zeile **geschrieben** wurde, nicht, wann sie ankam. Hartes wartet nicht.
+
+**Abgeschickt ist nicht angenommen.** Kick antwortet 200 mit `is_sent:false`, Twitch
+mit einem NOTICE auf der Leseseite, und beides stand als „gesendet" im Log. Ebenso
+die Auszeit mit 403. **Bei jedem Aufruf nach außen fragen, woran man das Nein
+erkennt — der Statuscode allein ist es oft nicht.**
+
+**Wer dieselbe Leitung liest und beschreibt, hört sich selbst.** Kick und YouTube
+liefern die eigenen Zeilen zurück, und AZRAEL antwortete auf AZRAEL. Erkannt wird die
+eigene Zeile an der Kennung und, bis die da ist, am Text (`hausrecht.Echo`); gemerkt
+wird sie **vor** dem Senden, denn das Echo ist manchmal schneller als die Antwort.
+
+**Ein Thema prüft man am Bild, nicht an den Tokens.** Die Farben der Blaupause waren
+nachgerechnet, und trotzdem standen 901 Texte unter 3:1: rund zwanzig Flächen trugen
+fest dunkle Gründe, die Schrift kam aus dem Thema. Dazu zwei Regeln, die weiter unten
+im Stylesheet eine frühere aushebelten: `.wrap` auf Ebene 1 legte die Bildschirmzeilen
+über den Inhalt, und `.dot, .led{width:8px}` machte aus den Zahlen oben rechts Ovale,
+sieben Wochen lang. Gemessen wird am gerenderten Bild (Schrift durchsichtig, Grund
+ablesen); `_test_v536_deck_ist_lesbar` verlangt für jede fest dunkle Fläche ein
+Gegenstück in der Blaupause.
+
 **„Nichts gesprochen" und „nicht hingehört" sind zwei Ergebnisse.** Der
 Archiv-Indexer hielt `[]` von Whisper für „fertig, stumm" und versuchte es nie
 wieder; dabei fehlte Whisper. Und eine Aufnahme ohne Datei blieb für immer die
@@ -2078,7 +2127,7 @@ Ledger-Einträge sind append-only mit Hash-Kette; Korrektur = Gegenbuchung.
 
 ## Sicherheit
 
-`.env` hat rund 666 Variablen und enthält Cookies, OAuth-Tokens und Stream-Keys — sie
+`.env` hat rund 667 Variablen und enthält Cookies, OAuth-Tokens und Stream-Keys — sie
 liegt nie im Archiv und wird nie ausgegeben. Beim Logging von
 `streamlink`/`ffmpeg`-Kommandos werden Cookie-Header redacted (F4); dieser
 Redact-Pfad darf bei Änderungen an der Kommandozeile nicht umgangen werden. Das

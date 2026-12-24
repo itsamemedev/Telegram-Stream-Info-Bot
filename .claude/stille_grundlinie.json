@@ -1,6 +1,6 @@
 {
   "stille_bloecke": {
-    "bot.py": 261,
+    "bot.py": 255,
     "brain/__init__.py": 1,
     "brain/agents.py": 19,
     "brain/llm.py": 3,
@@ -10,7 +10,7 @@
     "brain/rules.py": 3,
     "brain/state.py": 1,
     "brain_bridge.py": 13,
-    "discordbot.py": 30,
+    "discordbot.py": 29,
     "nc/_vendor/segno/__init__.py": 2,
     "nc/_vendor/segno/encoder.py": 8,
     "nc/_vendor/segno/helpers.py": 4,
@@ -29,6 +29,7 @@
     "nc/bandbreite.py": 2,
     "nc/cfgnorm.py": 10,
     "nc/cfgstore.py": 3,
+    "nc/chatweg.py": 1,
     "nc/claude.py": 14,
     "nc/cohost.py": 2,
     "nc/community.py": 1,
@@ -63,6 +64,7 @@
     "nc/memeklip.py": 1,
     "nc/modheuristics.py": 1,
     "nc/modki.py": 2,
+    "nc/modspeicher.py": 1,
     "nc/modstats.py": 1,
     "nc/neustart.py": 1,
     "nc/news.py": 7,
@@ -90,10 +92,10 @@
     "nc/routes/archive.py": 17,
     "nc/routes/audio.py": 3,
     "nc/routes/auskunft.py": 10,
-    "nc/routes/azrael.py": 17,
+    "nc/routes/azrael.py": 16,
     "nc/routes/beobachtung.py": 12,
     "nc/routes/brain.py": 17,
-    "nc/routes/chat.py": 4,
+    "nc/routes/chat.py": 1,
     "nc/routes/cohost.py": 1,
     "nc/routes/collections.py": 4,
     "nc/routes/discord.py": 11,
@@ -101,7 +103,7 @@
     "nc/routes/health.py": 13,
     "nc/routes/insights.py": 8,
     "nc/routes/kick.py": 5,
-    "nc/routes/kickmod.py": 15,
+    "nc/routes/kickmod.py": 8,
     "nc/routes/marketing.py": 3,
     "nc/routes/money.py": 6,
     "nc/routes/news.py": 5,
@@ -136,6 +138,7 @@
     "nc/tghtml.py": 1,
     "nc/tiktokcheck.py": 3,
     "nc/trackingdb.py": 7,
+    "nc/twitchereignisse.py": 1,
     "nc/twitchoauth.py": 5,
     "nc/updater.py": 15,
     "nc/usage.py": 5,
@@ -147,5 +150,5 @@
     "nc/ytoauth.py": 4,
     "telegramversand.py": 11
   },
-  "summe": 989
+  "summe": 974
 }

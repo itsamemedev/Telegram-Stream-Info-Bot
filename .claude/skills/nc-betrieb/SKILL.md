@@ -126,6 +126,12 @@ Dauer, Grund und Abhilfe, im Deck die Zeile je Ziel. Gemessen wird, was der Kern
 als bestätigt meldet (`nc/tcpmessung.py`), nicht was ffmpeg loswird.
 `RESTREAM_SELBSTHEILUNG=0` stellt das alte Verhalten her.
 
+**Die Moderation handelt nicht.** Zuerst die Startzeile `Moderation: an/aus … (aus dem
+Deck)` lesen: Bis v5.35 wurden die Schalter nie gespeichert. Danach nach
+`greift nicht` und `Zeile nicht angenommen` suchen, dort stehen Grund und Abhilfe
+der Plattform. Alle drei Chats laufen durch `nc/chatweg.py`; das Urteil fällt
+`nc/hausrecht.py`.
+
 **YouTube-Restream nicht aktiv.** Der RTMP-Key kommt automatisch über die
 YouTube-Data-API. Voraussetzung: `YOUTUBE_ENABLED=1`, YouTube im Dashboard
 verbunden, **und** ein Live-Stream in YouTube Studio angelegt. Grund steht im Log

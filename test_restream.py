@@ -10,6 +10,7 @@ import asyncio
 import os
 import re
 import sys
+import time
 import pruefhilfen as _ph
 from urllib.parse import urlparse
 
@@ -1261,7 +1262,8 @@ def test_twitch_oauth():
     # Kein Overreach darüber hinaus.
     assert set(tw.SCOPES) == {"moderator:read:followers", "chat:read",
                               "chat:edit", "moderator:manage:banned_users",
-                              "channel:manage:broadcast", "clips:edit"}, \
+                              "channel:manage:broadcast", "clips:edit",
+                              "moderator:manage:chat_messages"}, \
         "Follower + Chat + Moderation + Broadcast + Clips, nicht mehr"
     ok("twitchoauth: Follower + Chat + Moderation + Broadcast + Clips-Scope, kein Overreach")
 
@@ -1370,9 +1372,9 @@ def test_azrael_overlay_toggle():
     assert 'if kanal["azrael"]:' in src, "die Sendebilder fragen den Schalter nicht"
     ok("AZRAEL: Overlay-Reaktion per AZRAEL_OVERLAY_REACT abschaltbar")
 
-    # Chat-Antwort (_KICK_MOD._handle / send_message) darf NICHT am Schalter hängen
-    h = src.find("async def _handle(self, sender, content")
-    hbody = src[h:h + 1400]
+    # Chat-Antwort darf NICHT am Schalter hängen. ANKER GEWANDERT (v5.36-W24):
+    # der Weg einer Chatzeile steht in nc/chatweg.py, die Antwort hier.
+    hbody = _fn(src, "_chat_azrael") + _fn(src, "_chat_antworten") + open("nc/chatweg.py").read()
     assert "AZRAEL_OVERLAY_REACT" not in hbody, \
         "Chat-Handler darf nicht am Overlay-Schalter hängen (Chat läuft unabhängig)"
     ok("AZRAEL: Chat-Antworten unabhängig vom Overlay-Schalter")
@@ -1392,9 +1394,10 @@ def test_twitch_chat_scopes_and_reply():
 
     src = open("bot.py").read()
     # Chat-Loop nutzt den OAuth-Token, mit manuellem Fallback
-    i = src.find("async def _twitch_chat_loop")
-    body = src[i:i + 1800]
-    assert "_twoauth.access_token" in body, "Chat-Loop nutzt OAuth-Token nicht"
+    # ANKER GEWANDERT (v5.36-W24): die Token-Wahl ist ein eigener Schritt.
+    body = _fn(src, "_twitch_zugang")
+    assert "await _twitch_zugang()" in _fn(src, "_twitch_chat_loop")
+    assert body.find("_twoauth.access_token") > 0, "Chat-Loop nutzt OAuth-Token nicht"
     assert "TWITCH_CHAT_TOKEN" in body, "manueller Chat-Token muss Fallback bleiben"
     ok("twitch-chat-loop: OAuth-Token bevorzugt, manueller als Fallback")
 
@@ -1406,9 +1409,12 @@ def test_twitch_chat_scopes_and_reply():
     assert "_sentinel_screen" in ab, "Shield muss VOR der Antwort screenen"
     ok("azrael-chat-reply: Flag + Ansprache + Cooldown + Shield-Screen")
 
-    # Beide Plattformen verdrahtet
-    assert src.count("_azrael_chat_reply(") >= 2, "Twitch UND YouTube müssen antworten können"
-    assert '_azrael_chat_reply("twitch"' in src and '_azrael_chat_reply("youtube"' in src
+    # Beide Plattformen verdrahtet. v5.36-W24: EIN Weg fuer alle drei Chats —
+    # wer eine Zeile dorthin gibt, bekommt die Antwort.
+    assert "_azrael_chat_reply(n.plattform" in _fn(src, "_chat_antworten")
+    assert "_spawn(_chat_antworten(n)" in _fn(src, "_chat_azrael")
+    assert 'Nachricht("twitch"' in _fn(src, "_twitch_lesen") and \
+        '"youtube"' in _fn(src, "_yt_api_nachricht")
     ok("azrael-chat-reply: Twitch + YouTube verdrahtet")
 
 
@@ -1422,12 +1428,14 @@ def test_twitch_sentinel_timeout():
     ok("twitchoauth: Moderations-Scope + timeout_user() vorhanden")
 
     src = open("bot.py").read()
-    i = src.find("V37-TWMOD")
-    body = rumpf_ab(src, i)
-    assert "_twoauth.timeout_user" in body, "Twitch-Timeout wird nicht ausgelöst"
-    assert 'cfg.get("auto_moderate")' in body, \
-        "Twitch-Timeout muss am selben Sentinel-Schalter wie Kick hängen"
-    assert "_screen_full" in body, "volle Moderation muss vor dem Timeout screenen (B168)"
+    # v5.36-W24: Schalter und Pruefung stehen in nc/chatweg.py — hier gefahren,
+    # nicht im Quelltext gesucht.
+    assert "_twoauth.timeout_user" in _fn(src, "_twitch_kanal"), "Twitch-Timeout wird nicht ausgelöst"
+    p = _ph.Chatprobe()
+    assert p.sagen("heil hitler", "twitch") == "auszeit" and len(p.was("auszeit")) == 1
+    p.mod.cfg["auto_moderate"] = False
+    p.sagen("heil hitler", "twitch", "zwei")
+    assert len(p.was("auszeit")) == 1, "Twitch-Timeout muss am selben Sentinel-Schalter wie Kick hängen"
     ok("sentinel: Twitch-Timeout am selben Schalter, voll geprüft (Sentinel+Bann+Spam)")
 
     # Der EventSub-Token in der .env bleibt Fallback, wird NICHT automatisch
@@ -1598,17 +1606,18 @@ def test_sentinel_chat_reach():
     """V37-SENTINEL-REACH: AZRAEL antwortet auf @Azrael in ALLEN Chats außer
     TikTok. Kick fehlte vorher (nur Twitch/YouTube) — jetzt ergänzt."""
     src = open("bot.py").read()
-    # AZRAEL-Antwort auf allen drei erlaubten Plattformen
-    for p in ("kick", "twitch", "youtube"):
-        assert f'_azrael_chat_reply("{p}"' in src, f"AZRAEL antwortet nicht auf {p}"
-    # TikTok bleibt außen vor
-    assert '_azrael_chat_reply("tiktok"' not in src, "AZRAEL darf auf TikTok NICHT antworten"
+    # AZRAEL-Antwort auf allen drei erlaubten Plattformen. ANKER GEWANDERT
+    # (v5.36-W24): wer eine Zeile in den gemeinsamen Weg gibt, bekommt die Antwort.
+    import re as _re
+    gibt = set(_re.findall(r'_nc_chatweg\.Nachricht\(\s*"(\w+)"', src))
+    assert gibt == {"kick", "twitch", "youtube"}, ("AZRAEL darf auf TikTok NICHT antworten", gibt)
+    assert "tiktok" not in _fn(src, "_chat_azrael") + _fn(src, "_chat_antworten")
     ok("sentinel-reach: AZRAEL antwortet auf Kick/Twitch/YouTube, nicht TikTok")
 
     # Kick nutzt die gemeinsame @Azrael-Erkennung (nicht nur die alte Frage-Logik)
-    i = src.find("V37-SENTINEL-REACH")
-    body = rumpf_ab(src, i)
-    assert "_azrael_chat_should_reply" in body and '_azrael_broadcast_reply("kick"' in body, \
+    assert "await _CHATWEG.annehmen(" in _fn(src, "_kick_ereignis"), "Kick geht einen eigenen Weg"
+    assert "_azrael_chat_should_reply" in _fn(src, "_chat_azrael") and \
+        "_azrael_broadcast_reply(n.plattform" in _fn(src, "_chat_antworten"), \
         "Kick-@Azrael-Pfad nicht korrekt verdrahtet (B170: Broadcast-Fan-out)"
     ok("sentinel-reach: Kick nutzt @Azrael-Erkennung + Broadcast an alle Chats")
 
@@ -1617,8 +1626,15 @@ def test_foreign_ad_block():
     """V37-ADBLOCK: Fremdwerbung (fremder Link/Invite/Eigenwerbung) wird geblockt,
     eigene Kanäle/Discord per Allowlist ausgenommen. 0 False Positives Pflicht."""
     src = open("bot.py").read()
-    assert "_detect_foreign_ad" in src, "Werbe-Detektor fehlt"
-    assert '_spam_check' in src and 'block_ads' in src, "nicht in die Moderation verdrahtet"
+    # v5.36-W24: gefahren statt gesucht — und der eigene Kram bleibt erlaubt.
+    p = _ph.Chatprobe()
+    for i, t in enumerate(("schaut auf www.fremd.example vorbei", "discord.gg/andere", "folgt mir auf twitch")):
+        assert p.sagen(t, name="u%d" % i) == "verwarnen", t
+    for i, t in enumerate(("clip: https://www.twitch.tv/meinkanal/clip/x", "discord.gg/meiner", "gut gemacht.weiter so")):
+        assert p.sagen(t, name="e%d" % i) == "gelesen", t
+    p.mod.cfg["block_ads"] = False
+    assert p.sagen("discord.gg/andere", name="aus") == "gelesen", "block_ads schaltet nicht ab"
+    assert 'setdefault("block_ads"' in src, "nicht in die Moderation verdrahtet"
     # Der Detektor muss die eigene Invite-Allowlist per vollem Pfad prüfen
     body = _fn(src, "_own_invites")                   # v4.0-W117
     assert "discord.gg" in body and "group(2)" in body, \
@@ -2196,13 +2212,16 @@ def test_b165_modheuristics():
        damit das Moderationsverhalten bitgenau bleibt (verhindert Über-/Unter-Timeouts)."""
     from nc import modheuristics as m
 
-    # CAPS: erst ab 10 Buchstaben, Anteil >= max_ratio.
-    assert m.stateless_reason("A" * 9) is None                 # <10 Buchstaben → nie CAPS
-    assert m.stateless_reason("A" * 10) == "CAPS-Spam"         # 10, 100% caps
-    assert m.stateless_reason("a" * 7 + "ABC") is None         # 30% caps < 0.7
-    assert m.stateless_reason("A" * 7 + "abc") == "CAPS-Spam"  # 70% == Grenze → spam
-    assert m.is_caps_spam("HALLO WELTEN", max_ratio=0.7) is True
-    ok("b165: CAPS-Grenze (>=10 Buchstaben, >=0.7) exakt")
+    # CAPS: erst ab 24 Buchstaben (v5.36, vorher 10: „LETS GOOOO" war Spam),
+    # Anteil >= max_ratio, jedes Wort einmal.
+    assert m.stateless_reason("A" * 23) is None                # <24 Buchstaben → nie CAPS
+    assert m.stateless_reason("A" * 24) == "CAPS-Spam"         # 24, 100% caps
+    assert m.stateless_reason("a" * 21 + "A" * 9) is None      # 30% caps < 0.7
+    assert m.stateless_reason("A" * 21 + "a" * 9) == "CAPS-Spam"  # 70% == Grenze → spam
+    assert m.is_caps_spam("HALLO WELTEN", max_ratio=0.7, min_letters=10) is True
+    assert m.is_caps_spam("KEKW " * 20) is False               # eine Emote-Wand
+    assert m.is_caps_spam("[emote:37226:KEKWLOLROFLMAOXDXDXDXD] nice") is False
+    ok("b165: CAPS-Grenze (>=24 Buchstaben, >=0.7) exakt")
 
     # Links: strikt > max_links.
     assert m.stateless_reason("http://a http://b") is None            # 2, nicht >2
@@ -2211,20 +2230,26 @@ def test_b165_modheuristics():
     ok("b165: Link-Spam strikt über Schwelle")
 
     # Mentions: strikt > max_mentions.
-    assert m.stateless_reason("@a @b @c @d @e") is None               # 5, nicht >5
-    assert m.stateless_reason("@a @b @c @d @e @f") == "Mention-Spam"
+    assert m.stateless_reason("@a " * 8) is None                      # 8, nicht >8 (v5.36, vorher 5)
+    assert m.stateless_reason("@a " * 9) == "Mention-Spam"
+    assert m.stateless_reason("@a @b @c @d @e @f", max_mentions=5) == "Mention-Spam"
     ok("b165: Mention-Spam strikt über Schwelle")
 
     # Reihenfolge: CAPS wird vor Mention gemeldet (nur-Großbuchstaben, damit
     # das Caps-Verhältnis nicht durch Kleinbuchstaben verwässert wird).
-    assert m.stateless_reason("AAAAAAAAAA @A @B @C @D @E @F") == "CAPS-Spam"
+    assert m.stateless_reason("A" * 24 + " @A @B @C @D @E @F @G @H @I") == "CAPS-Spam"
     ok("b165: Grund-Reihenfolge CAPS vor Mention erhalten")
 
     # Flood vor Repeat; Grenzen: >flood_max bzw. >=3 gleiche.
     assert m.flood_reason(["x"] * 6, "x", flood_max=5) == "Flood"     # 6 > 5
-    assert m.flood_reason(["x"] * 5, "x", flood_max=5) == "Repeat-Spam"  # nicht Flood, aber 5x gleich
-    assert m.flood_reason(["x", "y"], "x", flood_max=5) is None
-    assert m.flood_reason(["x", "x", "x"], "x", flood_max=9) == "Repeat-Spam"  # genau 3
+    z = "folgt alle"
+    assert m.flood_reason([z] * 5, z, flood_max=5) == "Repeat-Spam"  # nicht Flood, aber 5x gleich
+    assert m.flood_reason([z, "y"], z, flood_max=5) is None
+    assert m.flood_reason([z] * 3, z, flood_max=9) == "Repeat-Spam"  # genau 3
+    assert m.flood_reason([z] * 2, z, flood_max=9) is None
+    # v5.36: ein Ausruf (bis fuenf Zeichen) darf dreimal kommen, eine Emote-Zeile auch.
+    assert m.flood_reason(["gg"] * 3, "gg", flood_max=9) is None
+    assert m.flood_reason(["[emote:1:kekw]"] * 3, "[emote:1:kekw]", flood_max=9) is None
     ok("b165: Flood (>max) vor Repeat (>=3), Grenzen exakt")
 
     # Eskalations-Leiter [1,5,cap], gedeckelt.
@@ -2908,66 +2933,44 @@ def test_v41_w7_sprache_je_benutzer():
 def test_b168_moderator_everywhere():
     """B168: die geteilte volle Moderations-Pipeline (Sentinel→Bannwörter→Spam→Flood)
        mit echten nc-Modulen + Nachweis, dass Twitch/YouTube sie verdrahten."""
-    import time as _t
-    from nc.shield import _sentinel_screen
-    from nc import modheuristics as m
+    # v5.36-W24: nicht mehr nachgebaut (die Kopie hier blieb gruen, als der Bot
+    # laengst abwich), sondern die echte Pruefung aus nc/hausrecht.py.
+    from nc import hausrecht as hr
+    cfg = {"spam_filter": True, "banned_words": ["kaufxyz"], "max_caps_ratio": 0.7, "max_links": 2,
+           "max_mentions": 5, "flood_max": 5}
 
-    # Pipeline von _screen_full 1:1 nachgebaut (gleiche Reihenfolge/Gating).
-    def screen(content, user_id, hist, cfg):
-        c = (content or "").strip()
-        if not c:
-            return None
-        hard = _sentinel_screen(c)
-        if hard and hard[0]:
-            return hard[0], hard[1]
-        if content and "kaufxyz" in c.lower():        # simulierte Bannwortliste
-            return "banned", "Banned word: kaufxyz"
-        if not cfg.get("spam_filter"):
-            return None
-        sr = m.stateless_reason(c, max_caps_ratio=float(cfg.get("max_caps_ratio", 0.7)),
-                                max_links=int(cfg.get("max_links", 2)),
-                                max_mentions=int(cfg.get("max_mentions", 5)))
-        if sr:
-            return "spam", sr
-        if user_id and hist is not None:
-            now = _t.monotonic()
-            h = hist.setdefault(user_id, [])
-            h.append((now, c.lower()))
-            hist[user_id] = [(x, y) for (x, y) in h if now - x <= 7]
-            recent = [y for (_x, y) in hist[user_id]]
-            fr = m.flood_reason(recent, c.lower(), flood_max=int(cfg.get("flood_max", 5)))
-            if fr:
-                return "spam", fr
-        return None
-
-    cfg = {"spam_filter": True, "max_caps_ratio": 0.7, "max_links": 2, "max_mentions": 5, "flood_max": 5}
+    def screen(text, wer, verlauf, c):
+        b = hr.pruefen(text, cfg=c, verlauf=verlauf, wer=wer, jetzt=100.0)
+        return b and (b.art, b.was)
     H = {}
     # 1) Sentinel (Doxxing) schlägt zuerst zu.
     assert screen("ruf mich an unter 0176 12345678", "u", H, cfg)[0] == "DOXXING"
     # 2) Bannwort.
-    assert screen("schau auf kaufxyz vorbei", "u", H, cfg)[0] == "banned"
+    assert screen("schau auf kaufxyz vorbei", "u", H, cfg) == ("banned", "kaufxyz")
     # 3) CAPS-Spam.
-    assert screen("AAAAAAAAAA", "u", H, cfg) == ("spam", "CAPS-Spam")
+    assert screen("A" * 24, "u", H, cfg) == ("spam", "CAPS-Spam")
     # 4) sauber → None.
     assert screen("hallo zusammen", "u2", H, cfg) is None
     # 5) Flood: 6 Nachrichten im Fenster → spam.
     Hf = {}
     for _ in range(5):
-        screen("hi", "flood", Hf, cfg)
+        assert screen("hi", "flood", Hf, cfg) is None
     assert screen("hi", "flood", Hf, cfg) == ("spam", "Flood")
     # 6) spam_filter aus → CAPS wird NICHT als Spam gewertet (aber Sentinel/Bann bleiben).
     off = dict(cfg, spam_filter=False)
-    assert screen("AAAAAAAAAA", "u", {}, off) is None
+    assert screen("A" * 24, "u", {}, off) is None
     assert screen("ruf mich an unter 0176 12345678", "u", {}, off)[0] == "DOXXING"
     ok("b168: geteilte Pipeline Sentinel>Bann>Spam>Flood, spam_filter-Gating korrekt")
 
-    # Verdrahtung: Bot hat _screen_full und Twitch/YouTube nutzen es.
+    # Verdrahtung: alle drei Chats laufen durch nc/chatweg.annehmen.
     src = open("bot.py").read()
-    assert "def _screen_full(" in src, "geteilte Pipeline fehlt"
-    assert "_screen_full(text, user, _TW_MSG_HIST" in src, "Twitch nutzt Pipeline nicht"
-    assert "_screen_full(txt, who, _YT_MSG_HIST" in src, "YouTube nutzt Pipeline nicht"
-    assert "auto-mod-twitch" in src and "auto-mod-youtube" in src, "Mod-Log-Marker fehlen"
-    ok("b168: Twitch (Timeout) + YouTube (Erkennung+Log) verdrahtet")
+    for wo in ("_kick_ereignis", "_twitch_lesen", "_yt_api_nachricht", "_youtube_chat_loop"):
+        assert "await _CHATWEG.annehmen(" in _fn(src, wo), wo + " geht am gemeinsamen Weg vorbei"
+    p = _ph.Chatprobe()
+    for plattform in ("kick", "twitch", "youtube"):
+        p.sagen("schaut auf www.fremd.example vorbei", plattform)
+        assert p.was("protokoll")[-1][2] == "auto-mod-" + plattform, "Mod-Log-Marker fehlt"
+    ok("b168: Kick, Twitch und YouTube laufen durch dieselbe Moderation")
 
 
 # ------------------------------------------------- B169) Kick User-OAuth (PKCE)
@@ -3053,9 +3056,8 @@ def test_b170_azrael_and_youtube():
     # AZRAEL: Selbst-Guard + Broadcast an alle drei Plattformen.
     assert "def _azrael_self_names(" in src and "def _azrael_broadcast_reply(" in src
     assert "in _azrael_self_names():" in src, "kein Selbst-Guard in _azrael_chat_reply"
-    assert src.count('_azrael_broadcast_reply("kick"') == 1
-    assert src.count('_azrael_broadcast_reply("twitch"') == 1
-    assert src.count('_azrael_broadcast_reply("youtube"') >= 1  # API- + Scraping-Pfad
+    # ANKER GEWANDERT (v5.36-W24): genau EINE Stelle antwortet, fuer alle drei.
+    assert src.count("_azrael_broadcast_reply(n.plattform") == 1
     # der Broadcast adressiert genau den einen User und bedient alle drei Hooks.
     i = src.find("async def _azrael_broadcast_reply")
     body = src[i:i + 1800]      # W20: Fenster groesser (Bremse kam davor)
@@ -3065,7 +3067,7 @@ def test_b170_azrael_and_youtube():
     assert "_azrael_send_to" in body, "kein Sendeweg im Broadcast"
     assert "if _azrael_reply_all_chats():" in body, "Schalter fehlt"
     src_all = open("bot.py").read()
-    i2 = src_all.find("async def _azrael_send_to")
+    i2 = src_all.find("async def _chat_senden(")   # v5.36: _azrael_send_to reicht hierher durch
     sender = rumpf_ab(src_all, i2)
     assert all(p in sender for p in ("kick", "twitch", "youtube")), "nicht alle drei Chats moeglich"
 
@@ -3097,100 +3099,101 @@ def test_v40_version():
        BUILD_STAMP und nc.version NICHT auseinanderlaufen (schon dreimal
        passiert: Modul auf neu, Footer blieb auf alt)."""
     from nc import version as v
-    # ANKER GEWANDERT (v5.35.0, nicht der Vertrag): 5.34.0 -> 5.35.0. Dieser Test
+    # ANKER GEWANDERT (v5.36.0, nicht der Vertrag): 5.35.0 -> 5.36.0. Dieser Test
     # wandert absichtlich mit jeder Fassung mit — er ist die Stelle, an der
     # ein halber Versionssprung auffliegt (Modul hochgezaehlt, Footer nicht).
-    assert v.VERSION == "5.35.0" and v.current()["version"] == "5.35.0"
-    assert v.summary_line().startswith("NIGHTCRAWLER v5.35.0")
+    assert v.VERSION == "5.36.0" and v.current()["version"] == "5.36.0"
+    assert v.summary_line().startswith("NIGHTCRAWLER v5.36.0")
     top = v.latest()
-    assert top["version"] == "5.35.0" and len(top["highlights"]) >= 3
-    assert [c["version"] for c in v.changelog()][:5] == ["5.35.0", "5.34.0", "5.33.0", "5.32.0", "5.31.0"]
+    assert top["version"] == "5.36.0" and len(top["highlights"]) >= 3
+    assert [c["version"] for c in v.changelog()][:5] == ["5.36.0", "5.35.0", "5.34.0", "5.33.0", "5.32.0"]
     assert v.changelog()[-1]["version"] == "3.7"   # Historie erhalten
     # Der Sprung darf die Vorgaengerfassung nicht ausraeumen. Beim
     # Umhaengen der Highlights ist genau das die Gefahr — man verschiebt
     # versehentlich ALLE statt der neuen, und 4.4 steht danach leer im
     # "Was ist neu"-Panel.
     vor = v.changelog()[1]
-    assert vor["version"] == "5.34.0" and len(vor["highlights"]) >= 6, \
-        f"5.34.0 hat nur noch {len(vor['highlights'])} Highlights — beim Sprung " \
-        f"auf 5.35.0 ist die Vorgaengerfassung ausgeraeumt worden"
-    assert len(v.changelog()[2]["highlights"]) >= 6, "5.33.0 ausgeraeumt"
-    assert len(v.changelog()[3]["highlights"]) >= 6, "5.32.0 ausgeraeumt"
-    assert len(v.changelog()[4]["highlights"]) >= 6, "5.31.0 ausgeraeumt"
-    assert len(v.changelog()[5]["highlights"]) >= 6, "5.30.0 ausgeraeumt"
-    assert len(v.changelog()[6]["highlights"]) >= 6, "5.29.0 ausgeraeumt"
-    assert len(v.changelog()[7]["highlights"]) >= 6, "5.28.0 ausgeraeumt"
-    assert len(v.changelog()[8]["highlights"]) >= 6, "5.27.0 ausgeraeumt"
-    assert len(v.changelog()[9]["highlights"]) >= 6, "5.26.0 ausgeraeumt"
-    assert len(v.changelog()[10]["highlights"]) >= 6, "5.25.0 ausgeraeumt"
-    assert len(v.changelog()[11]["highlights"]) >= 4, "5.24.1 ausgeraeumt"
-    assert len(v.changelog()[12]["highlights"]) >= 5, "5.24.0 ausgeraeumt"
-    assert len(v.changelog()[13]["highlights"]) >= 5, "5.23.0 ausgeraeumt"
-    assert len(v.changelog()[14]["highlights"]) >= 5, "5.22.0 ausgeraeumt"
-    assert len(v.changelog()[15]["highlights"]) >= 5, "5.21.0 ausgeraeumt"
-    assert len(v.changelog()[16]["highlights"]) >= 5, "5.20.0 ausgeraeumt"
-    assert len(v.changelog()[17]["highlights"]) >= 5, "5.19.0 ausgeraeumt"
-    assert len(v.changelog()[18]["highlights"]) >= 5, "5.18.0 ausgeraeumt"
-    assert len(v.changelog()[19]["highlights"]) >= 5, "5.17.0 ausgeraeumt"
-    assert len(v.changelog()[20]["highlights"]) >= 5, "5.16.0 ausgeraeumt"
-    assert len(v.changelog()[21]["highlights"]) >= 5, "5.15.0 ausgeraeumt"
-    assert len(v.changelog()[22]["highlights"]) >= 5, "5.14.0 ausgeraeumt"
-    assert len(v.changelog()[23]["highlights"]) >= 5, "5.13.1 ausgeraeumt"
-    assert len(v.changelog()[24]["highlights"]) >= 5, "5.13.0 ausgeraeumt"
-    assert len(v.changelog()[25]["highlights"]) >= 5, "5.12.1 ausgeraeumt"
-    assert len(v.changelog()[26]["highlights"]) >= 5, "5.12.0 ausgeraeumt"
-    assert len(v.changelog()[27]["highlights"]) >= 5, "5.11.4 ausgeraeumt"
-    assert len(v.changelog()[28]["highlights"]) >= 5, "5.11.3 ausgeraeumt"
-    assert len(v.changelog()[29]["highlights"]) >= 5, "5.11.2 ausgeraeumt"
-    assert len(v.changelog()[30]["highlights"]) >= 5, "5.11.1 ausgeraeumt"
-    assert len(v.changelog()[31]["highlights"]) >= 5, "5.11.0 ausgeraeumt"
-    assert len(v.changelog()[32]["highlights"]) >= 5, "5.10.0 ausgeraeumt"
-    assert len(v.changelog()[33]["highlights"]) >= 5, "5.9.0 ausgeraeumt"
-    assert len(v.changelog()[34]["highlights"]) >= 5, "5.8.0 ausgeraeumt"
-    assert len(v.changelog()[35]["highlights"]) >= 5, "5.7.0 ausgeraeumt"
-    assert len(v.changelog()[36]["highlights"]) >= 5, "5.6.0 ausgeraeumt"
-    assert len(v.changelog()[37]["highlights"]) >= 5, "5.5.0 ausgeraeumt"
-    assert len(v.changelog()[38]["highlights"]) >= 5, "5.4.0 ausgeraeumt"
-    assert len(v.changelog()[39]["highlights"]) >= 5, "5.3.1 ausgeraeumt"
-    assert len(v.changelog()[40]["highlights"]) >= 5, "5.3.0 ausgeraeumt"
-    assert len(v.changelog()[41]["highlights"]) >= 5, "5.2.1 ausgeraeumt"
-    assert len(v.changelog()[42]["highlights"]) >= 5, "5.2.0 ausgeraeumt"
-    assert len(v.changelog()[43]["highlights"]) >= 5, "5.1.1 ausgeraeumt"
-    assert len(v.changelog()[44]["highlights"]) >= 5, "5.1.0 ausgeraeumt"
-    assert len(v.changelog()[45]["highlights"]) >= 5, "5.0.0 ausgeraeumt"
-    assert len(v.changelog()[46]["highlights"]) >= 5, "4.6.23 ausgeraeumt"
-    assert len(v.changelog()[47]["highlights"]) >= 5, "4.6.22 ausgeraeumt"
-    assert len(v.changelog()[48]["highlights"]) >= 5, "4.6.21 ausgeraeumt"
-    assert len(v.changelog()[49]["highlights"]) >= 4, "4.6.20 ausgeraeumt"
-    assert len(v.changelog()[50]["highlights"]) >= 5, "4.6.19 ausgeraeumt"
-    assert len(v.changelog()[51]["highlights"]) >= 5, "4.6.18 ausgeraeumt"
-    assert len(v.changelog()[52]["highlights"]) >= 5, "4.6.17 ausgeraeumt"
-    assert len(v.changelog()[53]["highlights"]) >= 5, "4.6.16 ausgeraeumt"
-    assert len(v.changelog()[54]["highlights"]) >= 5, "4.6.15 ausgeraeumt"
-    assert len(v.changelog()[55]["highlights"]) >= 5, "4.6.14 ausgeraeumt"
-    assert len(v.changelog()[56]["highlights"]) >= 5, "4.6.13 ausgeraeumt"
-    assert len(v.changelog()[57]["highlights"]) >= 5, "4.6.12 ausgeraeumt"
-    assert len(v.changelog()[58]["highlights"]) >= 5, "4.6.11 ausgeraeumt"
-    assert len(v.changelog()[59]["highlights"]) >= 5, "4.6.10 ausgeraeumt"
-    assert len(v.changelog()[60]["highlights"]) >= 5, "4.6.9 ausgeraeumt"
-    assert len(v.changelog()[61]["highlights"]) >= 5, "4.6.8 ausgeraeumt"
-    assert len(v.changelog()[62]["highlights"]) >= 5, "4.6.7 ausgeraeumt"
-    assert len(v.changelog()[63]["highlights"]) >= 5, "4.6.6 ausgeraeumt"
-    assert len(v.changelog()[64]["highlights"]) >= 5, "4.6.5 ausgeraeumt"
-    assert len(v.changelog()[65]["highlights"]) >= 5, "4.6.4 ausgeraeumt"
-    assert len(v.changelog()[66]["highlights"]) >= 5, "4.6.3 ausgeraeumt"
-    assert len(v.changelog()[67]["highlights"]) >= 5, "4.6.2 ausgeraeumt"
-    assert len(v.changelog()[68]["highlights"]) >= 5, "4.6.1 ausgeraeumt"
-    assert len(v.changelog()[69]["highlights"]) >= 5, "4.6 ausgeraeumt"
-    assert len(v.changelog()[70]["highlights"]) >= 5, "4.5.3 ausgeraeumt"
-    assert len(v.changelog()[71]["highlights"]) >= 5, "4.5.2 ausgeraeumt"
-    assert len(v.changelog()[72]["highlights"]) >= 5, "4.5.1 ausgeraeumt"
-    assert len(v.changelog()[73]["highlights"]) >= 5, "4.5 ausgeraeumt"
-    assert len(v.changelog()[75]["highlights"]) >= 10, "4.4 ausgeraeumt"
+    assert vor["version"] == "5.35.0" and len(vor["highlights"]) >= 6, \
+        f"5.35.0 hat nur noch {len(vor['highlights'])} Highlights — beim Sprung " \
+        f"auf 5.36.0 ist die Vorgaengerfassung ausgeraeumt worden"
+    assert len(v.changelog()[2]["highlights"]) >= 6, "5.34.0 ausgeraeumt"
+    assert len(v.changelog()[3]["highlights"]) >= 6, "5.33.0 ausgeraeumt"
+    assert len(v.changelog()[4]["highlights"]) >= 6, "5.32.0 ausgeraeumt"
+    assert len(v.changelog()[5]["highlights"]) >= 6, "5.31.0 ausgeraeumt"
+    assert len(v.changelog()[6]["highlights"]) >= 6, "5.30.0 ausgeraeumt"
+    assert len(v.changelog()[7]["highlights"]) >= 6, "5.29.0 ausgeraeumt"
+    assert len(v.changelog()[8]["highlights"]) >= 6, "5.28.0 ausgeraeumt"
+    assert len(v.changelog()[9]["highlights"]) >= 6, "5.27.0 ausgeraeumt"
+    assert len(v.changelog()[10]["highlights"]) >= 6, "5.26.0 ausgeraeumt"
+    assert len(v.changelog()[11]["highlights"]) >= 6, "5.25.0 ausgeraeumt"
+    assert len(v.changelog()[12]["highlights"]) >= 4, "5.24.1 ausgeraeumt"
+    assert len(v.changelog()[13]["highlights"]) >= 5, "5.24.0 ausgeraeumt"
+    assert len(v.changelog()[14]["highlights"]) >= 5, "5.23.0 ausgeraeumt"
+    assert len(v.changelog()[15]["highlights"]) >= 5, "5.22.0 ausgeraeumt"
+    assert len(v.changelog()[16]["highlights"]) >= 5, "5.21.0 ausgeraeumt"
+    assert len(v.changelog()[17]["highlights"]) >= 5, "5.20.0 ausgeraeumt"
+    assert len(v.changelog()[18]["highlights"]) >= 5, "5.19.0 ausgeraeumt"
+    assert len(v.changelog()[19]["highlights"]) >= 5, "5.18.0 ausgeraeumt"
+    assert len(v.changelog()[20]["highlights"]) >= 5, "5.17.0 ausgeraeumt"
+    assert len(v.changelog()[21]["highlights"]) >= 5, "5.16.0 ausgeraeumt"
+    assert len(v.changelog()[22]["highlights"]) >= 5, "5.15.0 ausgeraeumt"
+    assert len(v.changelog()[23]["highlights"]) >= 5, "5.14.0 ausgeraeumt"
+    assert len(v.changelog()[24]["highlights"]) >= 5, "5.13.1 ausgeraeumt"
+    assert len(v.changelog()[25]["highlights"]) >= 5, "5.13.0 ausgeraeumt"
+    assert len(v.changelog()[26]["highlights"]) >= 5, "5.12.1 ausgeraeumt"
+    assert len(v.changelog()[27]["highlights"]) >= 5, "5.12.0 ausgeraeumt"
+    assert len(v.changelog()[28]["highlights"]) >= 5, "5.11.4 ausgeraeumt"
+    assert len(v.changelog()[29]["highlights"]) >= 5, "5.11.3 ausgeraeumt"
+    assert len(v.changelog()[30]["highlights"]) >= 5, "5.11.2 ausgeraeumt"
+    assert len(v.changelog()[31]["highlights"]) >= 5, "5.11.1 ausgeraeumt"
+    assert len(v.changelog()[32]["highlights"]) >= 5, "5.11.0 ausgeraeumt"
+    assert len(v.changelog()[33]["highlights"]) >= 5, "5.10.0 ausgeraeumt"
+    assert len(v.changelog()[34]["highlights"]) >= 5, "5.9.0 ausgeraeumt"
+    assert len(v.changelog()[35]["highlights"]) >= 5, "5.8.0 ausgeraeumt"
+    assert len(v.changelog()[36]["highlights"]) >= 5, "5.7.0 ausgeraeumt"
+    assert len(v.changelog()[37]["highlights"]) >= 5, "5.6.0 ausgeraeumt"
+    assert len(v.changelog()[38]["highlights"]) >= 5, "5.5.0 ausgeraeumt"
+    assert len(v.changelog()[39]["highlights"]) >= 5, "5.4.0 ausgeraeumt"
+    assert len(v.changelog()[40]["highlights"]) >= 5, "5.3.1 ausgeraeumt"
+    assert len(v.changelog()[41]["highlights"]) >= 5, "5.3.0 ausgeraeumt"
+    assert len(v.changelog()[42]["highlights"]) >= 5, "5.2.1 ausgeraeumt"
+    assert len(v.changelog()[43]["highlights"]) >= 5, "5.2.0 ausgeraeumt"
+    assert len(v.changelog()[44]["highlights"]) >= 5, "5.1.1 ausgeraeumt"
+    assert len(v.changelog()[45]["highlights"]) >= 5, "5.1.0 ausgeraeumt"
+    assert len(v.changelog()[46]["highlights"]) >= 5, "5.0.0 ausgeraeumt"
+    assert len(v.changelog()[47]["highlights"]) >= 5, "4.6.23 ausgeraeumt"
+    assert len(v.changelog()[48]["highlights"]) >= 5, "4.6.22 ausgeraeumt"
+    assert len(v.changelog()[49]["highlights"]) >= 5, "4.6.21 ausgeraeumt"
+    assert len(v.changelog()[50]["highlights"]) >= 4, "4.6.20 ausgeraeumt"
+    assert len(v.changelog()[51]["highlights"]) >= 5, "4.6.19 ausgeraeumt"
+    assert len(v.changelog()[52]["highlights"]) >= 5, "4.6.18 ausgeraeumt"
+    assert len(v.changelog()[53]["highlights"]) >= 5, "4.6.17 ausgeraeumt"
+    assert len(v.changelog()[54]["highlights"]) >= 5, "4.6.16 ausgeraeumt"
+    assert len(v.changelog()[55]["highlights"]) >= 5, "4.6.15 ausgeraeumt"
+    assert len(v.changelog()[56]["highlights"]) >= 5, "4.6.14 ausgeraeumt"
+    assert len(v.changelog()[57]["highlights"]) >= 5, "4.6.13 ausgeraeumt"
+    assert len(v.changelog()[58]["highlights"]) >= 5, "4.6.12 ausgeraeumt"
+    assert len(v.changelog()[59]["highlights"]) >= 5, "4.6.11 ausgeraeumt"
+    assert len(v.changelog()[60]["highlights"]) >= 5, "4.6.10 ausgeraeumt"
+    assert len(v.changelog()[61]["highlights"]) >= 5, "4.6.9 ausgeraeumt"
+    assert len(v.changelog()[62]["highlights"]) >= 5, "4.6.8 ausgeraeumt"
+    assert len(v.changelog()[63]["highlights"]) >= 5, "4.6.7 ausgeraeumt"
+    assert len(v.changelog()[64]["highlights"]) >= 5, "4.6.6 ausgeraeumt"
+    assert len(v.changelog()[65]["highlights"]) >= 5, "4.6.5 ausgeraeumt"
+    assert len(v.changelog()[66]["highlights"]) >= 5, "4.6.4 ausgeraeumt"
+    assert len(v.changelog()[67]["highlights"]) >= 5, "4.6.3 ausgeraeumt"
+    assert len(v.changelog()[68]["highlights"]) >= 5, "4.6.2 ausgeraeumt"
+    assert len(v.changelog()[69]["highlights"]) >= 5, "4.6.1 ausgeraeumt"
+    assert len(v.changelog()[70]["highlights"]) >= 5, "4.6 ausgeraeumt"
+    assert len(v.changelog()[71]["highlights"]) >= 5, "4.5.3 ausgeraeumt"
+    assert len(v.changelog()[72]["highlights"]) >= 5, "4.5.2 ausgeraeumt"
+    assert len(v.changelog()[73]["highlights"]) >= 5, "4.5.1 ausgeraeumt"
+    assert len(v.changelog()[74]["highlights"]) >= 5, "4.5 ausgeraeumt"
+    assert len(v.changelog()[76]["highlights"]) >= 10, "4.4 ausgeraeumt"
     # Und keine Zeile darf in ZWEI Fassungen stehen.
     doppelt = set(top["highlights"]) & set(vor["highlights"])
-    assert not doppelt, f"in 5.35.0 und 5.34.0 gleichzeitig: {list(doppelt)[:1]}"
-    ok("v5.35.0: nc.version — 5.35.0 + Changelog mit Historie, 5.34.0 bis 4.5 und 4.4 unversehrt")
+    assert not doppelt, f"in 5.36.0 und 5.35.0 gleichzeitig: {list(doppelt)[:1]}"
+    ok("v5.36.0: nc.version — 5.36.0 + Changelog mit Historie, 5.35.0 bis 4.5 und 4.4 unversehrt")
 
     src = open("bot.py").read()
     assert 'BOT_VERSION = _nc_version.VERSION' in src, "BOT_VERSION nicht zentralisiert"
@@ -3202,7 +3205,7 @@ def test_v40_version():
         "BUILD_STAMP haengt nicht an nc.version"
     # ANKER GEWANDERT (v4.3, nicht der Vertrag): der Stempel folgt RELEASE
     # und VERSION, beide aus nc/version.py.
-    assert v.build_stamp() == "2026.12 · v5.35.0", v.build_stamp()
+    assert v.build_stamp() == "2026.12 · v5.36.0", v.build_stamp()
     # v4.1-W26: Anker mitgewandert. Die Route liegt jetzt in
     # nc/routes/auskunft.py — der VERTRAG ist unveraendert (es gibt sie, und
     # sie meldet die Version), nur ihre Fundstelle nicht.
@@ -3831,11 +3834,14 @@ def test_v40_w14_audit2():
     prune_history(big, 9999.0, 7, max_users=5000)
     assert len(big) == 5000 and "u0" not in big and "u5999" in big, "Deckel greift nicht"
     assert prune_history(None, 1, 1) == 0 and prune_history({}, 1, 1) == 0
-    # ANKER GEWANDERT (v4.2-W15, nicht der Vertrag): die dritte Historie ist
-    # die Discord-Automod-Historie und steht in discordbot.py. Der Vertrag
-    # zaehlt, ob ALLE DREI aufgeraeumt werden — die Zahl bleibt 3.
-    _beide = src + open("discordbot.py", encoding="utf-8").read()
-    assert _beide.count("prune_history(") == 3, "nicht alle 3 Flood-Historien aufgeraeumt"
+    # ANKER GEWANDERT (v5.36-W24): Kick, Twitch und YouTube teilen sich seither
+    # EINE Historie (nc/hausrecht.py) — hier gefahren. Discord fuehrt die eigene.
+    from nc import hausrecht as _hr
+    v = {}
+    for i in range(5200):
+        _hr.pruefen("hallo zusammen", cfg={"spam_filter": True}, verlauf=v, wer="kick:%d" % i, jetzt=i / 1000.0)
+    assert len(v) == 5000 and "kick:0" not in v, "der Chat-Verlauf waechst unbegrenzt"
+    assert open("discordbot.py", encoding="utf-8").read().count("prune_history(") == 1
     ok("v4.0-w14: Flood-Historien (Kick/Twitch+YT/Discord) wachsen nicht mehr unbegrenzt")
 
 
@@ -3931,19 +3937,23 @@ def test_v40_w16_mod_exempt():
     assert "MOD_EXEMPT_ROLES" in src, "Ausnahmen nicht konfigurierbar"
     # Kick: Rollen werden aus dem Payload gereicht und im Handler geprueft.
     assert "_nc_mod.kick_roles(sender_obj)" in src, "Kick-Badges werden nicht gelesen"
-    assert "async def _handle(self, sender, content, user_id, session, roles=None)" in src
-    assert "_exempt = _mod_is_exempt(roles, self.cfg)" in src, "Kick prueft die Ausnahme nicht"
+    # v5.36-W24: gefahren. Das Team wird nicht moderiert, ein Abonnent schon —
+    # auf jeder Plattform.
+    p = _ph.Chatprobe()
+    for plattform in ("kick", "twitch", "youtube"):
+        for rolle in ("broadcaster", "moderator"):
+            assert p.sagen("heil hitler", plattform, rollen=frozenset({rolle})) == "gelesen", (plattform, rolle)
+        assert p.sagen("heil hitler", plattform, rollen=frozenset({"subscriber"})) == "auszeit", plattform
     # W21-REGRESSION: die Ausnahme darf NUR die Moderation ueberspringen. Vorher
     # stieg sie aus dem ganzen Handler aus -> Broadcaster/Mods bekamen auch keine
     # AZRAEL-Antworten mehr.
-    _h = src[src.find("async def _handle(self, sender"):]
-    _h = _h[:_h.find("\n    async def ", 10) if _h.find("\n    async def ", 10) > 0 else 4000]
-    assert "if _mod_is_exempt(roles, self.cfg):\n            return" not in _h, \
+    p.azrael = "antwortet"
+    assert p.sagen("@azrael alles klar?", rollen=frozenset({"broadcaster"})) == "antwortet", \
         "Team-Ausnahme blockiert den ganzen Handler (auch AZRAEL-Antworten)"
-    assert _h.count('and user_id and not _exempt') >= 2, "Moderations-Bloecke nicht gegated"
-    # Twitch: Tags werden ausgewertet und blocken die Moderation.
-    assert "_nc_mod.twitch_roles(tags)" in src, "Twitch-Tags werden nicht ausgewertet"
-    assert "not _mod_is_exempt(_tw_roles, _mod.cfg)" in src, "Twitch prueft die Ausnahme nicht"
+    # Twitch: Tags werden ausgewertet.
+    from nc import twitchirc as _tirc
+    z = _tirc.zerlegen("@badges=moderator/1;mod=1;user-id=7 :mia!m@m PRIVMSG #k :hi")
+    assert "moderator" in _tirc.nachricht(z)["rollen"], "Twitch-Tags werden nicht ausgewertet"
     ok("v4.0-w16: Kick + Twitch verdrahtet (YouTube war bereits ausgenommen)")
 
 
@@ -4081,14 +4091,25 @@ def test_v40_w19_warn_first():
     ok("v4.0-w19: Verstoss-Zaehler wachsen nicht mehr unbegrenzt")
 
     src = open("bot.py").read()
-    assert "def _escalation_decide(" in src and "def _mod_warn_first(" in src
-    assert "def _mod_warn_text(" in src, "keine Verwarnungs-Formulierung"
-    assert 'if action == "warn":' in src, "Kick verwarnt nicht"
-    assert "_nc_mod.prune_infractions(self._infractions, now)" in src, "Leck nicht geschlossen"
-    assert 'MOD_WARN_FIRST' in src, "nicht abschaltbar"
-    # Twitch verwarnt ebenfalls, bevor es timeoutet.
-    assert '_mod._escalation_decide(f"tw:{user}")[0] == "warn"' in src, "Twitch verwarnt nicht"
-    assert '_modlog("warn", "auto-mod-twitch"' in src
+    assert "def _mod_warn_first(" in src and "MOD_WARN_FIRST" in src, "nicht abschaltbar"
+    # v5.36-W24: gefahren — jede Plattform verwarnt zuerst, oeffentlich, und
+    # bucht es; der zweite Verstoss NACH der Frist ist eine Minute.
+    p = _ph.Chatprobe()
+    for plattform in ("kick", "twitch", "youtube"):
+        p.spur.clear()
+        assert p.sagen("discord.gg/andere", plattform) == "verwarnen", plattform + " verwarnt nicht"
+        assert p.was("senden")[0][1].startswith("@max bitte") and not p.was("auszeit")
+        assert p.was("protokoll")[0][1:3] == ("warn", "auto-mod-" + plattform)
+        p.warten(10)
+        assert p.sagen("discord.gg/andere", plattform) == "auszeit"
+        assert p.was("auszeit")[0][2] == 1, "die Leiter beginnt nicht bei einer Minute"
+        p.warten(10)
+    from nc import hausrecht as _hr
+    b = _hr.Buch()
+    for i in range(6000):
+        b.entscheiden("kick:%d" % i, False, kappe=10, jetzt=float(i) / 1000)
+    b.entscheiden("kick:neu", False, kappe=10, jetzt=5000.0)
+    assert len(b._eintraege) == 1, "Leck nicht geschlossen"
     # Verwarnungen tauchen im Moderations-Feed auf.
     # ANKER GEWANDERT (v5.6-W197): die Feed-Serie rechnet nc/oeffentlichestats.py.
     # ANKER GEWANDERT (v5.11.3-WEB-4): die Arten stehen jetzt EINMAL in
@@ -4176,9 +4197,8 @@ def test_v40_w21_reply_origin_only():
     assert 'await _azrael_send_to((origin or "kick")' in body, "sendet nicht an den Ursprung"
     # Bremse bleibt VOR dem Senden.
     assert body.find("_nc_replygate.allow(") < body.find("_azrael_send_to"), "Bremse nicht mehr davor"
-    # Alle Aufrufer geben den Ursprung mit.
-    for plat in ('"kick"', '"twitch"', '"youtube"'):
-        assert "_azrael_broadcast_reply(" + plat in src, "Aufrufer ohne Ursprung: " + plat
+    # Der Aufrufer gibt den Ursprung mit (v5.36-W24: einer fuer alle drei).
+    assert "_azrael_broadcast_reply(n.plattform" in src, "Aufrufer ohne Ursprung"
 
     # Routing-Logik nachgestellt.
     def route(origin, all_chats):
@@ -4196,8 +4216,8 @@ def test_v40_w21_origin_only():
        aus, dadurch bekamen Broadcaster/Moderatoren keine AZRAEL-Antworten mehr
        („Azrael reagiert nicht mehr"). (b) Antwort nur noch im Ursprungs-Chat."""
     src = open("bot.py").read()
-    assert "_exempt = _mod_is_exempt(roles, self.cfg)" in src
-    assert "if _mod_is_exempt(roles, self.cfg):\n            return" not in src, \
+    p = _ph.Chatprobe(azrael="antwortet")      # v5.36-W24: gefahren statt gesucht
+    assert p.sagen("@azrael https://fremd.example", rollen=frozenset({"moderator"})) == "antwortet", \
         "Ausnahme blockiert weiter den ganzen Handler"
     assert "def _azrael_reply_all_chats(" in src and "async def _azrael_send_to(" in src
     assert 'os.getenv("AZRAEL_REPLY_ALL_CHATS", "0")' in src, "Default ist nicht 'nur Ursprung'"
@@ -5645,12 +5665,14 @@ def test_v40_w35_crossplatform_restream():
     assert "mod.send_message(_nc_i18n.t(txt))" in body, "Announce sendet nicht an Kick"
     # (2) Befehle plattformübergreifend + vor dem Gate.
     assert "async def _maybe_handle_command(" in src
-    assert '_maybe_handle_command("twitch"' in src and '_maybe_handle_command("youtube"' in src, \
-        "Befehle nicht an Twitch/YouTube verdrahtet"
-    # ORACLE-Dispatch steht VOR dem auto_reply/auto_moderate-Gate im Kick-Handler.
-    ora = src.find("ORACLE-Commands IMMER zuerst")
-    gate = src.find('if not (self.cfg.get("auto_reply") or self.cfg.get("auto_moderate")):')
-    assert 0 < ora < gate, "Kick-Befehle laufen noch HINTER dem Bot-Stumm-Gate"
+    # v5.36-W24: gefahren — in jedem Chat, auch wenn Antworten UND Moderation
+    # aus sind, und die KI wird fuer einen Befehl nicht gefragt.
+    p = _ph.Chatprobe(auto_reply=False, auto_moderate=False)
+    for plat in ("kick", "twitch", "youtube"):
+        assert p.sagen("!recap", plat) == "befehl" and p.spur[-1] == ("befehl", "!recap"), \
+            "Befehle laufen nicht auf " + plat
+    assert not p.was("einstufen")
+    assert "befehl=lambda n: _maybe_handle_command(n.plattform" in src, "Befehle nicht verdrahtet"
     # (3) Invite: einmalig, nie ablaufend, aufgelöst.
     assert "def _discord_invite(" in src, "Invite-Resolver fehlt"
     # ANKER GEWANDERT (v4.2-W15, nicht der Vertrag): die Erzeugung steht in
@@ -5872,11 +5894,37 @@ def test_v40_w41_send_observability():
        Grund je übersprungener Plattform, und ein Endpoint zeigt on-demand, wohin
        gerade gesendet werden kann — genau die Frage hinter 'nur auf Kick'."""
     src = open("bot.py").read()
-    # _azrael_send_to gibt Status zurück.
-    i = src.find("async def _azrael_send_to(")
-    body = rumpf_ab(src, i)
-    assert body.count('return "sent"') == 3 and 'return "offline"' in body and 'return "error"' in body, \
-        "_azrael_send_to gibt keinen Status zurück"
+    # _azrael_send_to gibt Status zurück. v5.36-W24: gefahren, mit dem echten
+    # Rumpf — angenommen ist nur, was die Plattform angenommen hat.
+    import asyncio, types
+    from nc import i18n, meldetakt
+    antwort = {"kick": (True, ""), "twitch": None, "youtube": None}
+    laut = []
+
+    async def kick(text, session=None):
+        return antwort["kick"]
+
+    def hook(p):
+        async def fn(text):
+            if isinstance(antwort[p], Exception):
+                raise antwort[p]
+            return antwort[p]
+        return fn
+    reg = {"obj": types.SimpleNamespace(send_message=kick)}
+    ns = {"_nc_i18n": i18n, "_nc_meldetakt": meldetakt, "_nc_channels": types.SimpleNamespace(KICK_MOD=reg),
+          "_TWITCH_SEND": {"fn": hook("twitch")}, "_YT_SEND": {"fn": None}, "_time_mod": time,
+          "log": types.SimpleNamespace(warning=lambda *a: laut.append(a))}
+    exec(_fn(src, "_chat_senden") + "\n\n" + _fn(src, "_azrael_send_to"), ns)
+
+    def an(p):
+        return asyncio.run(ns["_azrael_send_to"](p, "hallo"))
+    assert (an("kick"), an("twitch"), an("youtube")) == ("sent", "sent", "offline")
+    antwort["kick"], antwort["twitch"] = (False, "is_sent=false"), False
+    assert (an("kick"), an("twitch")) == ("error", "gebremst"), "eine Absage gilt als gesendet"
+    antwort["twitch"] = RuntimeError("msg_slowmode")
+    assert an("twitch") == "error" and "msg_slowmode" in str(laut[-1]), "Absage ohne Grund"
+    reg["obj"] = None
+    assert an("kick") == "offline"
     # Announcer nennt Skip-Gründe.
     assert "nicht verbunden" in src and "Sendefehler" in src, "Announce nennt keine Skip-Gründe"
     assert "KEINE Plattform erreicht" in src, "kein klarer Log bei Totalausfall"
@@ -8499,12 +8547,15 @@ def test_v40_w116_alterung_flattern_rate():
                 'log.warning("Twitch-Chat getrennt'):
         assert tot not in src, "Trennung meldet weiterhin nur auf warning: " + tot
     for kanal in ('"Kick-WebSocket"', '"Twitch-EventSub"', '"Twitch-Chat"'):
-        assert "_verbindung_verloren(" + kanal in src, "Kanal nicht verdrahtet: " + kanal
+        assert re.search(r"_verbindung_verloren\([^\n\"]*\n?\s*" + kanal, src), "Kanal nicht verdrahtet: " + kanal
     # Ohne Verbindungszeitpunkt kann der Waechter nicht zwischen "hielt zehn
     # Sekunden" und "hielt zehn Stunden" unterscheiden — daran haengt alles.
     assert 'self.stats["since"] = _time_mod.time()' in src, "Kick ohne Verbindungsmarke"
-    assert "_es_seit = _time_mod.time()" in src, "EventSub ohne Verbindungsmarke"
-    assert 'seit=_WCHAT_STATUS["twitch"].get("since", 0.0)' in src, \
+    # ANKER GEWANDERT (v5.36-W24): die Schleife steht in nc/twitchereignisse.py;
+    # dass die Marke von DIESER Verbindung stammt, faehrt der W24-Vertrag.
+    assert "verloren(e, pause, seit)" in open("nc/twitchereignisse.py", encoding="utf-8").read(), \
+        "EventSub ohne Verbindungsmarke"
+    assert 'seit=st.get("since", 0.0)' in _fn(src, "_twitch_chat_loop"), \
         "Twitch-Chat ohne Verbindungsmarke"
 
     # ── 3) Raten-Einbruch bei der Aufnahme ────────────────────────────────
@@ -8622,8 +8673,8 @@ def test_v40_w117_ankerhygiene():
     # BH-1: 9 statt 10 — der B99-Vertrag (test_azrael_overlay_source) misst
     # seit dem Sendebild je Restream im Syntaxbaum und am Verhalten, sein
     # 3000er-Fenster ist weg. Die Untergrenze prueft, dass die Messung greift,
-    # nicht dass es Fenster geben MUSS.
-    assert geprueft >= 9, ("Anker-Messung greift nicht mehr (%d Fenster erkannt) — "
+    # nicht dass es Fenster geben MUSS. v5.36: 8 — der Twitch-Vertrag faehrt.
+    assert geprueft >= 8, ("Anker-Messung greift nicht mehr (%d Fenster erkannt) — "
                             "Muster geaendert?" % geprueft)
     assert not eng, (
         "Zu enge Fenster — der naechste kleine Umbau macht daraus einen "

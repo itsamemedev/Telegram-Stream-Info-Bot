@@ -14,6 +14,7 @@ in Wahrheit seit Stunden mit 401 abgewiesen wird — genau die stille
 Fehlanzeige, gegen die die Route ueberhaupt gebaut wurde (v4.0-W10).
 """
 
+import asyncio
 import os
 import re
 
@@ -38,7 +39,8 @@ _conf = _Conf()
 BID_CACHE = {"id": 0, "ts": 0.0}
 # v4.0-W10: letzter Kick-Sendeversuch — damit ein stummer Kick-Chat nicht mehr
 # still scheitert, sondern im Dashboard mit KLARTEXT-Grund sichtbar wird.
-SEND_LAST = {"ts": 0.0, "ok": None, "error": "", "status": 0, "bid": 0}
+SEND_LAST = {"ts": 0.0, "ok": None, "error": "", "status": 0, "bid": 0,
+             "message_id": ""}      # v5.36: damit der Bot seine eigene Zeile wiedererkennt
 
 
 def configure(*, log, get_session, time_mod, broadcaster_id_env,
@@ -277,6 +279,7 @@ async def send_message(content, session=None):
                                    "bzw. Kick im Dashboard verbinden")
             return False, "kein Token (client id/secret?)"
         payload = {"type": "user" if ist_user else "bot", "content": content[:480]}
+        SEND_LAST["message_id"] = ""
         bid = _conf["broadcaster_id_env"] or await broadcaster_id()
         if bid:
             payload["broadcaster_user_id"] = bid
@@ -288,7 +291,18 @@ async def send_message(content, session=None):
             # Kicks ANTWORTTEXT mitnehmen: "HTTP 400" allein sagt nicht, ob
             # Broadcaster-ID, Scope oder Inhalt schuld ist.
             detail = ""
-            if not ok:
+            if ok:
+                # v5.36: 200 heisst nicht gesendet. Kick antwortet auch mit
+                # {"data": {"is_sent": false}} — Nur-Follower-Chat, Auszeit fuer
+                # das eigene Konto —, und AZRAEL galt als „hat geantwortet".
+                d = (await _nc_antwort.lesen(resp)).get("data")
+                d = d if isinstance(d, dict) else {}
+                SEND_LAST["message_id"] = str(d.get("message_id") or "")
+                if d.get("is_sent") is False:
+                    ok = False
+                    detail = ("nicht zugestellt (is_sent=false) — Chat-Modus oder eine "
+                              "Auszeit des sendenden Kontos pruefen")
+            else:
                 try:
                     detail = (await resp.text())[:180].replace("\n", " ").strip()
                 except Exception:
@@ -313,31 +327,58 @@ async def send_message(content, session=None):
             await session.close()
 
 
-async def timeout_user(user_id, minutes, reason, session):
-    """Einen Zuschauer stummschalten. -> bool
+async def _moderieren(methode, url, session, koerper=None):
+    """Ein Moderationsaufruf mit dem Schreib-Token. -> (ok, grund)"""
+    import aiohttp
+    own = False
+    if session is None:
+        session, own = _nc_http.sitzung()
+    try:
+        tok, ist_user = await _schreib_token(session)
+        if not tok:
+            return False, "kein Kick-Token (KICK_CLIENT_ID/SECRET pruefen oder Kick im Deck verbinden)"
+        if koerper is not None:
+            bid = _conf["broadcaster_id_env"] or await broadcaster_id()
+            if bid:
+                koerper["broadcaster_user_id"] = bid
+        async with session.request(
+                methode, url, json=koerper, headers={"Authorization": "Bearer %s" % tok},
+                timeout=aiohttp.ClientTimeout(total=15)) as resp:
+            if 200 <= resp.status < 300:
+                return True, ""
+            grund = _nc_antwort.grund(await _nc_antwort.lesen(resp))
+            return False, "HTTP %s%s%s" % (resp.status, ": " + grund if grund else "",
+                                           "" if ist_user else " (App-Token — Kick im Deck verbinden)")
+    except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as e:
+        return False, "%s: %s" % (type(e).__name__, e)
+    finally:
+        if own:
+            await session.close()
+
+
+async def timeout_user(user_id, minutes, reason, session=None):
+    """Einen Zuschauer stummschalten. -> (ok, grund)
 
     Die Dauer wird auf 1 Minute bis 7 Tage geklemmt: Kick lehnt alles
     ausserhalb ab, und eine abgelehnte Moderation sieht im Log aus wie eine
     durchgefuehrte.
+
+    v5.36: bis hierher nur bool mit `except: return False` — ein 403 (fehlender
+    Scope moderation:ban) stand weder im Log noch im Protokoll, der Stoerer
+    schrieb weiter, und das Deck zeigte nichts.
     """
-    import aiohttp
-    try:
-        tok, _ = await _schreib_token(session)
-        if not tok:
-            return False
-        payload = {"user_id": user_id,
-                   "duration": max(1, min(minutes, 10080)),
-                   "reason": reason[:100]}
-        bid = _conf["broadcaster_id_env"] or await broadcaster_id()
-        if bid:
-            payload["broadcaster_user_id"] = bid
-        async with session.post(
-                BANS_URL, json=payload,
-                headers={"Authorization": "Bearer %s" % tok},
-                timeout=aiohttp.ClientTimeout(total=15)) as resp:
-            return 200 <= resp.status < 300
-    except Exception:
-        return False
+    return await _moderieren("POST", BANS_URL, session,
+                             {"user_id": user_id, "duration": max(1, min(int(minutes), 10080)),
+                              "reason": str(reason)[:100]})
+
+
+async def loeschen(nachricht_id, session=None):
+    """Eine Chatzeile entfernen (Scope moderation:chat_message:manage).
+    -> (ok, grund). Schon weg (404) ist auch weg."""
+    if not re.fullmatch(r"[0-9A-Za-z-]{8,64}", str(nachricht_id or "")):
+        return False, "keine gueltige Nachrichten-Kennung"
+    ok, grund = await _moderieren("DELETE", "%s/%s" % (CHAT_URL, nachricht_id), session)
+    return ok or grund.startswith("HTTP 404"), "" if ok else grund
 
 
 async def channel_info(session=None):

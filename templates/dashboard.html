@@ -910,6 +910,7 @@ pre.json{background:var(--sunken-2);border:1px solid var(--border);padding:12px;
 .led .dot.on{animation:ledPulse 1.8s ease-in-out infinite}
 @keyframes ledPulse{0%,100%{box-shadow:none}50%{box-shadow:none}}
 .led.clock{color:var(--cyan);text-shadow:none}
+#pushLed{overflow:visible}   /* sonst schneidet .led das Zählschild der Glocke ab */
 
 /* ---- COMMAND BAR ---- */
 .cmdbar{
@@ -1225,7 +1226,9 @@ td,.mono,.right{font-variant-numeric:tabular-nums}
 .btn:active{transform:translateY(1px)}
 .btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{
   outline:2px solid var(--cyan);outline-offset:2px}
-input.field,select,textarea,.field{background:rgba(4,9,14,.85);border:1px solid var(--border);
+/* v5.36: Grund aus dem Thema. Fest dunkel stand die Tuscheschrift der
+   Blaupause unlesbar auf Schwarz — in jedem Eingabefeld des Decks. */
+input.field,select,textarea,.field{background:var(--sunken-2);border:1px solid var(--border);
   color:var(--text);padding:7px 10px;font-family:var(--mono);font-size:var(--fs-xs);border-radius:var(--r-sm);
   transition:border-color .14s, box-shadow .14s}
 input.field:focus,select:focus,textarea:focus,.field:focus{border-color:var(--cyan);
@@ -1280,7 +1283,7 @@ input.field:focus,select:focus,textarea:focus,.field:focus{border-color:var(--cy
 #view-restream .g4{gap:10px}
 #view-restream .metric{padding:12px 14px;border:1px solid var(--border);background:var(--sunken);border-radius:var(--r-sm)}
 /* Konsolen-Inputs: einheitlich, mit Fokus-Ring */
-#view-restream input.field,#view-restream select.field{background:rgba(4,9,14,.9);border:1px solid var(--border);
+#view-restream input.field,#view-restream select.field{background:var(--sunken-2);border:1px solid var(--border);
   border-radius:var(--r-sm);font-family:var(--mono);font-size:var(--fs-sm);padding:8px 11px;transition:border-color .14s,box-shadow .14s}
 #view-restream input.field:focus,#view-restream select.field:focus{border-color:var(--cyan);
   box-shadow:0 0 0 3px color-mix(in srgb,var(--cyan) 10%,transparent);outline:none}
@@ -1301,7 +1304,7 @@ input.field:focus,select:focus,textarea:focus,.field:focus{border-color:var(--cy
 #view-restream .btn.danger{border-color:var(--magenta);color:var(--magenta)}
 
 /* B63: Quelle-Badge — Tracking stammt vom Discord-Server (blurple) */
-.pill.dc{border-color:#5865F2;color:#8b9aff}
+.pill.dc{border-color:#5865F2;color:var(--lila,#8b9aff)}
 
 /* ── F90: AZRAEL-Brain — eine KI, ein Puls ── */
 .azr-core{display:grid;grid-template-columns:auto 1fr;gap:20px;align-items:center;
@@ -1376,7 +1379,7 @@ body{padding-top:46px}   /* Platz für die fixe Sendeleiste */
   .tabs .tab{text-align:left;padding:11px 12px;border:1px solid transparent;border-radius:3px;flex:0 0 auto}
   .tabs .tab:hover{background:color-mix(in srgb,var(--cyan) 6%,transparent)}
   .tabs .tab.active{background:color-mix(in srgb,var(--magenta) 12%,transparent);border-color:color-mix(in srgb,var(--magenta) 40%,transparent)}
-  .tabs .tab .num{opacity:.5;margin-right:8px}
+  .tabs .tab .num{opacity:.8;margin-right:8px}
   .rail-brand{display:flex;align-items:center;gap:8px;font-family:var(--display);font-size:13px;
     letter-spacing:.1em;color:var(--text);padding:2px 6px 14px;border-bottom:1px solid var(--border);margin-bottom:10px}
   .rail-brand span{font-size:10.5px;letter-spacing:.14em}
@@ -1635,8 +1638,10 @@ body{padding-top:46px}   /* Platz für die fixe Sendeleiste */
 /* ═══ V37 Welle 2: Control-Tab (restream) — 100% mobiltauglich ═══ */
 @media(max-width:760px){
   /* Fixierte Sendeleiste: sie überlappte den Content oben. Content bekommt
-     genug Platz, Leiste selbst wird kompakt + horizontal scrollbar. */
-  .sendbar{height:auto;min-height:42px;flex-wrap:nowrap;overflow-x:auto;
+     genug Platz, Leiste selbst wird kompakt + horizontal scrollbar.
+     position ausdrücklich: die 640er-Regel oben macht sie klebend, und mit
+     dem Platz am body stand sie dann 44 px unter dem Rand mitten im Inhalt. */
+  .sendbar{position:fixed;height:auto;min-height:42px;flex-wrap:nowrap;overflow-x:auto;
     overflow-y:hidden;gap:8px;padding:5px 8px;-webkit-overflow-scrolling:touch;
     scrollbar-width:none}
   .sendbar::-webkit-scrollbar{display:none}
@@ -1698,7 +1703,9 @@ body::after{
              rgba(0,0,0,.055) 2px 3px);
   mix-blend-mode:overlay;
 }
-.wrap{position:relative;z-index:1}
+/* Ebene 5, nicht 1: .bg-scan und .bg-vignette liegen auf 2. Mit 1 lagen
+   Bildschirmzeilen und Randabdunklung ÜBER dem Inhalt statt dahinter. */
+.wrap{position:relative;z-index:5}
 
 /* --- Header/Tabs: Display-Font + Glow --------------------------------- */
 .tab{font-family:var(--font-display);letter-spacing:.09em;
@@ -1830,6 +1837,24 @@ tbody tr:hover{background:color-mix(in srgb, var(--neon) 6%, transparent)}
       die helle Flaeche und die Panels wirken ausgewaschen. ── */
 [data-theme="blaupause"] body::after{display:none}
 [data-theme="blaupause"] body::before{opacity:.45;animation:none}
+[data-theme="blaupause"] .bg-scan,[data-theme="blaupause"] .bg-vignette{display:none}
+/* v5.36: Diese Flächen tragen feste dunkle Töne, die Schrift kommt aber aus dem
+   Thema — Tusche auf Schwarz. Hier bekommen sie ihren Grund aus den Tokens. */
+[data-theme="blaupause"] .sendbar{background:linear-gradient(180deg,var(--panel-solid),var(--bg));
+  box-shadow:0 1px 10px rgba(15,37,68,.12)}
+[data-theme="blaupause"] .tabs{background:var(--panel-solid)}
+[data-theme="blaupause"] :is(.led,.cmdbar,.onair-deck,.wall-head,.mon,.studio-feed,.logbox,.rs-disabled,.azr-core){background:var(--sunken)}
+[data-theme="blaupause"]{--lila:#4A57C4}
+/* Plattformfarben sind für dunklen Grund gewählt (Kick-Grün auf Weiß: 1,2:1). */
+[data-theme="blaupause"] .chcard .chname{color:color-mix(in srgb,var(--pc) 35%,var(--text))}
+[data-theme="blaupause"] .mf-badge{color:var(--text)!important}
+[data-theme="blaupause"] :is(thead th,.notif-center){background:var(--panel-solid)}
+[data-theme="blaupause"] #bootseq{background:var(--bg)}
+[data-theme="blaupause"] #help_overlay>div{background:var(--panel-solid)!important}
+/* Der Studio-Monitor zeigt ein Sendebild und bleibt dunkel; dann muss die
+   Schrift darin hell sein. */
+[data-theme="blaupause"] .studio-monitor{--text:#EFE7D6;--text-dim:#C9BFA9;--text-faint:#A79F8E;
+  --neon:#E8C86A;--cyan:#7FB4C4;--amber:#E8A33D;--red:#F2705C}
 [data-theme="blaupause"] body{
   background:
     radial-gradient(1100px 620px at 78% -12%,
@@ -2266,16 +2291,18 @@ body{
   font-size:10.5px; letter-spacing:.075em; text-transform:uppercase;
   color:var(--text-dim);
 }
-.dot, .led{
+/* Nur .dot: .led ist im Deck keine Leuchte, sondern ein Kasten mit Text
+   (LIVE, REC, HP …) — mit 8 px Breite blieben davon Ovale. */
+.dot{
   width:8px; height:8px; border-radius:50%;
   background:var(--text-faint);
   box-shadow:0 0 0 3px color-mix(in srgb, var(--text-faint) 16%, transparent);
 }
-.dot.ok,  .led.ok  { background:var(--ok);
+.dot.ok  { background:var(--ok);
   box-shadow:0 0 0 3px color-mix(in srgb, var(--ok) 20%, transparent); }
-.dot.warn,.led.warn{ background:var(--amber);
+.dot.warn{ background:var(--amber);
   box-shadow:0 0 0 3px color-mix(in srgb, var(--amber) 20%, transparent); }
-.dot.err, .led.err { background:var(--red);
+.dot.err { background:var(--red);
   box-shadow:0 0 0 3px color-mix(in srgb, var(--red) 22%, transparent); }
 
 /* ── Datenflaechen ─────────────────────────────────────────────────── */
@@ -2563,7 +2590,7 @@ tbody tr:hover td{ background: color-mix(in srgb, var(--neon) 4%, transparent); 
   background:var(--sunken-2);border:1px solid var(--border);white-space:pre-wrap;overflow-wrap:anywhere}
 
 /* v4.1-W6: Sprachumschalter in der Topbar */
-.i18n-switch{background:var(--panel,#0b1016);color:var(--fg,#e8e6e3);
+.i18n-switch{background:var(--panel,#0b1016);color:var(--text);
   border:1px solid var(--line,#233);border-radius:6px;padding:.25rem .4rem;
   font:inherit;font-size:.8rem;cursor:pointer}
 .i18n-switch:focus-visible{outline:2px solid var(--accent,#e8c86a);outline-offset:1px}
@@ -3484,10 +3511,10 @@ document.addEventListener("DOMContentLoaded",function(){
         <div class="faint" id="cl_status" style="font-size:12px;margin-bottom:10px">…</div>
         <label class="faint" style="font-size:11px">Anthropic API-Key</label>
         <input id="cl_key" type="password" placeholder="sk-ant-…" autocomplete="off" spellcheck="false"
-               style="width:100%;background:#04070b;border:1px solid var(--border);color:var(--cyan);font-family:var(--mono);padding:8px;border-radius:8px;margin:3px 0 8px">
+               style="width:100%;background:var(--sunken-2);border:1px solid var(--border);color:var(--cyan);font-family:var(--mono);padding:8px;border-radius:8px;margin:3px 0 8px">
         <label class="faint" style="font-size:11px">Claude-Modell</label>
         <select id="cl_model" autocomplete="off"
-               style="width:100%;background:#04070b;border:1px solid var(--border);color:var(--cyan);font-family:var(--mono);padding:8px;border-radius:8px;margin:3px 0 8px">
+               style="width:100%;background:var(--sunken-2);border:1px solid var(--border);color:var(--cyan);font-family:var(--mono);padding:8px;border-radius:8px;margin:3px 0 8px">
           <option value="claude-haiku-4-5-20251001">Claude Haiku 4.5 — schnell &amp; günstig (empfohlen)</option>
           <option value="claude-sonnet-5">Claude Sonnet 5 — ausgewogen</option>
           <option value="claude-opus-4-8">Claude Opus 4.8 — stärkste, teurer</option>
@@ -9211,6 +9238,7 @@ VIEW_LOADERS.restream = async function(){
             <div class="btnrow" style="flex-wrap:wrap;gap:14px;align-items:center">
               <label class="chk"><input type="checkbox" id="km_reply" onchange="kmCfg()"> Auto-Antwort auf Fragen</label>
               <label class="chk"><input type="checkbox" id="km_moderate" onchange="kmCfg()"> Auto-Moderation (Spam/Toxizität)</label>
+              <label class="chk" title="Hetze, Sperrwörter und Fremdwerbung aus dem Chat nehmen. Auf Twitch erledigt das bereits die Auszeit."><input type="checkbox" id="km_loeschen" onchange="kmCfg()"> Verstöße löschen</label>
               <span style="display:flex;align-items:center;gap:6px">Sensitivität
                 <input type="range" id="km_sens" min="0.5" max="0.99" step="0.01" value="0.85" onchange="kmCfg()" style="width:90px">
                 <span id="km_sensv" class="mono faint">0.85</span></span>
@@ -9220,25 +9248,26 @@ VIEW_LOADERS.restream = async function(){
                 <input class="field" id="km_tmax" type="number" min="1" max="1440" value="10" style="width:64px" onchange="kmCfg()"> min</span>
             </div>
             <div class="btnrow" style="margin-top:10px;gap:8px">
-              <input class="field" id="km_say" placeholder="Manuelle Nachricht senden…" style="flex:1;min-width:200px">
+              <input class="field" id="km_say" placeholder="Manuelle Nachricht senden…" style="flex:1 1 200px">
               <button class="btn sm" onclick="kmSay()">▲ Senden</button>
             </div>
             <div class="btnrow" style="flex-wrap:wrap;gap:8px;margin-top:10px">
-              <input class="field" id="km_persona" placeholder="Persönlichkeit (z.B. locker, frech, hilfsbereit)" style="flex:1;min-width:200px" onchange="kmCfg()">
-              <input class="field" id="km_greeting" placeholder="Begrüßung beim Start (optional)" style="flex:1;min-width:200px" onchange="kmCfg()">
+              <input class="field" id="km_persona" placeholder="Persönlichkeit (z.B. locker, frech, hilfsbereit)" style="flex:1 1 200px" onchange="kmCfg()">
+              <input class="field" id="km_greeting" placeholder="Begrüßung beim Start (optional)" style="flex:1 1 200px" onchange="kmCfg()">
             </div>
             <div style="margin-top:10px">
               <div class="l muted" style="margin-bottom:4px">AZRAEL-Persona (System-Prompt) — leer = eingebaute Persona. AZRAEL ist ein Moderations-Assistent (nicht der Gründer) und bannt nie eigenständig.</div>
               <textarea class="field" id="km_persona_full" rows="4" placeholder="Voller System-Prompt für AZRAEL… (leer lassen für die eingebaute Persona)" style="width:100%;box-sizing:border-box;resize:vertical;font-family:inherit" onchange="kmCfg()"></textarea>
             </div>
             <div class="btnrow" style="gap:8px;margin-top:8px;flex-wrap:wrap">
-              <input class="field" id="km_banned" placeholder="Verbotene Wörter (Komma-getrennt → sofort-Timeout)" style="flex:1;min-width:240px" onchange="kmCfg()">
+              <input class="field" id="km_banned" placeholder="Verbotene Wörter (Komma-getrennt → sofort-Timeout)" style="flex:1 1 240px" onchange="kmCfg()">
               <button class="btn" id="km_import" onclick="kmImportBadwords()">Deutsche Basis-Liste laden</button>
             </div>
             <div class="faint" style="font-size:9px;margin-top:4px;line-height:1.5">
               Holt eine freie deutsche Schimpfwort-Basisliste (einmalig, lokal gecached) und merged sie oben rein.
               Danach durchsehen &amp; ggf. kürzen — manche Wörter sind je nach Kontext harmlos. Kontext/Verschleierung deckt zusätzlich die KI-Moderation ab.
             </div>
+            <div class="faint" id="km_alltag" hidden style="margin-top:6px;font-size:11px;color:var(--amber)"></div>
             <div class="btnrow" style="gap:14px;margin-top:12px;flex-wrap:wrap;align-items:center">
               <label class="chk"><input type="checkbox" id="km_learn" onchange="kmCfg()"> neue Schimpfwörter lernen (mehrsprachig → Review)</label>
               <label class="chk"><input type="checkbox" id="km_learn_auto" onchange="kmCfg()"> gelernte sofort aktiv schalten (riskant)</label>
@@ -9685,8 +9714,10 @@ async function kmLoad(){
      denselben Zustand zeigen kms_conn und die Kanal-Chips oben. */
   const st=$('#km_state'); if(st) st.textContent = !d.api_configured?'API nicht konfiguriert (.env)':(d.running?'läuft':'gestoppt');
   const tg=$('#km_toggle'); if(tg) tg.textContent=d.running?'stoppen':'starten';
+  kmAlltag(d.alltag);
   // cfg in UI spiegeln (nur wenn nicht gerade fokussiert)
   if(d.cfg){
+    if($('#km_loeschen')&&document.activeElement!==$('#km_loeschen')) $('#km_loeschen').checked=d.cfg.loeschen!==false;
     if($('#km_reply')&&document.activeElement!==$('#km_reply')) $('#km_reply').checked=!!d.cfg.auto_reply;
     if($('#km_moderate')&&document.activeElement!==$('#km_moderate')) $('#km_moderate').checked=!!d.cfg.auto_moderate;
     if($('#km_sens')&&document.activeElement!==$('#km_sens')){ $('#km_sens').value=d.cfg.sensitivity; if($('#km_sensv'))$('#km_sensv').textContent=(+d.cfg.sensitivity).toFixed(2); }
@@ -9703,7 +9734,7 @@ async function kmLoad(){
   learnedLoad();
   const log=$('#km_log'); const rows=Array.isArray(d.log)?d.log:[];
   if(log){
-    const kc={send:'var(--cyan)',reply:'var(--neon)',timeout:'var(--red)'};
+    const kc={send:'var(--cyan)',reply:'var(--neon)',timeout:'var(--red)',warn:'var(--amber)',flag:'var(--amber)',delete:'var(--red)'};
     log.innerHTML = rows.length? rows.map(r=>`<div class="ev"><span class="s" style="border-left:3px solid ${kc[r.kind]||'var(--text-dim)'};padding-left:8px;display:block">
       <b style="color:${kc[r.kind]||'var(--text-dim)'}">${esc(r.kind)}</b> <span class="faint mono" style="font-size:9px">${esc(r.ts)}</span><br>${esc(r.content||'')}</span></div>`).join('')
       : '<div class="empty">noch keine Aktionen</div>';
@@ -10450,6 +10481,14 @@ async function kmToggle(){
   else toast((d&&d.error)||'Fehler','err');
   kmLoad();
 }
+/* v5.36: ein Sperrwort ist sofort eine Auszeit. Trifft es Alltagssprache
+   („nackt im Wind"), soll der Betreiber das sehen, bevor es ein Zuschauer tut. */
+function kmAlltag(liste){
+  const e=$('#km_alltag'); if(!e) return;
+  const da=Array.isArray(liste)&&liste.length>0;
+  e.hidden=!da;
+  e.textContent=da? T('Diese Sperrwörter treffen auch harmlose Sätze:')+' '+liste.join(', ') : '';
+}
 async function kmCfg(){
   if($('#km_sensv')&&$('#km_sens')) $('#km_sensv').textContent=(+$('#km_sens').value).toFixed(2);
   const d=await apiPost('/api/kickmod/config',{
@@ -10460,8 +10499,11 @@ async function kmCfg(){
     reaction_prompt:($('#km_reaction_prompt')?.value||'').trim(),
     auto_timeout_max_min:parseInt($('#km_tmax')?.value||'10',10),
     learn_badwords:!!$('#km_learn')?.checked, learn_autoadd:!!$('#km_learn_auto')?.checked,
+    loeschen:!!$('#km_loeschen')?.checked,
     banned_words:($('#km_banned')?.value||'').trim()});
-  if(!(d&&d.ok)) toast('Config-Fehler','err');
+  if(!(d&&d.ok)){ toast((d&&d.error)||'Config-Fehler','err'); return; }
+  kmAlltag(d.alltag);
+  if(d.hinweis) toast(d.hinweis,'err');
 }
 async function kmImportBadwords(){
   const btn=$('#km_import'); const old=btn?btn.textContent:'';
@@ -10470,6 +10512,7 @@ async function kmImportBadwords(){
     const d=await apiPost('/api/kickmod/import_badwords',{});
     if(d&&d.ok){
       if($('#km_banned')) $('#km_banned').value=(d.banned_words||[]).join(', ');
+      kmAlltag(d.alltag);
       toast(`${d.total} Wörter aktiv (${d.added} neu · Quelle: ${d.source==='online'?'online':'eingebaut'}) — bitte durchsehen`, d.added>0?'ok':'info');
     } else { toast(T('Import fehlgeschlagen: ')+((d&&d.error)||T('unbekannt')),'err'); }
   }catch(e){ toast(T('Import-Fehler: ')+e,'err'); }
@@ -10975,7 +11018,7 @@ async function loadClips(){
     g.style.display='grid'; g.style.gridTemplateColumns='repeat(auto-fill,minmax(190px,1fr))'; g.style.gap='12px';
     g.innerHTML=r.clips.map(c=>{
       const d=new Date(c.mtime*1000), mb=(c.size/1048576).toFixed(1), url='/api/clip/'+encodeURIComponent(c.name);
-      return '<div style="border:1px solid var(--border);background:#05080e;border-radius:4px;overflow:hidden">'
+      return '<div style="border:1px solid var(--border);background:var(--sunken);border-radius:4px;overflow:hidden">'
         +'<video src="'+url+'" controls preload="metadata" style="width:100%;display:block;background:#000;aspect-ratio:9/16;object-fit:contain"></video>'
         +'<div style="padding:7px 9px"><div class="mono" style="font-size:10px;color:var(--neon);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(c.name)+'</div>'
         +'<div class="faint" style="font-size:9px;margin-top:3px">'+d.toLocaleString()+' · '+mb+' MB · <a href="'+url+'" download style="color:var(--neon)">⬇</a> · <span onclick="deleteClip(\''+escJs(c.name)+'\')" style="color:#ff2e88;cursor:pointer">🗑 löschen</span></div></div></div>';
@@ -11014,7 +11057,7 @@ VIEW_LOADERS.discord = async function(){
         <div class="body">
           <div style="display:flex;gap:24px;flex-wrap:wrap">
             <div><div style="font-family:Orbitron,sans-serif;font-size:24px" id="dc_conn">--</div><div class="faint" style="font-size:9px;letter-spacing:1px">BOT</div></div>
-            <div><div style="font-family:Orbitron,sans-serif;font-size:24px;color:#8b9aff" id="dc_members">--</div><div class="faint" style="font-size:9px;letter-spacing:1px">MITGLIEDER</div></div>
+            <div><div style="font-family:Orbitron,sans-serif;font-size:24px;color:var(--lila,#8b9aff)" id="dc_members">--</div><div class="faint" style="font-size:9px;letter-spacing:1px">MITGLIEDER</div></div>
             <div><div style="font-family:Orbitron,sans-serif;font-size:24px;color:var(--cyan)" id="dc_tracks">--</div><div class="faint" style="font-size:9px;letter-spacing:1px">DC-TRACKINGS</div></div>
             <div><div style="font-family:Orbitron,sans-serif;font-size:24px;color:var(--amber)" id="dc_clips">--</div><div class="faint" style="font-size:9px;letter-spacing:1px">CLIPS 7D</div></div>
           </div>
@@ -11032,7 +11075,7 @@ VIEW_LOADERS.discord = async function(){
         </div>
       </div>
       <div class="grid g4 mb">
-        <div class="panel"><div class="body"><div style="font-family:Orbitron,sans-serif;font-size:24px;color:#8b9aff" id="cm_xp">--</div><div class="faint" style="font-size:9px;letter-spacing:1px">XP GESAMT</div></div></div>
+        <div class="panel"><div class="body"><div style="font-family:Orbitron,sans-serif;font-size:24px;color:var(--lila,#8b9aff)" id="cm_xp">--</div><div class="faint" style="font-size:9px;letter-spacing:1px">XP GESAMT</div></div></div>
         <div class="panel"><div class="body"><div style="font-family:Orbitron,sans-serif;font-size:24px;color:var(--cyan)" id="cm_ranked">--</div><div class="faint" style="font-size:9px;letter-spacing:1px">GERANKTE MITGLIEDER</div></div></div>
         <div class="panel"><div class="body"><div style="font-family:Orbitron,sans-serif;font-size:24px;color:var(--amber)" id="cm_clips">--</div><div class="faint" style="font-size:9px;letter-spacing:1px">CLIPS GESAMT</div></div></div>
         <div class="panel"><div class="body"><div style="font-family:Orbitron,sans-serif;font-size:24px;color:var(--magenta)" id="cm_warns">--</div><div class="faint" style="font-size:9px;letter-spacing:1px">WARNS (7T / GESAMT)</div></div></div>
@@ -11246,7 +11289,7 @@ async function buildAzraelInto(root){
         <div class="panel"><div class="body"><div style="font-family:Orbitron,sans-serif;font-size:26px;color:var(--cyan)" id="azr_calls">--</div><div class="faint" style="font-size:9px;letter-spacing:1px">KI-CALLS 24H</div></div></div>
         <div class="panel"><div class="body"><div style="font-family:Orbitron,sans-serif;font-size:26px;color:var(--neon)" id="azr_okrate">--</div><div class="faint" style="font-size:9px;letter-spacing:1px">ERFOLGSRATE</div></div></div>
         <div class="panel"><div class="body"><div style="font-family:Orbitron,sans-serif;font-size:26px;color:var(--amber)" id="azr_latency">--</div><div class="faint" style="font-size:9px;letter-spacing:1px">Ø LATENZ</div></div></div>
-        <div class="panel"><div class="body"><div style="font-family:Orbitron,sans-serif;font-size:26px;color:#8b9aff" id="azr_mem">--</div><div class="faint" style="font-size:9px;letter-spacing:1px">ERINNERUNGEN</div></div></div>
+        <div class="panel"><div class="body"><div style="font-family:Orbitron,sans-serif;font-size:26px;color:var(--lila,#8b9aff)" id="azr_mem">--</div><div class="faint" style="font-size:9px;letter-spacing:1px">ERINNERUNGEN</div></div></div>
       </div>
       <div class="grid g2">
         <div class="panel"><div class="head"><h3>▚ Kanäle &amp; Zweck</h3><span class="tag">eine KI · alle Wege</span></div>
@@ -15502,7 +15545,7 @@ async function ovKennzahlen(){
         e.title=hs.label?('Zustand: '+hs.label):'';
       } else {
         // Ehrlich bleiben: „—" heisst „nicht ermittelbar", nicht „0 %".
-        e.textContent='—'; e.style.color='var(--fg-dim)'; e.title='Health-Score nicht erreichbar';
+        e.textContent='—'; e.style.color='var(--text-dim)'; e.title='Health-Score nicht erreichbar';
       }
     }
   }catch(e){}
@@ -15516,7 +15559,7 @@ async function ovKennzahlen(){
         var act=ags.filter(function(a){return a&&a.enabled;}).length;
         e2.textContent=act+'/'+ags.length;
         e2.style.color=(act===ags.length?'var(--neon)':act>0?'var(--amber)':'var(--red)');
-      } else { e2.textContent='—'; e2.style.color='var(--fg-dim)'; }
+      } else { e2.textContent='—'; e2.style.color='var(--text-dim)'; }
     }
   }catch(e){}
   // v4.0-W89: System-Diagnose-Streifen aus /healthz (W88-Felder).

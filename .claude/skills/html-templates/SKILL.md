@@ -35,6 +35,10 @@ Dasselbe Instrument bei Tageslicht — nicht ein anderes Produkt.
     --bg #F4F7FB   --neon #1E5EFF   --neon-dim #4A6FA5
     --text #0F2544 (Tuscheblau, kein Schwarz)
 
+Der Grund einer Fläche kommt aus einem Token, nie aus einer festen dunklen Farbe:
+die Schrift folgt dem Thema, und in der Blaupause stünde sonst Tusche auf Schwarz
+(v5.36). Was dunkel bleiben soll (Sendebild, Radar), bekommt dort helle Schrift-Token.
+
 **Kontrast** (v4.2-W137, nur Deck). Fuer helle Umgebung und eingeschraenktes
 Sehen: jede Text- und Signalfarbe >= 7:1 auf dem Panel (WCAG AAA), keine
 Glows, keine Bewegung, 2-px-Rahmen, 3-px-Fokusring. Waehlt sich bei

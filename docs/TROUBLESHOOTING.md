@@ -104,6 +104,19 @@ Unter *Control → Restream-Zustand* steht je Ziel, was ankommt:
 „DNS kennt … nicht" ist ein Problem des Servers, nicht der Plattform. Das Verhalten
 vor v5.35 stellt `RESTREAM_SELBSTHEILUNG=0` wieder her.
 
+### Die Moderation tut nichts, oder das Falsche
+
+Beim Start steht im Log, was gilt: `Moderation: an, Auto-Antwort aus, … (aus dem
+Deck)`. Fehlt „aus dem Deck", hat dort noch niemand etwas gespeichert.
+
+| Log oder Deck | Bedeutung | Abhilfe |
+|---|---|---|
+| `Auszeit fuer … greift nicht (HTTP 403 …)` | dem Bot fehlt das Recht | die Plattform im Deck neu verbinden; der genaue Name des Rechts steht daneben |
+| `Zeile nicht angenommen (…)` | die Plattform hat abgelehnt, der Grund steht in der Klammer | meist eine Chat-Einstellung (Nur-Follower, langsamer Modus) |
+| `Twitch … nur lesend` | das Token gilt nicht mehr | im Deck „Twitch verbinden" |
+| Der eigene Shop gilt als Werbung | die Adresse ist dem Bot unbekannt | `MOD_EIGENE_DOMAINS=shop.example` |
+| Gewöhnliche Wörter werden bestraft | sie stehen in der Sperrliste | das Deck nennt sie unter der Liste; dort streichen |
+
 ---
 
 ## Eine Sicherung zurückholen

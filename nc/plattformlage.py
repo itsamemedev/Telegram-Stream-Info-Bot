@@ -48,6 +48,20 @@ def abhilfe(plattform, grund) -> str:
     return "Grund oben; der naechste Versuch laeuft von selbst"
 
 
+def abhilfe_moderation(plattform, grund) -> str:
+    """Der Handgriff, wenn eine Auszeit oder eine Loeschung nicht greift.
+    Eigene Liste: die Titel-Rechte aus abhilfe() helfen hier niemandem."""
+    g = str(grund or "").lower()
+    if "token" in g or "401" in g or "403" in g or "scope" in g:
+        return {"kick": "Kick im Deck neu verbinden (Rechte moderation:ban und "
+                        "moderation:chat_message:manage) — das Konto muss Inhaber oder "
+                        "Moderator des Kanals sein",
+                "twitch": "im Deck „Twitch verbinden“ erneut klicken (Rechte "
+                          "moderator:manage:banned_users und moderator:manage:chat_messages)",
+                }.get(plattform) or abhilfe(plattform, grund)
+    return abhilfe(plattform, grund)
+
+
 def fehler(art, plattform, grund, jetzt) -> int:
     """Einen Fehlschlag zaehlen. -> Laenge der Folge."""
     with _SPERRE:

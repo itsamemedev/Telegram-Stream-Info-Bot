@@ -59,6 +59,8 @@ BP_GLOB = "nc/routes/*.py"
 # zeigen Telegram-Menue, Discord und /help. Ohne diesen Eintrag waeren sie in
 # der englischen Oberflaeche still deutsch geblieben.
 MARKIERT = ["nc/befehle.py",
+            # v5.36-W24: was der Bot im Chat zu einem Verstoss sagt.
+            "nc/hausrecht.py",
             # v5.31-W19: was an einer Suchanfrage nicht stimmt.
             "nc/volltext.py",
             # v5.32-W20: warum es zu einer Fundstelle keinen Clip gibt.
@@ -804,6 +806,15 @@ def _html_strings(pfad):
     vorlagen = [t for t in template_literale(js) if len(t) >= 4]
     muster_js, verdraengt_js = _muster_aus_literalen(vorlagen)
     raus |= muster_js
+    # v5.36: Attribute in Vorlagen eigens. Der Ausdruck oben paart die
+    # Anfuehrungszeichen einer Zeile; ein kurzes class="chk" davor (unter vier
+    # Zeichen) verschob die Paarung, und der title dahinter war fuer --check
+    # nicht vorhanden. Mit einem Wert darin ist es kein ganzer Text.
+    for v in vorlagen:
+        for a in re.findall(r'(?:placeholder|title|aria-label|alt)="([^"$\x00]{3,})"', v):
+            a = _html.unescape(a).strip()
+            if _ist_uebersetzbar(a) and not _SKIP_ATTR_WERTE.match(a):
+                raus.add(a)
     for lit, art in [(z, "z") for z in zeichen] + [(v, "v") for v in vorlagen]:
         # v4.1-W28: auch hier Entities aufloesen — was per innerHTML ins DOM
         # geht, steht dort dekodiert ("&mdash;" wird zu "—").

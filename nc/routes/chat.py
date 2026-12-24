@@ -78,6 +78,20 @@ def api_chat_send_status():
     return jsonify(ok=True, ready=ready, count=len(ready), platforms=plats)
 
 
+def _abgeben(fn, text, wo):
+    """-> (ok, grund). v5.36: gesendet heisst angenommen.
+
+    YouTubes Sende-Bremse meldet False statt zu werfen; das Deck zeigte dafuer
+    ein Haekchen. Und Twitch bestaetigt jede Zeile einzeln: warten zwei davor,
+    sind die alten 10 s um, waehrend die Zeile noch ankommt."""
+    try:
+        if _c().run_async(fn(text), timeout=25) is False:
+            return False, _t("Zu viele Zeilen in kurzer Zeit — diese wurde nicht gesendet.")
+        return True, None
+    except Exception as e:
+        return False, _fehler_text(e, wo)
+
+
 @bp.route("/api/chat/send", methods=["POST"])
 def api_chat_send():
     """V37-W-CTRL: Nachricht in den EIGENEN Kanal-Chat (kick|twitch) —
@@ -98,22 +112,16 @@ def api_chat_send():
         if not fn:
             return jsonify(ok=False, error=_t("Twitch nicht verbunden oder "
                                               "kein TWITCH_CHAT_TOKEN (nur-lesend)")), 503
-        try:
-            _c().run_async(fn(text), timeout=10)
-            return jsonify(ok=True)
-        except Exception as e:
-            return jsonify(ok=False, error=_fehler_text(e, "api_chat_send")), 500
+        ok, err = _abgeben(fn, text, "chat-twitch")
+        return jsonify(ok=ok, error=err)
     if platform == "youtube":
         fn = _YT_SEND.get("fn")
         if not fn:
             return jsonify(ok=False, error=_t("YouTube nicht sendefähig "
                                               "(kein aktiver Live-Chat oder OAuth nicht "
                                               "konfiguriert — docs/SETUP_YT_OAUTH.md)")), 503
-        try:
-            _c().run_async(fn(text), timeout=15)
-            return jsonify(ok=True)
-        except Exception as e:
-            return jsonify(ok=False, error=_fehler_text(e, "api_chat_send")), 500
+        ok, err = _abgeben(fn, text, "chat-youtube")
+        return jsonify(ok=ok, error=err)
     if platform in ("all", "broadcast"):
         # V37-W-CTRL: eine Ansage in ALLE sendefähigen eigenen Chats
         # (Kick + Twitch-mit-Token). Eine Aktion für "gleich gehts los".
@@ -129,22 +137,16 @@ def api_chat_send():
             results["kick"] = {"ok": False, "error": _t("Kick nicht verbunden")}
         fn = _TWITCH_SEND.get("fn")
         if fn:
-            try:
-                _c().run_async(fn(text), timeout=10); done.append("twitch")
-                results["twitch"] = {"ok": True, "error": None}
-            except Exception as e:
-                fails.append(f"twitch ({e})")
-                results["twitch"] = {"ok": False, "error": _fehler_text(e, "chat-twitch")}
+            ok, err = _abgeben(fn, text, "chat-twitch")
+            results["twitch"] = {"ok": ok, "error": err}
+            (done if ok else fails).append("twitch" + (f" ({err})" if err else ""))
         else:
             results["twitch"] = {"ok": False, "error": _t("Twitch nicht verbunden (IRC/chat:edit)")}
         ytf = _YT_SEND.get("fn")
         if ytf:
-            try:
-                _c().run_async(ytf(text), timeout=15); done.append("youtube")
-                results["youtube"] = {"ok": True, "error": None}
-            except Exception as e:
-                fails.append(f"youtube ({e})")
-                results["youtube"] = {"ok": False, "error": _fehler_text(e, "chat-youtube")}
+            ok, err = _abgeben(ytf, text, "chat-youtube")
+            results["youtube"] = {"ok": ok, "error": err}
+            (done if ok else fails).append("youtube" + (f" ({err})" if err else ""))
         else:
             results["youtube"] = {"ok": False, "error": _t("YouTube nicht verbunden (OAuth)")}
         return jsonify(ok=bool(done), sent=done, failed=fails, results=results)
