@@ -84,7 +84,14 @@ def stand(c, version):
     return "\n".join(z)
 
 
-def ergebnis(r, dry, neustart):
+def _neustart(befehl, laeuft):
+    """Der Schluss jeder Antwort, die einen Neustart braucht. `laeuft` ist der
+    Satz aus nc.neustart.laufend: was er unterbricht und was damit passiert."""
+    return ["", _t("⚠️ <b>Neustart nötig</b>"), "<code>%s</code>" % _e(befehl)] + (
+        ["", _e(laeuft)] if laeuft else [])
+
+
+def ergebnis(r, dry, neustart, laeuft=""):
     """Antwort nach einem Lauf. `neustart` ist der Befehl dafuer."""
     sperre = r.get("sperre")
     if not r.get("ok") and not r.get("written"):
@@ -115,11 +122,11 @@ def ergebnis(r, dry, neustart):
     if r.get("backup"):
         z.append(_t("• Backup: <code>{name}</code>", name=r["backup"]))
     if r.get("restart_needed"):
-        z += ["", _t("⚠️ <b>Neustart nötig</b>"), "<code>%s</code>" % _e(neustart)]
+        z += _neustart(neustart, laeuft)
     return "\n".join(z)
 
 
-def zurueck(r, neustart):
+def zurueck(r, neustart, laeuft=""):
     """Antwort auf /update zurueck."""
     if not r.get("ok"):
         z = ["❌ %s" % _e(_i18n.t(r.get("error") or r.get("summary") or "?"))]
@@ -128,5 +135,5 @@ def zurueck(r, neustart):
             z.append(_e(_i18n.t(_updater.NICHTS)))
         return "\n".join(z)
     return "\n".join([_t("↩️ <b>{zahl} Datei(en) zurückgespielt</b>", zahl=r["restored"]),
-                      _t("• Backup: <code>{name}</code>", name=r["backup"]), "",
-                      _t("⚠️ <b>Neustart nötig</b>"), "<code>%s</code>" % _e(neustart)])
+                      _t("• Backup: <code>{name}</code>", name=r["backup"])]
+                     + _neustart(neustart, laeuft))

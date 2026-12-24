@@ -28,7 +28,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **29.536 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **29.778 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -43,8 +43,8 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py check                          # Templates: doppelte IDs, CSS-Bilanz
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
-`find` antwortet aus `.claude/INDEX.md` — 402 Routen (34 in `bot.py`, 368 in
-`nc/routes/`), 68 Slash-Commands, 727 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`find` antwortet aus `.claude/INDEX.md` — 403 Routen (34 in `bot.py`, 369 in
+`nc/routes/`), 68 Slash-Commands, 737 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -73,9 +73,9 @@ Auf diesem Windows-Rechner heißt der Interpreter **`python`** (3.13.12);
     brain_bridge.py      Adapter Bot ↔ brain/ (M2)
     brain/               KI-Kern: state, rules, router, agents, memory,
                          semantic, knowledge, scheduler, llm, report
-    nc/                  253 Fachmodule: db, scraping, restream, oauth, ledger,
+    nc/                  254 Fachmodule: db, scraping, restream, oauth, ledger,
                          i18n, …
-    nc/routes/           42 Flask-Blueprints mit 368 weiteren API-Routen
+    nc/routes/           42 Flask-Blueprints mit 369 weiteren API-Routen
     locales/             de.json, en.json, es.json — der Übersetzungskatalog
     templates/           dashboard.html, brain.html, overlay.html, PWA
     website/             lafap_index.html (öffentliche Seite)
@@ -405,6 +405,9 @@ fehlt dann, die Abfrage steht als INFO im Log), und in `nc/updatetext.py` heiße
 `stillecheck` fiel auf 993: drei stille Fänge im Updater sind weg, einer kam dazu,
 `nc/probearbeiter.laden()` — dort ist die Ausnahme das Ergebnis, das der
 Elternprozess als Befund liest.
+v5.34 ließ die Summe bei 993 stehen: das `kill()` je Aufnahme und das stille `pass`
+am Ende einer Deck-Aufnahme sind weg, dazu kam `nc.neustart._befehl()` — kein
+Prozess unter dieser Kennung heißt „nichts zu beenden".
 
 **ffprobe öffnet jeden Decoder — und gibt auf, wenn einer nicht aufgeht.**
 Am 26./27.11. scheiterten Discord- und Telegram-Uploads in Serie: „Alle Teile
@@ -1963,6 +1966,28 @@ der Zukunft ist ein neuer Vorfall, sonst schwiege die Meldung. Vermerkt wird ers
 nach der Zustellung: die erste Fassung tat es davor, und ein kurzer Netzausfall
 hätte eine halbe Stunde Stille gekostet (gefunden in der Review). **Eine Drossel
 zählt, was ankam, nicht was versucht wurde.**
+
+**Beim Stopp entscheidet die Reihenfolge, was überlebt.** `run_bot` beendete im
+`finally` jede Aufnahme per SIGKILL, bevor der geordnete Abschluss aus W121 an die
+Reihe kam. Der W121-Vertrag war grün: er prüfte den Abschluss, nicht, ob ihm jemand
+zuvorkommt. Seit v5.34 ruft `main()` zuerst `_stopp_einleiten()`; danach gilt
+`nc.betriebslage.stoppt()`, und `_start_gesperrt` lässt nichts Neues beginnen.
+Gefunden hat das nur ein Lauf mit dem echten Prozess (SIGTERM, SIGKILL,
+nachgebaute Gegenseiten). **Wer am Start oder Stopp etwas ändert, fährt den
+Prozess, nicht nur die Funktion.**
+
+**Das Ende einer Aufnahme ist nicht das Ende des Streams.** Bis v5.33 meldete
+jedes `handle_recording_finished` „OFFLINE", auch der geplante Schnitt vor Ablauf
+der Adresse, alle 28 Minuten. Jetzt fragt `_stream_vorbei` TikTok, und jeder
+Zweifel überlässt es dem Prüf-Worker mit seiner Gnadenfrist. Dieselbe Welle: zwei
+Wege machen denselben Übergang geltend (`claim_live_transition`), und was am Nutzer
+hing, stand nur am langsameren. **Hängt etwas an einem Übergang, hängt es am
+Übergang, nicht an einem der Wege dorthin** (`_live_ende_global`).
+
+**Ein Satz mit einem Wert darin übersetzt sich nicht im Browser.** `T()` schlägt
+den ganzen Text nach, und „3 Aufnahme(n): @anna" steht in keinem Katalog. Eine
+Route, die so einen Satz liefert, reicht `aktive_sprache()` an die Quelle
+(`nc.neustart.laufend`). `--check en` meldet das nicht: der Schlüssel ist ja da.
 
 **`hidden` verliert gegen jedes `display`.** `.btn` setzt `inline-flex`; „Zurück-
 rollen" und „Dienst neu starten" standen damit immer im Deck. v5.19

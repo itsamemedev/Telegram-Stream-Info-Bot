@@ -1089,7 +1089,6 @@
     "Lastwache": "Guardia de carga",
     "Laufende Aufnahme sauber beenden": "Detener limpiamente una grabación en curso",
     "Laufende Aufnahmen": "Grabaciones en curso",
-    "Laufende Aufnahmen und Restreams brechen ab.": "Las grabaciones y restreams en curso se cancelarán.",
     "Laufende Sendungen zeigen es ab sofort.": "Las emisiones en curso la muestran desde ya.",
     "Laufender Restream": "Restream en curso",
     "Laufzeit": "Duración",
@@ -2910,6 +2909,11 @@
     "{0} Datei(en) eingespielt. Neustart nötig.": "{0} archivo(s) instalados. Hace falta reiniciar.",
     "Zurückgespielt. Neustart nötig.": "Restaurado. Hace falta reiniciar.",
     "Vor dem Einspielen wird er auf diesem Rechner zur Probe gestartet.": "Antes de instalarla se arranca en este equipo a modo de prueba.",
-    "Startet der neue Stand hier zur Probe nicht, wird nichts geschrieben.": "Si la nueva versión no arranca aquí en la prueba, no se escribe nada."
+    "Startet der neue Stand hier zur Probe nicht, wird nichts geschrieben.": "Si la nueva versión no arranca aquí en la prueba, no se escribe nada.",
+    "Die Sendung ist kurz weg und läuft danach von selbst weiter.": "La emisión se interrumpe un momento y luego continúa sola.",
+    "Gerade laufen {zahl} Aufnahme(n): {namen}. Sie werden gesichert, ausstehende Uploads folgen nach dem Neustart.": "Hay {zahl} grabación(es) en curso: {namen}. Se guardan, y las subidas pendientes siguen tras el reinicio.",
+    "Gerade läuft keine Aufnahme und keine Sendung.": "Ahora mismo no hay ninguna grabación ni emisión en curso.",
+    "Was gerade läuft, ließ sich nicht abfragen.": "No se pudo averiguar qué está en curso.",
+    "{zahl} Aufnahme(n) gesichert, ausstehende Uploads folgen nach dem Neustart.": "{zahl} grabación(es) guardadas, las subidas pendientes siguen tras el reinicio."
   }
 }

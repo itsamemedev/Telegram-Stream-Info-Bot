@@ -21,6 +21,9 @@ from nc import restrend as _nc_restrend
 from nc import fehlertext as _nc_fehlertext
 from nc import ffver as _nc_ffver
 from nc import updater as _nc_updater
+from nc import neustart as _nc_neustart        # v5.34-W22: was ein Neustart unterbricht
+from nc import restreamstate as _nc_rsstate
+from nc.routes.i18n import aktive_sprache
 from nc.proxyutil import _tunnel_mask
 from nc import proxyutil as _nc_proxyutil
 from nc import tunnelwacht as _nc_tunnelwacht
@@ -471,6 +474,20 @@ def api_update_rollback():
     if res.get("ok"):
         _c().log_event("update_rollback", "warning", f"Backup {name} zurueckgespielt")
     return (jsonify(**res), 200 if res.get("ok") else 500)
+
+
+@bp.route("/api/update/restart")
+def api_update_restart_lage():
+    """v5.34-W22: was ein Neustart JETZT unterbricht. Nur lesen — das Deck
+    zeigt den Satz in der Rueckfrage, bevor es den POST schickt."""
+    mgr = _nc_rsstate.MGR["obj"]
+    try:
+        with db_conn() as conn:
+            lage = _nc_neustart.laufend(conn, len(mgr._procs) if mgr else 0, aktive_sprache())
+    except Exception as e:
+        log.error("Neustart-Lage nicht lesbar: %s", e)
+        return jsonify(ok=False, error=_fehler_text(e, "api_update_restart_lage")), 500
+    return jsonify(ok=True, **lage)
 
 
 @bp.route("/api/update/restart", methods=["POST"])

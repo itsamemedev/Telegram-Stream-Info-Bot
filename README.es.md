@@ -332,6 +332,21 @@ Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
 
+## 🆕 Novedades en v5.34
+
+**“Sin cortes” (5.34.0)** — un reinicio ya no cuesta ninguna grabación. Lo que
+está en marcha se cierra bien y se envía a todos los grupos y a Discord tras el
+arranque; hasta ahora se cortaba de golpe, y el chat leía “OFFLINE” aunque el
+streamer seguía en directo. Tras una caída vale lo mismo.
+
+- Tras el arranque la emisión vuelve en unos 8 segundos en vez de 38, y la pausa
+  24/7 en 5 en vez de 53.
+- Se acabó el “OFFLINE” y “LIVE” alternos cuando solo se renueva la dirección del
+  stream. Ocurría cada 28 minutos, más o menos.
+- Discord anuncia ahora también el segundo directo de un streamer y muestra el
+  resumen al final.
+- Antes de reiniciar se ve qué grabaciones están en marcha.
+
 ## 🆕 Novedades en v5.33
 
 **“Ensayo general” (5.33.0)** — una actualización ya no puede romper el bot en
@@ -745,7 +760,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.33.0** — “Ensayo general” (2026.12) |
+| Versión actual | **5.34.0** — “Sin cortes” (2026.12) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |

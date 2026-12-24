@@ -65,6 +65,8 @@ MARKIERT = ["nc/befehle.py",
             "nc/ausschnitt.py", "nc/fundclip.py",
             # v5.33-W21: was /update sagt, und was gegen einen Stand spricht.
             "nc/updatetext.py", "nc/updater.py", "nc/probestart.py",
+            # v5.34-W22: was ein Neustart gerade unterbricht.
+            "nc/neustart.py",
             # v4.2-W144: die Gruende der Beobachtungs-Lage im Deck.
             "nc/beobachtungslage.py",
             # v4.2-W145: Schutz- und Ablehnungsgruende der Einstellungen.

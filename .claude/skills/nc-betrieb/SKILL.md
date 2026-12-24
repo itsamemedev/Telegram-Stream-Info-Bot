@@ -67,6 +67,11 @@ v5.33 startet ein neuer Stand vor dem Einspielen zur Probe (`nc/probestart.py`);
 „Der neue Stand startet auf diesem Rechner nicht" heißt: es wurde nichts
 geändert, der Grund steht darunter.
 
+Ein Neustart kostet seit v5.34 keine Aufnahme: sie wird abgeschlossen,
+eingetragen und nach dem Start hochgeladen (`nc/neustart.py`). Was gerade läuft:
+
+    curl -s localhost:8050/api/update/restart
+
 Nach einem ZIP-Deploy:
 
     sudo systemctl stop tiktok-bot

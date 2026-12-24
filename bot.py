@@ -663,6 +663,7 @@ from nc import avatarfigur as _nc_avfigur  # v5.18: 2D- oder 3D-Figur (AVATAR_FI
 from nc import mundpegel as _nc_mund  # v5.17: der Mund folgt der Stimme, sonst dem Text
 from nc import livefolge as _nc_live  # v4.2-W20: was aus einem Live-Signal folgt
 from nc import livemeldung as _nc_livemeldung   # v4.2-W176: globale Aktionen einmal je Nutzer
+from nc import neustart as _nc_neustart         # v5.34-W22: laufende Arbeit ueber einen Neustart retten
 from nc import dbwartung as _nc_dbwartung       # v4.2-W176: VACUUM nach Faelligkeit
 from nc import azraelstate as _nc_azrael  # v4.1-W19: AZRAELs Laufzeitzustand (geteilt)
 from nc import whispercfg as _nc_whisper  # v4.1-W19: Whisper-Modell als Register
@@ -1536,11 +1537,13 @@ def _upload_queue_save(items: list):
     os.replace(tmp, _upload_queue_path())        # atomar
 
 def _upload_queue_add(chat_id, filepath, username, started_at, ended_at,
-                      ziel=None, grund=None):
+                      ziel=None, grund=None, nachbereiten=False):
     """Legt eine fertige Aufnahme zum späteren Upload in die Queue (thread-safe).
        v4.2-W175: `ziel="discord"` reiht den Discord-Versand der ganzen
        Aufnahme ein (chat_id None); `grund` ersetzt den Fenster-Text, wenn der
-       Eintrag aus einem anderen Grund entsteht (Neustart mitten im Upload)."""
+       Eintrag aus einem anderen Grund entsteht (Neustart mitten im Upload).
+       v5.34-W22: `nachbereiten` — die Aufnahme wurde vom Neustart beendet und
+       ging nie durch _aufnahme_fertigmachen; die Tonspur prueft die Schlange."""
     entry = {
         "chat_id": chat_id, "file": filepath, "username": username,
         "started_at": started_at.isoformat() if started_at else None,
@@ -1549,6 +1552,8 @@ def _upload_queue_add(chat_id, filepath, username, started_at, ended_at,
     }
     if ziel:
         entry["ziel"] = ziel
+    if nachbereiten:
+        entry["nachbereiten"] = True
     with _UPLOAD_QUEUE_LOCK:
         items = _upload_queue_schreibbar()
         items.append(entry)
@@ -1556,6 +1561,25 @@ def _upload_queue_add(chat_id, filepath, username, started_at, ended_at,
     log.info("Upload aufgeschoben (%s): @%s → %s", grund or (
         f"außerhalb Fenster {UPLOAD_WINDOW_START:02d}–{UPLOAD_WINDOW_END:02d} Uhr"),
         username, "Discord" if ziel == "discord" else f"chat {chat_id}")
+
+def _upload_nach_neustart(username, datei, beginn, ende, grund, nachbereiten=True):
+    """v5.34-W22: eine Aufnahme, die ein Neustart beendet hat, fuer alle Ziele
+    einreihen — dieselben wie im Normalweg. -> Zahl der Ziele (synchron).
+
+    Bis hier stand am Stopp „steht im Deck, kein Upload": das Stueck vor jedem
+    Update kam nie in der Gruppe an. Einmal gemessen, ob es ankam, hing am
+    Timing zwischen zwei Abbruechen."""
+    with db_conn() as conn:
+        zeilen = _nc_trackingdb.empfaenger(conn, username)
+    ziele = _telegram_ziele([z["group_id"] for z in zeilen if not z["paused"]], username)
+    if _nc_dcaufnahme.an():
+        ziele = list(ziele) + ["discord"]
+    for ziel in ziele:
+        dc = ziel == "discord"
+        _upload_queue_add(None if dc else ziel, datei, username, beginn, ende,
+                          ziel="discord" if dc else None, grund=grund, nachbereiten=nachbereiten)
+    return len(ziele)
+
 
 def _telegram_ziele(roh, username=""):
     """Fan-out-Ziele einer Aufnahme — nur Telegram-Chats.
@@ -1707,8 +1731,34 @@ async def _upload_queue_abarbeiten(bot_app):
     for eintraege in nach_datei.values():
         if not _is_upload_window(datetime.now()):
             break                   # Fenster zu → Rest beim nächsten Lauf
+        if any(e.get("nachbereiten") for e in eintraege):
+            await _aufnahme_nachbereiten(eintraege[0])
         await asyncio.gather(*(_upload_queue_eintrag(bot_app, e) for e in eintraege))
         await asyncio.sleep(3)        # sanft zu Telegram, zwischen den Aufnahmen
+
+
+async def _aufnahme_nachbereiten(entry):
+    """v5.34-W22: Tonspur einer vom Neustart beendeten Aufnahme sichern.
+
+    Beim Stopp ist dafuer keine Zeit, und ein Teil ohne Ton laeuft in Telegram
+    als stummes GIF. Einmal je Datei, vor allen Zielen; ist der Ton da, kostet
+    es eine Probe. Die Zeile im Deck folgt der Groesse, und ein vorgemerkter
+    Chat bekommt den neuen Stempel — sonst hielte der Nachtrag die Datei fuer
+    schon bearbeitet und liesse den Chat weg."""
+    pfad = entry.get("file")
+    if not pfad or not await asyncio.to_thread(os.path.isfile, pfad):
+        return                      # der Eintrag wird gleich laut verworfen
+    try:
+        vorher = await asyncio.to_thread(_nc_chatnachtrag.stempel, pfad)
+        erg = await _nc_tonspur.sichern(pfad, wer="@%s" % (entry.get("username") or "?"))
+        if erg["lage"] in ("repariert", "nachgeruestet"):
+            await db_async(lambda c: (_nc_chatnachtrag.datei_ersetzt(c, pfad, vorher), c.commit()))
+    except Exception as e:
+        # Der Upload geht trotzdem raus: eine Aufnahme ohne geprueften Ton ist
+        # besser als keine.
+        log.error("Aufnahme @%s: Nachbereitung nach dem Neustart gescheitert (%s: %s) — "
+                  "%s wird ungeprueft hochgeladen.", entry.get("username") or "?",
+                  type(e).__name__, e, pfad)
 
 
 async def _upload_queue_eintrag(bot_app, entry):
@@ -4804,9 +4854,11 @@ def decide_preferred_recorder(tid: int) -> Optional[str]:
        Wenn ja UND nicht schon native+api → forciere native+api für dieses Mal.
        Wenn native+api selbst gescheitert ist → kein Pinning (sonst Endlosschleife).
        F40: 'stall_killed_partial' zählt als Teilerfolg (File wurde gespeichert,
-       Stream-URL ist nur expired) → keine Recorder-Änderung nötig."""
+       Stream-URL ist nur expired) → keine Recorder-Änderung nötig.
+       v5.34-W22: 'cancelled' ist der Neustart, kein Fehler des Recorders —
+       bis dahin erzwang jedes Update danach für jeden Nutzer native+api."""
     outcome, recorder = get_last_recording_attempt(tid)
-    if not outcome or outcome in ("ok", "running", "stall_killed_partial"):
+    if not outcome or outcome in ("ok", "running", "stall_killed_partial", "cancelled"):
         return None    # Letzter war erfolgreich oder es gibt keinen → auto
     if recorder == "native+api":
         return None    # native+api ist gerade gescheitert → nicht erneut pinnen
@@ -5584,7 +5636,11 @@ async def trigger_manual_recording(username: str, duration_secs: int = 300,
                     "WHERE id=?",
                     (status, datetime.now(timezone.utc).isoformat(),
                      file_size, manual_id)), c.commit()))
-            except Exception: pass
+            except Exception as e:
+                # v5.34-W22: war still — die Zeile stand danach fuer immer auf
+                # „laeuft", und das Deck bot einen Stopp-Knopf ohne Prozess an.
+                log.error("Manuelle Aufnahme #%s @%s: Ende nicht gespeichert (%s) — der "
+                          "naechste Start schliesst die Zeile ab.", manual_id, username, e)
             if status == "completed":
                 # ARC-2: bis hier stand die Aufnahme NUR in manual_recordings.
                 # Nach FRISCH_S galt sie in „Reste aufraeumen" als
@@ -9135,6 +9191,55 @@ def _live_check_frist_melden(tracking):
                   "bremst jeden Prozessstart.%s", tracking["username"],
                   LIVE_CHECK_FRIST_S, _nc_meldetakt.zusatz(weg))
 
+async def _live_ende_global(username):
+    """Was am NUTZER haengt, wenn sein Stream endet: Discord-Embed mit Bilanz,
+    Live-Thread schliessen, Gedaechtnis, Kapitel-Titel. Einmal je Nutzer
+    (nc/livemeldung.py, v4.2-W176), nicht je Chat.
+
+    v5.34-W22, gemessen: das Offline melden ZWEI Wege — der Pruef-Worker und
+    das Ende einer Aufnahme (handle_recording_finished), das den Anspruch fast
+    immer gewinnt. Nur der Worker rief das hier auf. Damit lief es praktisch
+    nie, und weil der Nutzer in nc/livemeldung.py auf „live" stehen blieb, kam
+    sein ZWEITER Stream seit dem Botstart nie als LIVE in Discord an."""
+    if not _nc_livemeldung.live_aus(username):
+        return
+    # LIVE-6: den Start hat vielleicht der Chat mit der ANDEREN Schreibweise
+    # gesetzt (live_an zaehlt klein) — sonst blieb die Bilanz leer und der
+    # fremde Eintrag fuer immer stehen.
+    _sess_start = _LIVE_SESSION_START.pop(username, None)
+    for _k in [k for k in list(_LIVE_SESSION_START) if k.lower() == username.lower()]:
+        _sess_start = _LIVE_SESSION_START.pop(_k, None) or _sess_start
+    _ACTIVE_TIER.pop(username, None)   # v37 W3: Tier-Sichtbarkeit aufräumen
+    _nc_geschuetzt.zuruecksetzen(username, laut=False)   # v4.2-W161: neues Live, neuer Raum
+    _nc_raumsperre.vergessen(username)                   # v5.4-W195: dito
+    # F84: Session-Bilanz (Dauer/Aufnahmen/Größe) fürs Offline-Embed.
+    _sess = await asyncio.to_thread(_collect_session_stats, username, _sess_start)
+    _spawn(_discord_post_user(username, f"⏹ **@{username}** ist offline — Stream beendet.",
+                              kind="offline", stats=_sess), name="disc-off")
+    _spawn(_oracle_memorize(username), name="oracle-mem")   # F86: Gedächtnis destillieren
+    _spawn(_director_finalize(username), name="director-final")  # F87: Momente betiteln
+    _spawn(_discord_live_thread(username, opening=False), name="disc-thread-off")
+
+
+async def _live_sitzung_fortsetzen(username):
+    """v5.34-W22: live, aber ohne Uebergang — nach einem Neustart steht der
+    Nutzer in der Datenbank schon auf live. Den Sitzungsstart im Speicher
+    nachtragen; sonst fehlt er im Deck, in der Zuschauerkurve und in der
+    Bilanz, bis er das naechste Mal live GEHT."""
+    if _nc_trackingdb.ci_key(_LIVE_SESSION_START, username):
+        return
+    jetzt = _time_mod.time()
+    try:
+        beginn = await db_async(lambda c: _nc_neustart.sitzungsbeginn(c, username, jetzt))
+    except Exception as e:
+        log.warning("@%s: Sitzungsbeginn nach dem Neustart nicht lesbar (%s) — die Bilanz "
+                    "zaehlt ab jetzt.", username, e)
+        beginn = jetzt
+    if not _nc_trackingdb.ci_key(_LIVE_SESSION_START, username):   # zweiter Worker war schneller
+        _nc_livemeldung.live_an(username)
+        _LIVE_SESSION_START[username] = beginn
+
+
 async def _handle_single_tracking(t, bot_app):
     username = t["username"]
     chat_id  = t["group_id"]
@@ -9328,25 +9433,7 @@ async def _handle_single_tracking(t, bot_app):
             _tot_stand = _nc_folge.sitzung_zuende(
                 _REC_403_STREAK, _REC_BACKOFF_UNTIL, _REC_BACKOFF_LOGGED,
                 _STREAM_DEAD_STREAK, _STREAM_DEAD_BACKOFF_UNTIL, username, tid)
-            # F84: Session-Bilanz (Dauer/Aufnahmen/Größe) fürs Offline-Embed.
-            # v4.2-W176: einmal je NUTZER — der zweite Chat bekam sonst ein
-            # zweites Embed mit leerer Bilanz (der Start war schon weg).
-            if _nc_livemeldung.live_aus(username):
-                # LIVE-6: den Start hat vielleicht der Chat mit der ANDEREN
-                # Schreibweise gesetzt (live_an zaehlt klein) — sonst blieb
-                # die Bilanz leer und der fremde Eintrag fuer immer stehen.
-                _sess_start = _LIVE_SESSION_START.pop(username, None)
-                for _k in [k for k in list(_LIVE_SESSION_START) if k.lower() == username.lower()]:
-                    _sess_start = _LIVE_SESSION_START.pop(_k, None) or _sess_start
-                _ACTIVE_TIER.pop(username, None)   # v37 W3: Tier-Sichtbarkeit aufräumen
-                _nc_geschuetzt.zuruecksetzen(username, laut=False)   # v4.2-W161: neues Live, neuer Raum
-                _nc_raumsperre.vergessen(username)                   # v5.4-W195: dito
-                _sess = await asyncio.to_thread(_collect_session_stats, username, _sess_start)
-                _spawn(_discord_post_user(username, f"⏹ **@{username}** ist offline — Stream beendet.",
-                                          kind="offline", stats=_sess), name="disc-off")
-                _spawn(_oracle_memorize(username), name="oracle-mem")   # F86: Gedächtnis destillieren
-                _spawn(_director_finalize(username), name="director-final")  # F87: Momente betiteln
-                _spawn(_discord_live_thread(username, opening=False), name="disc-thread-off")
+            await _live_ende_global(username)      # F84/W176, seit v5.34 auch vom Aufnahme-Ende
             # B45: Echter Stream-Tod (TikTok meldet offline) → Stream-Dead-
             # Tracking resetten. Sonst würde der nächste Live-Start sofort wieder
             # mit aktivem Backoff blockiert sein.
@@ -9358,12 +9445,14 @@ async def _handle_single_tracking(t, bot_app):
                 log.info(f"@{username} OFFLINE — Notification unterdrückt (Quiet Hours).")
             else:
                 text = (f"⚫ <b>OFFLINE · @{safe(username)}</b>\n"
-                        f"<i>Stream beendet · Aufnahme wird verarbeitet…</i>")
+                        f"<i>Stream beendet</i>")
                 await _send_live_notice(bot_app.bot, chat_id, text,
                                         parse_mode=ParseMode.HTML,
                                         disable_notification=True)
         else:
             log.debug(f"@{username} OFFLINE-Transition schon behandelt – kein Notif.")
+    elif is_live:
+        await _live_sitzung_fortsetzen(username)
 
     # Aufnahme starten
     if is_live and not currently_recording:
@@ -10529,7 +10618,18 @@ async def _upload_rest_sichern(nachlauf, output_file, username, started_at):
     ein zweites Mal ein — doppelte Zeile im Deck, und der Upload an die
     restlichen Chats war verloren. Das laufende Ziel zaehlt mit: ob sein Upload durchkam, weiss niemand —
     lieber ein Video doppelt im Chat als keins."""
-    offen = list(nachlauf.get("offen") or ())
+    if nachlauf.get("offen") is None:
+        # v5.34-W22: eingetragen, aber die Ziele standen noch nicht fest (der
+        # Abbruch kam zwischen Datenbank und Verteiler) — das war bis hier eine
+        # Aufnahme ohne Upload.
+        try:
+            await asyncio.to_thread(_upload_nach_neustart, username, output_file, started_at,
+                                    nachlauf.get("ende"), "Neustart vor dem Upload", False)
+        except Exception as e:
+            log.error("Upload @%s beim Stopp NICHT eingereiht (%s) — von Hand nachholen: %s",
+                      username, e, output_file)
+        return
+    offen = list(nachlauf["offen"])
     for ziel in offen:
         dc = ziel == "discord"
         try:
@@ -10553,9 +10653,9 @@ async def _aufnahme_beim_stopp_sichern(proc, tid, username, output_file,
 
     SIGTERM und Warten: ffmpeg schreibt das letzte Fragment. Erst danach
     SIGKILL. Dann eintragen, wenn die Datei mehr als einen Kopf traegt
-    (nc.betriebslage.sichern_beim_stopp) — ohne Upload, der Prozess endet
-    gleich. Jeder Schritt einzeln gefangen: scheitert einer, sollen die
-    anderen trotzdem laufen.
+    (nc.betriebslage.sichern_beim_stopp), und den Upload einreihen (v5.34-W22)
+    — gesendet wird nach dem Neustart, der Prozess endet gleich. Jeder Schritt
+    einzeln gefangen: scheitert einer, sollen die anderen trotzdem laufen.
     """
     beendet = await _nc_kind.beenden(proc, term_s=_env_int("STALL_KILL_GRACE_SECS", 8))
     ende = datetime.now(timezone.utc)
@@ -10572,14 +10672,19 @@ async def _aufnahme_beim_stopp_sichern(proc, tid, username, output_file,
                 add_recording, username, output_file, file_size=groesse,
                 duration_secs=dauer, tracking_id=tid,
                 started_at=started_at, ended_at=ende)
-            log.info("Aufnahme @%s beim Stopp gesichert (%s, %.1f MB, ffmpeg %s) — "
-                     "steht im Deck, kein Upload.", username,
+            log.info("Aufnahme @%s beim Stopp gesichert (%s, %.1f MB, ffmpeg %s).", username,
                      os.path.basename(output_file), groesse / 1048576.0, beendet)
         except Exception as e:
             log.error("Aufnahme @%s beim Stopp NICHT eingetragen (%s): %s liegt "
                       "ohne Datenbankzeile und erscheint deshalb unter den "
                       "Waisen (/api/rec/orphans) — dort NICHT loeschen, die "
                       "Datei ist eine echte Aufnahme.", username, e, output_file)
+        try:
+            await asyncio.to_thread(_upload_nach_neustart, username, output_file,
+                                    started_at, ende, "Neustart waehrend der Aufnahme")
+        except Exception as e:
+            log.error("Aufnahme @%s: Upload nach dem Neustart NICHT eingereiht (%s) — von "
+                      "Hand aus dem Deck senden: %s", username, e, output_file)
     try:
         finish_recording_attempt(attempt_id, outcome="cancelled", error="shutdown",
                                  file_path=output_file, file_size=groesse)
@@ -10606,6 +10711,54 @@ async def _aufnahme_platz_frei(tid, proc):
     except ValueError:
         pass                     # schon draussen — das war das Ziel
     await asyncio.to_thread(clear_recording, tid)
+
+
+async def _stream_vorbei(username, rc, schnitt) -> bool:
+    """v5.34-W22: hat die Aufnahme geendet, weil der STREAM endete?
+
+    Gemessen am echten Prozess: jeder geplante Schnitt (B58, alle ~28 min,
+    ffmpeg wird vor Ablauf der Adresse beendet) meldete „OFFLINE · Stream
+    beendet" in jede Gruppe, und Sekunden spaeter „LIVE" mit Klingeln. Ein
+    Ende der Aufnahme sagt nichts ueber den Stream; ein Ende von sich aus
+    (rc 0) ist ein Hinweis, und TikTok bestaetigt ihn. Alles andere entscheidet
+    der Pruef-Worker, der dafuer Entprellung und Pausen-Gnadenfrist hat (B48)."""
+    if schnitt or rc != 0 or _nc_lage.stoppt():
+        return False
+    try:
+        return (await _get_live_info(username, session=_scraper_session(),
+                                     force_fresh=True))["is_live"] is False
+    except Exception as e:
+        log.warning("@%s: Live-Stand nach dem Aufnahme-Ende nicht feststellbar (%s) — der "
+                    "naechste Live-Check entscheidet.", username, e)
+        return False
+
+
+async def _offline_melden(bot_app, username, paare, zusatz):
+    """Das Offline an alle Gruppen, die den Nutzer tracken (F30/F37).
+
+    v4.0-W124: dieser Weg ging an _send_live_notice vorbei in den
+    Hauptchannel, waehrend LIVE im Melde-Thema landete — er gewinnt den
+    Anspruch fast immer, der Worker pollt erst Sekunden spaeter. F63: in den
+    Ruhezeiten wird der Anspruch trotzdem geltend gemacht (er setzt last_live),
+    nur die Meldung entfaellt — sonst kaeme nachts OFFLINE ohne LIVE."""
+    ruhe = _is_quiet_hours()
+    for ftid, fchat in paare:
+        if not await asyncio.to_thread(claim_live_transition, ftid, going_live=False):
+            continue
+        await _live_ende_global(username)          # v5.34-W22: Begruendung dort
+        if fchat is None:                          # v5.13.1: Discord-Tracking
+            continue
+        if ruhe:
+            log.info("@%s OFFLINE — Notification unterdrückt "
+                     "(Quiet Hours, chat %s).", username, fchat)
+            continue
+        try:
+            await _send_live_notice(
+                bot_app.bot, fchat,
+                f"⚫ <b>OFFLINE · @{safe(username)}</b>\n<i>Stream beendet{zusatz}</i>",
+                parse_mode=ParseMode.HTML, disable_notification=True)
+        except Exception as e:
+            log.warning(f"OFFLINE-Notif chat={fchat} @{username}: {e}")
 
 
 async def handle_recording_finished(proc, tid, chat_id, username, output_file,
@@ -10747,7 +10900,7 @@ async def handle_recording_finished(proc, tid, chat_id, username, output_file,
 
     watchdog_task = asyncio.create_task(_stall_watchdog())
     refresh_task = asyncio.create_task(_url_refresh_watchdog())   # B58
-    nachlauf = {"eingetragen": False, "offen": [], "ende": None}   # W175, s. _upload_rest_sichern
+    nachlauf = {"eingetragen": False, "offen": None, "ende": None}   # W175, s. _upload_rest_sichern
     try:
         try:
             stdout_bytes, stderr_bytes = await asyncio.wait_for(
@@ -10911,38 +11064,12 @@ async def handle_recording_finished(proc, tid, chat_id, username, output_file,
                                   f"Fenster {UPLOAD_WINDOW_START:02d}–{UPLOAD_WINDOW_END:02d} Uhr")
             else:
                 _upload_status = f"Upload läuft ({_mb:.1f} MB)…"
-            # v4.0-W124: HIER lag der Grund, warum LIVE im Melde-Thema landete
-            # und OFFLINE trotzdem im Hauptchannel. Es gibt ZWEI Sender für die
-            # Offline-Meldung, beide über claim_live_transition(going_live=False)
-            # serialisiert: der Live-Check-Worker (nutzt _send_live_notice) und
-            # dieser Pfad am Ende der Aufnahme. Der hier gewinnt den Claim fast
-            # immer — das Recording endet in derselben Sekunde, in der der Stream
-            # stirbt, der Worker pollt erst 30s später. Damit ging praktisch JEDE
-            # Offline-Meldung über den einfachen Sende-Weg ohne
-            # message_thread_id, also in den Hauptchannel. Deshalb auch hier
-            # _send_live_notice().
-            # F63 galt hier nie: Quiet Hours unterdrücken die LIVE-Meldung und die
-            # OFFLINE-Meldung des Live-Check-Workers — dieser Sender prüfte sie
-            # nicht. Weil er den Anspruch fast immer gewinnt, kam nachts genau der
-            # Fall, den F63 verhindern soll: OFFLINE ohne vorheriges LIVE. Der
-            # Anspruch wird trotzdem geltend gemacht (er setzt last_live), nur die
-            # Meldung entfällt.
-            _quiet = _is_quiet_hours()
-            for ftid, fchat in target_paare:
-                if await asyncio.to_thread(claim_live_transition, ftid, going_live=False) and fchat is not None:   # v5.13.1
-                    if _quiet:
-                        log.info("@%s OFFLINE — Notification unterdrückt "
-                                 "(Quiet Hours, chat %s).", username, fchat)
-                        continue
-                    try:
-                        await _send_live_notice(
-                            bot_app.bot, fchat,
-                            f"⚫ <b>OFFLINE · @{safe(username)}</b>\n"
-                            f"<i>Stream beendet{dur_str} · {_upload_status}</i>",
-                            parse_mode=ParseMode.HTML,
-                            disable_notification=True)
-                    except Exception as e:
-                        log.warning(f"OFFLINE-Notif chat={fchat} @{username}: {e}")
+            # v5.34-W22: nur wenn der Stream wirklich vorbei ist — ein Schnitt
+            # (URL erneuert, Haenger) ist kein Ende.
+            if await _stream_vorbei(username, proc.returncode,
+                                    url_refreshed[0] or stall_killed[0]):
+                await _offline_melden(bot_app, username, target_paare,
+                                      f"{dur_str} · {_upload_status}")
 
             # Upload an alle Fan-Out Chats und (W175) nach Discord.
             nachlauf["offen"] = list(target_chats) + (
@@ -20430,7 +20557,10 @@ async def _chat_listener_abbauen(client, task):
         if fn:
             res = fn()
             if asyncio.iscoroutine(res):
-                await res
+                # v5.34-W22: der Abschluss-Handschlag wartet bis 20 s auf eine
+                # Gegenseite, die nicht antwortet. Im Betrieb egal; beim
+                # Stopp hing daran das Prozessende — gemessen 4 s ohne Bild.
+                await asyncio.wait_for(res, 1.0 if _nc_lage.stoppt() else 30.0)
     except Exception as e:
         # Aufraeumpfad: ein bereits toter Client laesst sich nicht mehr trennen.
         # Das ist bedeutungslos — aber ganz still darf es trotzdem nicht bleiben.
@@ -21763,18 +21893,19 @@ async def _restream_resume_after_restart():
     wieder aufgenommen — sobald die Quelle live ist. Ist sie es gerade
     nicht, uebernimmt die Verify-Schleife, sobald sie zurueckkommt.
     """
-    await asyncio.sleep(25)
+    # v5.34-W22: hier standen feste 25 s, und die 24/7-Sendung wartete danach
+    # noch auf die Auto-Schleife (45 s). Beides war Dunkelheit bei JEDEM Update;
+    # was der Start braucht — Scraper-Session, Proxy — steht, bevor
+    # check_all_trackings diese Aufgabe anlegt.
     try:
-        with db_conn() as conn:
-            rows = conn.execute(
-                "SELECT id, source_username FROM restreams "
-                "WHERE enabled=1 AND desired=1 ORDER BY id").fetchall()
+        rows = await db_async(lambda c: c.execute(
+            "SELECT id, source_username FROM restreams "
+            "WHERE enabled=1 AND desired=1 ORDER BY id").fetchall())
     except Exception as e:
         log.warning("Restream-Wiederanlauf: DB nicht lesbar: %s", e)
         return
-    if not rows:
-        return
-    log.info("Restream-Wiederanlauf: %d Ziel(e) sollen laufen", len(rows))
+    if rows:
+        log.info("Restream-Wiederanlauf: %d Ziel(e) sollen laufen", len(rows))
     for r in rows:
         if r["id"] in _RESTREAM_MGR._procs:
             continue
@@ -21787,6 +21918,13 @@ async def _restream_resume_after_restart():
         log.info("Restream #%d: nehme Betrieb wieder auf (@%s)",
                  r["id"], r["source_username"])
         await _RESTREAM_MGR.start(r["id"], _src_watch=True)
+    if _nc_rscfg.dauersendung() and _auto_on("auto_restream", True):
+        # Niemand live: die 24/7-Sendung faengt mit der Pause an, statt auf die
+        # erste Runde der Auto-Schleife zu warten.
+        try:
+            await _RESTREAM_MGR.auto_start_due()
+        except Exception as e:
+            _loop_fehler("restream-wiederanlauf", e)
 
 
 _RESTREAM_LISTE_TAKT_S = 120.0
@@ -26370,8 +26508,10 @@ async def update_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         res = await asyncio.to_thread(_nc_updater.rollback, name)
         if res.get("ok"):
             log_event("update_rollback", "warning", f"Backup {name} zurueckgespielt")
-        await update.message.reply_text(_nc_updatetext.zurueck(res, _update_neustart()),
-                                        parse_mode=ParseMode.HTML)
+        await update.message.reply_text(
+            _nc_updatetext.zurueck(res, _update_neustart(),
+                                   await asyncio.to_thread(_neustart_hinweis)),
+            parse_mode=ParseMode.HTML)
         return
 
     # Ohne Argument: nur nachsehen.
@@ -26383,6 +26523,18 @@ async def update_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 def _update_neustart():
     return UPDATE_RESTART_CMD or "sudo systemctl restart %s" % (
         os.getenv("SERVICE_NAME", "").strip() or "tiktok-bot")
+
+
+def _neustart_hinweis():
+    """v5.34-W22: was ein Neustart jetzt unterbricht. Antwortet die Datenbank
+    nicht, fehlt nur dieser Satz — das Ergebnis des Laufs muss trotzdem raus."""
+    text = ""
+    try:
+        with db_conn() as conn:
+            text = _nc_neustart.laufend(conn, len(_RESTREAM_MGR._procs))["text"]
+    except Exception as e:
+        log.warning("Neustart-Hinweis: laufende Arbeit nicht lesbar: %s", e)
+    return text
 
 
 async def _update_lauf(update, dry, trotzdem):
@@ -26423,7 +26575,8 @@ async def _update_lauf(update, dry, trotzdem):
                                         parse_mode=ParseMode.HTML)
         return
     await update.message.reply_text(
-        _nc_updatetext.ergebnis(st.get("result") or {}, dry, _update_neustart()),
+        _nc_updatetext.ergebnis(st.get("result") or {}, dry, _update_neustart(),
+                                await asyncio.to_thread(_neustart_hinweis)),
         parse_mode=ParseMode.HTML)
 
 
@@ -26858,16 +27011,19 @@ async def run_bot():
                 if _BOT_START_TIME:
                     uptime_secs = (datetime.now(timezone.utc) - _BOT_START_TIME).total_seconds()
                 uptime_str = fmt_duration(uptime_secs) if uptime_secs else "?"
+                n_auf = _nc_lage.ZUSTAND["stopp_aufnahmen"]      # v5.34-W22
                 await app.bot.send_message(
                     chat_id=notify_chat,
                     text=(f"🔴 <b>BOT STOPPING</b>\n"
-                          f"<i>Uptime: {uptime_str}.</i>"),
+                          f"<i>Uptime: {uptime_str}.</i>") + ("\n" + _nc_i18n.t(
+                              "{zahl} Aufnahme(n) gesichert, ausstehende Uploads folgen nach "
+                              "dem Neustart.", zahl=n_auf) if n_auf else ""),
                     parse_mode=ParseMode.HTML)
             except Exception as e:
                 log.warning(f"F67 Shutdown-Notification failed: {e}")
-        for p in list(active_processes):
-            try: p.kill()
-            except Exception: pass
+        # v5.34-W22: hier stand ein kill() auf jede laufende Aufnahme. Es lief
+        # VOR dem geordneten Abschluss in _aufraeumen und machte aus „Neustart"
+        # einen Stream-Tod: rc=-9, „OFFLINE" im Chat, der Rest nie hochgeladen.
         try: await scraper.close()
         except Exception: pass
         try:
@@ -27011,6 +27167,10 @@ def _start_gesperrt(art, wer, aktiv, deckel):
 
     Laut ueber nc/meldetakt (Kanal je Art, Grund fd|deckel): dieselbe Lage
     meldet sich einmal je 15 Minuten mit Zaehler, ein Wechsel sofort."""
+    if _nc_lage.stoppt():
+        # v5.34-W22: der Dienst wird beendet. Ohne den Riegel startete der
+        # naechste Poll die Aufnahme neu, die der Stopp gerade abgeschlossen hat.
+        return "Der Dienst wird gerade beendet"
     erlaubt, grund, text = _nc_gegendruck.start_entscheiden(
         aktiv, deckel, _nc_gegendruck.fd_lage())
     if not erlaubt:
@@ -28220,10 +28380,12 @@ async def _aufraeumen():
     """
     t0 = _time_mod.monotonic()
     try:
-        n_auf = await _aufnahmen_abschliessen()
+        # Zweiter Durchgang: _stopp_einleiten hat sie schon beendet. Hier
+        # stehen nur Nachzuegler, und die systemd-Frist (60 s) laeuft.
+        await _aufnahmen_abschliessen(frist_s=5.0)
     except Exception as e:
-        n_auf = 0
         log.warning("Herunterfahren: Aufnahmen nicht abgeschlossen: %s", e)
+    n_auf = _nc_lage.ZUSTAND["stopp_aufnahmen"]
     # FIX (Header "Was offen bleibt" — gepoolte KI-Session): explizit
     # schließen statt dem GC zu überlassen, sonst loggt aiohttp eine
     # "Unclosed client session" Warning beim Prozessende.
@@ -28265,12 +28427,31 @@ async def _aufraeumen():
     except Exception as e:
         n_kind = 0
         log.warning("Herunterfahren: Hilfsprozesse nicht beendet: %s", e)
-    _nc_lage.ZUSTAND["stopp_s"] = round(_time_mod.monotonic() - t0, 1)
+    _nc_lage.ZUSTAND["stopp_s"] = round(
+        _time_mod.monotonic() - min(t0, _nc_lage.stopp_beginnt()), 1)
     log.info("Herunterfahren in %.1f s: %d Aufnahme(n) abgeschlossen, %d "
              "Hilfsprozess(e) beendet.", _nc_lage.ZUSTAND["stopp_s"], n_auf, n_kind)
 
 
-async def _aufnahmen_abschliessen(frist_s: float = 30.0) -> int:
+async def _stopp_einleiten():
+    """v5.34-W22: der erste Schritt beim Stopp, noch VOR dem Telegram-Teil.
+
+    Gemessen: run_bot meldete sich zuerst ab und beendete dabei jede Aufnahme
+    per SIGKILL; bis _aufraeumen an die Reihe kam, hatte ihr eigener Task das
+    als Stream-Ende verbucht. Jetzt gilt ab hier „es beginnt nichts Neues"
+    (_start_gesperrt), die Aufnahmen schliessen geordnet ab, und die
+    Chat-Verbindungen trennen sich nebenher. Der Restream laeuft weiter — ihn
+    beendet _aufraeumen, damit das Bild so spaet wie moeglich abreisst."""
+    _nc_lage.stopp_beginnt()
+    for t in list(_AUFNAHME_CHAT_WAECHTER.values()) + list(_RESTREAM_MGR._chatguards.values()):
+        t.cancel()
+    try:
+        await _aufnahmen_abschliessen()
+    except Exception as e:
+        log.warning("Stopp: Aufnahmen nicht abgeschlossen: %s", e)
+
+
+async def _aufnahmen_abschliessen(frist_s: float = 30.0) -> None:
     """v4.2-W121: laufende Aufnahmen beim Stopp in fester Reihenfolge beenden.
 
     Bisher erreichte sie der Abbruch irgendwann in asyncio.run()s
@@ -28279,18 +28460,91 @@ async def _aufnahmen_abschliessen(frist_s: float = 30.0) -> int:
     handle_recording_finished beendet ffmpeg per SIGTERM und traegt die
     Datei ein (_aufnahme_beim_stopp_sichern). 30 s reichen fuer SIGTERM-
     Frist (8 s) plus Eintrag; systemd wartet mit TimeoutStopSec laenger.
+
+    v5.34-W22: Aufnahmen aus dem Deck gehoeren dazu. Ihr Task schliesst sich
+    selbst ab, sobald ffmpeg endet — er wird deshalb nicht abgebrochen. Und
+    wer schon abgebrochen ist, wird es kein zweites Mal: das traefe ihn beim
+    Eintragen in die Datenbank.
     """
-    laufend = [t for t in list(_background_tasks)
-               if (t.get_name() or "").startswith("finish-") and not t.done()]
-    for t in laufend:
+    finish = [t for t in list(_background_tasks)
+              if (t.get_name() or "").startswith("finish-") and not t.done()]
+    neu = [t for t in finish if not t.cancelling()]
+    for t in neu:
         t.cancel()
-    if laufend:
-        _fertig, offen = await asyncio.wait(laufend, timeout=frist_s)
+    manuell = [t for t in list(_background_tasks)
+               if (t.get_name() or "").startswith("manual-rec-") and not t.done()]
+    for proc in list(_MANUAL_RECORDINGS.values()):
+        with contextlib.suppress(ProcessLookupError):
+            proc.terminate()
+    if finish or manuell:
+        fertig, offen = await asyncio.wait(finish + manuell, timeout=frist_s)
+        _nc_lage.ZUSTAND["stopp_aufnahmen"] += len(fertig)
         if offen:
             log.error("Herunterfahren: %d Aufnahme(n) nach %.0f s nicht "
-                      "abgeschlossen — die Dateien liegen ggf. ohne "
-                      "Datenbankzeile im Aufnahmeordner.", len(offen), frist_s)
-    return len(laufend)
+                      "abgeschlossen — beim naechsten Start werden sie "
+                      "nachgetragen, soweit die Datei lesbar ist.", len(offen), frist_s)
+
+
+def _absturz_reste_sichern():
+    """v5.34-W22: Aufnahmen, die ein harter Abbruch liegen liess (Absturz,
+    OOM, SIGKILL nach der systemd-Frist), eintragen und einreihen.
+
+    Bis hier loeschte der Start nur die Sperre. Die Datei blieb ohne Zeile im
+    Ordner — „Reste aufraeumen" bietet genau solche zum Loeschen an — und der
+    Versuch stand fuer immer auf 'running'. Jede Aufnahme einzeln gefangen:
+    eine kaputte haelt die anderen nicht auf. Synchron, laeuft im Thread."""
+    with db_conn() as conn:
+        haengend = [r for r in _nc_neustart.haengende(conn)
+                    if not _nc_neustart.eingetragen(conn, r["datei"])]
+        manuell = _nc_neustart.haengende_manuelle(conn)
+    for r in haengend + manuell:
+        hand = "id" in r
+        try:
+            if _nc_neustart.rest_beenden(r["pid"], r["datei"]):
+                log.warning("Absturz: der Aufnehmer von @%s (PID %s) lief noch — beendet.",
+                            r["username"], r["pid"])
+            gut = _nc_lage.sichern_beim_stopp(r["datei"])
+            beginn, ende = _nc_neustart.zeiten(r["beginn"], r["datei"]) if gut else (None, None)
+            if gut:
+                add_recording(r["username"], r["datei"], tracking_id=r.get("tracking_id"),
+                              duration_secs=int((ende - beginn).total_seconds()),
+                              started_at=beginn, ended_at=ende, sitzung=not hand)
+            if hand:
+                with db_conn() as conn:
+                    conn.execute("UPDATE manual_recordings SET status=?, ended_at=? WHERE id=?",
+                                 ("completed" if gut else "abgebrochen",
+                                  _iso(ende) or datetime.now(timezone.utc).isoformat(), r["id"]))
+                    conn.commit()
+            elif gut:
+                _upload_nach_neustart(r["username"], r["datei"], beginn, ende,
+                                      "Absturz waehrend der Aufnahme")
+            log.warning("Absturz: Aufnahme @%s %s: %s", r["username"],
+                        "gerettet" if gut else "ohne Inhalt, nichts zu retten", r["datei"])
+        except Exception as e:
+            log.error("Absturz: Aufnahme @%s NICHT nachgetragen (%s: %s) — die Datei liegt im "
+                      "Aufnahmeordner: %s", r["username"], type(e).__name__, e, r["datei"])
+
+
+def _start_aufraeumen():
+    """F29: was der letzte Lauf offen liess. Erst retten, dann die Sperren
+    loesen — recording=1 blockiert sonst jede neue Aufnahme dieses Nutzers, bis
+    der Reaper nach 60 s kommt. Zwei Schritte, zwei Fangstellen: scheitert das
+    Retten, muessen die Sperren trotzdem weg."""
+    try:
+        _absturz_reste_sichern()
+    except Exception as e:
+        log.error("Startaufraeumen: unterbrochene Aufnahmen nicht geprueft (%s: %s).",
+                  type(e).__name__, e)
+    try:
+        with db_conn() as conn:
+            _nc_neustart.versuche_schliessen(conn, datetime.now(timezone.utc).isoformat())
+            cur = conn.execute("UPDATE trackings SET recording=0, output_file=NULL, pid=NULL "
+                               "WHERE recording=1")
+            conn.commit()
+            if cur.rowcount > 0:
+                log.info(f"Startup-Cleanup: {cur.rowcount} stale recording-Flags gelöscht")
+    except Exception as e:
+        log.warning(f"Startup-Cleanup fehlgeschlagen: {e}")
 
 
 # Klartext fuer die Abschiedszeile. Als Tabelle, damit der Wortlaut an EINER
@@ -28456,20 +28710,7 @@ async def main():
     # Route → Dashboard wirkt hängend.
     _init_db_oder_abbruch()
 
-    # F29: Stale recording-Flags vom letzten Crash aufräumen.
-    # Wenn der Bot mitten in einer Aufnahme gekillt wurde, bleibt recording=1
-    # in DB liegen. Der Reaper würde das nach 60s aufräumen, aber bis dahin
-    # blockiert die Lock-Logik neue Aufnahmen für diese User.
-    try:
-        with db_conn() as conn:
-            cur = conn.execute(
-                "UPDATE trackings SET recording=0, output_file=NULL, pid=NULL "
-                "WHERE recording=1")
-            conn.commit()
-            if cur.rowcount > 0:
-                log.info(f"Startup-Cleanup: {cur.rowcount} stale recording-Flags gelöscht")
-    except Exception as e:
-        log.warning(f"Startup-Cleanup fehlgeschlagen: {e}")
+    await asyncio.to_thread(_start_aufraeumen)   # F29 + v5.34-W22: vor den Workern
 
     # B125: HIER STAND EINE MIGRATION, DIE DATEN ZERSTOERT HAETTE.
     #
@@ -28681,6 +28922,7 @@ async def main():
     # v4.2-W100: die Abschiedszeile sagt WARUM. "Stopping…" allein liess offen,
     # ob der Betreiber gestoppt hat oder ob etwas gestorben ist.
     log.info("Stopping… (%s)", _ABSCHIED.get(_lage, _lage))
+    await _stopp_einleiten()   # v5.34-W22: Aufnahmen zuerst, vor dem Telegram-Teil
     if not bot_task.done():
         bot_task.cancel()
         try:

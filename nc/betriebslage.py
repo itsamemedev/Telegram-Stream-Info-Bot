@@ -34,7 +34,7 @@ from typing import Optional
 # die ersten Importe); das ist bewusst nicht mitgezaehlt, weil es sich
 # nicht von hier aus aendern laesst.
 _START = time.monotonic()
-ZUSTAND = {"bereit_s": None, "stopp_s": None}
+ZUSTAND = {"bereit_s": None, "stopp_s": None, "stopp_seit": None, "stopp_aufnahmen": 0}
 
 # Unter dieser Groesse ist eine Datei ein Kopf ohne Inhalt (dieselbe Grenze
 # wie nc.videoteil._MIN_TEIL_BYTES).
@@ -51,6 +51,23 @@ def bereit(jetzt: Optional[float] = None) -> Optional[float]:
         jetzt = time.monotonic() if jetzt is None else jetzt
         ZUSTAND["bereit_s"] = round(jetzt - _START, 1)
     return ZUSTAND["bereit_s"] if erst else None
+
+
+def stopp_beginnt(jetzt: Optional[float] = None) -> float:
+    """v5.34-W22: ab jetzt beginnt nichts Neues mehr — keine Aufnahme, kein
+    Restream (`stoppt()` in bot._start_gesperrt).
+
+    Der Abbruch der laufenden Aufnahmen gibt ihre Sperren frei, und die
+    Pruef-Worker leben da noch: ohne die Marke startete der naechste Poll
+    waehrend des Herunterfahrens dieselbe Aufnahme neu. -> der Zeitpunkt,
+    beim zweiten Aufruf der erste."""
+    if ZUSTAND["stopp_seit"] is None:
+        ZUSTAND["stopp_seit"] = time.monotonic() if jetzt is None else jetzt
+    return ZUSTAND["stopp_seit"]
+
+
+def stoppt() -> bool:
+    return ZUSTAND["stopp_seit"] is not None
 
 
 def sichern_beim_stopp(pfad: str) -> bool:

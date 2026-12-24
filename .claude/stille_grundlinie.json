@@ -1,6 +1,6 @@
 {
   "stille_bloecke": {
-    "bot.py": 268,
+    "bot.py": 267,
     "brain/__init__.py": 1,
     "brain/agents.py": 19,
     "brain/llm.py": 3,
@@ -63,6 +63,7 @@
     "nc/modheuristics.py": 1,
     "nc/modki.py": 2,
     "nc/modstats.py": 1,
+    "nc/neustart.py": 1,
     "nc/news.py": 7,
     "nc/notes.py": 1,
     "nc/oauthredirect.py": 1,

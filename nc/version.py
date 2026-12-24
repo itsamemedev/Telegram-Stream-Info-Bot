@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.33.0"
-CODENAME = "Generalprobe"
+VERSION = "5.34.0"
+CODENAME = "Nahtlos"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,19 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.34.0",
+        "date": "2026-12",
+        "title": "Nahtlos",
+        "highlights": [
+            "Ein Neustart kostet keine Aufnahme mehr: was gerade laeuft, wird gesichert und nach dem Start an alle Gruppen und Discord geschickt; bisher wurde es hart beendet und kam oft nie an",
+            "Nach einem Absturz ebenso: die Datei lag bis hierher ohne Eintrag im Ordner und stand unter den verwaisten Dateien zum Loeschen",
+            "Die Sendung ist nach dem Start nach rund 8 statt 38 Sekunden wieder da, die 24/7-Pause nach 5 statt 53",
+            "Behoben: rund alle 28 Minuten meldete der Bot OFFLINE und Sekunden spaeter LIVE mit Klingeln, obwohl weitergesendet wurde; das war nur der geplante Wechsel der Stream-Adresse",
+            "Behoben: der zweite Stream eines Streamers seit dem Botstart kam in Discord nicht als LIVE an, und Bilanz, Gedaechtnis und Kapiteltitel am Ende eines Streams fielen fast immer aus",
+            "Vor dem Neustart sagen Deck und /update, welche Aufnahmen gerade laufen und was mit ihnen passiert",
+        ],
+    },
     {
         "version": "5.33.0",
         "date": "2026-12",
