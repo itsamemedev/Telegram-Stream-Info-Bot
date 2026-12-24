@@ -62,6 +62,10 @@ Jahr Daten.
   lesen dieselbe Messung.
 - **Zu enge Leitung:** Kommt ein Ziel nicht hinterher, steht es im Log mit
   Abhilfe, und die Lastdrossel senkt die Bitrate.
+- **Eine Plattform, die den Strom annimmt und gleich wieder hinauswirft** (meist
+  läuft der Stream-Schlüssel schon woanders), wird nicht im Sekundentakt neu
+  angerufen: Der Sender baut einmal neu auf, und dieses Ziel verbindet sich 30
+  Minuten lang nicht mehr von selbst. Die anderen Ziele behalten beides.
 - **Unter „Aufbewahrung"** stehen jetzt alle neun Fristen und wann zuletzt
   aufgeräumt wurde.
 

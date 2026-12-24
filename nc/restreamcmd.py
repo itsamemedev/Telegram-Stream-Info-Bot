@@ -649,7 +649,7 @@ def quell_eingang(source_url):
     return cmd
 
 
-def build(source_url, ingest_url, stream_key, transcode=False, tts_fifo=None, rid=None, only_target=None, relay_profile=False, html_ov_fifo=None, targets=None, avatar_feed=None, drossel=0, tonlos=False, bruecke=False, chat_fifo=None, leinwand=None, heilung=False):
+def build(source_url, ingest_url, stream_key, transcode=False, tts_fifo=None, rid=None, only_target=None, relay_profile=False, html_ov_fifo=None, targets=None, avatar_feed=None, drossel=0, tonlos=False, bruecke=False, chat_fifo=None, leinwand=None, heilung=False, ohne=()):
     """ffmpeg-Relay: zieht die TikTok-Quelle und pusht per RTMP(S)/FLV an Kick/AWS-IVS.
        Input-Flags spiegeln den BEWÄHRTEN Aufnahme-Pfad (_build_native_cmd): FLV =
        eine saubere Dauerverbindung (bevorzugt); HLS braucht +genpts+igndts, weil
@@ -660,7 +660,8 @@ def build(source_url, ingest_url, stream_key, transcode=False, tts_fifo=None, ri
        -progress pipe:1 → maschinenlesbare Health-Daten auf stdout.
        leinwand: (Breite, Hoehe) fuer HTML-/Text-Layout hinter der Bruecke,
        siehe nc.ffmpeg_filters.leinwand; das Studio hat seine eigene.
-       heilung: jedes Ziel ueber den fifo-Muxer (nc/restream_targets.py)."""
+       heilung: jedes Ziel ueber den fifo-Muxer (nc/restream_targets.py),
+       ohne: die Ziele, die sich dabei nicht selbst neu verbinden."""
     # V37-INDEP: only_target erzwingt EIN konkretes Ausgabeziel (unabhängiger
     # Modus, ein Prozess pro Plattform). Sonst Standard: Kick-Ingest + tee.
     target = only_target or (_normalize_ingest(ingest_url) + "/" + stream_key)
@@ -1008,7 +1009,7 @@ def build(source_url, ingest_url, stream_key, transcode=False, tts_fifo=None, ri
             overrides={"kick": (ingest_url, stream_key)})
         if not _tgts:
             _tgts = [("kick", target)]      # Notausgang: nie ohne Ziel senden
-        cmd += _nc_rst.build_output_args(_tgts, heilung)
+        cmd += _nc_rst.build_output_args(_tgts, heilung, ohne)
         if len(_tgts) > 1:
             log.info("Restream MULTISTREAM (tee) aktiv — gleichberechtigt: %s "
                      "(alle onfail=ignore)", ", ".join(n for n, _ in _tgts))

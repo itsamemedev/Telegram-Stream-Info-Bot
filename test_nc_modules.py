@@ -5765,6 +5765,10 @@ def _test_v42_w16_relaykommando():
     ok("W16: copy bleibt copy, Transcode setzt x264 und 2s-Keyframes")
 
     # --- 8) only_target sendet an genau EIN Ziel, ohne tee ---------------
+    # v5.35-W23: nur das genannte Ziel verliert das Wiederverbinden.
+    tee = _rc.build(FLV, "", "", targets=[("kick", "rtmps://a/app/K"), ("twitch", "rtmp://b/app/T")],
+                    heilung=True, ohne={"twitch"})[-1].split("|")
+    assert ["attempt_recovery=0" in z for z in tee] == [False, True], tee
     einzel = _rc.build(FLV, "rtmps://a/app", "K", only_target="rtmps://b/app/K2")
     assert not any(str(a).startswith("[f=flv") or "onfail=" in str(a) for a in einzel), \
         "only_target baut trotzdem einen tee"
@@ -43748,7 +43752,7 @@ def _rst_start_manager(baum, ueber=None):
                               "_anlauf_abraeumen", "_live_ping",
                               "_nebenlaeufer_abraeumen", "_relays_abraeumen",
                               "_bruecke_abraeumen", "_monitor_eintragen", "_deckel_grund",
-                              "_belegt", "_ziel_zugaenge", "_heilung_an"}, ns)
+                              "_belegt", "_ziel_zugaenge", "_heilung"}, ns)
     m = RM()
     m._set_status = lambda rid, st, pid=None, err=None: spur["status"].append(st)
     m._set_desired = lambda rid, on: spur["soll"].append(on)
@@ -48440,6 +48444,14 @@ def _test_v535_jedes_ziel_eigener_faden():
     eins = RT.build_output_args(zwei[:1], True)
     assert eins[-1] == zwei[0][1] and "fifo" in eins and "+global_header" in eins \
         and "rw_timeout=%d" % RT.FIFO_ZEITLIMIT_US in eins[eins.index("-format_opts") + 1], eins
+    # Ein Ziel, das staendig hinauswirft, verliert nur das Wiederverbinden —
+    # seinen eigenen Faden behaelt es, und die anderen behalten beides.
+    zk, zt = RT.build_output_args(zwei, True, {"twitch"})[-1].split("|")
+    assert zk == mit[-1].split("|")[0] and zt == (
+        "[f=flv:onfail=ignore:flvflags=no_duration_filesize:rw_timeout=%d"
+        ":fifo_options=attempt_recovery=0]rtmp://t/app/b" % RT.FIFO_ZEITLIMIT_US), (zk, zt)
+    assert RT.build_output_args(zwei[:1], True, {"kick"}) == RT.build_output_args(zwei[:1])
+    assert "fifo" not in " ".join(RT.build_output_args(zwei, False, {"twitch"}))
     alt = os.environ.pop("RESTREAM_SELBSTHEILUNG", None)
     try:
         assert RC.selbstheilung() is True, "die Vorgabe ist aus"
@@ -48454,7 +48466,7 @@ def _test_v535_jedes_ziel_eigener_faden():
         print("  (kein ffmpeg — echter Lauf uebersprungen)")
         return
 
-    def _lauf(heilung, dauer):
+    def _lauf(heilung, dauer, ohne=()):
         """-> (KB des gesunden Ziels je Halbsekunde, Verbindungen des stummen)"""
         halt, menge, besuche = _th.Event(), [0], []
 
@@ -48486,7 +48498,7 @@ def _test_v535_jedes_ziel_eigener_faden():
         RT.FIFO_ZEITLIMIT_US = 1_000_000
         RT._FIFO = tuple((k, 1 if k == "recovery_wait_time" else v) for k, v in warten)
         try:
-            aus = RT.build_output_args(ziele, heilung)
+            aus = RT.build_output_args(ziele, heilung, ohne)
         finally:
             RT.FIFO_ZEITLIMIT_US, RT._FIFO = limit, warten
         p = _sp.Popen(["ffmpeg", "-hide_banner", "-loglevel", "error", "-re", "-f", "lavfi", "-i",
@@ -48509,7 +48521,8 @@ def _test_v535_jedes_ziel_eigener_faden():
 
     # Nebeneinander: beide Laeufe messen gegen die Uhr (-re), nicht gegen die CPU.
     erg = {}
-    faeden = [_th.Thread(target=lambda h=h: erg.__setitem__(h, _lauf(h, 7.0))) for h in (True, False)]
+    faeden = [_th.Thread(target=lambda h=h, o=o: erg.__setitem__(o or h, _lauf(h, 7.0, o)))
+              for h, o in ((True, ()), (False, ()), (True, "b"))]
     for t in faeden:
         t.start()
     for t in faeden:
@@ -48518,6 +48531,10 @@ def _test_v535_jedes_ziel_eigener_faden():
     assert mit_heilung[-1] > mit_heilung[-5] > mit_heilung[-9] > 0, \
         ("das stumme Ziel haelt das gesunde an", mit_heilung)
     assert besuche >= 2, "das stumme Ziel wird nicht neu verbunden"
+    # Dasselbe stumme Ziel ohne Wiederverbinden: EIN Versuch, und das gesunde
+    # laeuft trotzdem durch.
+    verlauf, besuche = erg["b"]
+    assert besuche == 1 and verlauf[-1] > verlauf[-5] > verlauf[-9] > 0, (besuche, verlauf)
     ohne_heilung, _b = erg[False]
     assert ohne_heilung[-1] == ohne_heilung[-5], \
         ("Gegenprobe: der alte Bau haelt nicht mehr an — dann prueft der Vertrag nichts", ohne_heilung)
@@ -48655,6 +48672,17 @@ def _test_v535_leitungsbuch():
     b.zeile("[fifo @ 0xaa] Maximal number of 180 recovery attempts reached.", 900.0)
     assert not b.heilt("twitch") and b.lage(900.0)["twitch"]["lage"] == Z.AUS
 
+    # (6b) Ein Ziel ohne Wiederverbinden: weg heisst weg, der Waechter ist dran.
+    b = Z.Leitungen(_V535_ZIELE[:2], 0.0, True, {"twitch"})
+    assert b.namen() == ["kick", "twitch"] and b.verbindet("kick") and not b.verbindet("twitch")
+    b.messung([], 21.0)
+    b.messung([], 28.0)
+    assert [e.art for e in b.ereignisse()] == ["weg", "weg"]
+    assert b.heilt("kick") and not b.heilt("twitch"), "der Waechter wartet auf etwas, das nie kommt"
+    b.zeile("[tee @ 0xaa] Slave muxer #1 failed: Broken pipe, continuing with 1/2 slaves.", 29.0)
+    b.zeile("[tee @ 0xaa] Slave muxer #0 failed: Broken pipe, continuing with 0/2 slaves.", 29.0)
+    assert [(e.art, e.ziel) for e in b.ereignisse()] == [("aus", "kick")], "der tee-Muxer sagt es selbst"
+
     # (7) DNS: ffmpeg sagt „Input/output error". Der Mensch braucht den Namen.
     b = _v535_buch(("twitch",))
     b.ohne_dns("twitch", "DNS kennt twitch.test nicht: Temporary failure")
@@ -48704,6 +48732,10 @@ def _test_v535_saetze_nennen_abhilfe():
     assert stufe == "warning" and "verbindet sich selbst neu" in text and "senden weiter" in text, text
     assert "senden weiter" not in W.satz(E("weg", "kick", 7.0, "", 0), eins)[1]
     assert "baut neu auf" in W.satz(E("weg", "kick", 7.0, "", 0), _v535_buch(("kick",), False))[1]
+    from nc.zielleitung import Leitungen as _L
+    halb = _L(_V535_ZIELE[:2], 0.0, True, {"twitch"})
+    assert "baut neu auf" in W.satz(E("weg", "twitch", 7.0, "", 0), halb)[1]
+    assert "verbindet sich selbst" in W.satz(E("weg", "kick", 7.0, "", 0), halb)[1]
     lang = W.satz(E("weg_lang", "kick", 125.0, "g", 3), eins)
     assert lang[0] == "error" and "2 min" in lang[1] and "(g)" in lang[1] and "KEIN Ziel" not in lang[1], lang
     zwei.messung([], 40.0)
@@ -48711,7 +48743,7 @@ def _test_v535_saetze_nennen_abhilfe():
     assert W.satz(E("wieder", "kick", 5.0, "", 1), eins)[0] == "info"
     assert "RESTREAM_BITRATE_K" in W.satz(E("eng", "kick", 5.0, "", 1), eins)[1]
     fl = W.satz(E("flattert", "", 90.0, "", 8), zwei)
-    assert fl[0] == "error" and "eines der Ziele" in fl[1] and "30 min in Ruhe" in fl[1], fl
+    assert fl[0] == "error" and "eines der Ziele" in fl[1] and "30 min lang nicht mehr von selbst" in fl[1], fl
     z = zwei.lage(40.0)["kick"]
     assert "verbindet selbst neu" in W.zeile(z) and "aufgegeben" in W.zeile(dict(z, lage="aus"))
     # DNS und Erreichbarkeit nennen ihren Grund, statt ihn zu schlucken.
@@ -48857,7 +48889,7 @@ def _test_v535_manager_handelt_nach_leitung():
           "_spawn": lambda c, name=None: _aio.ensure_future(c),
           "log_event": lambda art, stufe, text, extra=None: ereignisse.append((art, stufe, extra)),
           "KICK_INGEST_URL_BACKUP": "rtmps://ersatz.test/app", "KICK_STREAM_KEY_BACKUP": "k"}
-    RM = _w179_manager(baum, {"__init__", "_heilung_an", "_sender", "leitungen_pruefen",
+    RM = _w179_manager(baum, {"__init__", "_heilung", "_sender", "leitungen_pruefen",
                               "_leitungen_messen", "_leitung_adressen", "_leitung_ereignis",
                               "_ersatz_ingest", "heilt_selbst", "_leitungsfehler", "tee_fehler"}, ns)
 
@@ -48919,16 +48951,24 @@ def _test_v535_manager_handelt_nach_leitung():
         assert geerntet == [100], "zweimal umgeschaltet"
         assert ("restream.failover_ingest", "warning", {"id": 7}) in ereignisse
 
-        # Flattern: genau ein Neuaufbau, danach eine halbe Stunde ohne fifo.
+        # Flattern: genau ein Neuaufbau, danach verbindet sich DIESES Ziel eine
+        # halbe Stunde nicht selbst neu. Die erste Fassung nahm es allen: der
+        # naechste Aussetzer riss wieder alle mit, so lange der Sender lebte.
         del geerntet[:], ereignisse[:]
         m, e = _bau()
-        assert m._heilung_an(7) is True
+        beide = ["kick", "twitch"]
+        assert m._heilung(7, beide) == (True, frozenset())
         await m._leitung_ereignis(7, None, e, E("flattert", "twitch", 90.0, "", 8))
-        assert geerntet == [100] and m._heilung_an(7) is False and m._heilung_an(8) is True
-        assert m._heilung_an(7, "twitch") is True, "der Relay eines Ziels hat seine eigene Frist"
+        assert geerntet == [100] and m._heilung(7, beide) == (True, {"twitch"})
+        assert m._heilung(8, beide) == (True, frozenset()), "die Frist gilt fuer alle Restreams"
+        # Allein im Sender (nur ein Ziel, oder ein Relay) heisst das: der alte Bau.
+        assert m._heilung(7, ["twitch"])[0] is False and m._heilung(7, ["kick"])[0] is True
         assert ereignisse == [("restream.leitung", "warning", {"id": 7, "ziel": "twitch"})], ereignisse
-        m._ohne_heilung["7"] = 0.0
-        assert m._heilung_an(7) is True, "das Ziel bleibt fuer immer ohne Selbstheilung"
+        m._ohne_heilung["7:twitch"] = 0.0
+        assert m._heilung(7, beide) == (True, frozenset()), "das Ziel bleibt fuer immer ohne"
+        # ffmpeg hat nicht gesagt, welches: dann keines, aber jedes in seinem Faden.
+        await m._leitung_ereignis(7, None, e, E("flattert", "", 90.0, "", 8))
+        assert m._heilung(7, beide) == (True, set(beide))
 
         # Zu eng: der Encoder merkt nichts, die Drossel erfaehrt es hier.
         m, e = _bau()
@@ -48956,6 +48996,17 @@ def _test_v535_manager_handelt_nach_leitung():
     assert r["twitch"] == RG.UNKNOWN and r["youtube"] == RG.OFFLINE, r
     heilt.clear()
     assert _aio.run(nsp["_restream_platform_state"]())["twitch"] == RG.OFFLINE
+
+    # Der echte start() reicht es durch: an ffmpeg UND an die Buchfuehrung.
+    gebaut = {}
+    m, spur, _w = _rst_start_manager(baum, {
+        "_nc_rst": _ty.SimpleNamespace(active_targets=lambda overrides=None: _V535_ZIELE[:2]),
+        "_build_restream_cmd": lambda *a, **k: gebaut.update(k) or ["ffmpeg", "-i", "x"]})
+    m._ohne_heilung["7:twitch"] = float("inf")
+    erg, _lebt = _rst_lauf(m, 7)
+    assert erg.get("ok") and gebaut["heilung"] is True and gebaut["ohne"] == {"twitch"}, (erg, gebaut)
+    buch = m._procs[7]["leitung"]
+    assert buch.verbindet("kick") and not buch.verbindet("twitch")
 
     # Der Bot faehrt die Runde wirklich, und ihr Ausfall ist laut.
     lauf = _fn(baum, "_leitungswacht_loop")

@@ -76,7 +76,7 @@ def _text(e, leitung):
     g, rest = _grund(e.grund), leitung.allein()
     if e.art == "weg":
         return "Leitung zu %s ist weg%s — %s%s." % (
-            z, g, "sie verbindet sich selbst neu" if leitung.heilung
+            z, g, "sie verbindet sich selbst neu" if leitung.verbindet(e.ziel)
             else "der Sender baut neu auf",
             ", die anderen Ziele senden weiter" if rest == "andere" else "")
     if e.art == "weg_lang":
@@ -98,6 +98,6 @@ def _text(e, leitung):
                 "Waechter baut den Sender neu auf." % (z, e.versuche, g))
     return ("%s nimmt den Strom an und wirft ihn gleich wieder raus, %d-mal in %d s%s. "
             "Meist laeuft derselbe Stream-Schluessel schon woanders, oder er wurde in "
-            "der Plattform zurueckgesetzt. Der Sender baut einmal neu auf und laesst "
-            "dieses Ziel danach %d min in Ruhe."
+            "der Plattform zurueckgesetzt. Der Sender baut einmal neu auf; dieses "
+            "Ziel verbindet sich danach %d min lang nicht mehr von selbst, die anderen schon."
             % (z, FLATTERN_N, FLATTERN_S, g, OHNE_HEILUNG_S // 60))

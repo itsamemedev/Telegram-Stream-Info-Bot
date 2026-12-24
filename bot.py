@@ -15669,8 +15669,8 @@ class RestreamManager:
         self._monitors = {}         # rid -> Monitor-Task, solange er laeuft
         self._sitzung = {}          # rid -> Zaehler, den jedes stop() erhoeht
         self._im_wiederanlauf = set()   # rids, deren Monitor gerade start() ruft
-        # v5.35-W23: "rid" bzw. "rid:plattform" -> monotonic, bis wann dieses
-        # Ziel OHNE Selbstheilung faehrt (nc/zielleitung.py, „flattert").
+        # v5.35-W23: "rid:plattform" -> monotonic, bis wann dieses Ziel OHNE
+        # Selbstheilung faehrt (nc/zielleitung.py, „flattert").
         self._ohne_heilung = {}
 
     def _set_status(self, rid, status, pid=None, err=None):
@@ -16168,11 +16168,15 @@ class RestreamManager:
             _loop_fehler("restream-stderr", e)
 
     # ── v5.35-W23: jede Leitung einzeln (nc/zielleitung.py) ───────────────
-    def _heilung_an(self, rid, pname=None):
-        """Baut der Sender dieses Ziel mit Selbstheilung? Aus fuer eine halbe
-        Stunde, wenn es eben noch jede Sekunde angenommen und verworfen hat."""
-        bis = self._ohne_heilung.get(f"{rid}:{pname}" if pname else str(rid), 0.0)
-        return _nc_rscfg.selbstheilung() and _time_mod.monotonic() >= bis
+    def _heilung(self, rid, namen):
+        """Baut der Sender diese Ziele mit Selbstheilung? -> (an, Ziele ohne).
+
+        Ohne ist fuer eine halbe Stunde das Ziel, das eben noch jede Sekunde
+        angenommen und verworfen hat — nur dieses: die anderen behalten ihren
+        eigenen Faden, sonst risse der naechste Aussetzer wieder alle mit."""
+        jetzt = _time_mod.monotonic()
+        ohne = frozenset(n for n in namen if jetzt < self._ohne_heilung.get(f"{rid}:{n}", 0.0))
+        return _nc_rscfg.selbstheilung() and (len(namen) > 1 or not ohne), ohne
 
     def _sender(self):
         """[(rid, Plattform|None, Eintrag)] aller laufenden Senderprozesse."""
@@ -16235,9 +16239,10 @@ class RestreamManager:
             log_event("restream.leitung", "info" if ev.art == "wieder" else "warning",
                       f"Restream #{rid}: {text}", {"id": rid, "ziel": ev.ziel})
         if ev.art == "flattert":
-            self._ohne_heilung[f"{rid}:{pname}" if pname else str(rid)] = (
-                _time_mod.monotonic() + _nc_lwacht.OHNE_HEILUNG_S)
-            await _reap_proc(eintrag["proc"])     # der Wiederanlauf baut ohne fifo
+            for name in [ev.ziel] if ev.ziel else eintrag["leitung"].namen():
+                self._ohne_heilung[f"{rid}:{name}"] = (
+                    _time_mod.monotonic() + _nc_lwacht.OHNE_HEILUNG_S)
+            await _reap_proc(eintrag["proc"])     # der Wiederanlauf liest _heilung()
         elif ev.art == "eng" and not pname and (
                 eintrag["leitung"].alle_eng() or ev.versuche >= 2):
             # Der Encoder merkt davon nichts mehr (die Schlange verwirft), also
@@ -16662,7 +16667,8 @@ class RestreamManager:
                                                rid)
         _independent = (RESTREAM_MULTI_MODE == "independent" and _multi)
         _leinwand = await asyncio.to_thread(_bruecke_leinwand, _bruecke_an, rid, src)
-        _heilung = self._heilung_an(rid)
+        _fuer = _targets[:1] if _independent else _targets
+        _heilung, _ohne = self._heilung(rid, [n for n, _u in _fuer])
         # v4.2-W179: VOR dem try. Stand `_kw = {}` erst hinter Kommandobau und
         # Overlay-Schreiben, endete jeder Fehler dort im except mit
         # UnboundLocalError (`if _kw:`) — der Status blieb auf „starting", und
@@ -16689,7 +16695,7 @@ class RestreamManager:
                                           drossel=_drossel_stufe(rid),
                                           tonlos=rid in self._tonlos,
                                           bruecke=_bruecke_an, chat_fifo=_chat_fifo,
-                                          leinwand=_leinwand, heilung=_heilung)
+                                          leinwand=_leinwand, heilung=_heilung, ohne=_ohne)
             if RESTREAM_OVERLAY:
                 # Textdateien anlegen, BEVOR drawtext sie öffnet — abgewartet,
                 # aber im Thread (W179): os.replace stand unter Plattenlast bis
@@ -16733,8 +16739,7 @@ class RestreamManager:
                                     "kick_url": _kick_url, "base_url": _base_url,
                                     "tee_targets": _tee_targets,
                                     "leitung": _nc_leitung.Leitungen(
-                                        _targets[:1] if _independent else _targets,
-                                        _time_mod.monotonic(), _heilung),
+                                        _fuer, _time_mod.monotonic(), _heilung, _ohne),
                                     "src_watch": _src_watch,     # v4.2-W179: ueber Reconnects
                                     "health": {"bitrate": None, "fps": None, "frame": 0, "drop": 0,
                                                "speed": None, "out_time": "00:00:00", "size_mb": 0}}
@@ -17197,7 +17202,7 @@ class RestreamManager:
             while mein is not None and self._procs.get(rid) is mein:
                 try:
                     _started = _time_mod.monotonic()
-                    _heilung = self._heilung_an(rid, pname)
+                    _heilung = self._heilung(rid, [pname])[0]
                     cmd = _build_restream_cmd(cur_url, "", "", transcode,
                                               tts_fifo=None, rid=rid,
                                               only_target=purl,

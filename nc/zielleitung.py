@@ -111,10 +111,11 @@ class _Ziel:
 class Leitungen:
     """Die Ziele EINES Senderprozesses."""
 
-    def __init__(self, ziele, jetzt, heilung=True):
+    def __init__(self, ziele, jetzt, heilung=True, ohne=()):
         self._z = collections.OrderedDict((n, _Ziel(n, u)) for n, u in ziele)
         self._seit = jetzt
         self.heilung = bool(heilung)
+        self._ohne = frozenset(ohne)     # diese verbinden sich nicht selbst neu
         self.gemessen = False            # lief die Messung je? Dann fuehrt sie.
         self._kennung = {}               # fifo-Adresse -> Zielname
         self._erfolge = {}               # fifo-Adresse -> Zeiten von „wieder da"
@@ -215,11 +216,18 @@ class Leitungen:
                 "grund": z.grund if steht else z.warum()}
         return raus
 
+    def namen(self):
+        return list(self._z)
+
+    def verbindet(self, name):
+        """Baut der Sender dieses Ziel nach einem Abriss von selbst wieder auf?"""
+        return self.heilung and name not in self._ohne
+
     def heilt(self, name):
         """Der Sender verbindet dieses Ziel gerade selbst neu — ein Neuaufbau
         des ganzen Senders taete dasselbe und risse die anderen mit."""
         z = self._z.get(name)
-        return bool(self.heilung and z is not None and z.weg_seit is not None
+        return bool(self.verbindet(name) and z is not None and z.weg_seit is not None
                     and not z.aus)
 
     def abgelehnt(self, name):
@@ -354,7 +362,7 @@ class Leitungen:
     def _aus(self, z, jetzt):
         if not z.aus:
             z.aus = True
-            if self.heilung:                 # ohne sie sagt es der tee-Muxer
+            if self.verbindet(z.name):       # sonst sagt es der tee-Muxer
                 self._neu.append(Ereignis(
                     "aus", z.name, 0.0 if z.weg_seit is None else jetzt - z.weg_seit,
                     z.warum(), z.versuche))

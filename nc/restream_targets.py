@@ -92,17 +92,22 @@ _FIFO = (("queue_size", FIFO_SCHLANGE), ("drop_pkts_on_overflow", 1),
          ("max_recovery_attempts", FIFO_VERSUCHE))
 
 
-def _slot(url, soft=True, heilung=False):
+def _slot(url, soft=True, heilung=False, verbinden=True):
     of = ":onfail=ignore" if soft else ""
     # Das Zeitlimit gehoert HIERHER und nicht in `fifo_options`: sobald ein
     # Ziel eigene Optionen traegt, ersetzt der tee-Muxer `format_opts` durch
     # sie (tee.c, open_slave). Dort eingetragen verschwand es ohne ein Wort,
     # und ein stummes Ziel hing, bis TCP aufgab.
     zl = f":rw_timeout={FIFO_ZEITLIMIT_US}" if heilung else ""
+    if heilung and not verbinden:
+        # Nur diese eine Option weicht ab, der Rest gilt weiter: eigener Faden,
+        # eigene Schlange — aber ein Abriss ist endgueltig (gemessen: eine
+        # Verbindung statt einer je Sekunde, das andere Ziel laeuft durch).
+        zl += ":fifo_options=attempt_recovery=0"
     return f"[f=flv{of}:flvflags=no_duration_filesize{zl}]{url}"
 
 
-def build_output_args(targets, heilung=False):
+def build_output_args(targets, heilung=False, ohne=()):
     """ffmpeg-Ausgabe für eine FLACHE Zielliste [(name, url), …] — alle gleich.
 
     - 0 Ziele → [] (Aufrufer muss vorher prüfen; ohne Ziel kein Sinn).
@@ -113,6 +118,8 @@ def build_output_args(targets, heilung=False):
 
     `heilung` (v5.35): jedes Ziel über den `fifo`-Muxer, siehe oben. Ohne sie
     ist es der Bau von davor — ein Ziel, das abreißt, bleibt weg.
+    `ohne`: Namen, die sich dabei NICHT selbst neu verbinden (sie werden
+    angenommen und gleich wieder hinausgeworfen, nc/zielleitung.py).
 
     URLs bleiben ROH (kein Backslash-Escaping der ':' ) — der Bot startet ffmpeg
     über exec (keine Shell); der tee-Muxer parst rtmps://host:443/app/key korrekt.
@@ -121,8 +128,8 @@ def build_output_args(targets, heilung=False):
     if not urls:
         return []
     if len(urls) == 1:
-        return single_output_args(urls[0], heilung)
-    outs = [_slot(u, soft=True, heilung=heilung) for u in urls]
+        return single_output_args(urls[0], heilung and targets[0][0] not in ohne)
+    outs = [_slot(u, soft=True, heilung=heilung, verbinden=n not in ohne) for n, u in targets]
     fifo = (["-use_fifo", "1", "-fifo_options",
              ":".join(f"{k}={v}" for k, v in _FIFO)] if heilung else [])
     return ["-flags", "+global_header", "-f", "tee"] + fifo + ["|".join(outs)]
