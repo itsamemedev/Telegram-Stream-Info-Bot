@@ -46,6 +46,7 @@ from nc import inspectcache as _nc_inspectcache
 from nc import fehlertext as _nc_fehlertext
 from nc import ffbuild as _nc_ffbuild
 from nc import meldetakt as _takt            # v4.2-W91: laut werden, ohne zu fluten
+from nc import naht as _naht
 from nc import aufnahmesitzung as _sitzung   # v4.2-W44: die Sitzungs-Rechnung, bot-frei
 from nc.dbwrap import db_conn
 from nc import retention as _nc_retention   # v5.21: EINE Loeschschleife fuer beide Retentionen
@@ -1408,9 +1409,12 @@ def _join_lauf(sid, pfade, ziel, threads, nice):
     # blockierte jeden weiteren Join mit 409 (s. _sitzung.teildatei).
     teil = _sitzung.teildatei(ziel)
     try:
+        # An den Originalen: das Angleichen kodiert den Ton neu, und nach dem
+        # Einbrennen des Chats ist der Ton das Einzige, was noch vergleichbar ist.
+        enden = [_naht_ende(sid, a, b) for a, b in zip(pfade, pfade[1:])]
         pfade = _tonformat_angleichen(sid, pfade, angleich_dir, threads, nice)
         with open(listendatei, "w", encoding="utf-8") as fh:
-            fh.write(_sitzung.concat_liste(pfade))
+            fh.write(_sitzung.concat_liste(pfade, enden))
         cmd = _sitzung.concat_cmd(listendatei, teil, threads=threads, nice=nice)
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=3600)
         if r.returncode != 0 or not os.path.exists(teil):
@@ -1448,6 +1452,19 @@ def _join_lauf(sid, pfade, ziel, threads, nice):
                 # Gigabytes; _join_reste_weg nimmt sie vor dem naechsten Join.
                 log.error("Sitzung %s: Teildatei %s nicht entfernbar: %s",
                           sid, teil, e)
+
+
+def _naht_ende(sid, alt, neu):
+    """v5.39: ab wann `neu` dasselbe zeigt wie das Ende von `alt` (nc/naht.py).
+
+    Laesst es sich nicht feststellen, bleiben die Sekunden doppelt: daran darf
+    das Zusammenfuegen nicht scheitern."""
+    try:
+        return _naht.ende(alt, neu)
+    except Exception as e:
+        log.warning("Sitzung %s: Naht nach %s nicht feststellbar (%s) — ueberlappende Sekunden "
+                    "bleiben doppelt.", sid, os.path.basename(alt), e)
+        return None
 
 
 def _join_reste_weg(verzeichnis):

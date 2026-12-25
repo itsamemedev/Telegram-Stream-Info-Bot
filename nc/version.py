@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.38.0"
-CODENAME = "Ortszeit"
+VERSION = "5.39.0"
+CODENAME = "Nahtlos"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,21 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.39.0",
+        "date": "2026-12",
+        "title": "Nahtlos",
+        "highlights": [
+            "Aufnahmen haben keine Luecken mehr: die naechste Datei laeuft schon, bevor die alte endet; bisher fehlten alle 28 Minuten 4 bis 5 Sekunden und in geplanten Fenstern bis zu 60",
+            "Behoben: eine Aufnahme aus dem Deck endete, sobald TikToks Adresse ablief, also nach hoechstens 30 Minuten; jetzt laeuft sie so lange wie eingestellt",
+            "Behoben: haengt die Quelle, geht eine Aufnahme aus Deck oder Zeitplan nach einer halben Minute mit einer neuen Datei weiter statt bis zum Ende leer zu laufen",
+            "Beim Zusammenfuegen einer Sitzung laufen die doppelten Sekunden nur einmal; geschnitten wird auf das Bild genau",
+            "Behoben: der Recorder schrieb bei ruhigem Bild erst nach 26 Sekunden auf die Platte; ein Absturz kostete so viel, jetzt hoechstens 2",
+            "Das Deck ist auf dem Handy benutzbar, auch quer: nichts ragt mehr aus dem Bild, die Schrift ist lesbar, und jeder Knopf laesst sich treffen",
+            "Behoben: auf dem iPhone zoomte das Deck bei jeder Eingabe hinein, und als App lag die Sendeleiste unter der Uhr",
+            "Behoben: LIVE stand im hellen Thema in Weiss auf Weiss",
+        ],
+    },
     {
         "version": "5.38.0",
         "date": "2026-12",

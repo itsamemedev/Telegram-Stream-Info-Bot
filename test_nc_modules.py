@@ -25179,8 +25179,8 @@ def _test_v42_w131_aufnahme_haenger():
     baum = _ast.parse(open("bot.py", encoding="utf-8").read())
     hrf = next(n for n in baum.body if isinstance(n, _ast.AsyncFunctionDef)
                and n.name == "handle_recording_finished")
-    wd = next(n for n in _ast.walk(hrf) if isinstance(n, _ast.AsyncFunctionDef)
-              and n.name == "_stall_watchdog")
+    # ANKER GEWANDERT (v5.39): Modul-Ebene, weil ihn auch Deck und Zeitplan benutzen.
+    wd = next(n for n in baum.body if getattr(n, "name", "") == "_aufnahme_stall_waechter")
     rufe = [_ast.unparse(c.func) for c in _ast.walk(wd) if isinstance(c, _ast.Call)]
     assert rufe.count("_nc_folge.stall_grenze") >= 2, "Grenze nicht aus aufnahmefolge"
     zuw = {_ast.unparse(z.targets[0]): _ast.unparse(z.value) for z in _ast.walk(wd)
@@ -25301,8 +25301,8 @@ def _test_v42_w131_aufnahme_luecken():
             "clear_recording im finally ungeschuetzt — nimmt der Folgeaufnahme die Sperre"
     pf = next(n for n in baum.body if isinstance(n, _ast.AsyncFunctionDef)
               and n.name == "_aufnahme_platz_frei")
-    assert "asyncio.to_thread(clear_recording, tid)" in _ast.unparse(pf), \
-        "Datenbankzugriff auf dem Loop (W117)"
+    assert "asyncio.to_thread(clear_recording, tid, proc.pid)" in _ast.unparse(pf), \
+        "Datenbankzugriff auf dem Loop (W117), oder die Sperre ohne Eigner (v5.39)"
     assert "active_processes.remove" in _ast.unparse(pf), \
         "der beendete Prozess zaehlt weiter gegen den Aufnahme-Deckel"
 
@@ -49362,7 +49362,7 @@ def _test_v535_leitung_wird_gezeigt():
     assert "rsLeitungen(s.leitungen)" in html and "rsPflege(ret.lauf)" in html
     ab = html.index("function rsFristen(ret){")
     bis = html.index("\n}\n", html.index("function rsLeitungen(l){")) + 3
-    prog = ("const T=s=>s, esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');\n" + html[ab:bis] + r"""
+    prog = ("const T=s=>s, esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;'), wann=t=>'Z'+t;\n" + html[ab:bis] + r"""
 const x={kbit:2500,rtt_ms:21.4,abrisse:0,versuche:0,grund:'',seit_s:null,stau_s:0};
 console.log(JSON.stringify([rsLeitungen({kick:{...x,lage:'steht'}}), rsLeitungen({twitch:{...x,lage:'weg',kbit:0,rtt_ms:null,seit_s:75,abrisse:2,grund:'key <b> weg'}}),
  rsLeitungen({t:{...x,lage:'eng',stau_s:5.2}}), rsLeitungen({t:{...x,lage:'neu<x>'}}), rsLeitungen(undefined), rsPflege({ts:0}),
@@ -60017,6 +60017,196 @@ def _v536_urteil(text, **k):
                       einladungen={"discord.gg/meiner"})
 
 
+def _test_v539_staffel_plan():
+    """v5.39: wann die naechste Aufnahme startet, und woran man erkennt, dass sie schreibt."""
+    import asyncio as _aio
+    import types as _ty
+    import pruefhilfen as P
+    from nc import staffel as S
+    # Tracking, Adresse gilt bis 1800, Marge 120: 2 min davor starten, 10 s davor fertig sein.
+    assert S.plan(0, 0, 3600, 1800, 120) == (1680, 1790, "ablauf")
+    # Die Adresse haelt laenger als die Datei: vor deren Hoechstdauer uebergeben.
+    assert S.plan(0, 0, 3600, 9000, 120) == S.plan(0, 0, 3600, None, 120) == (3555, 3595, "laenge")
+    assert S.plan(0, 0, 40, None, 120)[0] == 20, "eine kurze Datei wechselt nicht schon beim Start"
+    assert S.plan(1790, 0, 3600, 1800, 120)[0] == 1795, "nie in der Vergangenheit"
+    # Deck und Zeitplan enden bei `ende`. Fuer einen Rest unter 30 s lohnt keine neue Datei.
+    assert S.plan(0, 0, 300, 1800, 120, ende=300) == S.plan(0, 0, 3600, None, 120, ende=3620) == (0.0, 0.0, "")
+    assert S.plan(0, 0, 3600, 1800, 120, ende=1705)[2] == "" and S.plan(0, 0, 3600, 1800, 120, ende=1801)[2] == "ablauf"
+    assert S.plan(0, 0, 3600, None, 120, ende=7200)[2] == "laenge"
+
+    heim = P.verzeichnis()
+    datei = os.path.join(heim, "x.mp4")
+    assert not S.hat_daten(datei)
+    P.attrappe(datei, 1500)
+    assert not S.hat_daten(datei), "der Kopf einer MP4 steht sofort da, auch ohne ein einziges Bild"
+    P.attrappe(datei, S.DATEN_MIN)
+    assert S.hat_daten(datei)
+    laeuft, tot = _ty.SimpleNamespace(returncode=None), _ty.SimpleNamespace(returncode=1)
+    warte = lambda p, d, s: _aio.run(S.wartet_auf_daten(p, d, __import__("time").time() + s, takt_s=0.01))
+    assert warte(laeuft, datei, 1) and not warte(tot, datei, 1), "Daten eines toten Prozesses sind keine Nachfolge"
+    ab = __import__("time").monotonic()
+    assert not warte(laeuft, datei + "x", 0.05) and not warte(tot, datei + "x", 20)
+    assert __import__("time").monotonic() - ab < 10, "wartet auf einen Prozess, der schon beendet ist"
+
+    # Der Ablauf mit gestellter Uhr: zwei Versuche, Pause dazwischen, keiner nach dem Ende.
+    uhr, rufe = [1000.0], []
+    alt_uhr, alt_schlaf = S.time, S.asyncio
+
+    async def schlaf(s):
+        uhr[0] += s
+
+    def lauf(antworten, start=1100, frist=1200, alt=laeuft, dauer=0):
+        uhr[0] = 1000.0
+        del rufe[:]
+
+        async def versuch(bis):
+            rufe.append((uhr[0], bis))
+            uhr[0] += dauer
+            return antworten[len(rufe) - 1]
+        S.time, S.asyncio = _ty.SimpleNamespace(time=lambda: uhr[0]), _ty.SimpleNamespace(sleep=schlaf)
+        try:
+            return _aio.run(S.uebergeben(alt, start, frist, versuch))
+        finally:
+            S.time, S.asyncio = alt_uhr, alt_schlaf
+    assert lauf([True]) is True and rufe == [(1100, 1130)]
+    assert lauf([False, True], dauer=30) is True and rufe[1] == (1140, 1170)
+    assert lauf([False, False, True]) is False and len(rufe) == 2
+    assert lauf([False, True], frist=1110) is False and rufe == [(1100, 1110)], "kein Versuch, der nicht mehr fertig wird"
+    assert lauf([True], alt=tot) is False and not rufe, "die alte ist vorbei — das ist ein Ende, kein Wechsel"
+    ok("v5.39: Uebergabe rechtzeitig vor Ablauf und Hoechstdauer, zwei Versuche, erst mit Daten")
+
+
+def _test_v539_naht():
+    """v5.39: was beide Stuecke zeigen, laeuft in der Sitzung einmal — am echten ffmpeg."""
+    import json as _json
+    import shutil as _sh
+    import subprocess as _sp
+    import pruefhilfen as P
+    from nc import aufnahmesitzung as A
+    from nc import naht as N
+    alt = [(i / 10, "h%d" % i) for i in range(100)]
+    assert N.stelle(alt, alt[60:80]) == 6.0
+    assert N.stelle(alt, alt[60:70]) is None, "zehn gleiche Pakete koennen Zufall sein"
+    assert N.stelle(alt, alt) is None, "derselbe Vorspann ist keine Uebergabe — die alte waere ganz weg"
+    stand = [(i / 10, "gleich") for i in range(100)]
+    assert N.stelle(stand, stand[:20]) is None, "Standbild mit Stille: die Stelle ist nicht eindeutig"
+    assert N.stelle(alt[:30] + alt[60:80] + alt[30:50] + alt[60:80], alt[60:80]) is None, "zweimal derselbe Vorspann mittendrin"
+    assert N.stelle(alt, [(0, "x")] * 20) is N.stelle([], []) is None
+    assert N.pakete(_json.dumps({"packets": [{"dts_time": "0.5", "data_hash": "a"}, {"dts_time": "N/A", "data_hash": "b"},
+                                             {"dts_time": "1"}]})) == [(0.5, "a")]
+    assert N.pakete("{}") == []
+    assert A.concat_liste(["/a.mp4", "/b.mp4"], [1.5]) == "file '/a.mp4'\noutpoint 1.500000\nfile '/b.mp4'\n"
+    assert A.concat_liste(["/a.mp4", "/b.mp4"], [None]) == A.concat_liste(["/a.mp4", "/b.mp4"])
+
+    if not (_sh.which("ffmpeg") and _sh.which("ffprobe")):
+        ok("v5.39: Naht (rein); ffmpeg fehlt — echter Lauf uebersprungen")
+        return
+    heim = P.verzeichnis()
+    d = {n: os.path.join(heim, n + ".mp4") for n in ("quelle", "a", "b", "b_neu", "z")}
+
+    def ff(*a):
+        _sp.run(["ffmpeg", "-v", "error", "-y", *a], check=True, capture_output=True)
+    ff("-f", "lavfi", "-i", "testsrc2=size=160x120:rate=25:d=14", "-f", "lavfi", "-i", "aevalsrc=sin(t*t*900):d=14:s=44100",
+       "-c:v", "libx264", "-preset", "ultrafast", "-g", "50", "-c:a", "aac", d["quelle"])
+    ff("-i", d["quelle"], "-t", "9", "-c", "copy", d["a"])
+    ff("-ss", "6", "-i", d["quelle"], "-c", "copy", d["b"])
+    ff("-i", d["b"], "-vf", "negate", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "copy", d["b_neu"])
+
+    def bilder(f):
+        return int(_sp.run(["ffprobe", "-v", "error", "-count_packets", "-select_streams", "v:0", "-show_entries",
+                            "stream=nb_read_packets", "-of", "csv=p=0", f], capture_output=True, text=True).stdout.strip().strip(","))
+    # Mit eingebranntem Chat ist das Bild neu kodiert, dann traegt der Ton.
+    for zweite in ("b", "b_neu"):
+        bis = N.ende(d["a"], d[zweite])
+        assert bis is not None and abs(bis - 6) < 0.06, (zweite, bis)
+        for enden, soll in (((), 14 * 25 + 75), ([bis], 14 * 25)):
+            liste = os.path.join(heim, "l.txt")
+            with open(liste, "w", encoding="utf-8") as fh:
+                fh.write(A.concat_liste([d["a"], d[zweite]], enden))
+            _sp.run(A.concat_cmd(liste, d["z"], threads=1, nice=0), check=True, capture_output=True)
+            assert abs(bilder(d["z"]) - soll) <= 2, (zweite, enden, bilder(d["z"]), soll)
+    assert N.ende(d["b"], d["a"]) is None, "ohne gemeinsame Stelle bleibt die Datei ganz"
+    try:
+        N.ende(d["a"], os.path.join(heim, "fehlt.mp4"))
+        raise SystemExit("eine unlesbare Datei muss auffallen")
+    except RuntimeError:
+        pass
+    # Der Join sagt es und fuegt trotzdem zusammen.
+    from nc.routes import recordings as rt
+    from nc import ctx as _c
+    gesagt, alt_ctx = [], _c._CTX
+    _c.configure(log=type("L", (), {"warning": staticmethod(lambda t, *a: gesagt.append(t % a))}))
+    try:
+        assert rt._naht_ende("s", d["a"], os.path.join(heim, "fehlt.mp4")) is None and "bleiben doppelt" in gesagt[0]
+    finally:
+        _c._CTX = alt_ctx
+    rumpf = open("nc/routes/recordings.py", encoding="utf-8").read()
+    rumpf = rumpf[rumpf.index("def _join_lauf("):rumpf.index("def _naht_ende(")]
+    assert rumpf.index("_naht_ende(sid, a, b)") < rumpf.index("_tonformat_angleichen(") < rumpf.index("concat_liste(pfade, enden)"), \
+        "gesucht wird an den Originalen: das Angleichen kodiert den Ton neu"
+
+    # Netto zaehlt jede Sekunde einmal. 0-10, 8-20, 25-30, und eine, die ganz in der ersten liegt.
+    assert A.luecken([(0, 10), (2, 5), (8, 20), (25, 30)]) == ([5], 5.0, 30.0, 25.0)
+    assert A.luecken([(0, 10), (5, 10), (15, 20)])[3] == 15.0, "die Ueberlappung rechnete das Loch schoen"
+    ok("v5.39: die Naht sitzt auf dem Paket — kein Bild doppelt, keins verloren, auch nach dem Einbrennen")
+
+
+def _test_v539_recorder_schreibt_sofort():
+    """v5.39: ffmpeg sammelt sonst 256 KB, bevor es schreibt. Bei ruhigem Bild waren das 26 s,
+    in denen die Uebergabe nicht wusste, ob die neue Aufnahme etwas bekommt — und die nach
+    einem Absturz fehlten. Der Schalter gilt nur VOR der Ausgabe."""
+    from nc import reccmd as RC
+    alt = RC._cookie_header, RC._pick_pull_proxy
+    RC._cookie_header, RC._pick_pull_proxy = lambda *a, **k: "", lambda *a, **k: None
+    try:
+        for url in ("https://pull.tiktok.com/x.m3u8", "https://pull.tiktok.com/x.flv"):
+            c = RC._build_native_cmd(url, "/rec/a.mp4", 60)
+            i = c.index("-flush_packets")
+            assert c[i + 1] == "1" and i > c.index("-i") and i > c.index("-c") and c[-1].endswith("a.mp4"), c
+            assert not [x for x in c if "+flush_packets" in x], "als Eingangsschalter wirkt er nicht"
+    finally:
+        RC._cookie_header, RC._pick_pull_proxy = alt
+    ok("v5.39: der Recorder schreibt jedes Fragment sofort weg")
+
+
+def _test_v539_deck_auf_dem_handy():
+    """v5.39: gemessen bei 360, 390, 844x390 und 820 px. Hier steht, was sich statisch halten laesst."""
+    import re as _re
+    html = open("templates/dashboard.html", encoding="utf-8").read()
+    ab = html.index("v5.39: AUF DEM HANDY")
+    block = html[ab:html.index("</style>", ab)]
+    vorher = html[:ab]
+    schmal = block[block.index("@media (max-width:780px),(pointer:coarse){"):block.index("@media (max-width:480px)")]
+    # 1) Keine Schrift unter 10 px, die auf dem Handy nicht angehoben wird.
+    for g in sorted(set(_re.findall(r'style="[^"]*font-size:([\d.]+)px', html)), key=float):
+        assert float(g) >= 10 or '[style*="font-size:%spx"]' % g in schmal, "feste %s px im Markup, auf dem Handy unlesbar" % g
+    stufen = [float(x) for x in _re.findall(r"--fs-2xs:([\d.]+)px", vorher)]
+    assert stufen and max(stufen) < 11 and "--fs-2xs:11px" in schmal
+    regeln = _css_regeln(html)
+    klein = {wahl for wahl, rumpf in regeln for g in _re.findall(r"font-size:([\d.]+)px", rumpf) if float(g) < 10}
+    liste = {t.strip() for t in schmal[schmal.index(".led,"):schmal.index("{font-size:11px}")].split(",")}
+    assert not (klein - liste), "kleine Klassen ohne Gegenstueck fuers Handy: %s" % sorted(klein - liste)
+    # 2) Tippen: 16 px in Eingaben (sonst zoomt iOS hinein), 44 px fuer alles, was man trifft.
+    finger = block[block.index("@media (pointer:coarse){"):]
+    assert "select,textarea{font-size:16px !important}" in finger and "min-height:44px" in finger
+    for w in (".sb-auto", ".pf-chip", ".notif-head button", ".sr-item", "#themeToggle", ".modal-box .close", ".clickname::after"):
+        assert w in finger, w
+    # 3) Nur eine Tabelle IN ihrem Rollkasten darf breiter sein als das Handy.
+    assert _re.search(r"\.tbl-wrap table\{[^}]*min-width:480px", html) and not _re.search(r"[\n;}]\s*table\{[^}]*min-width", html)
+    # 4) Kein Text in fest weisser Schrift auf einer Flaeche, die im hellen Thema hell ist.
+    for wahl, rumpf in regeln:
+        if _re.search(r"(?<!-)color:\s*(?:#fff\b|white)", rumpf):
+            assert "background:var(--neon" in rumpf, "weiss auf hell im Thema Blaupause: " + wahl
+    # 5) Zeiten in der Sprache des Decks, nicht des Browsers.
+    assert not _re.findall(r"toLocale(?:Time|Date)String\(\s*\)", html), "zeigt die Zeit in der Sprache des Browsers"
+    # 6) Die beiden Seiten daneben.
+    brain = open("templates/brain.html", encoding="utf-8").read()
+    raum = open("website/raum.css", encoding="utf-8").read()
+    assert "input,select,textarea{font-size:16px}" in brain and "min-height:44px" in brain
+    assert "min-height:44px" in raum[raum.index("@media (pointer:coarse)"):]
+    ok("v5.39: das Deck ist auf dem Handy lesbar und treffbar")
+
+
 def _test_v537_ausspruch():
     """v5.37-W25: was der Kanal sagt, prueft dieselbe Regel wie das, was ein
     Zuschauer schreibt. Die harmlose Liste ist die laengere: ein Filter, der
@@ -60447,13 +60637,12 @@ def _test_v538_aufnahmefenster():
         async def status(u, s):
             return zustand["live"], None
 
-        async def start(u, rest, session=None):
-            gestartet.append((u, rest))
+        async def start(u, session=None, bis=None):
+            gestartet.append((u, bis - 1e9))
             return {"ok": zustand["ok"], "error": "keine Adresse"}
-        ns = {"asyncio": _ty.SimpleNamespace(sleep=schlaf, to_thread=neben), "_time_mod": _ty.SimpleNamespace(monotonic=lambda: uhr[0]),
+        ns = {"asyncio": _ty.SimpleNamespace(sleep=schlaf, to_thread=neben), "_time_mod": _ty.SimpleNamespace(monotonic=lambda: uhr[0], time=lambda: 1e9),
               "_nc_fenster": _ty.SimpleNamespace(dran=lambda: {"nacht_eule": 1800}), "get_live_status": status,
-              "_scraper_session": lambda: None, "_start_gesperrt": lambda *a: zustand["sperre"], "active_processes": {},
-              "_MANUAL_RECORDINGS": {}, "_aufnahme_deckel": lambda: 9, "trigger_manual_recording": start,
+              "_scraper_session": lambda: None, "_manuell_gesperrt": lambda u: zustand["sperre"], "trigger_manual_recording": start,
               "log": _ty.SimpleNamespace(info=lambda *a: a[0] % a[1:], warning=lambda *a: a[0] % a[1:]),
               "_loop_fehler": lambda n, e: gestartet.append(repr(e))}
         exec(compile(_ast.Module(knoten, []), "bot.py", "exec"), ns)
@@ -62581,6 +62770,10 @@ def main():
     _test_v536_deck_ist_lesbar()
     _test_v537_ausspruch()
     _test_v5371_nie_ist_kein_zeitpunkt()
+    _test_v539_staffel_plan()
+    _test_v539_naht()
+    _test_v539_recorder_schreibt_sofort()
+    _test_v539_deck_auf_dem_handy()
     _test_v538_ortszeit()
     _test_v538_einmal_am_tag()
     _test_v538_aufnahmefenster()

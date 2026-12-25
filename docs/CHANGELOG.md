@@ -9,6 +9,62 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.39.0] — 2026-12-25 · „Nahtlos" (Aufnahmen ohne Lücke, Deck auf dem Handy)
+
+Eine Aufnahme besteht aus mehreren Dateien: TikToks Adresse gilt rund 30 Minuten, und eine Datei
+hat eine Höchstdauer. An jeder Grenze endete die alte, und danach startete die nächste. Gemessen
+mit dem laufenden Bot, einer nachgebauten Quelle und einer Wanduhr im Bild:
+
+| Gemessen | vorher | jetzt |
+|---|---|---|
+| Tracking, je Grenze (alle ~28 min) | 3,8 bis 4,8 s fehlen | nichts, 2 s doppelt |
+| Geplantes Fenster, je Grenze | 20 s fehlen, bis zu 60 | nichts, 2 s doppelt |
+| Aufnahme aus dem Deck, wenn die Adresse abläuft | endet | läuft weiter |
+| Aufnahme aus Deck oder Zeitplan, wenn die Quelle hängt | leer bis zum Schluss | nach einer halben Minute weiter |
+| Zusammengefügte Sitzung | doppelte Sekunden laufen zweimal | einmal |
+
+### Behoben
+
+- **Lücken zwischen den Dateien.** Die nächste Aufnahme startet, solange die alte noch läuft, und
+  übernimmt erst, wenn sie wirklich schreibt. Bringt sie nichts, läuft die alte weiter und die
+  neue verschwindet samt Datei.
+- **Aufnahmen aus dem Deck** endeten beim Ablauf der Adresse, also nach höchstens 30 Minuten,
+  auch wenn eine Stunde eingestellt war. Der Stopp-Knopf beendet die ganze Kette, auch wenn
+  gerade gewechselt wird.
+- **Hängende Quelle.** Den Wächter dafür hatte nur das Tracking. Jetzt gilt er auch für Deck und
+  Zeitplan.
+- **Leere Aufnahmen** aus dem Deck blieben als Datei von null Bytes liegen.
+- **Der Recorder schrieb zu spät.** Ein Schalter stand an der falschen Stelle, ffmpeg sammelte
+  256 KB, bevor es schrieb. Bei ruhigem Bild waren das 26 Sekunden, die ein Absturz kostete, jetzt
+  höchstens 2.
+- **Die Lückenrechnung** einer Sitzung zählte überlappende Sekunden doppelt und rechnete sich
+  damit echte Löcher schön.
+
+### Das Deck auf dem Handy
+
+Gemessen in allen Ansichten mit echten Daten bei 360, 390, 844 × 390 und 820 px Breite:
+
+- Nichts ragt mehr aus dem Bild. Tabellen rollen in ihrem Kasten, die Filterzeile des Archivs
+  bricht um, quer gehalten bleibt Platz für den Inhalt.
+- Keine Schrift unter 11 px. Bisher standen Beschriftungen in 8 und 9 px.
+- Alles, was man antippt, ist 44 px groß, auch das ✕ im Fenster und die Knöpfe der Meldungen.
+  Der dritte Knopf dort lag außerhalb des Kastens.
+- Das iPhone zoomte bei jeder Eingabe hinein und nicht wieder hinaus. Als App lag die
+  Sendeleiste unter Uhr und Kamera.
+- In der Streamer-Wand standen vom Namen zwei Zeichen. Jetzt steht er ganz da.
+- „LIVE" stand im hellen Thema in Weiß auf Weiß.
+- Uhrzeiten richten sich nach der Sprache des Decks, nicht nach der des Browsers.
+- Schlug ein Laden der Module fehl, blinkte der Platzhalter endlos. Jetzt steht dort der Fehler.
+
+Brain-Seite und öffentliche Website bekamen dieselben Regeln.
+
+### Geprüft
+
+Vier neue Verträge und einer im Rauchtest, der die Übergabe am echten Bot mit echten Prozessen
+fährt: Wechsel, eine Nachfolgerin ohne Daten, Stopp mitten im Anlauf, abgerissene Quelle, pausiertes
+Tracking. Die Naht wird mit ffmpeg auf das Bild genau geprüft, auch wenn der Chat schon eingebrannt
+ist und nur noch der Ton vergleichbar bleibt.
+
 ## [5.38.0] — 2026-12-25 · „Ortszeit" (Jahreswechsel, Zeitumstellung, Zeitzone)
 
 Gespeichert wird jede Zeit in UTC, und das bleibt so. Was daraus vor einem Menschen

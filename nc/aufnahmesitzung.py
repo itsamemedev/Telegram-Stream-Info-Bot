@@ -21,6 +21,7 @@ Sitzungslogik pruefen, ohne einen Stream aufzunehmen.
 from __future__ import annotations
 
 import datetime as _dt
+import itertools as _itertools
 import json as _json
 import os
 import re
@@ -92,22 +93,23 @@ def luecken(segmente):
     netto  = tatsaechlich aufgenommene Sekunden
 
     Ueberlappungen zaehlen NICHT als negative Luecke — sonst rechnet sich eine
-    saubere Naht die echten Loecher schoen.
+    saubere Naht die echten Loecher schoen. Bis v5.38 zaehlten sie aber in netto
+    doppelt, mit demselben Ergebnis: 5 s Ueberlappung und 5 s Loch ergaben 100 %.
+    Seit v5.39 ueberlappt jeder geplante Schnitt.
     """
     paare = sorted((s, e) for s, e in segmente if s is not None and e is not None)
     if not paare:
         return [], 0.0, 0.0, 0.0
-    lst = []
-    for (_s_vor, e_vor), (s_next, _e) in zip(paare, paare[1:]):
-        d = s_next - e_vor
-        if d > 0:
-            lst.append(d)
-    brutto = paare[-1][1] - paare[0][0]
-    netto = sum(max(0.0, e - s) for s, e in paare)
-    return lst, float(sum(lst)), float(brutto), float(netto)
+    lst, netto, bis = [], 0.0, paare[0][0]
+    for s, e in paare:
+        if s > bis:
+            lst.append(s - bis)
+        netto += max(0.0, e - max(s, bis))
+        bis = max(bis, e)
+    return lst, float(sum(lst)), float(bis - paare[0][0]), float(netto)
 
 
-def concat_liste(pfade) -> str:
+def concat_liste(pfade, enden=()) -> str:
     """Inhalt der concat-Demuxer-Liste fuer ffmpeg — mit ABSOLUTEN Pfaden.
 
     Der Demuxer erwartet Zeilen der Form  file 'pfad'  — und ein einfaches
@@ -137,11 +139,17 @@ def concat_liste(pfade) -> str:
     `abspath` und nicht `realpath`: Symlinks im Aufnahmeverzeichnis sind
     zulaessig (ausgelagerte Platte), und sie aufzuloesen wuerde den Pfad-
     Riegel aus `zieldatei` hinter dem Ruecken umschreiben.
+
+    v5.39: `enden` nennt je Datei die Sekunde, ab der die folgende dasselbe zeigt
+    (nc/naht.py). `outpoint` schneidet dort in Dekodierreihenfolge — also genau vor
+    dem Schluesselbild, mit dem die folgende Datei beginnt.
     """
     zeilen = []
-    for p in pfade:
+    for p, bis in _itertools.zip_longest(pfade, enden):
         sicher = os.path.abspath(str(p)).replace("'", "'\\''")
         zeilen.append(f"file '{sicher}'")
+        if bis is not None:
+            zeilen.append("outpoint %.6f" % bis)
     return "\n".join(zeilen) + ("\n" if zeilen else "")
 
 
