@@ -60169,6 +60169,23 @@ def _test_v539_recorder_schreibt_sofort():
     ok("v5.39: der Recorder schreibt jedes Fragment sofort weg")
 
 
+def _test_v539_verdeckte_funktion():
+    """`const wann = x ? wann(x) : ''` wirft, sobald x gesetzt ist: rechts steht schon die
+    leere lokale Variable, nicht die Funktion. Bei abgelaufener YouTube-Verbindung fehlten
+    damit der Grund und „Neu verbinden“ (Review zu #265)."""
+    import re as _re
+    muster = _re.compile(r"(?<![\w.$])(?:const|let)\s+(\w+)\s*=((?:(?!=>|function\b)[^;\n])*?)(?<![\w.$])\1\(")
+    assert muster.search("const wann = d.t ? wann(d.t*1000) : '';")
+    assert not muster.search("const lauf = n => n ? lauf(n-1) : 0;"), "eine Rekursion ist erlaubt"
+    assert not muster.search("const zeit = d.t ? wann(d.t) : '';")
+    for pfad in ("templates/dashboard.html", "templates/brain.html", "templates/overlay.html",
+                 "website/lafap_index.html"):
+        for nr, zeile in enumerate(open(pfad, encoding="utf-8"), 1):
+            m = muster.search(zeile)
+            assert not m, "%s:%d: `%s` verdeckt die Funktion, die es selbst aufruft" % (pfad, nr, m.group(1))
+    ok("v5.39: keine lokale Variable verdeckt die Funktion, die sie gerade aufruft")
+
+
 def _test_v539_deck_auf_dem_handy():
     """v5.39: gemessen bei 360, 390, 844x390 und 820 px. Hier steht, was sich statisch halten laesst."""
     import re as _re
@@ -62773,6 +62790,7 @@ def main():
     _test_v539_staffel_plan()
     _test_v539_naht()
     _test_v539_recorder_schreibt_sofort()
+    _test_v539_verdeckte_funktion()
     _test_v539_deck_auf_dem_handy()
     _test_v538_ortszeit()
     _test_v538_einmal_am_tag()

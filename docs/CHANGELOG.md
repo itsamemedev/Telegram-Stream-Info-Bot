@@ -60,7 +60,7 @@ Brain-Seite und öffentliche Website bekamen dieselben Regeln.
 
 ### Geprüft
 
-Vier neue Verträge und einer im Rauchtest, der die Übergabe am echten Bot mit echten Prozessen
+Fünf neue Verträge und einer im Rauchtest, der die Übergabe am echten Bot mit echten Prozessen
 fährt: Wechsel, eine Nachfolgerin ohne Daten, Stopp mitten im Anlauf, abgerissene Quelle, pausiertes
 Tracking. Die Naht wird mit ffmpeg auf das Bild genau geprüft, auch wenn der Chat schon eingebrannt
 ist und nur noch der Ton vergleichbar bleibt.
