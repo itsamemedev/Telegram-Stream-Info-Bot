@@ -120,8 +120,8 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>68 Slash-Commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>Live-Erkennung + Chat"]:::ein --> BOT
-    BOT["bot.py<br/>Monolith · 29.725 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
-    BOT -->|configure| NC["nc/ — 263 Fachmodule<br/>42 Blueprints"]:::lib
+    BOT["bot.py<br/>Monolith · 29.799 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
+    BOT -->|configure| NC["nc/ — 265 Fachmodule<br/>42 Blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — eigene brain.db<br/>Regeln · Gedächtnis · Wissensgraph<br/>19 Wächter-Agenten"]:::brain
     BOT --> DB[("SQLite oder MariaDB<br/>+ Einstellungen")]:::db
@@ -571,8 +571,8 @@ python3 -m pytest -k w145          # eine Welle einzeln
 python3 tools/ncpatch.py find "donations"      # wo steht etwas in bot.py?
 ```
 
-`bot.py` hat 29.725 Zeilen und wird nie ganz gelesen — die Navigationskarte
-`.claude/INDEX.md` kennt 403 Routen und 755 Funktionen mit Zeilennummer. Vor
+`bot.py` hat 29.799 Zeilen und wird nie ganz gelesen — die Navigationskarte
+`.claude/INDEX.md` kennt 403 Routen und 756 Funktionen mit Zeilennummer. Vor
 jedem Pull Request läuft die vollständige Prüfkette aus
 **[`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md)**: Lint, Templates, Doku-Zahlen,
 Sperren gegen stille Fehlerpfade und Riesenfunktionen, Übersetzungskatalog,
@@ -588,6 +588,19 @@ deploy/      Prometheus, Grafana, Alarmregeln      docs/      Anleitungen, Chang
 ```
 
 ---
+
+## 🆕 Neu in v5.37
+
+**„Eigene Stimme“ (5.37.0)** — AZRAEL lässt sich nichts mehr in den Mund legen. Bisher
+genügte ein passender Anzeigename, und er schrieb und sprach Hetze im Namen des Kanals
+oder las seinen kompletten Auftrag vor. Jetzt wird geprüft, bevor etwas hinausgeht.
+
+- Was der Kanal einem Zuschauer nicht durchgehen ließe, sagt AZRAEL auch selbst nicht:
+  weder im Chat noch über die Stimme, im Sendebild oder auf Discord.
+- Anstößige Namen erscheinen als „Zuschauer“, Hetze aus dem TikTok-Chat gar nicht.
+- Schweigt AZRAEL deshalb, stehen Grund und Wortlaut im Deck unter Moderation.
+- Alarme an Discord, ntfy, Pushover und Webhooks sagen im Log, wenn sie nicht ankommen.
+- Deck und Overlay laden keine fremden Skripte mehr.
 
 ## 🆕 Neu in v5.36
 
@@ -1229,10 +1242,10 @@ Alle Wellen einzeln: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Aktuelle Version | **5.36.0** — „Hausrecht“ (2026.12) |
+| Aktuelle Version | **5.37.0** — „Eigene Stimme“ (2026.12) |
 | Flask-Routen | 403 (34 in `bot.py` · 369 in `nc/routes/`) |
 | Discord-Slash-Commands | 68 |
-| Fachmodule | 263 in `nc/` (+42 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
+| Fachmodule | 265 in `nc/` (+42 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
 | Sentinel-Agenten | 19 |
 | Konfigurationsvariablen | ~667 |
 | Sprachen | Deutsch (Quelle), Englisch, Spanisch |

@@ -116,6 +116,8 @@ Deck)`. Fehlt „aus dem Deck", hat dort noch niemand etwas gespeichert.
 | `Twitch … nur lesend` | das Token gilt nicht mehr | im Deck „Twitch verbinden" |
 | Der eigene Shop oder der Kanal eines Freundes gilt als Werbung | die Adresse ist dem Bot unbekannt | `MOD_EIGENE_DOMAINS=shop.example twitch.tv/freund` |
 | Gewöhnliche Wörter werden bestraft | sie stehen in der Sperrliste | das Deck nennt sie unter der Liste; dort streichen |
+| `AZRAEL schweigt (…)` oder im Deck „AZRAEL schwieg" | das Modell wollte etwas sagen, das hier kein Zuschauer schreiben dürfte; der Grund steht dabei | den Wortlaut im Deck unter Moderation ansehen; bei „Sperrwort" das Wort aus der Liste nehmen, bei „Fremdwerbung" die Adresse in `MOD_EIGENE_DOMAINS` eintragen |
+| `… hat eine Meldung nicht angenommen (HTTP …)` | Discord, ntfy, Pushover oder der eigene Webhook lehnt Alarme ab | die im Log genannte Variable prüfen; ein gelöschter Discord-Webhook antwortet 404 |
 
 ---
 

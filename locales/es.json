@@ -2951,6 +2951,9 @@
     "Voller System-Prompt für AZRAEL… (leer lassen für die eingebaute Persona)": "Prompt de sistema completo para AZRAEL… (dejar vacío para usar la persona integrada)",
     "Woher die Stream-Adressen der letzten Stunde kamen (/healthz → quellen)": "De dónde salieron las direcciones de stream de la última hora (/healthz → quellen)",
     "Ziel €": "Meta €",
-    "Zu viele Zeilen in kurzer Zeit — diese wurde nicht gesendet.": "Demasiadas líneas en poco tiempo: esta no se envió."
+    "Zu viele Zeilen in kurzer Zeit — diese wurde nicht gesendet.": "Demasiadas líneas en poco tiempo: esta no se envió.",
+    "AZRAEL schwieg": "AZRAEL guardó silencio",
+    "ausgeblendet": "ocultos",
+    "Die Antwort hätte gegen die Chat-Regeln verstoßen.": "La respuesta habría infringido las reglas del chat."
   }
 }

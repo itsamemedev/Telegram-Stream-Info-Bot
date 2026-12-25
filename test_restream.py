@@ -3061,7 +3061,8 @@ def test_b170_azrael_and_youtube():
     # der Broadcast adressiert genau den einen User und bedient alle drei Hooks.
     i = src.find("async def _azrael_broadcast_reply")
     body = src[i:i + 1800]      # W20: Fenster groesser (Bremse kam davor)
-    assert 'f"@{user} {reply}"' in body, "Antwort nicht an @user adressiert"
+    # ANKER GEWANDERT (v5.37-W25): der Name geht durch anzeigename().
+    assert 'f"@{_nc_ausspruch.anzeigename(user)} {reply}"' in body, "Antwort nicht an @user adressiert"
 
     # W21: Antwort geht in den Ursprungs-Chat; alle drei nur mit Schalter.
     assert "_azrael_send_to" in body, "kein Sendeweg im Broadcast"
@@ -3099,101 +3100,102 @@ def test_v40_version():
        BUILD_STAMP und nc.version NICHT auseinanderlaufen (schon dreimal
        passiert: Modul auf neu, Footer blieb auf alt)."""
     from nc import version as v
-    # ANKER GEWANDERT (v5.36.0, nicht der Vertrag): 5.35.0 -> 5.36.0. Dieser Test
+    # ANKER GEWANDERT (v5.37.0, nicht der Vertrag): 5.36.0 -> 5.37.0. Dieser Test
     # wandert absichtlich mit jeder Fassung mit — er ist die Stelle, an der
     # ein halber Versionssprung auffliegt (Modul hochgezaehlt, Footer nicht).
-    assert v.VERSION == "5.36.0" and v.current()["version"] == "5.36.0"
-    assert v.summary_line().startswith("NIGHTCRAWLER v5.36.0")
+    assert v.VERSION == "5.37.0" and v.current()["version"] == "5.37.0"
+    assert v.summary_line().startswith("NIGHTCRAWLER v5.37.0")
     top = v.latest()
-    assert top["version"] == "5.36.0" and len(top["highlights"]) >= 3
-    assert [c["version"] for c in v.changelog()][:5] == ["5.36.0", "5.35.0", "5.34.0", "5.33.0", "5.32.0"]
+    assert top["version"] == "5.37.0" and len(top["highlights"]) >= 3
+    assert [c["version"] for c in v.changelog()][:5] == ["5.37.0", "5.36.0", "5.35.0", "5.34.0", "5.33.0"]
     assert v.changelog()[-1]["version"] == "3.7"   # Historie erhalten
     # Der Sprung darf die Vorgaengerfassung nicht ausraeumen. Beim
     # Umhaengen der Highlights ist genau das die Gefahr — man verschiebt
     # versehentlich ALLE statt der neuen, und 4.4 steht danach leer im
     # "Was ist neu"-Panel.
     vor = v.changelog()[1]
-    assert vor["version"] == "5.35.0" and len(vor["highlights"]) >= 6, \
-        f"5.35.0 hat nur noch {len(vor['highlights'])} Highlights — beim Sprung " \
-        f"auf 5.36.0 ist die Vorgaengerfassung ausgeraeumt worden"
-    assert len(v.changelog()[2]["highlights"]) >= 6, "5.34.0 ausgeraeumt"
-    assert len(v.changelog()[3]["highlights"]) >= 6, "5.33.0 ausgeraeumt"
-    assert len(v.changelog()[4]["highlights"]) >= 6, "5.32.0 ausgeraeumt"
-    assert len(v.changelog()[5]["highlights"]) >= 6, "5.31.0 ausgeraeumt"
-    assert len(v.changelog()[6]["highlights"]) >= 6, "5.30.0 ausgeraeumt"
-    assert len(v.changelog()[7]["highlights"]) >= 6, "5.29.0 ausgeraeumt"
-    assert len(v.changelog()[8]["highlights"]) >= 6, "5.28.0 ausgeraeumt"
-    assert len(v.changelog()[9]["highlights"]) >= 6, "5.27.0 ausgeraeumt"
-    assert len(v.changelog()[10]["highlights"]) >= 6, "5.26.0 ausgeraeumt"
-    assert len(v.changelog()[11]["highlights"]) >= 6, "5.25.0 ausgeraeumt"
-    assert len(v.changelog()[12]["highlights"]) >= 4, "5.24.1 ausgeraeumt"
-    assert len(v.changelog()[13]["highlights"]) >= 5, "5.24.0 ausgeraeumt"
-    assert len(v.changelog()[14]["highlights"]) >= 5, "5.23.0 ausgeraeumt"
-    assert len(v.changelog()[15]["highlights"]) >= 5, "5.22.0 ausgeraeumt"
-    assert len(v.changelog()[16]["highlights"]) >= 5, "5.21.0 ausgeraeumt"
-    assert len(v.changelog()[17]["highlights"]) >= 5, "5.20.0 ausgeraeumt"
-    assert len(v.changelog()[18]["highlights"]) >= 5, "5.19.0 ausgeraeumt"
-    assert len(v.changelog()[19]["highlights"]) >= 5, "5.18.0 ausgeraeumt"
-    assert len(v.changelog()[20]["highlights"]) >= 5, "5.17.0 ausgeraeumt"
-    assert len(v.changelog()[21]["highlights"]) >= 5, "5.16.0 ausgeraeumt"
-    assert len(v.changelog()[22]["highlights"]) >= 5, "5.15.0 ausgeraeumt"
-    assert len(v.changelog()[23]["highlights"]) >= 5, "5.14.0 ausgeraeumt"
-    assert len(v.changelog()[24]["highlights"]) >= 5, "5.13.1 ausgeraeumt"
-    assert len(v.changelog()[25]["highlights"]) >= 5, "5.13.0 ausgeraeumt"
-    assert len(v.changelog()[26]["highlights"]) >= 5, "5.12.1 ausgeraeumt"
-    assert len(v.changelog()[27]["highlights"]) >= 5, "5.12.0 ausgeraeumt"
-    assert len(v.changelog()[28]["highlights"]) >= 5, "5.11.4 ausgeraeumt"
-    assert len(v.changelog()[29]["highlights"]) >= 5, "5.11.3 ausgeraeumt"
-    assert len(v.changelog()[30]["highlights"]) >= 5, "5.11.2 ausgeraeumt"
-    assert len(v.changelog()[31]["highlights"]) >= 5, "5.11.1 ausgeraeumt"
-    assert len(v.changelog()[32]["highlights"]) >= 5, "5.11.0 ausgeraeumt"
-    assert len(v.changelog()[33]["highlights"]) >= 5, "5.10.0 ausgeraeumt"
-    assert len(v.changelog()[34]["highlights"]) >= 5, "5.9.0 ausgeraeumt"
-    assert len(v.changelog()[35]["highlights"]) >= 5, "5.8.0 ausgeraeumt"
-    assert len(v.changelog()[36]["highlights"]) >= 5, "5.7.0 ausgeraeumt"
-    assert len(v.changelog()[37]["highlights"]) >= 5, "5.6.0 ausgeraeumt"
-    assert len(v.changelog()[38]["highlights"]) >= 5, "5.5.0 ausgeraeumt"
-    assert len(v.changelog()[39]["highlights"]) >= 5, "5.4.0 ausgeraeumt"
-    assert len(v.changelog()[40]["highlights"]) >= 5, "5.3.1 ausgeraeumt"
-    assert len(v.changelog()[41]["highlights"]) >= 5, "5.3.0 ausgeraeumt"
-    assert len(v.changelog()[42]["highlights"]) >= 5, "5.2.1 ausgeraeumt"
-    assert len(v.changelog()[43]["highlights"]) >= 5, "5.2.0 ausgeraeumt"
-    assert len(v.changelog()[44]["highlights"]) >= 5, "5.1.1 ausgeraeumt"
-    assert len(v.changelog()[45]["highlights"]) >= 5, "5.1.0 ausgeraeumt"
-    assert len(v.changelog()[46]["highlights"]) >= 5, "5.0.0 ausgeraeumt"
-    assert len(v.changelog()[47]["highlights"]) >= 5, "4.6.23 ausgeraeumt"
-    assert len(v.changelog()[48]["highlights"]) >= 5, "4.6.22 ausgeraeumt"
-    assert len(v.changelog()[49]["highlights"]) >= 5, "4.6.21 ausgeraeumt"
-    assert len(v.changelog()[50]["highlights"]) >= 4, "4.6.20 ausgeraeumt"
-    assert len(v.changelog()[51]["highlights"]) >= 5, "4.6.19 ausgeraeumt"
-    assert len(v.changelog()[52]["highlights"]) >= 5, "4.6.18 ausgeraeumt"
-    assert len(v.changelog()[53]["highlights"]) >= 5, "4.6.17 ausgeraeumt"
-    assert len(v.changelog()[54]["highlights"]) >= 5, "4.6.16 ausgeraeumt"
-    assert len(v.changelog()[55]["highlights"]) >= 5, "4.6.15 ausgeraeumt"
-    assert len(v.changelog()[56]["highlights"]) >= 5, "4.6.14 ausgeraeumt"
-    assert len(v.changelog()[57]["highlights"]) >= 5, "4.6.13 ausgeraeumt"
-    assert len(v.changelog()[58]["highlights"]) >= 5, "4.6.12 ausgeraeumt"
-    assert len(v.changelog()[59]["highlights"]) >= 5, "4.6.11 ausgeraeumt"
-    assert len(v.changelog()[60]["highlights"]) >= 5, "4.6.10 ausgeraeumt"
-    assert len(v.changelog()[61]["highlights"]) >= 5, "4.6.9 ausgeraeumt"
-    assert len(v.changelog()[62]["highlights"]) >= 5, "4.6.8 ausgeraeumt"
-    assert len(v.changelog()[63]["highlights"]) >= 5, "4.6.7 ausgeraeumt"
-    assert len(v.changelog()[64]["highlights"]) >= 5, "4.6.6 ausgeraeumt"
-    assert len(v.changelog()[65]["highlights"]) >= 5, "4.6.5 ausgeraeumt"
-    assert len(v.changelog()[66]["highlights"]) >= 5, "4.6.4 ausgeraeumt"
-    assert len(v.changelog()[67]["highlights"]) >= 5, "4.6.3 ausgeraeumt"
-    assert len(v.changelog()[68]["highlights"]) >= 5, "4.6.2 ausgeraeumt"
-    assert len(v.changelog()[69]["highlights"]) >= 5, "4.6.1 ausgeraeumt"
-    assert len(v.changelog()[70]["highlights"]) >= 5, "4.6 ausgeraeumt"
-    assert len(v.changelog()[71]["highlights"]) >= 5, "4.5.3 ausgeraeumt"
-    assert len(v.changelog()[72]["highlights"]) >= 5, "4.5.2 ausgeraeumt"
-    assert len(v.changelog()[73]["highlights"]) >= 5, "4.5.1 ausgeraeumt"
-    assert len(v.changelog()[74]["highlights"]) >= 5, "4.5 ausgeraeumt"
-    assert len(v.changelog()[76]["highlights"]) >= 10, "4.4 ausgeraeumt"
+    assert vor["version"] == "5.36.0" and len(vor["highlights"]) >= 6, \
+        f"5.36.0 hat nur noch {len(vor['highlights'])} Highlights — beim Sprung " \
+        f"auf 5.37.0 ist die Vorgaengerfassung ausgeraeumt worden"
+    assert len(v.changelog()[2]["highlights"]) >= 6, "5.35.0 ausgeraeumt"
+    assert len(v.changelog()[3]["highlights"]) >= 6, "5.34.0 ausgeraeumt"
+    assert len(v.changelog()[4]["highlights"]) >= 6, "5.33.0 ausgeraeumt"
+    assert len(v.changelog()[5]["highlights"]) >= 6, "5.32.0 ausgeraeumt"
+    assert len(v.changelog()[6]["highlights"]) >= 6, "5.31.0 ausgeraeumt"
+    assert len(v.changelog()[7]["highlights"]) >= 6, "5.30.0 ausgeraeumt"
+    assert len(v.changelog()[8]["highlights"]) >= 6, "5.29.0 ausgeraeumt"
+    assert len(v.changelog()[9]["highlights"]) >= 6, "5.28.0 ausgeraeumt"
+    assert len(v.changelog()[10]["highlights"]) >= 6, "5.27.0 ausgeraeumt"
+    assert len(v.changelog()[11]["highlights"]) >= 6, "5.26.0 ausgeraeumt"
+    assert len(v.changelog()[12]["highlights"]) >= 6, "5.25.0 ausgeraeumt"
+    assert len(v.changelog()[13]["highlights"]) >= 4, "5.24.1 ausgeraeumt"
+    assert len(v.changelog()[14]["highlights"]) >= 5, "5.24.0 ausgeraeumt"
+    assert len(v.changelog()[15]["highlights"]) >= 5, "5.23.0 ausgeraeumt"
+    assert len(v.changelog()[16]["highlights"]) >= 5, "5.22.0 ausgeraeumt"
+    assert len(v.changelog()[17]["highlights"]) >= 5, "5.21.0 ausgeraeumt"
+    assert len(v.changelog()[18]["highlights"]) >= 5, "5.20.0 ausgeraeumt"
+    assert len(v.changelog()[19]["highlights"]) >= 5, "5.19.0 ausgeraeumt"
+    assert len(v.changelog()[20]["highlights"]) >= 5, "5.18.0 ausgeraeumt"
+    assert len(v.changelog()[21]["highlights"]) >= 5, "5.17.0 ausgeraeumt"
+    assert len(v.changelog()[22]["highlights"]) >= 5, "5.16.0 ausgeraeumt"
+    assert len(v.changelog()[23]["highlights"]) >= 5, "5.15.0 ausgeraeumt"
+    assert len(v.changelog()[24]["highlights"]) >= 5, "5.14.0 ausgeraeumt"
+    assert len(v.changelog()[25]["highlights"]) >= 5, "5.13.1 ausgeraeumt"
+    assert len(v.changelog()[26]["highlights"]) >= 5, "5.13.0 ausgeraeumt"
+    assert len(v.changelog()[27]["highlights"]) >= 5, "5.12.1 ausgeraeumt"
+    assert len(v.changelog()[28]["highlights"]) >= 5, "5.12.0 ausgeraeumt"
+    assert len(v.changelog()[29]["highlights"]) >= 5, "5.11.4 ausgeraeumt"
+    assert len(v.changelog()[30]["highlights"]) >= 5, "5.11.3 ausgeraeumt"
+    assert len(v.changelog()[31]["highlights"]) >= 5, "5.11.2 ausgeraeumt"
+    assert len(v.changelog()[32]["highlights"]) >= 5, "5.11.1 ausgeraeumt"
+    assert len(v.changelog()[33]["highlights"]) >= 5, "5.11.0 ausgeraeumt"
+    assert len(v.changelog()[34]["highlights"]) >= 5, "5.10.0 ausgeraeumt"
+    assert len(v.changelog()[35]["highlights"]) >= 5, "5.9.0 ausgeraeumt"
+    assert len(v.changelog()[36]["highlights"]) >= 5, "5.8.0 ausgeraeumt"
+    assert len(v.changelog()[37]["highlights"]) >= 5, "5.7.0 ausgeraeumt"
+    assert len(v.changelog()[38]["highlights"]) >= 5, "5.6.0 ausgeraeumt"
+    assert len(v.changelog()[39]["highlights"]) >= 5, "5.5.0 ausgeraeumt"
+    assert len(v.changelog()[40]["highlights"]) >= 5, "5.4.0 ausgeraeumt"
+    assert len(v.changelog()[41]["highlights"]) >= 5, "5.3.1 ausgeraeumt"
+    assert len(v.changelog()[42]["highlights"]) >= 5, "5.3.0 ausgeraeumt"
+    assert len(v.changelog()[43]["highlights"]) >= 5, "5.2.1 ausgeraeumt"
+    assert len(v.changelog()[44]["highlights"]) >= 5, "5.2.0 ausgeraeumt"
+    assert len(v.changelog()[45]["highlights"]) >= 5, "5.1.1 ausgeraeumt"
+    assert len(v.changelog()[46]["highlights"]) >= 5, "5.1.0 ausgeraeumt"
+    assert len(v.changelog()[47]["highlights"]) >= 5, "5.0.0 ausgeraeumt"
+    assert len(v.changelog()[48]["highlights"]) >= 5, "4.6.23 ausgeraeumt"
+    assert len(v.changelog()[49]["highlights"]) >= 5, "4.6.22 ausgeraeumt"
+    assert len(v.changelog()[50]["highlights"]) >= 5, "4.6.21 ausgeraeumt"
+    assert len(v.changelog()[51]["highlights"]) >= 4, "4.6.20 ausgeraeumt"
+    assert len(v.changelog()[52]["highlights"]) >= 5, "4.6.19 ausgeraeumt"
+    assert len(v.changelog()[53]["highlights"]) >= 5, "4.6.18 ausgeraeumt"
+    assert len(v.changelog()[54]["highlights"]) >= 5, "4.6.17 ausgeraeumt"
+    assert len(v.changelog()[55]["highlights"]) >= 5, "4.6.16 ausgeraeumt"
+    assert len(v.changelog()[56]["highlights"]) >= 5, "4.6.15 ausgeraeumt"
+    assert len(v.changelog()[57]["highlights"]) >= 5, "4.6.14 ausgeraeumt"
+    assert len(v.changelog()[58]["highlights"]) >= 5, "4.6.13 ausgeraeumt"
+    assert len(v.changelog()[59]["highlights"]) >= 5, "4.6.12 ausgeraeumt"
+    assert len(v.changelog()[60]["highlights"]) >= 5, "4.6.11 ausgeraeumt"
+    assert len(v.changelog()[61]["highlights"]) >= 5, "4.6.10 ausgeraeumt"
+    assert len(v.changelog()[62]["highlights"]) >= 5, "4.6.9 ausgeraeumt"
+    assert len(v.changelog()[63]["highlights"]) >= 5, "4.6.8 ausgeraeumt"
+    assert len(v.changelog()[64]["highlights"]) >= 5, "4.6.7 ausgeraeumt"
+    assert len(v.changelog()[65]["highlights"]) >= 5, "4.6.6 ausgeraeumt"
+    assert len(v.changelog()[66]["highlights"]) >= 5, "4.6.5 ausgeraeumt"
+    assert len(v.changelog()[67]["highlights"]) >= 5, "4.6.4 ausgeraeumt"
+    assert len(v.changelog()[68]["highlights"]) >= 5, "4.6.3 ausgeraeumt"
+    assert len(v.changelog()[69]["highlights"]) >= 5, "4.6.2 ausgeraeumt"
+    assert len(v.changelog()[70]["highlights"]) >= 5, "4.6.1 ausgeraeumt"
+    assert len(v.changelog()[71]["highlights"]) >= 5, "4.6 ausgeraeumt"
+    assert len(v.changelog()[72]["highlights"]) >= 5, "4.5.3 ausgeraeumt"
+    assert len(v.changelog()[73]["highlights"]) >= 5, "4.5.2 ausgeraeumt"
+    assert len(v.changelog()[74]["highlights"]) >= 5, "4.5.1 ausgeraeumt"
+    assert len(v.changelog()[75]["highlights"]) >= 5, "4.5 ausgeraeumt"
+    assert len(v.changelog()[77]["highlights"]) >= 10, "4.4 ausgeraeumt"
     # Und keine Zeile darf in ZWEI Fassungen stehen.
     doppelt = set(top["highlights"]) & set(vor["highlights"])
-    assert not doppelt, f"in 5.36.0 und 5.35.0 gleichzeitig: {list(doppelt)[:1]}"
-    ok("v5.36.0: nc.version — 5.36.0 + Changelog mit Historie, 5.35.0 bis 4.5 und 4.4 unversehrt")
+    assert not doppelt, f"in 5.37.0 und 5.36.0 gleichzeitig: {list(doppelt)[:1]}"
+    ok("v5.37.0: nc.version — 5.37.0 + Changelog mit Historie, 5.36.0 bis 4.5 und 4.4 unversehrt")
 
     src = open("bot.py").read()
     assert 'BOT_VERSION = _nc_version.VERSION' in src, "BOT_VERSION nicht zentralisiert"
@@ -3205,7 +3207,7 @@ def test_v40_version():
         "BUILD_STAMP haengt nicht an nc.version"
     # ANKER GEWANDERT (v4.3, nicht der Vertrag): der Stempel folgt RELEASE
     # und VERSION, beide aus nc/version.py.
-    assert v.build_stamp() == "2026.12 · v5.36.0", v.build_stamp()
+    assert v.build_stamp() == "2026.12 · v5.37.0", v.build_stamp()
     # v4.1-W26: Anker mitgewandert. Die Route liegt jetzt in
     # nc/routes/auskunft.py — der VERTRAG ist unveraendert (es gibt sie, und
     # sie meldet die Version), nur ihre Fundstelle nicht.
@@ -3358,8 +3360,8 @@ def test_v40_modfeed():
     assert "def api_moderation_feed(" not in src, "Doppel-Logik im Monolithen"
     # Plattform-Erkennung aus actor.
     assert 'if "twitch" in a' in _st and '"youtube" in a' in _st, "keine Plattform-Erkennung"
-    # nur Durchgreif-Aktionen im Feed.
-    assert "kind IN ('timeout','ban','flag','delete','warn')" in _st, "Feed filtert Aktionen nicht"
+    # nur Durchgreif-Aktionen im Feed — und seit v5.37, wann AZRAEL schwieg.
+    assert "kind IN ('timeout','ban','flag','delete','warn','stumm')" in _st, "Feed filtert Aktionen nicht"
     dash = open("templates/dashboard.html").read()
     assert 'id="pnl_modfeed"' in dash and "async function loadModFeed(" in dash
     assert "mf-kick" in dash and "mf-twitch" in dash and "mf-youtube" in dash, "keine Plattform-Badges"
@@ -4174,7 +4176,7 @@ def test_v40_w20_replygate():
     i = src.find("async def _azrael_broadcast_reply")
     body = src[i:i + 1400]
     assert "_nc_replygate.allow(" in body and "if not allowed:" in body, "Bremse nicht im Broadcast"
-    assert body.find("_nc_replygate.allow(") < body.find('msg = f"@{user}'), \
+    assert body.find("_nc_replygate.allow(") < body.index('msg = f"@{_nc_ausspruch.anzeigename(user)}'), \
         "Bremse greift erst nach dem Zusammenbauen der Nachricht"
     ok("v4.0-w20: Bremse sitzt vor dem Senden, konfigurierbar via app_config/.env")
 

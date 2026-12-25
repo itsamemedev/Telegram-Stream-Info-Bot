@@ -148,6 +148,13 @@ implizite Spalten, und jedes Panel danach ist 2 px breit — so war die
 eine Spaltenzahl gibt, trägt sie in die `@media (max-width:700px)`-Regel ein;
 der v5.15-Vertrag prüft das.
 
+## Fremder Text im Markup (v5.37)
+
+`esc(x)` im Text und in gewöhnlichen Attributen, `escJs(x)` in einer Zeichenkette in
+`onclick="…"` — dort hilft `esc` nicht, der Browser wandelt es vorher zurück. Skripte
+und `fetch` gehen nur zum eigenen Server (Content-Security-Policy, `_SEITENREGEL` in
+`bot.py`); wer eine neue Quelle braucht, sieht den Verstoß nur in der Konsole.
+
 ## Was zu vermeiden ist
 
 - Neon-Glow, Leuchtschatten, animierte Verlaeufe im Hintergrund

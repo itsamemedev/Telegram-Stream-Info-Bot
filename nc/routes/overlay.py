@@ -27,6 +27,7 @@ import os
 import time
 
 from flask import Blueprint, jsonify, request
+from nc import ausspruch            # v5.37-W25: was der eigene Kanal zeigt
 from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 
 from nc import azraelstate as _nc_azrael
@@ -106,6 +107,11 @@ def _azrael_overlay_state(nutzer=None):
             "statement": _ov_clip_text(r.get("statement", ""), 120) if active else "",
             "audio": r.get("audio", "") if active else "",
             "source": r.get("source", "") if active else ""}
+
+
+def _zeig(name):
+    """Der Name, wie er im Overlay steht; ohne Namen bleibt das Feld leer."""
+    return ausspruch.anzeigename(name) if name else name
 
 
 def _bilanz(zeilen, by_platform):
@@ -202,20 +208,21 @@ def api_overlay_state():
                               "WHERE kind='follow'" + _and_sess +
                               " ORDER BY id DESC LIMIT 1", _sp).fetchone()
             if fr:
-                latest_follower = {"name": fr["name"], "ts": (fr["ts"] or "")[:19],
+                latest_follower = {"name": _zeig(fr["name"]), "ts": (fr["ts"] or "")[:19],
                                    "platform": fr["platform"] or "kick"}
             # V37-OVMP: letzte Follower ALLER Plattformen (fürs Ticker-Panel)
             frows = conn.execute("SELECT name, ts, platform FROM overlay_events "
                                  "WHERE kind='follow'" + _and_sess +
                                  " ORDER BY id DESC LIMIT 8", _sp).fetchall()
-            followers = [{"name": r["name"], "ts": (r["ts"] or "")[:19],
+            followers = [{"name": _zeig(r["name"]), "ts": (r["ts"] or "")[:19],
                           "platform": r["platform"] or "kick"} for r in frows]
             drows = conn.execute("SELECT name, amount, message, ts, platform FROM overlay_events "
                                  "WHERE kind='donation' "
                                  # B120: nur eigene Kanaele (siehe nc/revenue.py)
                                  "AND platform IN" + _nc_revenue.sql_in() + " " + _and_sess +
                                  " ORDER BY id DESC LIMIT 10", _sp).fetchall()
-            donations = [{"name": r["name"], "amount": r["amount"], "message": r["message"],
+            donations = [{"name": _zeig(r["name"]), "amount": r["amount"],
+                          "message": ausspruch.zeile(r["message"]),
                           "ts": (r["ts"] or "")[:19],
                           "platform": r["platform"] or "kick"} for r in drows]
             # Ziel-Fortschritt + Plattform-Bilanz über ALLE Session-Events

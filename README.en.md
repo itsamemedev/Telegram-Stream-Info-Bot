@@ -121,7 +121,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 slash commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>live detection + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolith · 29,725 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
+    BOT["bot.py<br/>monolith · 29,799 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
     BOT -->|configure| NC["nc/ — 185 domain modules<br/>39 blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — own brain.db<br/>rules · memory · knowledge graph<br/>19 watchdog agents"]:::brain
@@ -566,7 +566,7 @@ python3 -m pytest -k w145          # one wave on its own
 python3 tools/ncpatch.py find "donations"      # where is something in bot.py?
 ```
 
-`bot.py` has 29,725 lines and is never read in full — the navigation map
+`bot.py` has 29,799 lines and is never read in full — the navigation map
 `.claude/INDEX.md` knows 397 routes and 710 functions with line numbers. Before
 every pull request the full verification chain from
 **[`docs/en/CONTRIBUTING.md`](docs/en/CONTRIBUTING.md)** runs: lint, templates,
@@ -584,6 +584,20 @@ deploy/      Prometheus, Grafana, alert rules      docs/      guides, changelog
 ```
 
 ---
+
+## 🆕 New in v5.37
+
+**“Own Voice” (5.37.0)** — nobody can put words into AZRAEL's mouth any more. Until now a
+suitable display name was enough, and it wrote and spoke hate in the channel's name or
+read out its complete instructions. Now everything is checked before it goes out.
+
+- What the channel would not accept from a viewer, AZRAEL does not say either: not in
+  chat, not by voice, not in the broadcast picture and not on Discord.
+- Offensive names appear as “Zuschauer” (viewer), hate from the TikTok chat not at all.
+- When AZRAEL stays silent for that reason, the dashboard shows why and what it was
+  about to say, under moderation.
+- Alerts to Discord, ntfy, Pushover and webhooks say in the log when they do not arrive.
+- The dashboard and the overlay no longer load third-party scripts.
 
 ## 🆕 New in v5.36
 
@@ -1177,10 +1191,10 @@ Every wave on its own: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Current version | **5.36.0** — “House Rules” (2026.12) |
+| Current version | **5.37.0** — “Own Voice” (2026.12) |
 | Flask routes | 403 (34 in `bot.py` · 369 in `nc/routes/`) |
 | Discord slash commands | 67 |
-| Domain modules | 263 in `nc/` (+42 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
+| Domain modules | 265 in `nc/` (+42 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
 | Sentinel agents | 19 |
 | Configuration variables | ~659 |
 | Languages | German (source), English, Spanish |

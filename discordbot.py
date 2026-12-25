@@ -38,6 +38,7 @@ from datetime import datetime, timedelta, timezone
 import nc.community as _community
 from nc import dbgesundheit as _nc_dbgesund    # v5.28: DB-Groesse in beiden Backends
 from nc import dcspar as _nc_dcspar            # v5.2-W193: Discord ohne volle Mitgliederliste
+from nc import ausspruch as _nc_ausspruch    # v5.37-W25: Anzeigenamen im Clip
 from nc import azraelstate as _nc_azrael
 from nc import badwords as _nc_badwords
 from nc import brainstate as _nc_brainstate
@@ -886,7 +887,7 @@ async def _handle_voice_ai(message, att):
             if not text:
                 await message.reply(_nc_i18n.t("🎤 Konnte die Sprachnachricht nicht transkribieren."), mention_author=False)
                 return
-            txt, err = await azrael_chat("Telegram Voice", text, timeout=30)   # F90: eine KI-Identität
+            txt, err = await azrael_chat("Telegram Voice", text, timeout=30, links=True)   # F90: eine KI-Identität
         await message.reply(_nc_i18n.t(f"🎤 **Du:** {text[:300]}\n\n🤖 {(txt or err or '—')[:1700]}"), mention_author=False)
     except Exception as e:
         # War log.debug — ein Fehler hier (ffmpeg-Zeitlimit, Download) ist fuer
@@ -1322,7 +1323,7 @@ def _reg_info(tree):
     async def _c_ai(inter, prompt: str):
         await inter.response.defer()
         try:
-            content, err = await azrael_chat("Discord /ai", prompt, timeout=30)   # F90: eine KI-Identität
+            content, err = await azrael_chat("Discord /ai", prompt, timeout=30, links=True)   # F90: eine KI-Identität
             if err == "budget":
                 await inter.followup.send(_nc_i18n.t("⏳ AZRAEL ist gerade ausgelastet — gleich nochmal."))
             elif err or not content:
@@ -1832,7 +1833,7 @@ def _reg_frage(tree):
                 pass
             txt, err = await azrael_chat(
                 "Discord-Community-Frage",
-                f"{inter.user.display_name} fragt: {frage}",
+                f"{inter.user.display_name} fragt: {frage}", links=True,
                 extra_system=(ctx + "Du bist AZRAEL, der KI-Community-Assistent dieses "
                               "TikTok-Restream-Servers. Antworte hilfreich, freundlich, kurz "
                               "(max 4 Sätze), auf Deutsch. Kennst du etwas nicht, sag es ehrlich."))
@@ -2440,7 +2441,7 @@ async def _discord_azrael_reply(message):
         async with message.channel.typing():
             txt, err = await azrael_chat(
                 "Discord-Chat",
-                f"{message.author.display_name} schreibt im Discord: {q}",
+                f"{message.author.display_name} schreibt im Discord: {q}", links=True,
                 extra_system="Antworte kurz (max 3 Sätze), locker, deutsch.")
         if txt and not err:
             await message.reply(_nc_i18n.t(txt[:1900]), mention_author=False)
@@ -2868,8 +2869,8 @@ async def _discord_run_once():
                 u = names[0]
             await inter.response.defer()
             _disc_clip_last[inter.user.id] = now
-            out = await clip_moment(u, reason=f"/clip von {inter.user.display_name}",
-                                    caption=f"Clip by {inter.user.display_name}")
+            wer = _nc_ausspruch.anzeigename(inter.user.display_name)    # v5.37: freier Text
+            out = await clip_moment(u, reason=f"/clip von {wer}", caption=f"Clip by {wer}")
             if out:
                 await inter.followup.send(_nc_i18n.t("✂ Clip von **@{u}** erstellt — landet gleich in **#{kanal}**. ⭐ nicht vergessen!").format(u=u, kanal=_nc_ziele.clip_kanal()))
             else:

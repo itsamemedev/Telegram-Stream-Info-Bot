@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.36.0"
-CODENAME = "Hausrecht"
+VERSION = "5.37.0"
+CODENAME = "Eigene Stimme"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,21 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.37.0",
+        "date": "2026-12",
+        "title": "Eigene Stimme",
+        "highlights": [
+            "AZRAEL laesst sich keine Hetze, Werbung oder Bot-Befehle mehr in den Mund legen: was er sagt, wird geprueft, bevor es in Chat, Stimme, Sendebild oder Discord steht",
+            "Behoben: ein Zuschauer konnte AZRAEL allein ueber seinen Anzeigenamen Anweisungen geben und ihn seinen kompletten Auftrag vorlesen lassen",
+            "Namen, die Hetze oder Werbung enthalten, erscheinen im Sendebild, im Dank und in Antworten als Zuschauer",
+            "Behoben: der TikTok-Chat lief ungeprueft ins Sendebild; Hetze daraus wird jetzt ausgeblendet",
+            "Neu: verschluckt AZRAEL eine Antwort, steht sie mit Grund im Deck unter Moderation",
+            "Behoben: Alarme an Discord, ntfy, Pushover und eigene Webhooks galten als zugestellt, auch wenn der Dienst sie ablehnte; jetzt steht der Grund im Log",
+            "Deck, Brain und Overlay laden keine fremden Skripte mehr und schicken nichts an fremde Server",
+            "Behoben: eine Chatzeile mit Zeilenumbruch konnte im Log wie eine eigene Fehlermeldung aussehen",
+        ],
+    },
     {
         "version": "5.36.0",
         "date": "2026-12",

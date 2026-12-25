@@ -133,8 +133,10 @@ def _ist_link(schema, domain, pfad) -> bool:
     return endung in (_ENDUNG_MIT_PFAD if pfad else _ENDUNG_NACKT)
 
 
-def erkennen(text, erlaubt, eigene_einladungen=()):
-    """-> Grund bei Fremdwerbung, sonst None."""
+def erkennen(text, erlaubt, eigene_einladungen=(), aufruf=True):
+    """-> Grund bei Fremdwerbung, sonst None. `aufruf=False`: nur Adressen —
+    „folgt mir auf Twitch" ist aus dem Mund des eigenen Kanals keine Werbung
+    fuer einen fremden (nc/ausspruch.py)."""
     t = (text or "").lower()
     for m in EINLADUNG_RE.finditer(t):
         seg = m.group(0).rstrip("/")
@@ -149,7 +151,7 @@ def erkennen(text, erlaubt, eigene_einladungen=()):
                 return "Fremdwerbung (Kanal-Link)"
             continue
         return "Fremdwerbung (Link)"
-    if AUFRUF_RE.search(t):
+    if aufruf and AUFRUF_RE.search(t):
         ziele = re.findall(r"@([a-z0-9_.]{3,})", t)
         if not ziele or any(z.rstrip(".") not in erlaubt for z in ziele):
             return "Fremdwerbung (Eigenwerbung)"

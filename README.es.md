@@ -66,7 +66,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 comandos"]:::ein --> BOT
     TT["🎥 TikTok<br/>detección en directo + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolito · 29.725 líneas"]:::core
+    BOT["bot.py<br/>monolito · 29.799 líneas"]:::core
     BOT -->|configure| NC["nc/ — 185 módulos<br/>39 blueprints"]:::lib
     BOT --> BRAIN["brain/ — 19 agentes vigilantes"]:::brain
     BOT --> DB[("SQLite o MariaDB<br/>+ ajustes")]:::db
@@ -331,6 +331,20 @@ En Telegram, `/quelle ‹nombre›` mide cada vía hacia la dirección del strea
 Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
+
+## 🆕 Novedades en v5.37
+
+**“Voz propia” (5.37.0)** — ya nadie puede poner palabras en boca de AZRAEL. Hasta ahora
+bastaba un nombre visible adecuado para que escribiera y dijera mensajes de odio en
+nombre del canal o leyera sus instrucciones completas. Ahora todo se revisa antes de salir.
+
+- Lo que el canal no toleraría a un espectador, tampoco lo dice AZRAEL: ni en el chat,
+  ni con la voz, ni en la imagen de la emisión, ni en Discord.
+- Los nombres ofensivos aparecen como “Zuschauer” (espectador); el odio del chat de
+  TikTok no aparece.
+- Si AZRAEL calla por eso, el panel muestra el motivo y el texto en moderación.
+- Los avisos a Discord, ntfy, Pushover y webhooks dicen en el registro si no llegan.
+- El panel y el overlay ya no cargan scripts ajenos.
 
 ## 🆕 Novedades en v5.36
 
@@ -795,7 +809,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.36.0** — “Reglas de la casa” (2026.12) |
+| Versión actual | **5.37.0** — “Voz propia” (2026.12) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |

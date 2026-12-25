@@ -2502,6 +2502,7 @@ tbody tr:hover td{ background: color-mix(in srgb, var(--neon) 4%, transparent); 
 #pnl_modfeed .mf-kick{background:rgba(0,255,156,.14);color:var(--ok)}
 #pnl_modfeed .mf-twitch{background:rgba(145,70,255,.16);color:#b39cff}
 #pnl_modfeed .mf-youtube{background:rgba(212,85,63,.16);color:var(--red)}
+#pnl_modfeed .mf-azrael{background:var(--sunken);color:var(--neon);border:1px solid var(--border)}
 #pnl_modfeed .mf-row{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--border);font-size:13px;flex-wrap:wrap}
 #pnl_modfeed .mf-row:last-child{border-bottom:0}
 #pnl_modfeed .mf-user{font-weight:600;word-break:break-word}
@@ -5868,8 +5869,8 @@ async function sfLoad(){
         +'<span class="faint" style="font-size:11px;flex:1;min-width:180px">Takt '+Math.round(a.interval_s)+'s · '
         +(a.runs||0)+' Läufe · '+(a.errors||0)+' Fehler · '+(a.findings||0)+' Befunde · zuletzt '+age
         +(a.last_error?' · <span style="color:var(--magenta)">'+esc(a.last_error)+'</span>':'')+'</span>'
-        +'<button class="btn sm" onclick="sfRun(\''+esc(a.name)+'\')">Jetzt</button>'
-        +'<button class="btn sm '+(on?'':'primary')+'" onclick="sfToggle(\''+esc(a.name)+'\','+(on?0:1)+')">'+(on?'An':'Aus')+'</button>'
+        +'<button class="btn sm" onclick="sfRun(\''+escJs(a.name)+'\')">Jetzt</button>'
+        +'<button class="btn sm '+(on?'':'primary')+'" onclick="sfToggle(\''+escJs(a.name)+'\','+(on?0:1)+')">'+(on?'An':'Aus')+'</button>'
         +'</div>';
     }).join('')||'<div class="faint">keine Agenten registriert</div>';
   }catch(e){ grid.textContent='Fehler beim Laden'; }
@@ -7513,7 +7514,7 @@ async function loadPfHistory(){
   const d=await apiGet('/api/system/preflight_history'); const el=$('#pf_hist'); if(!el) return;
   if(!d||d.__neterr||!d.items||!d.items.length){ el.innerHTML=''; return; }
   const col={ok:'var(--neon)',warn:'var(--amber)',fail:'var(--magenta)'};
-  el.innerHTML=d.items.map(x=>`<div title="${esc(x.at)} · ${x.overall}${x.fails?(' · '+x.fails+T(' Fehler')):''}" style="flex:1;min-width:3px;height:14px;background:${col[x.overall]||'#3a4550'};opacity:.7"></div>`).join('');
+  el.innerHTML=d.items.map(x=>`<div title="${esc(x.at)} · ${esc(x.overall)}${x.fails?(' · '+x.fails+T(' Fehler')):''}" style="flex:1;min-width:3px;height:14px;background:${col[x.overall]||'#3a4550'};opacity:.7"></div>`).join('');
 }
 /* v37 Welle 1: Audit-Log */
 async function loadAudit(){
@@ -8196,7 +8197,7 @@ async function loadBeobDienste(){
   if(!d||d.__neterr||!d.ok){ el.textContent=T('Wächterlage nicht abrufbar'); return; }
   const ja=(v)=>v===true?'<b style="color:var(--neon)">'+esc(T('ja'))+'</b>'
     :(v===false?'<b style="color:var(--magenta)">'+esc(T('nein'))+'</b>':'<span class="muted">—</span>');
-  const knopf=(di,ak,txt)=>'<span class="btn" onclick="beobSteuern(\''+di+'\',\''+ak+'\')">'+esc(txt)+'</span>';
+  const knopf=(di,ak,txt)=>'<span class="btn" onclick="beobSteuern(\''+escJs(di)+'\',\''+escJs(ak)+'\')">'+esc(txt)+'</span>';
   const t=[];
   const p=d.prometheus;
   if(p){
@@ -9569,7 +9570,7 @@ async function rsDeck(){
       if(rs.ingest_host) _ttl+=' · '+rs.ingest_host;
       if(le) _ttl+=' · Fehler vor '+_ago(le.age_s)+': '+le.msg;
       return '<div class="pf-chip '+k+' '+cls+'" title="'+esc(_ttl)+'"'+
-        (p.url?' onclick="window.open(\''+esc(p.url)+'\',\'_blank\',\'noopener\')"':'')+'>'+
+        (p.url?' onclick="window.open(\''+escJs(p.url)+'\',\'_blank\',\'noopener\')"':'')+'>'+
         '<span class="dot"></span><span class="pf-name">'+nm[k]+'</span>'+
         '<span class="pf-segs">'+seg.join('')+'</span></div>';
     }).join('') || '<span class="faint" style="font-size:10px">Keine Kanäle konfiguriert (Restream: KICK/TWITCH/YOUTUBE_STREAM_KEY · Chat: TWITCH/YOUTUBE_CHANNEL)</span>';
@@ -10325,6 +10326,7 @@ async function slLoad(){
       const col=dg.phase==='connected'?'var(--neon)':(dg.phase==='failed'||dg.phase==='register-failed'?'var(--magenta)':'var(--amber)');
       let h='TikTok-Listener @'+esc(dg.user)+': <b style="color:'+col+'">'+esc(dg.phase)+'</b>'
         +' · Events: <b>'+(dg.events||0)+'</b>'
+        +(dg.verborgen?(' · '+T('ausgeblendet')+': <b>'+fmtNum(dg.verborgen)+'</b>'):'')
         +(dg.egress?(' · Egress: <span class="mono">'+esc(dg.egress)+'</span>'):'')
         +(dg.register?(' · Reg: '+esc(dg.register)):'')
         +(dg.room_id?(' · Room: <span class="mono">'+esc(dg.room_id)+'</span>'):'');
@@ -11961,7 +11963,7 @@ async function loadRtLabels(){
   const labels=(d&&d.labels)||[];
   if(!labels.length){ box.innerHTML=''; return; }
   box.innerHTML='<div class="faint" style="font-size:10px;margin-bottom:4px">Labels:</div>'+
-    labels.map(l=>'<span class="tagchip" style="cursor:pointer" onclick="rtByLabel(\''+esc(l.label)+'\')">#'+esc(l.label)+' ·'+l.count+'</span>').join(' ');
+    labels.map(l=>'<span class="tagchip" style="cursor:pointer" onclick="rtByLabel(\''+escJs(l.label)+'\')">#'+esc(l.label)+' ·'+l.count+'</span>').join(' ');
 }
 async function rtByLabel(label){
   const out=$('#rt_tl_out');
@@ -13022,7 +13024,7 @@ async function loadNews(){
     const cHas=c=>(d.categories||[]).indexOf(c)>=0;
     h+='<div class="nw-set">';
     h+='<label class="nw-chk"><input type="checkbox" '+(d.auto?'checked':'')+' onchange="nwCfg({auto:this.checked})"> Auto (regelmäßig generieren)</label>';
-    for(const [c,lab] of CATS){ h+='<label class="nw-chk"><input type="checkbox" '+(cHas(c)?'checked':'')+' onchange="nwCat(\''+c+'\',this.checked)"> '+lab+'</label>'; }
+    for(const [c,lab] of CATS){ h+='<label class="nw-chk"><input type="checkbox" '+(cHas(c)?'checked':'')+' onchange="nwCat(\''+escJs(c)+'\',this.checked)"> '+lab+'</label>'; }
     h+='<div class="nw-nums">';
     h+='<label>Intervall (h)<input type="number" min="0.5" step="0.5" value="'+d.cadence_hours+'" onchange="nwCfg({cadence_hours:parseFloat(this.value)})"></label>';
     h+='<label>Max. News<input type="number" min="1" max="100" value="'+d.max_items+'" onchange="nwCfg({max_items:parseInt(this.value)})"></label>';
@@ -13144,9 +13146,9 @@ async function loadModFeed(){
   const items=d.items||[];
   if(!items.length){ h+='<div class="faint" style="font-size:12px">Keine Moderations-Aktionen in 24 h — ruhig ist gut.</div>'; box.innerHTML=h; return; }
   h+=items.map(function(it){
-    const badge='mf-'+(it.platform||'kick');
+    const badge='mf-'+esc(it.platform||'kick');
     const lbl=(it.platform||'kick').charAt(0).toUpperCase()+(it.platform||'kick').slice(1);
-    const kind=it.kind==='flag'?'erkannt':(it.kind==='timeout'?'Timeout':(it.kind==='ban'?'Bann':(it.kind==='warn'?'Verwarnung':esc(it.kind))));
+    const kind=it.kind==='flag'?'erkannt':(it.kind==='timeout'?'Timeout':(it.kind==='ban'?'Bann':(it.kind==='warn'?'Verwarnung':(it.kind==='stumm'?T('AZRAEL schwieg'):it.kind))));
     return '<div class="mf-row"><span class="mf-badge '+badge+'">'+esc(lbl)+'</span>'+
       '<span class="mf-user">'+esc(it.user||'?')+'</span>'+
       '<span class="faint" style="font-size:11px">'+esc(kind)+'</span>'+
@@ -13587,7 +13589,7 @@ async function loadIn5Watch(){
   if(!w.length){ box.className=''; box.innerHTML='<div class="empty">Keine Trackings.</div>'; return; }
   let t='<div class="tbl-wrap"><table><thead><tr><th>Streamer</th><th>Priorität</th><th>Health</th><th>OK-Rate</th></tr></thead><tbody>';
   w.slice(0,60).forEach(x=>{
-    const sel='<select onchange="in5SetPrio(\''+esc(x.username)+'\',this.value)" style="min-width:92px">'+
+    const sel='<select onchange="in5SetPrio(\''+escJs(x.username)+'\',this.value)" style="min-width:92px">'+
       [0,1,2].map(l=>'<option value="'+l+'"'+(Number(x.priority)===l?' selected':'')+'>'+IN5_PRIO[l]+'</option>').join('')+'</select>';
     t+='<tr><td class="mono">@'+esc(x.username)+(x.paused?' <span class="faint">⏸</span>':'')+'</td>'+
       '<td>'+sel+'</td>'+
