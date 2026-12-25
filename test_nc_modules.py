@@ -60391,6 +60391,7 @@ def _test_v538_aufnahmefenster():
     offen_bis = D.datetime(2026, 10, 24, 21, 0, tzinfo=D.timezone.utc) + D.timedelta(hours=5)      # 23 Uhr Sommerzeit + 5 h
     assert A.lage(so, offen_bis - D.timedelta(minutes=1))["rest_s"] == 60 and offen_bis.astimezone().hour == 3
     assert A.offen([f, {**f, "duration_min": 60}], um(2026, 12, 25, 23, 10)) == {"nacht_eule": 6600}
+    assert A.offen([f, {**f, "username": "Nacht_Eule", "duration_min": 180}], um(2026, 12, 25, 23, 10)) == {"nacht_eule": 10200}
     assert A.offen([f], um(2026, 12, 26, 0, 59, 40)) == {}, "fuer 20 s startet keine Aufnahme"
     assert A.lage({**f, "weekday": 11, "hour": 47, "duration_min": 0}, um(2026, 12, 25, 12, 0)), "alte Zeilen"
 

@@ -47,12 +47,16 @@ def lage(z, jetzt=None) -> dict:
 
 
 def offen(zeilen, jetzt=None) -> dict:
-    """{nutzer: rest_s} der gerade offenen Fenster; bei zwei Fenstern das laengere."""
-    aus = {}
+    """{nutzer: rest_s} der gerade offenen Fenster; bei zwei Fenstern das laengere.
+
+    „Eule" und „eule" sind derselbe Kanal. Als zwei Eintraege starteten sie in
+    einer Runde zwei Aufnahmen, denn versorgt() sieht die erste noch nicht."""
+    schreibweise, aus = {}, {}
     for z in zeilen:
         rest = lage(z, jetzt)["rest_s"]
         if rest >= REST_MIN_S:
-            aus[z["username"]] = max(rest, aus.get(z["username"], 0))
+            wer = schreibweise.setdefault(z["username"].lower(), z["username"])
+            aus[wer] = max(rest, aus.get(wer, 0))
     return aus
 
 
