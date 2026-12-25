@@ -66,7 +66,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 comandos"]:::ein --> BOT
     TT["🎥 TikTok<br/>detección en directo + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolito · 29.837 líneas"]:::core
+    BOT["bot.py<br/>monolito · 30.006 líneas"]:::core
     BOT -->|configure| NC["nc/ — 185 módulos<br/>39 blueprints"]:::lib
     BOT --> BRAIN["brain/ — 19 agentes vigilantes"]:::brain
     BOT --> DB[("SQLite o MariaDB<br/>+ ajustes")]:::db
@@ -331,6 +331,18 @@ En Telegram, `/quelle ‹nombre›` mide cada vía hacia la dirección del strea
 Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
+
+## 🆕 Novedades en v5.39
+
+**“Sin cortes” (5.39.0)** — las grabaciones ya no tienen huecos y el panel cabe en el móvil.
+
+- El siguiente archivo ya está grabando antes de que termine el anterior. Hasta ahora
+  faltaban de 4 a 5 segundos cada 28 minutos, y hasta 60 en las ventanas planificadas.
+- Una grabación iniciada en el panel dura lo que has indicado y ya no termina cuando caduca
+  la dirección de TikTok. Si la fuente se cuelga, continúa en un archivo nuevo.
+- Al unir una sesión, los segundos repetidos solo aparecen una vez.
+- En el móvil ya no se sale nada de la pantalla, tampoco en horizontal. El texto se lee,
+  cada botón se puede pulsar y el iPhone ya no amplía al escribir.
 
 ## 🆕 Novedades en v5.38
 
@@ -827,7 +839,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.38.0** — “Hora local” (2026.12) |
+| Versión actual | **5.39.0** — “Sin cortes” (2026.12) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |

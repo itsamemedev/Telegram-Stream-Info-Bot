@@ -121,7 +121,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 slash commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>live detection + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolith · 29,837 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
+    BOT["bot.py<br/>monolith · 30,006 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
     BOT -->|configure| NC["nc/ — 185 domain modules<br/>39 blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — own brain.db<br/>rules · memory · knowledge graph<br/>19 watchdog agents"]:::brain
@@ -566,7 +566,7 @@ python3 -m pytest -k w145          # one wave on its own
 python3 tools/ncpatch.py find "donations"      # where is something in bot.py?
 ```
 
-`bot.py` has 29,837 lines and is never read in full — the navigation map
+`bot.py` has 30,006 lines and is never read in full — the navigation map
 `.claude/INDEX.md` knows 397 routes and 710 functions with line numbers. Before
 every pull request the full verification chain from
 **[`docs/en/CONTRIBUTING.md`](docs/en/CONTRIBUTING.md)** runs: lint, templates,
@@ -584,6 +584,18 @@ deploy/      Prometheus, Grafana, alert rules      docs/      guides, changelog
 ```
 
 ---
+
+## 🆕 New in v5.39
+
+**“Seamless” (5.39.0)** — recordings no longer have gaps, and the dashboard fits a phone.
+
+- The next file is already running before the old one ends. Until now 4 to 5 seconds were
+  missing every 28 minutes, and up to 60 in planned windows.
+- A recording started from the dashboard runs as long as you set it, and no longer stops
+  when TikTok's address expires. If the source hangs, it continues in a new file.
+- When a session is joined, the overlapping seconds play only once.
+- On a phone nothing sticks out of the screen any more, in landscape either. The text is
+  readable, every button can be hit, and the iPhone no longer zooms in on input fields.
 
 ## 🆕 New in v5.38
 
@@ -1208,10 +1220,10 @@ Every wave on its own: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Current version | **5.38.0** — “Local Time” (2026.12) |
+| Current version | **5.39.0** — “Seamless” (2026.12) |
 | Flask routes | 403 (34 in `bot.py` · 369 in `nc/routes/`) |
 | Discord slash commands | 67 |
-| Domain modules | 267 in `nc/` (+42 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
+| Domain modules | 269 in `nc/` (+42 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
 | Sentinel agents | 19 |
 | Configuration variables | ~659 |
 | Languages | German (source), English, Spanish |

@@ -233,26 +233,22 @@ def _build_native_cmd(stream_url: str, output_file: str, duration_secs: int,
         # Neuere ffmpeg-Builds BLOCKIEREN dann Segmente. ALL = Endungs-Check aus
         # (Option existiert seit ffmpeg 3.x → auch auf dem Server-4.x sicher).
         cmd += ["-allowed_extensions", "ALL"]
-    # B56: FLV-spezifisch: +flush_packets = ffmpeg flusht Packets sofort zum
-    # Output. Verhindert dass der Muxer minutenlang buffert.
-    if is_flv:
-        cmd += ["-fflags", "+flush_packets"]
-    else:
+    if not is_flv:
         # B60 (Prod-Bug 2026-06-22): @senekayra0/@hasischaosqueen1601k25 — HLS-Input
         # lieferte Packets OHNE PTS ("Timestamps are unset", "pts has no value" x370)
         # + non-monotonic DTS. Folge: MP4-Muxer schrieb nichts mehr -> Datei wuchs
         # nicht -> stall_killed nach ~12min. +genpts erzeugt fehlende Presentation-
-        # Timestamps, +flush_packets schreibt sofort raus (Datei waechst sichtbar).
+        # Timestamps.
         # B60+: +igndts ergaenzt — ignoriert die kaputten Input-DTS direkt (gleiche
         # Kombi wie der bewaehrte Remux unten). Behebt "Non-monotonic DTS" an der Quelle,
-        # +genpts fuellt fehlende PTS, +flush_packets schreibt sofort raus.
+        # +genpts fuellt fehlende PTS.
         # v4.2-W179: +igndts wieder RAUS. Gemessen (nc/zeitglaetter.py): bei
         # einem CDN-Sprung um ±12 s gab die Kombination aus weggeworfenen DTS
         # und der Diskontinuitaets-Korrektur des HLS-Demuxers den B-Frames eine
         # falsche Dekodierreihenfolge — 129 bzw. 199 kaputte Bilder in 16 s,
         # bei PES ohne PTS 96. +genpts allein fuellt die fehlenden PTS genauso;
         # die nicht monotonen DTS glaettet jetzt setts (unten).
-        cmd += ["-fflags", "+genpts+flush_packets"]
+        cmd += ["-fflags", "+genpts"]
     cmd += [
         "-user_agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                        "AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -276,6 +272,11 @@ def _build_native_cmd(stream_url: str, output_file: str, duration_secs: int,
         # FERTIGEN Datei — vorab entscheidet erst das Probe-Fenster.
         "-map", "0:v:0?", "-map", "0:a:0?",
         "-c", "copy",                                # Kein Re-Encoding
+        # v5.39: jedes Fragment sofort in die Datei. Ohne das sammelt ffmpeg
+        # 256 KB: bei schmaler Bitrate standen nach 26 s erst 28 Bytes da, und ein
+        # Absturz verlor sie. Bis v5.38 stand es als `-fflags +flush_packets` vor
+        # der Eingabe, wo es nichts bewirkt.
+        "-flush_packets", "1",
     ]
     # v4.2-W179: Zeitstempel-Spruenge der Quelle glaetten (Messung und
     # Begruendung in nc/zeitglaetter.py). aac_adtstoasc gehoert in DIESELBE

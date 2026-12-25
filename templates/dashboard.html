@@ -474,7 +474,7 @@ select.field option{background:var(--panel-solid)}
 .bar.danger > i{background:var(--red)}
 
 /* heatmap */
-.heat{display:grid;grid-template-columns:auto repeat(24,1fr);gap:2px;font-size:var(--fs-2xs)}
+.heat{display:grid;grid-template-columns:auto repeat(24,minmax(0,1fr));gap:2px;font-size:var(--fs-2xs)}
 .heat .hh{color:var(--text-faint);text-align:center;font-size:var(--fs-2xs)}
 .heat .dl{color:var(--text-dim);font-size:var(--fs-2xs);padding-right:4px;text-align:right;align-self:center}
 .heat .cell{aspect-ratio:1;background:rgba(0,255,156,0.04);border-radius:var(--r-sm);cursor:default;transition:transform .1s}
@@ -676,7 +676,9 @@ pre.json{background:var(--sunken-2);border:1px solid var(--border);padding:12px;
 
   /* Tabellen: horizontal scrollbar statt overflow-clip */
   .tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
-  table{min-width:480px}      /* Tabellen dürfen breiter sein als Screen */
+  /* Nur im Rollrahmen: eine Tabelle ohne ihn rollt selbst (640er-Regel unten),
+     und dort schlug min-width das max-width — sie war abgeschnitten statt rollbar. */
+  .tbl-wrap table{min-width:480px}
 
   /* Modal: kein seitliches Overflow, volle Breite */
   .modal-backdrop .modal-box,
@@ -1091,7 +1093,6 @@ td .dot, .dot{display:inline-block;width:8px;height:8px;border-radius:50%;backgr
   /* Eingaben dürfen nicht über den Rand schießen (min-width-Overrides) */
   #km_persona,#km_greeting,#km_banned,#km_persona_full,#kc_title,#kc_catid,#km_say,
   #rs_ingest,#rs_key,#rs_src,#rs_label{min-width:0 !important}
-  #kc_cat{font-size:12px !important}
   #nx_history,#km_log{max-height:220px}
   /* Lange Fehlerzeilen umbrechen */
   .fp-err{word-break:break-word}
@@ -1251,7 +1252,7 @@ input.field:focus,select:focus,textarea:focus,.field:focus{border-color:var(--cy
   background:linear-gradient(180deg,rgba(10,16,24,.92),rgba(5,9,14,.96));position:relative}
 .onair-lamp{font-family:var(--display);font-size:var(--fs-xl);letter-spacing:.24em;padding:12px 20px;
   border:2px solid var(--border);color:var(--text-faint);white-space:nowrap;user-select:none}
-.onair-lamp.on{color:#fff;border-color:var(--magenta);background:color-mix(in srgb,var(--magenta) 14%,transparent);
+.onair-lamp.on{color:var(--text);border-color:var(--magenta);background:color-mix(in srgb,var(--magenta) 14%,transparent);
   animation:onairPulse 2s ease-in-out infinite}
 @keyframes onairPulse{50%{opacity:.72}}
 .sig-chain{display:flex;align-items:center;gap:12px;flex-wrap:wrap;
@@ -1341,7 +1342,7 @@ input.field:focus,select:focus,textarea:focus,.field:focus{border-color:var(--cy
 .mon.live .mono-badge{background:linear-gradient(135deg,#8a1440,#ff2e88)}
 .mon .nm{font-weight:700;font-size:var(--fs-md);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mon .lamp{font-family:var(--mono);font-size:var(--fs-2xs);letter-spacing:.14em;padding:3px 8px;border:1px solid var(--border);color:var(--text-faint);white-space:nowrap}
-.mon.live .lamp{color:#fff;border-color:var(--magenta);background:color-mix(in srgb,var(--magenta) 16%,transparent);
+.mon.live .lamp{color:var(--text);border-color:var(--magenta);background:color-mix(in srgb,var(--magenta) 16%,transparent);
   animation:onairPulse 2s ease-in-out infinite}
 .mon.rec .lamp::after{content:" ●REC";color:#ff5555}
 .mon .foot{display:flex;justify-content:space-between;gap:8px;margin-top:12px;position:relative;
@@ -1360,7 +1361,7 @@ body{padding-top:46px}   /* Platz für die fixe Sendeleiste */
   box-shadow:0 2px 18px rgba(0,0,0,.5)}
 .sendbar .sb-lamp{font-family:var(--display);font-size:var(--fs-md);letter-spacing:.2em;padding:5px 13px;
   border:2px solid var(--border);color:var(--text-faint);white-space:nowrap}
-.sendbar .sb-lamp.on{color:#fff;border-color:var(--magenta);background:color-mix(in srgb,var(--magenta) 16%,transparent);
+.sendbar .sb-lamp.on{color:var(--text);border-color:var(--magenta);background:color-mix(in srgb,var(--magenta) 16%,transparent);
   animation:onairPulse 2s ease-in-out infinite}
 .sendbar .sb-item{color:var(--text-faint);letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sendbar .sb-item b{color:var(--text);font-variant-numeric:tabular-nums}
@@ -1778,7 +1779,7 @@ tbody tr:hover{background:color-mix(in srgb, var(--neon) 6%, transparent)}
 *{scrollbar-width:thin;scrollbar-color:color-mix(in srgb, var(--neon) 40%, var(--bg2)) var(--bg2)}
 
 /* --- Selektion + Feinschliff ---------------------------------------------- */
-::selection{background:color-mix(in srgb, var(--neon) 30%, transparent);color:#fff}
+::selection{background:color-mix(in srgb, var(--neon) 30%, transparent);color:var(--text)}
 .footer{font-family:var(--font-display);letter-spacing:.12em;font-size:var(--fs-2xs)}
 .spark path, .spark polyline{filter:drop-shadow(0 0 3px var(--neon))}
 
@@ -3029,6 +3030,79 @@ html[data-theme="leitstand"] .ls-wert,
 html[data-theme="leitstand"] .ls-kpi .v,
 html[data-theme="leitstand"] .ls-titel{text-shadow:0 0 8px color-mix(in srgb,currentColor 55%,transparent)}
 html[data-theme="leitstand"] :focus-visible{outline:2px solid var(--neon);outline-offset:2px}
+
+/* ═══ v5.39: AUF DEM HANDY ═══
+   Gemessen bei 360, 390, 412 und 844×390 px, alle Ansichten. Steht am Ende, weil
+   die Regeln darüber (Themen, Leitstand) sonst wieder gewinnen. Quer gehalten ist
+   ein Handy breiter als jede Grenze oben, aber keine 500 px hoch. */
+@media (max-width:780px),(pointer:coarse){
+  /* 9-px-Schrift ist auf dem Handy nicht lesbar. Die Stufen heben alles, was sie
+     benutzt; die festen Größen im Markup brauchen die zweite Regel. */
+  :root{--fs-2xs:11px;--fs-xs:12px}
+  [style*="font-size:7px"],[style*="font-size:8px"],[style*="font-size:9px"],
+  [style*="font-size:9.5px"]{font-size:11px !important}
+  .led,.tab,.ev .k,.logo .sub,.sendbar .sb-item,.pf-chip,.pf-chip .pf-segs,.sig-node .lbl,
+  .ls-kpi .l,.ls-chip em,.ls-svg-text,.ls-mx-kopf,.ls-mx-kopf i,.ls-mx-tag,.ls-sg-gross .l,
+  .ls-sg-saeule,.ls-sg-mess,.rtl-axis,.btn.sm,.ai-modelsel,.fh-day,.fh-hh,.rh-l{font-size:11px}
+  .heat{gap:1px}
+  /* Der Name ist, was man in der Wand sucht. Neben dem LIVE-Schild blieben zwei
+     Zeichen davon übrig. */
+  .mon .top{flex-wrap:wrap}
+  .mon .who{flex:1 0 100%}
+}
+@media (max-width:480px),(pointer:coarse) and (max-height:500px){
+  /* Kopfzeile in einer Reihe: was hier fehlt, steht in der Sendeleiste und in den
+     Kacheln darunter; die Glocke gibt es nur hier. */
+  .logo .sub,.topstats .led:not(#pushLed){display:none}
+  .tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  .tabs .tab{flex:0 0 auto}
+}
+/* Bis v5.38 erst ab 760 px: auf dem Tablet und quer gehalten fehlten der Filterzeile
+   des Archivs die letzten 411 px, samt Zurücksetzen. */
+@media (max-width:1100px){
+  .panel .head{flex-wrap:wrap;row-gap:6px}
+  /* Der Titel bleibt in einer Zeile, statt Wort für Wort umzubrechen, und der
+     Klapp-Knopf rechts, auch wenn er in die zweite rutscht. */
+  .panel .head h3{flex:0 1 auto;width:max-content;max-width:100%}
+  .panel .head .pnl-klapp{margin-left:auto}
+  canvas{max-width:100%}
+  #rs_list{overflow-x:auto}
+  .ai-wrap{grid-template-columns:minmax(0,1fr);height:auto}
+  .ai-side{height:200px}
+}
+@media (max-width:1500px){ .ls-kpis>.ls-kpi:last-child{grid-column:span 2} }
+
+/* Der dritte Knopf („leeren") lag auf dem Handy ausserhalb des Kastens. */
+.notif-head{flex-wrap:wrap}
+
+@media (pointer:coarse){
+  /* Unter 16 px zoomt iOS beim Antippen hinein und nicht wieder hinaus. */
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),
+  select,textarea{font-size:16px !important}
+  input:not([type=checkbox]):not([type=radio]),textarea,summary,.led[onclick],.sb-auto,.pf-chip,
+  .ai-newbtn,.tagchip,#themeToggle,#klappAlle,.i18n-switch,.notif-head button,.sr-item{min-height:44px}
+  .sr-item{align-items:center}
+  summary,.sb-auto{display:flex;align-items:center}
+  .viz-expand{width:44px;height:44px}
+  .modal-box .close{display:grid;place-items:center;min-width:44px;min-height:44px}
+  /* Bleibt klein, trifft sich aber groß: ein Name im Text, der Punkt der Automatik. */
+  .clickname,.dot[onclick]{position:relative}
+  .clickname::after,.dot[onclick]::after{content:'';position:absolute;left:50%;top:50%;
+    width:max(100%,44px);height:44px;transform:translate(-50%,-50%)}
+}
+
+/* Als App auf dem iPhone reicht die Seite unter Uhr und Kamera (viewport-fit=cover):
+   die Sendeleiste lag dort darunter. */
+body{padding-top:calc(46px + env(safe-area-inset-top))}
+.sendbar{box-sizing:border-box;height:calc(46px + env(safe-area-inset-top));
+  padding:env(safe-area-inset-top) max(16px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left))}
+#toast{margin-bottom:env(safe-area-inset-bottom)}
+.notif-center{top:calc(52px + env(safe-area-inset-top))}
+@media (max-width:760px){
+  body{padding-top:calc(46px + env(safe-area-inset-top))}
+  .sendbar{height:auto;min-height:calc(44px + env(safe-area-inset-top));
+    padding:env(safe-area-inset-top) max(8px,env(safe-area-inset-right)) 0 max(8px,env(safe-area-inset-left))}
+}
 
 </style>
 </head>
@@ -5883,7 +5957,7 @@ async function sfLoad(){
         +'<button class="btn sm '+(on?'':'primary')+'" onclick="sfToggle(\''+escJs(a.name)+'\','+(on?0:1)+')">'+(on?'An':'Aus')+'</button>'
         +'</div>';
     }).join('')||'<div class="faint">keine Agenten registriert</div>';
-  }catch(e){ grid.textContent='Fehler beim Laden'; }
+  }catch(e){ _mcpFertig(grid); grid.textContent=T('Fehler beim Laden'); }
   sfFindings();
 }
 async function sfFindings(){
@@ -10075,12 +10149,12 @@ async function ytoauthLoad(){
      Grund im Status, wird er genannt. */
   if(d.expired){
     tag.textContent=T('abgelaufen'); tag.style.color='var(--red,#d4553f)';
-    const wann = d.last_error_ts ? new Date(d.last_error_ts*1000).toLocaleString() : '';
+    const zeit = d.last_error_ts ? wann(d.last_error_ts*1000) : '';
     box.innerHTML='<div style="display:flex;align-items:center;gap:10px;font-size:13px">'
       +'<span style="color:var(--red,#d4553f);font-size:18px">✕</span>'
       +'<span>'+T('Die Verbindung wurde von Google abgelehnt und deshalb gelöst.')+'</span></div>'
       +'<div class="faint" style="font-size:11px;margin-top:8px">'+esc(d.last_error||'')
-      +(wann?' · '+esc(wann):'')+'</div>'
+      +(zeit?' · '+esc(zeit):'')+'</div>'
       +'<div class="faint" style="font-size:11px;margin-top:8px;color:var(--amber)">'
       +T('Wiederholt sich das wöchentlich, steht die Google-App noch auf „Testing“ — dort laufen Refresh-Tokens nach 7 Tagen ab. In der Google Cloud Console auf „In production“ setzen.')
       +'</div>'
@@ -11037,7 +11111,7 @@ async function loadClips(){
       return '<div style="border:1px solid var(--border);background:var(--sunken);border-radius:4px;overflow:hidden">'
         +'<video src="'+url+'" controls preload="metadata" style="width:100%;display:block;background:#000;aspect-ratio:9/16;object-fit:contain"></video>'
         +'<div style="padding:7px 9px"><div class="mono" style="font-size:10px;color:var(--neon);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(c.name)+'</div>'
-        +'<div class="faint" style="font-size:9px;margin-top:3px">'+d.toLocaleString()+' · '+mb+' MB · <a href="'+url+'" download style="color:var(--neon)">⬇</a> · <span onclick="deleteClip(\''+escJs(c.name)+'\')" style="color:#ff2e88;cursor:pointer">🗑 löschen</span></div></div></div>';
+        +'<div class="faint" style="font-size:9px;margin-top:3px">'+wann(d)+' · '+mb+' MB · <a href="'+url+'" download style="color:var(--neon)">⬇</a> · <span onclick="deleteClip(\''+escJs(c.name)+'\')" style="color:#ff2e88;cursor:pointer">🗑 löschen</span></div></div></div>';
     }).join('');
   }catch(e){ g.innerHTML='<div class="empty">Fehler beim Laden</div>'; }
 }
@@ -12476,7 +12550,7 @@ function rsFristen(ret){
 function rsPflege(l){
   if(!l || !l.ts) return '<br>'+T('Noch nicht aufgeräumt seit dem Start, der erste Lauf kommt nach 15 Minuten.');
   const weg=Object.values(l.weg||{}).reduce((a,b)=>a+b,0), fehler=Object.keys(l.fehler||{});
-  return '<br>'+T('Zuletzt aufgeräumt')+': '+esc(new Date(l.ts*1000).toLocaleString())+' · '
+  return '<br>'+T('Zuletzt aufgeräumt')+': '+esc(wann(l.ts*1000))+' · '
     +esc(String(weg))+' '+T('Zeilen entfernt')
     +(fehler.length?' · <span style="color:var(--red)">'+T('nicht gelungen')+': '+esc(fehler.join(', '))+'</span>':'');
 }
@@ -15223,7 +15297,7 @@ var ncLeitstand=(function(){
     var ol=$id('ls_ev'); if(!ol) return;
     var leer=ol.querySelector('li.faint'); if(leer) leer.remove();
     var li=document.createElement('li'); li.setAttribute('data-ton',e.ton||'info'); if(!ausProtokoll) li.className='neu';
-    var z=document.createElement('span'); z.className='z'; z.textContent=t.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'});
+    var z=document.createElement('span'); z.className='z'; z.textContent=wann(t,'uhr');
     var k=document.createElement('span'); k.className='k'; k.textContent=e.kind;
     var s=document.createElement('span'); s.className='s'; s.textContent=text;
     var ic=document.createElement('span'); ic.setAttribute('aria-hidden','true');
@@ -15246,7 +15320,7 @@ var ncLeitstand=(function(){
     if(!m||!box){ momentZeit=null; if(box) box.hidden=true; return; }
     box.setAttribute('data-ton',m.ton);
     box.innerHTML='<div class="mk">◆ '+esc(T('Schlüsselmoment'))+' · '+esc(m.kind)+'</div><div class="mt">'+esc(m.text)+'</div>'
-      +'<div class="ms">'+esc(new Date().toLocaleTimeString())+(m.tafel?' · '+esc(tabName(m.tafel)):'')+'</div>';
+      +'<div class="ms">'+esc(wann(new Date(),'uhr'))+(m.tafel?' · '+esc(tabName(m.tafel)):'')+'</div>';
     box.hidden=false;
     if(m.tafel){ var el=$id('ls_t_'+m.tafel); if(el){ el.classList.remove('blitz'); void el.offsetWidth; el.classList.add('blitz');
       setTimeout(function(){ el.classList.remove('blitz'); },3400); impuls(m.tafel,m.ton); } }
@@ -15401,7 +15475,7 @@ var ncLeitstand=(function(){
     if(runde%3===0&&ncSicht('overview')&&typeof ovKennzahlen==='function'){ try{ await ovKennzahlen(); }catch(e){} }
     anstossen();
   }
-  function uhrTick(){ var u=$id('ls_uhr'); if(u) u.textContent=new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'}); }
+  function uhrTick(){ var u=$id('ls_uhr'); if(u) u.textContent=wann(new Date(),'uhr'); }
   function ruhigZeigen(){
     var ls=$id('ls'), b=$id('ls_ruhig'), hm=$id('hauptinhalt'); if(ls) ls.classList.toggle('ruhig',ruhig);
     if(hm) hm.classList.toggle('ruhig',ruhig);

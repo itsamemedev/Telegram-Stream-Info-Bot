@@ -1,6 +1,6 @@
 {
   "stille_bloecke": {
-    "bot.py": 254,
+    "bot.py": 251,
     "brain/__init__.py": 1,
     "brain/agents.py": 19,
     "brain/llm.py": 3,
@@ -150,5 +150,5 @@
     "nc/ytoauth.py": 4,
     "telegramversand.py": 11
   },
-  "summe": 970
+  "summe": 967
 }

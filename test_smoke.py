@@ -561,6 +561,191 @@ def _w20_fundclip(m, client, tghtml, Nachricht, rid):
     ok("W20: Suchtreffer als Clip — vom Knopf in den Chat, aus dem Deck in die Gruppe")
 
 
+def _w27_staffel(m):
+    """v5.39 (nc/staffel.py): die Nachfolgerin laeuft, bevor die alte Aufnahme endet.
+
+    Mit echten Prozessen, die wie ein Recorder in ihre Datei schreiben. Bis v5.38
+    fehlten an jeder Grenze 4 bis 60 s, und eine Aufnahme aus dem Deck hoerte auf,
+    sobald die Adresse ablief."""
+    import datetime as D
+    import time
+    S, db = m._nc_staffel, m.db_conn
+    schreibt = ("import sys,time\nwith open(sys.argv[1],'wb') as f:\n"
+                "    while True: f.write(b'x'*20000); f.flush(); time.sleep(.05)")
+    stumm = "import time\ntime.sleep(30)"
+    # Der Kopf einer MP4 steht sofort da, auch wenn die Quelle nie etwas schickt.
+    nurkopf = "import sys,time\nopen(sys.argv[1],'wb').write(b'x'*1500)\ntime.sleep(30)"
+    bau = {"art": [], "warten": [], "n": 0}
+    proc_e, fertig = [], []
+
+    async def bauen(username, datei, dauer, session=None):
+        i, bau["n"] = bau["n"], bau["n"] + 1
+        await asyncio.sleep((bau["warten"] + [0] * 9)[i])
+        return [sys.executable, "-c", (bau["art"] + [schreibt] * 9)[i], datei], "probe"
+
+    echt_spawn = asyncio.create_subprocess_exec
+
+    async def merken(*a, **k):
+        proc_e.append(await echt_spawn(*a, **k))
+        return proc_e[-1]
+
+    async def abschluss(proc, tid, chat_id, username, datei, *a, **k):
+        fertig.append((proc, datei, k))
+
+    async def live(u, s):
+        return bau.get("live", "live"), None
+
+    def plan(jetzt, *a, ende=None):
+        bau["plan"] = bau.get("plan", 0) + 1
+        return (jetzt + 1.1, jetzt + 20, bau["grund"])      # Dateinamen tragen Sekunden if bau["plan"] == 1 else (0.0, 0.0, "")
+
+    def neu(**k):
+        bau.clear()
+        bau.update({"art": [], "warten": [], "n": 0, "grund": "laenge"}, **k)
+        del proc_e[:], fertig[:]
+
+    def zeilen(ab):
+        with db() as c:
+            return [(r["status"], r["output_file"]) for r in c.execute(
+                "SELECT status, output_file FROM manual_recordings WHERE id>=? ORDER BY id", (ab,)).fetchall()]
+
+    async def traege(p, *a, **k):
+        # Wer hier wartet, darf nicht erst danach sagen, dass die neue uebernommen hat.
+        await echt_ende(p, *a, **k)
+        await asyncio.sleep(.2)
+
+    async def bis(was, s=8):
+        ende = time.monotonic() + s
+        while not was():
+            assert time.monotonic() < ende, ("kam nicht", zeilen(0)[-4:], [p.returncode for p in proc_e])
+            await asyncio.sleep(.05)
+
+    async def deck():
+        # 1) Uebergabe: beide laufen, dann nur noch die neue; der Stopp beendet die ganze Kette.
+        neu()
+        a = await m.trigger_manual_recording("w27_eins", 60)
+        await bis(lambda: len(proc_e) == 2 and proc_e[0].returncode is not None)
+        assert proc_e[1].returncode is None and S.hat_daten(zeilen(a["manual_id"])[1][1]), "die alte endete zu frueh"
+        await bis(lambda: a["manual_id"] not in m._MANUAL_RECORDINGS)
+        assert [z[0] for z in zeilen(a["manual_id"])] == ["completed", "running"]
+        assert m.stop_manual_recording(a["manual_id"] + 1)["ok"]
+        await bis(lambda: not m._MANUAL_RECORDINGS)
+        assert [z[0] for z in zeilen(a["manual_id"])] == ["completed"] * 2 and bau["n"] == 2, "Stopp im Deck, und es lief weiter"
+
+        # 2) Die neue bringt nichts: ihre Datei verschwindet, die alte laeuft weiter.
+        neu(art=[schreibt, stumm, nurkopf])
+        a = await m.trigger_manual_recording("w27_zwei", 60)
+        await bis(lambda: [z[0] for z in zeilen(a["manual_id"])] == ["running", "empty", "empty"])
+        assert proc_e[0].returncode is None and proc_e[1].returncode is not None is not proc_e[2].returncode
+        assert not [z for z in zeilen(a["manual_id"])[1:] if os.path.exists(z[1])]
+        m.stop_manual_recording(a["manual_id"])
+        await bis(lambda: not m._MANUAL_RECORDINGS)
+        assert bau["n"] == 3
+
+        # 3) Stopp, waehrend die neue gerade anlaeuft: kein Prozess bleibt herrenlos.
+        neu(warten=[0, .6])
+        a = await m.trigger_manual_recording("w27_drei", 60)
+        await bis(lambda: bau["n"] == 2)
+        m.stop_manual_recording(a["manual_id"])
+        await bis(lambda: not m._MANUAL_RECORDINGS)
+        await asyncio.sleep(.3)
+        assert all(p.returncode is not None for p in proc_e) and not m._MANUAL_RECORDINGS and bau["n"] == 2
+        assert [z[0] for z in zeilen(a["manual_id"])][1:] == ["empty"], zeilen(a["manual_id"])
+        assert not m._MANUELL_BEENDET, m._MANUELL_BEENDET
+
+        # 4) Die Quelle reisst ab: sendet der Nutzer noch, geht es weiter, sonst nicht.
+        for stand, stueck in (("live", 2), ("offline", 1)):
+            neu(live=stand, plan=1)
+            a = await m.trigger_manual_recording("w27_" + stand, 60)
+            await bis(lambda nr=a["manual_id"]: S.hat_daten(zeilen(nr)[0][1]))
+            proc_e[0].terminate()
+            await bis(lambda nr=a["manual_id"]: nr not in m._MANUAL_RECORDINGS)
+            assert len(zeilen(a["manual_id"])) == stueck, (stand, zeilen(a["manual_id"]))
+            for nr in list(m._MANUAL_RECORDINGS):
+                m.stop_manual_recording(nr)
+            await bis(lambda: not m._MANUAL_RECORDINGS)
+        # … und nicht an der Sperre vorbei (Stopp des Dienstes, fd-Lage, Deckel).
+        neu(live="live", plan=1)
+        m._start_gesperrt = lambda *a: "gesperrt"
+        try:
+            await m._manuell_fortsetzen("w27_nora", 0, time.time() + 600)
+            assert bau["n"] == 0
+        finally:
+            m._start_gesperrt = alt["_start_gesperrt"]
+
+    async def tracking():
+        for fall in ("gut", "pausiert", "stumm"):
+            neu(grund="laenge" if fall == "stumm" else "ablauf",
+                art=[stumm] * 2 if fall == "stumm" else [])
+            alte = await echt_spawn(sys.executable, "-c", stumm, stdout=asyncio.subprocess.DEVNULL)
+            m.active_processes.append(alte)
+            with db() as c:
+                tid = c.execute("INSERT INTO trackings(group_id, username, recording, pid, output_file, paused) "
+                                "VALUES(9927,?,1,?,'alt.mp4',?)", ("w27_" + fall, alte.pid, int(fall == "pausiert"))).lastrowid
+                c.commit()
+
+            def platz(tid=tid):
+                with db() as c:
+                    r = c.execute("SELECT recording, pid, output_file FROM trackings WHERE id=?", (tid,)).fetchone()
+                    return r["recording"], r["pid"], r["output_file"]
+            schnitt, laeuft = [False], [False]
+            await m._staffel_waechter(alte, tid, 9927, "w27_" + fall, None, D.datetime.now(D.timezone.utc),
+                                      3600, time.time() + 120, schnitt, laeuft)
+            assert not laeuft[0]
+            if fall == "gut":
+                neue = fertig[0][0]
+                assert platz() == (1, neue.pid, fertig[0][1]) and neue.returncode is None and schnitt[0]
+                assert alte.returncode is not None and fertig[0][2]["attempt_id"] and neue in m.active_processes
+                await m._aufnahme_platz_frei(tid, alte)      # der Abschluss der alten
+                assert platz()[:2] == (1, neue.pid), "die alte nahm der neuen Sperre, Datei und PID weg"
+                await m._nc_kind.beenden(neue)
+                await m._aufnahme_platz_frei(tid, neue)
+                assert platz() == (0, None, None)
+            else:
+                assert not fertig and all(p.returncode is not None for p in proc_e) and proc_e
+                assert platz() == (1, alte.pid, "alt.mp4"), "der Platz gehoerte weiter der alten"
+                assert not [f for f in os.listdir(m.RECORDINGS_DIR) if "w27_" + fall in f]
+                # Laeuft die Adresse ab, wird wie frueher geschnitten; ist nur die Datei
+                # voll, laeuft sie bis zum Schluss.
+                assert schnitt[0] is (fall == "pausiert") is (alte.returncode is not None)
+                await m._nc_kind.beenden(alte)
+                await m._aufnahme_platz_frei(tid, alte)
+            with db() as c:
+                c.execute("DELETE FROM trackings WHERE id=?", (tid,))
+                c.commit()
+        assert not m.active_processes
+
+    async def alles():
+        await deck()
+        await tracking()
+
+    namen = ("build_recording_cmd", "handle_recording_finished", "get_live_status", "_start_gesperrt", "_scraper_session")
+    alt = {n: getattr(m, n) for n in namen}
+    alt_s = {n: getattr(S, n) for n in ("plan", "PAUSE_S", "DATEN_FRIST_S", "REST_MIN_S")}
+    m.build_recording_cmd, m.handle_recording_finished, m.get_live_status = bauen, abschluss, live
+    m._scraper_session = lambda: None
+    S.plan, S.PAUSE_S, S.DATEN_FRIST_S, S.REST_MIN_S = plan, 1.1, .8, 0
+    m.asyncio.create_subprocess_exec = merken
+    echt_ende, m._nc_kind.beenden = m._nc_kind.beenden, traege
+    try:
+        asyncio.run(alles())
+    finally:
+        m._nc_kind.beenden = echt_ende
+        m.asyncio.create_subprocess_exec = echt_spawn
+        for n, w in alt.items():
+            setattr(m, n, w)
+        for n, w in alt_s.items():
+            setattr(S, n, w)
+        for f in os.listdir(m.RECORDINGS_DIR):
+            if "w27_" in f:
+                os.remove(os.path.join(m.RECORDINGS_DIR, f))
+        with db() as c:
+            for t in ("manual_recordings", "recordings", "recording_attempts"):
+                c.execute("DELETE FROM %s WHERE username LIKE 'w27%%'" % t)
+            c.commit()
+    ok("W27: die Nachfolgerin schreibt, bevor die alte endet — Deck, Zeitplan und Tracking, auch beim Stopp mittendrin")
+
+
 def main():
     os.chdir(_ph.verzeichnis())
     sys.path.insert(0, ROOT)
@@ -2061,6 +2246,7 @@ def main():
     _w20_fundclip(m, client, _tg19, _Msg19, _rid)
     _w21_update(m, client, _tg19)
     _w25_fremdtext(m, client)
+    _w27_staffel(m)
     if _modus is None:
         os.environ.pop("AUFNAHME_CHAT", None)
     else:

@@ -28,7 +28,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **29.837 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **30.006 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -44,7 +44,7 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
 `find` antwortet aus `.claude/INDEX.md` — 403 Routen (34 in `bot.py`, 369 in
-`nc/routes/`), 68 Slash-Commands, 758 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`nc/routes/`), 68 Slash-Commands, 767 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -73,7 +73,7 @@ Auf diesem Windows-Rechner heißt der Interpreter **`python`** (3.13.12);
     brain_bridge.py      Adapter Bot ↔ brain/ (M2)
     brain/               KI-Kern: state, rules, router, agents, memory,
                          semantic, knowledge, scheduler, llm, report
-    nc/                  267 Fachmodule: db, scraping, restream, oauth, ledger,
+    nc/                  269 Fachmodule: db, scraping, restream, oauth, ledger,
                          i18n, …
     nc/routes/           42 Flask-Blueprints mit 369 weiteren API-Routen
     locales/             de.json, en.json, es.json — der Übersetzungskatalog
@@ -279,13 +279,13 @@ es gibt keinen stillen `except`, sondern ein **stilles `return`**.
 und drei ganz ohne Zeile; `_whisper_transcribe` verschluckte jeden Fehler auf
 `debug`. Ein `log.debug` erscheint in einem INFO- oder ERROR-Log **nie** —
 für den Betreiber ist ein Fehlerpfad auf `debug` dasselbe wie `pass`.
-`tools/blindstellen.py` misst diese Klasse, Bestand **537** (v5.6-W197: drei
+`tools/blindstellen.py` misst diese Klasse, Bestand **541** (v5.6-W197: drei
 verschwanden mit totem Code; v5.8-W200: sechs begründet dazu; v5.9-W202: vier;
 v5.11-W209: eine, s. u.; v5.11.4: eine weniger — die Upload-Schlange liest
 streng statt still `[]` zu liefern; v5.12.1: zwei, s. u.; v5.14: zwölf, s. u.;
 v5.17: zehn, s. u.; v5.20: vier, s. u.; v5.23: zwei, s. u.; v5.24: eine
 weniger — der orjson-Provider mit seinem `return False` ist weg; v5.27:
-eine, s. u.; v5.28: sechs weniger, s. u.; v5.33: sieben, s. u.; v5.35: zwei, s. u.; v5.36: drei, s. u.), und wie bei
+eine, s. u.; v5.28: sechs weniger, s. u.; v5.33: sieben, s. u.; v5.35: zwei, s. u.; v5.36: drei, s. u.; v5.39: vier, s. u.), und wie bei
 W65/W66 wird nur das Wachstum gesperrt. Die zehn aus v4.2-W130 sind keine
 Fehlerpfade, sondern der TS-Paketleser der Sendebrücke: `None` heißt dort
 „dieses Paket trägt keinen Zeitstempel", rund 4000-mal je Sekunde. Eine
@@ -423,6 +423,11 @@ Zeile zählt", `_loeschen()` → `False` „nichts zu löschen", `epoche()` → 
 der Bot nennt ihn) und `twitchereignisse.laufen()` (reicht den Fehler an `verloren`).
 v5.38 senkte es auf 970; die drei in `nc/ortszeit.py` heißen „kein lesbarer Zeitpunkt",
 und jede Anzeige macht daraus Text.
+Und die vier aus v5.39: `nc.staffel.plan()` → Grund `""` heißt „diese Datei reicht bis
+zum Schluss", `nc.naht.stelle()` und `ende()` → `None` „keine eindeutige gemeinsame Stelle, die
+Datei bleibt ganz", und `versuch()` in `bot._manuell_uebergeben` → `False` „gesperrt" — das sagt
+`_start_gesperrt` selbst, und bleibt die Nachfolgerin aus, steht es als Warnung im Log.
+`stillecheck` fiel auf 967.
 
 **ffprobe öffnet jeden Decoder — und gibt auf, wenn einer nicht aufgeht.**
 Am 26./27.11. scheiterten Discord- und Telegram-Uploads in Serie: „Alle Teile
@@ -1157,7 +1162,7 @@ Die größte Funktion steht ohnehin nicht in `bot.py`:
 Problem. Die Masse zog um, statt zu schrumpfen. `tools/monolith.py` misst deshalb den **ganzen**
 Produktionscode und zählt, wie viele Funktionen über einer Stufe liegen —
 seit v5.36 sind das 51 über 100, 15 über 200, 8 über 300 und 1 über 500
-Zeilen, dazu 16 über 50, 1 über 100 und keine über 150 Verzweigungen (v5.22:
+Zeilen, dazu 16 über 50 und keine über 100 Verzweigungen (v5.22:
 `nc/evolution.write_build` fiel von 52 auf 50, als das Schreiben nach
 `json_atomar` zog). Gezählt
 wird die Anzahl, nicht die Länge: eine Sperre, die jede zusätzliche
@@ -2078,6 +2083,31 @@ tägliche Aufgaben gehen durch `bot._taeglich()`.
 **Gespeichert ist nicht ausgeführt.** Das Deck nahm geplante Aufnahmefenster an, bestätigte sie
 und listete sie, seit v37; gelesen hat sie nie jemand. **Bei jeder Einstellung nachsehen, wer sie
 liest** (`grep` auf den Schlüssel), nicht nur, ob sie ankommt.
+
+**Wer etwas ersetzt, das läuft, startet das Neue zuerst.** Die Adresse eines Streams gilt 30
+Minuten, und an jeder Grenze beendete der Bot die Aufnahme und startete danach die nächste. Gemessen
+mit einer Wanduhr im Bild fehlten 4 bis 5 s, in geplanten Fenstern bis zu 60, und eine Aufnahme aus
+dem Deck hörte dort auf. Seit v5.39 läuft die Nachfolgerin an, solange die alte noch aufnimmt
+(`nc/staffel.py`), und übernimmt erst, wenn ihre Datei **wächst**: ein laufender ffmpeg wartet auch
+auf eine Quelle, die nie etwas schickt. Der Platz in der Datenbank wechselt in einem `UPDATE … AND
+pid=?`, und `clear_recording(tid, pid)` gibt nur frei, was noch diesem Prozess gehört. Wird mitten im
+Anlauf gestoppt, muss feststehen, ob es schon einen Prozess gibt (`asyncio.shield`), sonst nimmt er
+herrenlos weiter auf.
+
+**Ein Schalter an der falschen Stelle tut nichts, und ffmpeg sagt es nicht.** `-fflags
++flush_packets` stand vor `-i`; dort wirkt er nicht. ffmpeg sammelt dann 256 KB, bei ruhigem Bild 26 s,
+und erst dann wächst die Datei. **Wer an der Dateigröße etwas abliest, misst, wann sie wächst.**
+
+**Doppelte Sekunden schneidet man am Inhalt, nicht an der Uhr.** Zwei Aufnahmen desselben Stroms sind
+Kopien, ihre Pakete also Byte für Byte gleich; `nc/naht.py` sucht die Folge, mit der die neue beginnt.
+Nicht eindeutig (Standbild) oder schon am Anfang der alten (derselbe Vorspann): dann bleibt die Datei
+ganz.
+
+**Auf dem Handy misst man, man schaut nicht nur.** 480 px Mindestbreite an **jeder** `table`, 9-px-Schrift
+in Klassen, deren Daten im Testlauf fehlten, Eingaben unter 16 px (iOS zoomt hinein und nicht zurück):
+auf dem Schreibtisch sieht man nichts davon. Gemessen wird bei 360, 390, 844×390 und 820 px, mit echten
+Daten, und **ohne** Bildschirmfoto davor: Playwrights `fullPage` schaltet den Finger-Zeiger ab. Eine neue
+kleine Schrift braucht ihren Eintrag im Block „AUF DEM HANDY", sonst fällt `_test_v539_deck_auf_dem_handy`.
 
 **`hidden` verliert gegen jedes `display`.** `.btn` setzt `inline-flex`; „Zurück-
 rollen" und „Dienst neu starten" standen damit immer im Deck. v5.19

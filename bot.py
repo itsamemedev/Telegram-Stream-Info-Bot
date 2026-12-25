@@ -657,6 +657,7 @@ from nc import antwortquote as _nc_antwortquote  # v5.14: angesprochen gegen bea
 from nc import lastzuordnung as _nc_lastzuordnung  # v5.14: wer die Kerne belegt
 from nc import fifoschreiber as _nc_fifoschreiber  # v5.13.1: Takt + Wiederoeffnen
 from nc import linkvideo as _nc_linkvideo  # v4.2-W169: Link gepostet -> Video als Antwort
+from nc import staffel as _nc_staffel  # v5.39: naechste Aufnahme laeuft, bevor die alte endet
 from nc import aufnahmesitzung as _nc_sitzung  # v4.2-W44: die Klammer um die Segmente EINES Streams
 from nc import chatfolge as _nc_chatfolge  # v4.2-W47: wie oft der TikTok-Chat neu darf
 from nc import memeklip as _nc_memeklip  # v4.2-W24: erkennt meme-wuerdige Chat-Momente
@@ -5235,14 +5236,34 @@ def set_recording_file(tracking_id: int, output_file: str, pid: int) -> bool:
                   "Lock neben einer zweiten zu laufen.", tracking_id)
     return ok
 
-def clear_recording(tracking_id: int):
+def clear_recording(tracking_id: int, pid: Optional[int] = None):
+    """Gibt den Aufnahme-Platz frei. Mit `pid` nur, wenn er noch diesem Prozess
+    gehoert — seit v5.39 kann ihn die Nachfolgerin schon uebernommen haben."""
     with db_conn() as conn:
-        conn.execute("UPDATE trackings SET recording=0, output_file=NULL, pid=NULL WHERE id=?",
-                     (tracking_id,))
+        if pid is None:
+            conn.execute("UPDATE trackings SET recording=0, output_file=NULL, pid=NULL WHERE id=?",
+                         (tracking_id,))
+        else:
+            weg = conn.execute("UPDATE trackings SET recording=0, output_file=NULL, pid=NULL "
+                               "WHERE id=? AND pid=?", (tracking_id, pid)).rowcount
         conn.commit()
+    if pid is not None and not weg:
+        return
     # F40: Spawn-Marker mit-aufräumen, falls noch da (z.B. wenn clear_recording
     # vor set_recording_file aufgerufen wird, etwa bei resolve_failed).
     _RECORDING_SPAWN_AT.pop(tracking_id, None)
+
+def _staffel_eintragen(tid, alte_pid, datei, neue_pid, username, recorder):
+    """v5.39: der Platz geht von der alten Aufnahme an die neue, in EINEM UPDATE.
+    -> (gewonnen, Nummer des Aufnahme-Versuchs). Nicht gewonnen: der Platz gehoert
+    der alten nicht mehr, oder das Tracking ist inzwischen pausiert."""
+    with db_conn() as conn:
+        n = conn.execute("UPDATE trackings SET output_file=?, pid=? WHERE id=? AND recording=1 "
+                         "AND pid=? AND COALESCE(paused, 0)=0",
+                         (datei, neue_pid, tid, alte_pid)).rowcount
+        conn.commit()
+    return n == 1, start_recording_attempt(tid, username, recorder) if n == 1 else None
+
 
 def _iso(wert):
     """datetime oder ISO-Text → ISO-Text in UTC, sonst None.
@@ -5565,17 +5586,99 @@ async def _manual_status(manual_id, status):
         log.debug("manual status %s -> %s: %s", manual_id, status, e)
 
 
+# v5.39: absichtlich beendete manuelle Aufnahmen — "stopp" aus dem Deck, "doppelt"
+# eine Nachfolgerin, die nicht uebernommen hat (ihre Datei geht weg, die alte laeuft
+# ja noch). Ohne den Vermerk saehe ihr Ende aus wie eine abgerissene Quelle, und die
+# Aufnahme finge von vorn an.
+_MANUELL_BEENDET = {}
+
+
+def _manuell_gesperrt(username, dazu=0) -> str:
+    """Darf fuer Deck oder Zeitplan noch ein Recorder starten? "" = ja."""
+    return _start_gesperrt("aufnahme", "@" + username,
+                           len(active_processes) + len(_MANUAL_RECORDINGS) + dazu, _aufnahme_deckel())
+
+
+async def _manuell_uebergeben(alt, username, beginn, dauer_s, ablauf, bis, stand):
+    """v5.39 (nc/staffel.py): Aufnahmen aus Deck und Zeitplan gehen ueber die
+    Hoechstdauer einer Datei und den Ablauf der Adresse hinweg weiter, bis `bis`.
+    Jedes Stueck ist eine eigene Zeile in manual_recordings.
+
+    stand["laeuft"]: gerade startet eine Nachfolgerin. stand["fertig"]: sie hat
+    uebernommen — gesetzt VOR dem Beenden der alten, deren Abschluss danach fragt."""
+    start, frist, grund = _nc_staffel.plan(_time_mod.time(), beginn, dauer_s, ablauf,
+                                           _STREAM_URL_REFRESH_MARGIN, ende=bis)
+    if not grund:
+        return
+
+    async def versuch(warten_bis):
+        # -1: sie ersetzt eine laufende Aufnahme, sie kommt nicht dazu.
+        if _manuell_gesperrt(username, -1):
+            return False
+        stand["laeuft"], uebernommen = True, False
+        # Ein eigener Auftrag: wird die alte gestoppt, waehrend er laeuft, muss
+        # feststehen, ob es schon einen Prozess gibt. Sonst naehme er herrenlos weiter auf.
+        auftrag = asyncio.ensure_future(
+            trigger_manual_recording(username, session=_scraper_session(), bis=bis))
+        try:
+            r = await asyncio.shield(auftrag)
+            proc = _MANUAL_RECORDINGS.get(r.get("manual_id"))
+            uebernommen = proc is not None and await _nc_staffel.wartet_auf_daten(
+                proc, r["output_file"], warten_bis)
+            return uebernommen
+        finally:
+            stand["laeuft"] = False
+            if not uebernommen:        # keine Daten, oder die alte wurde gestoppt
+                nr = (await auftrag).get("manual_id")
+                if nr in _MANUAL_RECORDINGS:
+                    _MANUELL_BEENDET.setdefault(nr, "doppelt")
+                    await _nc_kind.beenden(_MANUAL_RECORDINGS[nr])
+
+    try:
+        geklappt = await _nc_staffel.uebergeben(alt, start, frist, versuch)
+    except Exception as e:
+        log.error("Aufnahme @%s: Uebergabe gescheitert (%s: %s)", username, type(e).__name__, e)
+        geklappt = False
+    if not geklappt:
+        log.warning("Aufnahme @%s: keine Nachfolgerin (%s) — sie endet mit dieser Datei.",
+                    username, grund)
+        return
+    stand["fertig"] = True
+    await _nc_kind.beenden(alt, term_s=_env_int("STALL_KILL_GRACE_SECS", 8))
+
+
+async def _manuell_fortsetzen(username, beginn, bis):
+    """v5.39: die Quelle riss ab, bevor die Zeit um war. Sendet der Nutzer noch,
+    geht es mit einem neuen Stueck weiter. Kurze Stuecke setzen nichts fort, sonst
+    liefe eine kaputte Quelle im Sekundentakt an."""
+    jetzt = _time_mod.time()
+    if bis - jetzt < _nc_staffel.REST_MIN_S or jetzt - beginn < _nc_staffel.REST_MIN_S \
+            or _manuell_gesperrt(username, -1):
+        return
+    status, _info = await get_live_status(username, _scraper_session())
+    if status == "live":
+        r = await trigger_manual_recording(username, session=_scraper_session(), bis=bis)
+        log.info("Aufnahme @%s: Quelle abgerissen, %s", username,
+                 "weiter mit einer neuen Datei" if r["ok"] else "nicht fortsetzbar: " + r["error"])
+
+
 async def trigger_manual_recording(username: str, duration_secs: int = 300,
-                                     session=None) -> dict:
+                                     session=None, bis=None) -> dict:
     """Startet eine manuelle Aufnahme (max 5min default). Läuft parallel
        zur normalen Worker-Pipeline. Wird in eigener Tabelle gespeichert.
-       Triggered from /api/recordings/manual/start."""
+       Triggered from /api/recordings/manual/start.
+
+       v5.39: `bis` (Sekunden seit 1970) statt einer Dauer, wenn die Aufnahme
+       laenger dauert als eine Datei (Zeitplan) oder schon laeuft (Uebergabe)."""
     username = clean_username(username)
     # Die Handle-Regel wie bei /track (DC-3): der Name kommt aus der Anfrage
     # (/api/recordings/manual/start) und steht gleich im Dateinamen.
     if not username or not is_valid_tiktok_username(username):
         return {"ok": False, "error": "ungültiger username"}
+    if bis is not None:
+        duration_secs = bis - _time_mod.time()
     duration_secs = max(10, min(int(duration_secs or 300), 3600))
+    bis = bis or _time_mod.time() + duration_secs
 
     # File-Path. Normalisiert und gegen die Wurzel geprueft, und ab hier NUR
     # dieser Pfad: seit ARC-2 geht er auch in add_recording (os.path.exists/
@@ -5649,6 +5752,12 @@ async def trigger_manual_recording(username: str, duration_secs: int = 300,
         # (Aufnahme endete mit leerer Datei) ist stderr der einzige Hinweis auf den Fehler.
         # Jetzt: im DB-Eintrag und im log_event gespeichert.
         _stderr_tail = ""
+        stand = {"laeuft": False, "fertig": False}
+        beginn = start_dt.timestamp()
+        waechter = asyncio.create_task(
+            _aufnahme_stall_waechter(proc, username, output_file, [False]))
+        staffel = asyncio.create_task(_manuell_uebergeben(
+            proc, username, beginn, duration_secs, _ablauf_aus_cmd(cmd), bis, stand))
         try:
             try:
                 _, stderr_bytes = await asyncio.wait_for(
@@ -5661,15 +5770,31 @@ async def trigger_manual_recording(username: str, duration_secs: int = 300,
                 except Exception: pass
                 try: await proc.communicate()
                 except Exception: pass
-        except Exception:
-            pass
+            # Erst weiter, dann diese Zeile abschliessen: solange sie „laeuft"
+            # sagt, startet das Aufnahmefenster keine zweite daneben.
+            if manual_id not in _MANUELL_BEENDET:
+                if stand["laeuft"]:
+                    await asyncio.wait({staffel}, timeout=_nc_staffel.DATEN_FRIST_S + 30)
+                if not stand["fertig"]:
+                    await _manuell_fortsetzen(username, beginn, bis)
+        except Exception as e:
+            log.error("Manuelle Aufnahme #%s @%s: Fortsetzung gescheitert (%s: %s)",
+                      manual_id, username, type(e).__name__, e)
         finally:
+            waechter.cancel()
+            staffel.cancel()
+            await asyncio.gather(waechter, staffel, return_exceptions=True)
+            doppelt = _MANUELL_BEENDET.pop(manual_id, None) == "doppelt"
             _MANUAL_RECORDINGS.pop(manual_id, None)
             file_size = None
             if os.path.exists(output_file):
                 try: file_size = os.path.getsize(output_file)
                 except OSError: pass
-            status = "completed" if (file_size and file_size > 1024) else "empty"
+            status = "completed" if (file_size and file_size > 1024 and not doppelt) else "empty"
+            if status == "empty":
+                file_size = None
+                with contextlib.suppress(OSError):      # nichts, was man behalten wollte
+                    os.remove(output_file)
             try:
                 # v4.1-W29: NEBEN dem Loop.
                 await db_async(lambda c: (c.execute(
@@ -5750,6 +5875,7 @@ def stop_manual_recording(manual_id: int) -> dict:
     # aber aus dem Flask-Thread aufgerufen. Vorher: direkter proc.terminate()
     # cross-thread → undefiniertes Verhalten / mögliche Transport-Errors.
     # Jetzt: auf den Main-Loop schedulen.
+    _MANUELL_BEENDET[manual_id] = "stopp"
     try:
         if _MAIN_LOOP is not None and _MAIN_LOOP.is_running():
             _MAIN_LOOP.call_soon_threadsafe(proc.terminate)
@@ -9516,10 +9642,7 @@ async def _handle_single_tracking(t, bot_app):
             _nc_gegendruck.freigeben()
             return
 
-        ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-        safe_chat = re.sub(r'[^A-Za-z0-9_-]', '_', str(chat_id))
-        output_file = os.path.join(RECORDINGS_DIR,
-                                   f"tiktok_live_{safe_chat}_{username}_{ts}.mp4")
+        output_file = _aufnahme_datei(chat_id, username)
 
         # F13: Recorder-Auswahl — native (eigener Resolver+ffmpeg) bevorzugt,
         # dann yt-dlp, dann streamlink. Async weil native die Stream-URL auflöst.
@@ -9607,22 +9730,11 @@ async def _handle_single_tracking(t, bot_app):
             # ist überflüssig und schädlich.
 
             started_at = datetime.now(timezone.utc)
-            # B58: Stream-URL-Expiry aus dem cmd extrahieren (die URL ist eines
-            # der ffmpeg-Argumente). Wird an den URL-Refresh-Watchdog gereicht,
-            # damit lange Aufnahmen kurz vor Token-Ablauf graceful neu starten.
-            _stream_expiry = None
-            try:
-                for _arg in cmd:
-                    if isinstance(_arg, str) and ("expire=" in _arg or "expires=" in _arg):
-                        _stream_expiry = _stream_url_expiry(_arg)
-                        if _stream_expiry:
-                            break
-            except Exception:
-                _stream_expiry = None
             _spawn(handle_recording_finished(
                 proc, tid, chat_id, username, output_file, started_at, bot_app,
                 attempt_id=attempt_id, recorder_name=recorder_name,
-                stream_expiry=_stream_expiry),
+                stream_expiry=_ablauf_aus_cmd(cmd),
+                hoechstens_s=_max_dauer or MAX_RECORD_SECS),
                 name=f"finish-{username}")
         except Exception as e:
             log.error(f"post-spawn setup für @{username} fehlgeschlagen: {e} — "
@@ -10745,7 +10857,195 @@ async def _aufnahme_platz_frei(tid, proc):
         active_processes.remove(proc)
     except ValueError:
         pass                     # schon draussen — das war das Ziel
-    await asyncio.to_thread(clear_recording, tid)
+    await asyncio.to_thread(clear_recording, tid, proc.pid)
+
+
+# F36: Stall-Watchdog. Wenn die Datei für STALL_THRESHOLD nicht wächst,
+# ist entweder die HLS-URL abgelaufen (TikTok-Tokens haben ~30 min TTL)
+# oder ffmpeg hängt aus anderem Grund. Killen statt endlos hängen lassen.
+# F36-Bug-Fix B43: Vorher CHECK_EVERY=30, STALL_THRESHOLD=90 → Detection
+# bei 90-120s. Im Live-Log gesehen: @user mit HTTP 404 retries — rc=-9
+# bei 120s, dabei nur 457KB gespeichert. Aus dem Stream-Tod erkennen wir
+# nichts früh genug. Jetzt: CHECK_EVERY=15, STALL_THRESHOLD=45 →
+# Detection bei 45-60s. Spart 60s pro toten Stream + reduziert orphan-
+# ffmpeg-Lifetime. 45s sind immer noch tolerant genug für kurze TCP-Glitches.
+async def _aufnahme_stall_waechter(proc, username, output_file, stall_killed):
+    """Beendet eine Aufnahme, deren Datei nicht mehr waechst; `stall_killed[0]`
+    sagt es dem Aufrufer. Bis v5.38 steckte das in handle_recording_finished, und
+    Aufnahmen aus Deck und Zeitplan hatten keinen Waechter: eine haengende Quelle
+    hielt sie bis zur vollen Laufzeit fest."""
+    last_size = -1
+    unchanged_seconds = 0
+    CHECK_EVERY = _nc_folge.STALL_TAKT_S
+    # v4.0-W116: zweite Spur neben dem Nullwachstums-Test. Der misst nur
+    # "waechst die Datei" und faengt damit den toten Stream — aber nicht
+    # den HALBTOTEN: faellt die Videospur weg und der Ton laeuft weiter,
+    # waechst die Datei munter im Kilobyte-Takt, der Waechter sieht
+    # Fortschritt, und am Ende liegt eine Stunde Standbild auf der Platte.
+    # Erkennbar ist das an der RATE, nicht am Wachstum. Diese Spur MELDET
+    # nur — abbrechen darf sie nicht: eine wirklich statische Szene
+    # druckt die Bitrate voellig legitim um mehr als 85 % nach unten, und
+    # eine deswegen abgebrochene Aufnahme ist unwiederbringlich weg.
+    _rate = _nc_recdiag.RateSpur()
+    _rate_last = 0
+    # v4.2-W131: Grenze und Takt aus nc/aufnahmefolge.stall_grenze —
+    # dort steht die Messung. Bis hierher 45-90 s plus 15-s-Takt, also
+    # bis 105 s verlorene Aufnahme je Haenger.
+    _stall_basis = os.getenv("REC_STALL_S")
+    STALL_THRESHOLD = _nc_folge.stall_grenze(0, _stall_basis)
+    STALL_KILL_GRACE = _env_int("STALL_KILL_GRACE_SECS", 8)
+    try:
+        while True:
+            await asyncio.sleep(CHECK_EVERY)
+            if proc.returncode is not None:
+                return   # Prozess schon fertig
+            try:
+                cur_size = os.path.getsize(output_file) if os.path.exists(output_file) else 0
+            except OSError:
+                cur_size = -1
+            # v4.0-W116: Raten-Einbruch (Bild weg, Ton laeuft weiter).
+            if cur_size >= 0:
+                try:
+                    _u = _rate.beobachte(cur_size - _rate_last, CHECK_EVERY)
+                    _rate_last = cur_size
+                    if _u == "einbruch":
+                        log.error("recording @%s: DATENRATE EINGEBROCHEN — %s. "
+                                  "Typisch: Videospur weg (Ton laeuft weiter) "
+                                  "oder Quelle auf Notbitrate. Die Aufnahme "
+                                  "laeuft ABSICHTLICH weiter — ein Abbruch "
+                                  "wuerde bei einer echten Standbild-Szene "
+                                  "Material vernichten. Datei pruefen.",
+                                  username, _rate.bericht())
+                        log_event("recording.rate_drop", "warning",
+                                  f"@{username}: Datenrate eingebrochen ({_rate.bericht()})",
+                                  {"user": username})
+                    elif _u == "erholt":
+                        log.info("recording @%s: Datenrate wieder normal (%s).",
+                                 username, _rate.bericht())
+                except Exception as _re:
+                    log.debug("rate-spur @%s: %s", username, _re)
+            # Threshold adaptiv an Dateigröße anpassen
+            if cur_size > 0:
+                STALL_THRESHOLD = _nc_folge.stall_grenze(cur_size, _stall_basis)
+            if cur_size == last_size:
+                unchanged_seconds += CHECK_EVERY
+                if unchanged_seconds >= STALL_THRESHOLD:
+                    log.warning(f"recording @{username} STALL ({unchanged_seconds}s ohne "
+                                f"Datei-Wachstum bei {max(0,cur_size)/1024/1024:.1f} MB, "
+                                f"threshold={STALL_THRESHOLD}s) — SIGTERM ffmpeg")
+                    stall_killed[0] = True
+                    try: proc.terminate()
+                    except Exception: pass
+                    waited = 0.0
+                    while waited < STALL_KILL_GRACE and proc.returncode is None:
+                        await asyncio.sleep(0.5)
+                        waited += 0.5
+                    if proc.returncode is None:
+                        log.warning(f"recording @{username} ignoriert SIGTERM nach "
+                                    f"{STALL_KILL_GRACE}s — SIGKILL")
+                        try: proc.kill()
+                        except Exception: pass
+                    return
+            else:
+                unchanged_seconds = 0
+                last_size = cur_size
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        log.debug(f"stall-watchdog @{username}: {e}")
+
+
+def _aufnahme_datei(chat_id, username):
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    safe_chat = re.sub(r'[^A-Za-z0-9_-]', '_', str(chat_id))
+    return os.path.join(RECORDINGS_DIR, f"tiktok_live_{safe_chat}_{username}_{ts}.mp4")
+
+
+def _ablauf_aus_cmd(cmd):
+    """B58: wann laeuft die Stream-Adresse ab? Sie steht als Argument im fertigen
+    Befehl. None bei yt-dlp, das seine Adresse selbst holt."""
+    return next(filter(None, (_stream_url_expiry(a) for a in cmd if isinstance(a, str))), None)
+
+
+async def _aufnahme_uebergeben(alt, tid, chat_id, username, bot_app, bis) -> bool:
+    """v5.39 (nc/staffel.py): startet die Nachfolgerin von `alt` und uebernimmt den
+    Platz des Trackings, sobald ihre Datei waechst. -> True, wenn sie laeuft.
+
+    Bringt sie bis `bis` nichts, gehoert der Platz der alten nicht mehr, oder wird
+    der Bot beendet, verschwindet sie samt Datei: die alte nimmt dieselben Sekunden
+    ja noch auf."""
+    # -1: sie ersetzt eine laufende Aufnahme, sie kommt nicht dazu.
+    if _start_gesperrt("aufnahme", "@" + username, len(active_processes) - 1, _aufnahme_deckel()):
+        return False
+    datei = _aufnahme_datei(chat_id, username)
+    dauer = await asyncio.to_thread(_tracking_max_duration, tid) or MAX_RECORD_SECS
+    cmd, recorder = await build_recording_cmd(username, datei, dauer, session=_scraper_session())
+    if cmd is None:
+        return False
+    log.info("@%s: naechstes Stueck laeuft an (%s): %s", username, recorder,
+             " ".join(redact_cmd_for_log(cmd)))
+    beginn = datetime.now(timezone.utc)
+    proc = await asyncio.create_subprocess_exec(
+        *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    active_processes.append(proc)
+    eintrag, gewonnen = None, False
+    try:
+        _aufnahme_chat_beginnen(username, datei, proc)
+        if not await _nc_staffel.wartet_auf_daten(proc, datei, bis):
+            return False
+        eintrag = asyncio.ensure_future(asyncio.to_thread(
+            _staffel_eintragen, tid, alt.pid, datei, proc.pid, username, recorder))
+        gewonnen, versuch = await asyncio.shield(eintrag)
+        if gewonnen:
+            _ACTIVE_TIER[username] = recorder
+            _spawn(handle_recording_finished(
+                proc, tid, chat_id, username, datei, beginn, bot_app, attempt_id=versuch,
+                recorder_name=recorder, stream_expiry=_ablauf_aus_cmd(cmd), hoechstens_s=dauer),
+                name=f"finish-{username}")
+        return gewonnen
+    finally:
+        if not gewonnen:
+            if eintrag is not None:          # abgebrochen, waehrend der Thread schrieb
+                await asyncio.wait({eintrag}, timeout=10)
+            await _reap_proc(proc)
+            _nc_aufnahmechat.beenden(datei)
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(datei)
+            await _aufnahme_platz_frei(tid, proc)
+
+
+async def _staffel_waechter(proc, tid, chat_id, username, bot_app, beginn, hoechstens_s,
+                            ablauf, schnitt, laeuft):
+    """B58: TikTok-Adressen gelten rund 30 min. Statt auf den 404 zu warten, geht
+    die Aufnahme vorher an eine Nachfolgerin mit frischer Adresse (v5.39,
+    nc/staffel.py) — ebenso, bevor die Datei ihre Hoechstdauer erreicht.
+
+    `schnitt[0]`: die alte wurde absichtlich beendet, der Stream laeuft weiter.
+    `laeuft[0]`: gerade startet eine Nachfolgerin."""
+    start, frist, grund = _nc_staffel.plan(
+        _time_mod.time(), beginn.timestamp(), hoechstens_s or MAX_RECORD_SECS, ablauf,
+        _STREAM_URL_REFRESH_MARGIN)
+
+    async def versuch(bis):
+        laeuft[0] = True
+        try:
+            return await _aufnahme_uebergeben(proc, tid, chat_id, username, bot_app, bis)
+        except Exception as e:
+            log.error("@%s: Uebergabe an die naechste Aufnahme gescheitert (%s: %s)",
+                      username, type(e).__name__, e)
+            return False
+        finally:
+            laeuft[0] = False
+
+    geklappt = await _nc_staffel.uebergeben(proc, start, frist, versuch)
+    if not geklappt and (proc.returncode is not None or grund == "laenge"):
+        return               # endet (oder endete) von selbst, der Worker setzt fort
+    if not geklappt:
+        log.warning("recording @%s: keine Nachfolgerin, die Adresse laeuft in %ds ab — die "
+                    "Aufnahme wird geschnitten, der naechste Live-Check startet neu.",
+                    username, ablauf - int(_time_mod.time()))
+    schnitt[0] = True
+    await _nc_kind.beenden(proc, term_s=_env_int("STALL_KILL_GRACE_SECS", 8))
 
 
 async def _stream_vorbei(username, rc, schnitt) -> bool:
@@ -10795,143 +11095,18 @@ async def _offline_melden(bot_app, username, paare, zusatz):
 
 async def handle_recording_finished(proc, tid, chat_id, username, output_file,
                                     started_at, bot_app, attempt_id=None,
-                                    recorder_name=None, stream_expiry=None):
+                                    recorder_name=None, stream_expiry=None, hoechstens_s=None):
     cancelled = False
     stall_killed = [False]   # F36: Flag wenn Stall-Watchdog gekillt hat
     platz_frei = [False]     # v4.2-W131: Sperre schon nach Prozessende frei
-    url_refreshed = [False]  # B58: Flag wenn URL-Refresh-Watchdog graceful beendet hat
+    url_refreshed = [False]  # B58: absichtlicher Schnitt, kein Ende (s. _staffel_waechter)
+    uebergabe = [False]      # v5.39: gerade laeuft eine Nachfolgerin an
 
-    # B58: URL-Refresh-Watchdog. TikTok-Stream-URLs laufen nach ~30min ab
-    # (signiertes expire-Token). Statt zu warten bis ffmpeg deswegen 404 kriegt
-    # und stirbt, beenden wir ffmpeg PROAKTIV ein paar Sekunden vor Ablauf
-    # graceful (SIGTERM → MP4 wird finalisiert). Die Monitor-Loop erkennt den
-    # User danach sofort wieder als live und startet eine neue Aufnahme mit
-    # frisch aufgelöster URL → nahtlose Fortsetzung über Token-Grenzen hinweg.
-    async def _url_refresh_watchdog():
-        if not stream_expiry:
-            return   # keine Expiry bekannt (z.B. yt-dlp-Pfad) → nichts zu tun
-        # Sekunden bis (Ablauf - Sicherheitsmarge)
-        fire_in = stream_expiry - int(_time_mod.time()) - _STREAM_URL_REFRESH_MARGIN
-        if fire_in <= 0:
-            # URL ist schon (fast) abgelaufen — sehr knapp, aber nicht sofort
-            # killen (ffmpeg könnte noch kurz Daten liefern). Minimal warten.
-            fire_in = 5
-        try:
-            await asyncio.sleep(fire_in)
-            if proc.returncode is not None:
-                return   # ffmpeg schon fertig
-            ttl = stream_expiry - int(_time_mod.time())
-            log.info(f"recording @{username}: Stream-URL läuft in {ttl}s ab — "
-                     f"proaktiver graceful Restart (SIGTERM) für frische URL")
-            url_refreshed[0] = True
-            # SIGTERM → ffmpeg finalisiert die MP4 (moov-atom), Segment bleibt valide
-            try: proc.terminate()
-            except Exception: pass
-            waited = 0.0
-            grace = _env_int("STALL_KILL_GRACE_SECS", 8)
-            while waited < grace and proc.returncode is None:
-                await asyncio.sleep(0.5)
-                waited += 0.5
-            if proc.returncode is None:
-                try: proc.kill()
-                except Exception: pass
-        except asyncio.CancelledError:
-            raise
-        except Exception as e:
-            log.debug(f"url-refresh-watchdog @{username}: {e}")
-
-    # F36: Stall-Watchdog. Wenn die Datei für STALL_THRESHOLD nicht wächst,
-    # ist entweder die HLS-URL abgelaufen (TikTok-Tokens haben ~30 min TTL)
-    # oder ffmpeg hängt aus anderem Grund. Killen statt endlos hängen lassen.
-    # F36-Bug-Fix B43: Vorher CHECK_EVERY=30, STALL_THRESHOLD=90 → Detection
-    # bei 90-120s. Im Live-Log gesehen: @user mit HTTP 404 retries — rc=-9
-    # bei 120s, dabei nur 457KB gespeichert. Aus dem Stream-Tod erkennen wir
-    # nichts früh genug. Jetzt: CHECK_EVERY=15, STALL_THRESHOLD=45 →
-    # Detection bei 45-60s. Spart 60s pro toten Stream + reduziert orphan-
-    # ffmpeg-Lifetime. 45s sind immer noch tolerant genug für kurze TCP-Glitches.
-    async def _stall_watchdog():
-        last_size = -1
-        unchanged_seconds = 0
-        CHECK_EVERY = _nc_folge.STALL_TAKT_S
-        # v4.0-W116: zweite Spur neben dem Nullwachstums-Test. Der misst nur
-        # "waechst die Datei" und faengt damit den toten Stream — aber nicht
-        # den HALBTOTEN: faellt die Videospur weg und der Ton laeuft weiter,
-        # waechst die Datei munter im Kilobyte-Takt, der Waechter sieht
-        # Fortschritt, und am Ende liegt eine Stunde Standbild auf der Platte.
-        # Erkennbar ist das an der RATE, nicht am Wachstum. Diese Spur MELDET
-        # nur — abbrechen darf sie nicht: eine wirklich statische Szene
-        # druckt die Bitrate voellig legitim um mehr als 85 % nach unten, und
-        # eine deswegen abgebrochene Aufnahme ist unwiederbringlich weg.
-        _rate = _nc_recdiag.RateSpur()
-        _rate_last = 0
-        # v4.2-W131: Grenze und Takt aus nc/aufnahmefolge.stall_grenze —
-        # dort steht die Messung. Bis hierher 45-90 s plus 15-s-Takt, also
-        # bis 105 s verlorene Aufnahme je Haenger.
-        _stall_basis = os.getenv("REC_STALL_S")
-        STALL_THRESHOLD = _nc_folge.stall_grenze(0, _stall_basis)
-        STALL_KILL_GRACE = _env_int("STALL_KILL_GRACE_SECS", 8)
-        try:
-            while True:
-                await asyncio.sleep(CHECK_EVERY)
-                if proc.returncode is not None:
-                    return   # Prozess schon fertig
-                try:
-                    cur_size = os.path.getsize(output_file) if os.path.exists(output_file) else 0
-                except OSError:
-                    cur_size = -1
-                # v4.0-W116: Raten-Einbruch (Bild weg, Ton laeuft weiter).
-                if cur_size >= 0:
-                    try:
-                        _u = _rate.beobachte(cur_size - _rate_last, CHECK_EVERY)
-                        _rate_last = cur_size
-                        if _u == "einbruch":
-                            log.error("recording @%s: DATENRATE EINGEBROCHEN — %s. "
-                                      "Typisch: Videospur weg (Ton laeuft weiter) "
-                                      "oder Quelle auf Notbitrate. Die Aufnahme "
-                                      "laeuft ABSICHTLICH weiter — ein Abbruch "
-                                      "wuerde bei einer echten Standbild-Szene "
-                                      "Material vernichten. Datei pruefen.",
-                                      username, _rate.bericht())
-                            log_event("recording.rate_drop", "warning",
-                                      f"@{username}: Datenrate eingebrochen ({_rate.bericht()})",
-                                      {"user": username})
-                        elif _u == "erholt":
-                            log.info("recording @%s: Datenrate wieder normal (%s).",
-                                     username, _rate.bericht())
-                    except Exception as _re:
-                        log.debug("rate-spur @%s: %s", username, _re)
-                # Threshold adaptiv an Dateigröße anpassen
-                if cur_size > 0:
-                    STALL_THRESHOLD = _nc_folge.stall_grenze(cur_size, _stall_basis)
-                if cur_size == last_size:
-                    unchanged_seconds += CHECK_EVERY
-                    if unchanged_seconds >= STALL_THRESHOLD:
-                        log.warning(f"recording @{username} STALL ({unchanged_seconds}s ohne "
-                                    f"Datei-Wachstum bei {max(0,cur_size)/1024/1024:.1f} MB, "
-                                    f"threshold={STALL_THRESHOLD}s) — SIGTERM ffmpeg")
-                        stall_killed[0] = True
-                        try: proc.terminate()
-                        except Exception: pass
-                        waited = 0.0
-                        while waited < STALL_KILL_GRACE and proc.returncode is None:
-                            await asyncio.sleep(0.5)
-                            waited += 0.5
-                        if proc.returncode is None:
-                            log.warning(f"recording @{username} ignoriert SIGTERM nach "
-                                        f"{STALL_KILL_GRACE}s — SIGKILL")
-                            try: proc.kill()
-                            except Exception: pass
-                        return
-                else:
-                    unchanged_seconds = 0
-                    last_size = cur_size
-        except asyncio.CancelledError:
-            raise
-        except Exception as e:
-            log.debug(f"stall-watchdog @{username}: {e}")
-
-    watchdog_task = asyncio.create_task(_stall_watchdog())
-    refresh_task = asyncio.create_task(_url_refresh_watchdog())   # B58
+    watchdog_task = asyncio.create_task(
+        _aufnahme_stall_waechter(proc, username, output_file, stall_killed))
+    refresh_task = asyncio.create_task(_staffel_waechter(      # B58, seit v5.39 mit Uebergabe
+        proc, tid, chat_id, username, bot_app, started_at, hoechstens_s, stream_expiry,
+        url_refreshed, uebergabe))
     nachlauf = {"eingetragen": False, "offen": None, "ende": None}   # W175, s. _upload_rest_sichern
     try:
         try:
@@ -10954,13 +11129,21 @@ async def handle_recording_finished(proc, tid, chat_id, username, output_file,
                     stdout_bytes, stderr_bytes = await proc.communicate()
                 except Exception:
                     stdout_bytes, stderr_bytes = b"", b""
+        else:
+            if uebergabe[0]:
+                # v5.39: die alte endet von selbst, waehrend die neue anlaeuft. Der
+                # Platz wird erst frei, wenn feststeht, ob sie ihn uebernimmt.
+                await asyncio.wait({refresh_task}, timeout=_nc_staffel.DATEN_FRIST_S + 30)
         finally:
             watchdog_task.cancel()
             try: await watchdog_task
             except (asyncio.CancelledError, Exception): pass
             refresh_task.cancel()   # B58
             try: await refresh_task
-            except (asyncio.CancelledError, Exception): pass
+            except asyncio.CancelledError: pass
+            except Exception as e:
+                log.error("recording @%s: der Uebergabe-Waechter ist gestorben (%s: %s) — diese "
+                          "Aufnahme lief ohne ihn.", username, type(e).__name__, e)
 
         # v4.2-W131: Platz frei, sobald ffmpeg weg ist (Begruendung dort).
         if proc.returncode is not None:
@@ -10971,6 +11154,15 @@ async def handle_recording_finished(proc, tid, chat_id, username, output_file,
                 beginn=_iso(started_at), ende=_iso(datetime.now(timezone.utc)))
             await _aufnahme_platz_frei(tid, proc)
             platz_frei[0] = True
+            voll = bool(hoechstens_s and started_at) and (
+                datetime.now(timezone.utc) - started_at).total_seconds() >= hoechstens_s - 5
+            if (url_refreshed[0] or stall_killed[0] or voll) and _nc_staffel.hat_daten(output_file):
+                # V37-DISC / v4.2-W131: der Nutzer war eben noch live. Ohne diese
+                # Zeile wartet der naechste Start das regulaere Intervall ab (20 s),
+                # nach einem Haenger wie nach einem Schnitt, dem keine Nachfolgerin
+                # vorausging. v5.39: hier und nicht erst nach Tonpruefung und
+                # Datenbank — die Quelle laeuft solange weiter.
+                _NEXT_CHECK_AT[tid] = 0        # 0 = sofort fällig
 
         stdout_text = stdout_bytes.decode(errors='ignore') if stdout_bytes else ""
         stderr_text = stderr_bytes.decode(errors='ignore') if stderr_bytes else ""
@@ -10988,7 +11180,7 @@ async def handle_recording_finished(proc, tid, chat_id, username, output_file,
                 # B58: kein Fehler — wir haben ffmpeg absichtlich graceful beendet
                 # um die Stream-URL zu erneuern. Der rc!=0 kommt vom SIGTERM.
                 log.info(f"{recorder_name or 'recorder'} @{username} rc={proc.returncode} "
-                         f"— graceful URL-Refresh-Restart (Segment finalisiert)")
+                         f"— geplanter Schnitt (Stück abgeschlossen)")
             else:
                 stall_marker = " (STALL)" if stall_killed[0] else ""
                 dead_marker = f" (STREAM-DEAD, {http_404_count}x 404)" if stream_dead else ""
@@ -11035,28 +11227,6 @@ async def handle_recording_finished(proc, tid, chat_id, username, output_file,
                 stderr_tail=stderr_text[-1500:] if stderr_text else None,
                 duration_secs=int(duration))
 
-            # V37-DISC: Der URL-Refresh-Watchdog hat ffmpeg ABSICHTLICH beendet,
-            # weil die signierte Stream-URL gleich ablaeuft (~30min TTL). Der User
-            # ist dabei nachweislich noch live — trotzdem fiel der Code danach in
-            # den Normalpfad und wartete das regulaere Live-Intervall (20s) ab.
-            # Das sind 20 Sekunden fehlende Aufnahme bei JEDEM Refresh, also alle
-            # ~28 Minuten, ohne jeden Grund. Hier: sofort faellig stellen, damit
-            # die Monitor-Loop im naechsten Tick mit frischer URL neu startet.
-            if url_refreshed[0] or stall_killed[0]:
-                # v4.2-W131: auch nach einem Haenger, der Daten geliefert hat
-                # (stall_killed_partial). Der Nutzer war eben noch live; das
-                # regulaere Intervall (20 s) haengte an jeden Haenger zwanzig
-                # Sekunden fehlende Aufnahme. Ist er wirklich weg, sagt das
-                # der Live-Check im naechsten Takt, und eine leere Aufnahme
-                # zaehlt in den Tot-Strang (nc/aufnahmefolge) wie bisher.
-                try:
-                    _NEXT_CHECK_AT[tid] = 0        # 0 = sofort fällig
-                    log.info("recording @%s: %s nach %.0fs — "
-                             "sofortiger Neustart (kein 20s-Warten)", username,
-                             ("URL-Refresh-Schnitt" if url_refreshed[0]
-                              else "Haenger-Schnitt"), duration)
-                except Exception as e:
-                    log.debug("url-refresh reschedule: %s", e)
             # Pull-Proxy hat funktioniert (Datei da) → belohnen + Block-Liste leeren
             _proxy_report_recording(username, success_outcome, stderr_text,
                                     proc.returncode, duration)
@@ -11241,7 +11411,7 @@ async def handle_recording_finished(proc, tid, chat_id, username, output_file,
         try: active_processes.remove(proc)
         except ValueError: pass
         if not platz_frei[0]:      # sonst naehme es der Folgeaufnahme die Sperre
-            clear_recording(tid)
+            clear_recording(tid, proc.pid)
         _aufnahme_chat_ausklang(username)      # v4.2-W161
         await _nachlauf_vermerk(_nc_neustart.nachlauf_fertig, output_file)
 
@@ -24163,11 +24333,10 @@ async def _aufnahmefenster_loop():
                 if _time_mod.monotonic() < ruhe.get(user, 0):
                     continue
                 status, _info = await get_live_status(user, _scraper_session())
-                if status != "live" or _start_gesperrt(
-                        "aufnahme", "@" + user, len(active_processes) + len(_MANUAL_RECORDINGS),
-                        _aufnahme_deckel()):
+                if status != "live" or _manuell_gesperrt(user):
                     continue
-                r = await trigger_manual_recording(user, rest, session=_scraper_session())
+                r = await trigger_manual_recording(user, session=_scraper_session(),
+                                                   bis=_time_mod.time() + rest)
                 if r["ok"]:
                     log.info("Aufnahmefenster: @%s ist live, Aufnahme laeuft (noch %d min)",
                              user, rest // 60)

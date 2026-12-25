@@ -167,6 +167,7 @@ footer{border-top:1px solid var(--line);margin-top:var(--luft);padding:28px 0 36
 /* Finger statt Zeiger: grosse Ziele */
 @media (pointer:coarse){
   header nav a{padding:12px 10px}
+  header nav a,.f nav a,.logo,.skip{display:inline-flex;align-items:center;min-height:44px}
   .knopf{min-height:56px}
 }
 /* Druck: hell und ohne Dekor */
