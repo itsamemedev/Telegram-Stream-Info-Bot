@@ -31585,7 +31585,8 @@ def _test_v42_w173_ein_spendenziel():
     import ast as _ast
     import os as _os
     import sqlite3 as _sq
-    from datetime import datetime as _dt, timezone as _tz
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+    from nc import ortszeit as O
     from nc import spendenziel as Z
     from nc import spendeninfo as SP
 
@@ -31601,8 +31602,8 @@ def _test_v42_w173_ein_spendenziel():
         ("2026-11-04T10:00:00+00:00", "25,50", "manual"),     # im Deck erfasst
         ("2026-11-05T10:00:00+00:00", "99", "tiktok"),        # NIE eigenes Geld
         ("2026-11-06T10:00:00+00:00", "kaputt", "twitch"),    # zaehlt 0, wirft nicht
-        ("2026-10-31T23:59:00+00:00", "40", "youtube"),       # Vormonat
-        ("2026-11-01T00:00:00+00:00", "5", "youtube"),        # erster Moment des Monats
+        ((O.beginn("2026-11-01") - _td(minutes=1)).astimezone(_tz.utc).isoformat(), "40", "youtube"),  # Vormonat
+        (O.grenze("2026-11-01"), "5", "youtube"),             # erster Moment des Monats, hier
     ])
     c.execute("INSERT INTO overlay_events VALUES ('2026-11-07T10:00:00+00:00', 'follow', "
               "'f', '1000', '', 'kick')")
@@ -32109,8 +32110,9 @@ def _test_v42_w177_brain_verwoben():
                       " ('dora','alt','t'),('dora',?,'t')", ("Neu: " + "Kochen " * 80,))
         hirn.knowledge.assert_fact("dora", "peak_hour_utc", 20, 0.5, source="t", reason="t")
         m = AK.nachricht(hirn, _bdb, "dora")
+        from nc import ortszeit
         assert m["role"] == "system" and len(m["content"]) <= AK.MAX_ZEICHEN, m
-        for teil in ("@dora", "20 Uhr UTC", "3.5 Sendungen", "lang", "Letzte Sendung: Neu:"):
+        for teil in ("@dora", "um %d Uhr" % ortszeit.stunde_aus_utc(20), "3.5 Sendungen", "lang", "Letzte Sendung: Neu:"):
             assert teil in m["content"], (teil, m["content"])
         assert AK.nachricht(hirn, _bdb, "niemand") is None
         assert len(AK.block("x" * 400, {"duration_class": "long"})) == AK.MAX_ZEICHEN
@@ -34344,7 +34346,7 @@ def _test_v42_w175_kleinbefunde():
         "get_trackings_for_group": lambda gid: tr, "safe": safe,
         "_nc_prueflage": _ty.SimpleNamespace(lage=lambda *a, **k: {
             "zustand": "offline", "ueberfaellig": False, "geprueft_vor_s": 0}),
-        "pre_nachrichten": pre_nachrichten, "utc_clock": lambda: "12:00",
+        "pre_nachrichten": pre_nachrichten, "_nc_ortszeit": __import__("nc.ortszeit", fromlist=["x"]),
         "_nc_i18n": _ty.SimpleNamespace(t=lambda t: t),
         "ParseMode": _ty.SimpleNamespace(HTML="HTML")})
     _aio.run(nst["tracklist"](_ty.SimpleNamespace(
@@ -37254,7 +37256,7 @@ def _test_v58_w199_routen_lesen_streng():
         vorher = {k: roh(k) for k in ("scheduled_recordings", "marketing.config",
                                       "news.config", "azrael.cohost", "audio.cue")}
         faelle = (
-            ("/api/schedule/add", {"username": "c", "weekday": 0, "hour": 1}),
+            ("/api/schedule/add", {"username": "c_c", "weekday": 0, "hour": 1}),
             ("/api/schedule/remove", {"id": 1}),
             ("/api/marketing/config", {"cadence_hours": 4}),
             ("/api/news/config", {"cadence_hours": 4}),
@@ -37274,7 +37276,7 @@ def _test_v58_w199_routen_lesen_streng():
             r = cl.post(pfad, json=rumpf)
             assert r.status_code == 200 and r.get_json()["ok"], (pfad, r.get_data(as_text=True))
         sched = roh("scheduled_recordings")
-        assert [s["username"] for s in sched] == ["b", "c"], sched
+        assert [s["username"] for s in sched] == ["b", "c_c"], sched
         assert roh("marketing.config") == {"targets": [M.TARGETS[0]], "quiet_start": 3,
                                            "cadence_hours": 4.0}
         assert roh("news.config") == {"categories": [N.CATEGORIES[0]], "max_items": 7,
@@ -37290,7 +37292,7 @@ def _test_v58_w199_routen_lesen_streng():
         assert len(roh("scheduled_recordings")) == 2
         # Eine Liste, die keine ist, wird nicht ueberschrieben.
         C.set_("scheduled_recordings", {"kaputt": True})
-        assert cl.post("/api/schedule/add", json={"username": "e"}).status_code == 503
+        assert cl.post("/api/schedule/add", json={"username": "eule"}).status_code == 503
         assert roh("scheduled_recordings") == {"kaputt": True}
     finally:
         zurueck()
@@ -41553,7 +41555,8 @@ def _test_v56_w197_ki_sql():
         for sqlite_only in ("datetime(", "date(", "julianday(", "strftime("):
             assert sqlite_only not in sql.lower(), (f, sql)
     assert "'2026-11-05T15:30:00'" in su._rule_based_sql(fragen[0], jetzt)
-    assert "'2026-11-12'" in su._rule_based_sql(fragen[1], jetzt)
+    from nc import ortszeit as _oz
+    assert "'%s'" % _oz.grenze(_oz.tag(jetzt)) in su._rule_based_sql(fragen[1], jetzt), "heute beginnt um Mitternacht hier"
     # Dieselben Abfragen laufen wirklich — gegen die Testdatenbank oben.
     c3 = _sq.connect(pfad)
     n = c3.execute(su._rule_based_sql("wie viele aufnahmen", jetzt)).fetchone()[0]
@@ -47543,6 +47546,7 @@ def _test_v533_deck_update():
     b = html.index("async function updRestart()")
     prog = r"""
 const T=s=>s, esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+const wann=(iso)=>String(iso||'').slice(0,10);
 let els={}, rufe=[], toasts=[], fragen=[], antw={};
 const document={getElementById:i=>els[i]||(els[i]={id:i,style:{},innerHTML:'',textContent:'',hidden:false,setAttribute(){},querySelector(){return {style:{}}}})};
 const toast=(m,a)=>toasts.push([m,a||'']), confirm=m=>{fragen.push(m);return true}, copyClip=()=>{};
@@ -49267,22 +49271,25 @@ def _test_v535_zaehlen_ohne_alles_zu_lesen():
     """Die Zeitreihe las je Tag die ganze Tabelle, die Watchlist je Nutzer
     (1,8 s und 2,0 s auf einem Jahr unter MariaDB). Gleiche Zahlen, anderer Weg."""
     import inspect as _in
-    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+    from datetime import timedelta as _td, timezone as _tz
     from flask import Flask
     from nc import ctx as _ncctx
     from nc import dbwrap as W
+    from nc import ortszeit as O
     from nc import stats as S
     from nc.routes import stats as R
     alt_db, alt_ctx = _v531_db(), _ncctx._CTX
     try:
-        heute = _dt.now(_tz.utc).date()
-        gestern = (heute - _td(days=1)).isoformat()
+        heute = O.beginn(O.tag())            # v5.38: der Tag beginnt hier, nicht in UTC
+        gestern = O.beginn((heute - _td(hours=12)).date())
+        knapp = _td(seconds=1)
         with W.db_conn() as c:
             for wer, wann, status, gr in (
-                    ("a", gestern + "T00:00:00+00:00", "ok", 100),
-                    ("a", gestern + "T23:59:59.9+00:00", "error", 7),
-                    ("b", heute.isoformat() + "T00:00:00+00:00", "ok", 50),
-                    ("b", (heute - _td(days=2)).isoformat() + "T23:59:59+00:00", "stall_killed_partial", 25)):
+                    ("a", gestern, "ok", 100),
+                    ("a", heute - knapp / 10, "error", 7),
+                    ("b", heute, "ok", 50),
+                    ("b", gestern - knapp, "stall_killed_partial", 25)):
+                wann = wann.astimezone(_tz.utc).isoformat()
                 c.execute("INSERT INTO recording_attempts (username, started_at, outcome, file_size) "
                           "VALUES (?,?,?,?)", (wer, wann, status, gr))
                 c.execute("INSERT INTO recordings (username, filepath, created_at, file_size) VALUES (?,?,?,?)",
@@ -57069,7 +57076,7 @@ def _test_v523_discordeingabe():
     ab, die der Bot erzeugte, und der fing das als „Fehler: 400“ — bei /kick,
     /ban und /warn erst nach der Tat. Hier die Regeln selbst, ohne discord.py.
     """
-    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+    from datetime import datetime as _dt, timedelta as _td
     from nc import discordeingabe as E
 
     # (1) Namen: 1–100 nach strip, sonst Ungueltig mit Grund.
@@ -57128,11 +57135,12 @@ def _test_v523_discordeingabe():
     assert "re.sub(r'[^A-Za-z0-9_]', '_', username)" not in bot_src, "zweite Namensregel"
 
     # (6) Event-Zeit: Zukunft, hoechstens 366 Tage, kein Overflow.
-    jetzt = _dt(2026, 12, 12, 10, 0, tzinfo=_tz.utc)
+    # v5.38: die eingetippte Uhrzeit gilt hier, auch wenn „hier" nicht Greenwich ist.
+    jetzt = _dt(2026, 12, 12, 10, 0).astimezone()
     assert E.event_zeit("+2h", jetzt) == jetzt + _td(hours=2)
     assert E.event_zeit("+30M", jetzt) == jetzt + _td(minutes=30)
     assert E.event_zeit("+1d", jetzt) == jetzt + _td(days=1)
-    assert E.event_zeit("2026-12-24 20:00", jetzt) == _dt(2026, 12, 24, 20, 0, tzinfo=_tz.utc)
+    assert E.event_zeit("2026-12-24 20:00", jetzt) == _dt(2026, 12, 24, 20, 0).astimezone()
     for boese, grund in (("+0m", "vergangen"), ("2020-01-01 10:00", "vergangen"),
                          ("2026-12-12 10:00", "vergangen"), ("+367d", "weit"),
                          ("+99999999999d", "weit"), ("2099-01-01 10:00", "weit"),
@@ -60172,6 +60180,512 @@ def _uhr_null_stellen():
     return gefunden
 
 
+def _in_berlin(f):
+    """Der Vertrag laeuft in der Zone des Servers; danach gilt wieder die alte."""
+    import functools
+    import time as _t
+
+    @functools.wraps(f)
+    def lauf():
+        alt = os.environ.get("TZ")
+        os.environ["TZ"] = "Europe/Berlin"
+        _t.tzset()
+        try:
+            f()
+        finally:
+            os.environ.pop("TZ", None)
+            if alt is not None:
+                os.environ["TZ"] = alt
+            _t.tzset()
+    return lauf
+
+
+@_in_berlin
+def _test_v538_ortszeit():
+    """v5.38: gespeichert wird UTC, gezeigt und in Tage geteilt wird Ortszeit."""
+    import datetime as D
+    import logging as _l
+    from nc import ortszeit as O
+    assert O.iso("2026-12-25T04:39:33.123456+00:00") == "2026-12-25T05:39:33+01:00"
+    assert O.iso("2026-07-01T04:39:33Z") == "2026-07-01T06:39:33+02:00"
+    assert O.iso("2026-12-25T04:39:33") == "2026-12-25T05:39:33+01:00", "ohne Versatz gilt UTC"
+    assert O.iso(None) == O.iso("") == "" and O.iso("gestern") == "gestern"
+    assert O.text("2026-12-31T23:30:00+00:00") == "01.01.2027 00:30"
+    assert O.tag("2026-12-31T23:30:00+00:00") == "2027-01-01" and O.tag("2026-12-31T22:30:00+00:00") == "2026-12-31"
+    # „Heute" beginnt um Mitternacht hier, und zweimal im Jahr hat ein Tag 23 oder 25 Stunden.
+    assert O.grenze("2026-12-25") == "2026-12-24T23:00:00+00:00"
+    for tag, stunden in (("2026-10-25", 25), ("2027-03-28", 23), ("2026-12-31", 24)):
+        lang = D.datetime.fromisoformat(O.danach(tag)) - D.datetime.fromisoformat(O.grenze(tag))
+        assert lang == D.timedelta(hours=stunden), (tag, lang)
+    t = O.tage(3, D.datetime(2027, 1, 1, 0, 30).astimezone())
+    assert [x[0] for x in t] == ["2026-12-30", "2026-12-31", "2027-01-01"], t
+    assert all(a[2] == b[1] for a, b in zip(t, t[1:])), "zwischen zwei Tagen darf nichts fehlen"
+    try:
+        O.grenze("2026-13-45")
+        raise SystemExit("ein falsches Datum muss auffallen")
+    except ValueError:
+        pass
+    # Log: geschrieben in Ortszeit. Als UTC gelesen zaehlte „die letzte Stunde" zwei.
+    z = O.logzeit("2026-12-25 05:39:33,123 | ERROR | x")
+    assert z.astimezone(D.timezone.utc).hour == 4, z
+    assert O.logzeit("Traceback (most recent call last):") is O.logzeit("2026-13-45 99:00:00") is None
+
+    # ZEITZONE: gilt fuer den Prozess; ein falscher Name laesst alles, wie es war.
+    class _H(_l.Handler):
+        zeilen = []
+
+        def emit(self, r):
+            self.zeilen.append((r.levelname, r.getMessage()))
+    h = _H()
+    O.log.addHandler(h)
+    vorher = os.environ.get("ZEITZONE")
+    try:
+        os.environ["ZEITZONE"] = "America/New_York"
+        assert O.einrichten() == "America/New_York" and O.iso("2026-12-25T04:39:33Z").endswith("-05:00")
+        # Westlich von Greenwich liegt „nie" ausserhalb des Kalenders: durchreichen, nicht abstuerzen.
+        assert O.iso("0001-01-01T00:00:00Z") == "0001-01-01T00:00:00Z"
+        os.environ["ZEITZONE"] = "Europe/Brelin"
+        assert O.einrichten() == "America/New_York" and O.iso("2026-12-25T04:39:33Z").endswith("-05:00")
+        assert h.zeilen and h.zeilen[0][0] == "ERROR" and "Europe/Brelin" in h.zeilen[0][1], h.zeilen
+        assert O.lage()["zone"] == "America/New_York" and O.lage()["versatz_min"] in (-300, -240)
+        # Python kennt den Namen, die C-Bibliothek nicht: sie naehme ihn an und rechnete in UTC.
+        import datetime as D
+        import zoneinfo
+        echt = zoneinfo.ZoneInfo
+        zoneinfo.ZoneInfo = lambda n: D.timezone(D.timedelta(hours=5, minutes=45))
+        try:
+            assert O.einrichten() == "America/New_York" and O.iso("2026-12-25T04:39:33Z").endswith("-05:00")
+            assert "tzdata" in h.zeilen[-1][1], h.zeilen
+        finally:
+            zoneinfo.ZoneInfo = echt
+    finally:
+        O.log.removeHandler(h)
+        os.environ.pop("ZEITZONE", None)
+        if vorher is not None:
+            os.environ["ZEITZONE"] = vorher
+    ok("v5.38: UTC im Speicher, Ortszeit vor dem Menschen — auch ueber Neujahr und Umstellung")
+
+
+@_in_berlin
+def _test_v538_einmal_am_tag():
+    """v5.38: Tagesbericht und Sicherung liefen am 25.10. doppelt und fielen nach
+    einem Neustart zur vollen Stunde aus. Gegen die echte Schleife mit gestellter Uhr."""
+    import ast as _ast
+    import asyncio as _aio
+    import datetime as D
+    from nc import zeitplan as Z
+    quelle = open("bot.py", encoding="utf-8").read()
+    knoten = [n for n in _ast.parse(quelle).body if getattr(n, "name", "") == "_taeglich"]
+    speicher, laeufe, uhr = {}, [], [0.0]
+
+    class _Ende(BaseException):
+        pass
+
+    class _Uhr(D.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return D.datetime.fromtimestamp(uhr[0], tz)
+
+    class _Cfg:
+        @staticmethod
+        def lesen(k, vorgabe=None):
+            return speicher.get(k, vorgabe)
+
+        @staticmethod
+        def set_(k, v):
+            speicher[k] = dict(v)
+
+    async def _neben(f, *a):
+        return f(*a)
+
+    def fahre(von, stunden, ergebnis=True, stunde=4):
+        bis = D.datetime.fromisoformat(von).timestamp() + stunden * 3600
+        uhr[0] = D.datetime.fromisoformat(von).timestamp()
+        del laeufe[:]
+
+        async def schlaf(s):
+            assert 0 < s <= 900, s
+            uhr[0] += s
+            if uhr[0] >= bis:
+                raise _Ende
+
+        async def lauf():
+            laeufe.append(D.datetime.fromtimestamp(uhr[0]).astimezone().strftime("%d.%m. %H:%M"))
+            if ergebnis is None:
+                raise _Ende                      # der Prozess stirbt mittendrin
+            return ergebnis
+        ns = {"asyncio": __import__("types").SimpleNamespace(sleep=schlaf, to_thread=_neben), "_nc_cfgstore": _Cfg,
+              "_nc_zeitplan": Z, "_loop_fehler": lambda n, e: laeufe.append("FEHLER %r" % e)}
+        exec(compile(_ast.Module(knoten, []), "bot.py", "exec"), ns)
+        try:
+            _aio.run(ns["_taeglich"]("probe", stunde, 12, lauf))
+        except _Ende:
+            pass
+        return list(laeufe)
+
+    echt = Z.datetime
+    Z.datetime = _Uhr
+    try:
+        # Erster Start mitten am Tag holt nichts von heute frueh nach.
+        assert fahre("2026-10-23T10:00", 20) == ["24.10. 04:00"]
+        assert fahre("2026-10-24T09:00", 50) == ["25.10. 04:00", "26.10. 04:00"], laeufe
+        speicher.clear()
+        speicher["tageslauf.probe"] = {"tag": "2027-03-27", "n": 1, "fertig": True}
+        assert fahre("2027-03-27T09:00", 50) == ["28.03. 04:00", "29.03. 04:00"], laeufe
+        assert fahre("2026-12-31T09:00", 20)[-1:] != ["31.12. 09:00"]
+        # Um vier lief ein Update: nachgeholt, aber nur innerhalb der Frist und nur einmal.
+        speicher["tageslauf.probe"] = {"tag": "2026-12-30", "n": 1, "fertig": True}
+        assert fahre("2026-12-31T04:20", 2) == ["31.12. 04:20"] and fahre("2026-12-31T06:30", 2) == []
+        assert fahre("2027-01-01T17:00", 2) == [], "13 h zu spaet ist kein Nachholen mehr"
+        # Stirbt der Prozess dabei, gibt es genau einen zweiten Versuch.
+        assert fahre("2027-01-02T04:00", 1, None) == ["02.01. 04:00"]
+        assert len(fahre("2027-01-02T04:05", 1, None)) == 1 and fahre("2027-01-02T04:10", 3, None) == []
+        # Meldet der Lauf „ging nicht", dann ebenso.
+        assert len(fahre("2027-01-03T04:00", 5, False)) == 2, laeufe
+        # Mitternacht ist auch eine Stunde.
+        assert fahre("2027-01-04T22:00", 4, stunde=0) == ["05.01. 00:00"], laeufe
+    finally:
+        Z.datetime = echt
+
+    # Einmal in der Woche: am Montag nachgeholt gehoert er zur alten Woche.
+    so = D.datetime(2026, 12, 27, 18, 30).astimezone()
+    kw = Z.wochenlauf(18, 6, None, jetzt=so)
+    assert kw and Z.wochenlauf(18, 6, kw, jetzt=so) == ""
+    mo = D.datetime(2026, 12, 28, 9, 0).astimezone()
+    assert Z.wochenlauf(18, 6, "alt", jetzt=mo) == kw and Z.wochenlauf(18, 6, None, jetzt=mo) == ""
+    assert Z.wochenlauf(18, 6, "alt", jetzt=mo + D.timedelta(days=1)) == ""
+    assert Z.wochenlauf(18, 6, kw, jetzt=D.datetime(2027, 1, 3, 18, 0).astimezone()) not in ("", kw), "Jahreswechsel"
+    # Uhrzeiten, die es nicht oder zweimal gibt.
+    assert Z.termin(D.date(2027, 3, 28), 2, 30).hour == 3 and Z.termin(D.date(2026, 10, 25), 2, 30).utcoffset() == D.timedelta(hours=2)
+    zeile = {"at_hhmm": "02:30", "last_run_date": "", "created_at": "2026-01-01T00:00:00+00:00"}
+    halb3 = Z.termin(D.date(2026, 10, 25), 2, 30)
+    assert len(Z.faellig([zeile], halb3)) == 1
+    assert not Z.faellig([{**zeile, "last_run_date": "2026-10-25"}], halb3 + D.timedelta(hours=1)), "die zweite halb drei"
+    # Der Planer im Deck: um 03:00 am 29.03. ist 01:50 zehn Minuten her, nicht siebzig.
+    plan = [{"at_hhmm": "01:50", "last_run_date": "2026-03-28", "created_at": "2026-01-01T00:00:00+00:00"}]
+    assert Z.faellig(plan, D.datetime(2026, 3, 29, 1, 0, tzinfo=D.timezone.utc)) == [(plan[0], "2026-03-29")]
+    assert Z.faellig(plan, D.datetime(2026, 3, 29, 1, 6, tzinfo=D.timezone.utc)) == []
+    ok("v5.38: einmal am Tag heisst einmal — auch bei 25 Stunden, nach einem Neustart und nach einem Absturz")
+
+
+@_in_berlin
+def _test_v538_aufnahmefenster():
+    """v5.38: das Deck speicherte geplante Aufnahmen, und nichts nahm je auf."""
+    import ast as _ast
+    import asyncio as _aio
+    import datetime as D
+    import types as _ty
+    from nc import aufnahmefenster as A, cfgstore, dbwrap as W, koerper
+    from nc.dbwrap import db_conn
+    f = {"id": 1, "username": "nacht_eule", "weekday": 4, "hour": 23, "duration_min": 120}   # Fr 23 Uhr, 2 h
+
+    def um(*a):
+        return D.datetime(*a).astimezone()
+    for wann, rest in ((um(2026, 12, 25, 22, 59), 0), (um(2026, 12, 25, 23, 0), 7200), (um(2026, 12, 26, 0, 30), 1800),
+                       (um(2026, 12, 26, 1, 0), 0), (um(2026, 12, 24, 23, 30), 0)):
+        assert A.lage(f, wann)["rest_s"] == rest, (wann, A.lage(f, wann))
+    assert A.lage(f, um(2026, 12, 25, 12, 0))["naechstes"] == um(2026, 12, 25, 23, 0)
+    assert A.lage(f, um(2026, 12, 26, 12, 0))["naechstes"] == um(2027, 1, 1, 23, 0)
+    # Bei der Umstellung bleibt der Beginn die Uhrzeit hier und die Dauer die Dauer.
+    so = {**f, "weekday": 5, "hour": 23, "duration_min": 300}
+    offen_bis = D.datetime(2026, 10, 24, 21, 0, tzinfo=D.timezone.utc) + D.timedelta(hours=5)      # 23 Uhr Sommerzeit + 5 h
+    assert A.lage(so, offen_bis - D.timedelta(minutes=1))["rest_s"] == 60 and offen_bis.astimezone().hour == 3
+    assert A.offen([f, {**f, "duration_min": 60}], um(2026, 12, 25, 23, 10)) == {"nacht_eule": 6600}
+    assert A.offen([f, {**f, "username": "Nacht_Eule", "duration_min": 180}], um(2026, 12, 25, 23, 10)) == {"nacht_eule": 10200}
+    assert A.offen([f], um(2026, 12, 26, 0, 59, 40)) == {}, "fuer 20 s startet keine Aufnahme"
+    assert A.lage({**f, "weekday": 11, "hour": 47, "duration_min": 0}, um(2026, 12, 25, 12, 0)), "alte Zeilen"
+
+    assert A.eintrag({"weekday": 0, "hour": "7"}, "u", 5) == {"id": 5, "username": "u", "weekday": 0, "hour": 7, "duration_min": 60}
+    for falsch in ({"weekday": 7}, {"hour": 25}, {"hour": "abends"}, {"duration_min": 0}, {"duration_min": 721}, {"duration_min": 1.5}):
+        try:
+            A.eintrag(falsch, "u", 1)
+            raise SystemExit("angenommen: %s" % falsch)
+        except koerper.FeldFalsch:
+            pass
+
+    alt = _v531_db()
+    wann = um(2026, 12, 25, 23, 10)
+    try:
+        cfgstore.set_(A.SCHLUESSEL, [f])
+        assert A.dran(wann) == {"nacht_eule": 6600}
+        with db_conn() as c:
+            c.execute("INSERT INTO trackings(group_id, username, created_at, paused) VALUES(?,?,?,1)", (77, "Nacht_Eule", "2026-01-01T00:00:00+00:00"))
+        assert A.dran(wann), "pausiert heisst: der Worker nimmt nicht auf"
+        with db_conn() as c:
+            c.execute("UPDATE trackings SET paused=0 WHERE group_id=77")
+        assert A.dran(wann) == {} and A.uebersicht([f])[0]["versorgt"] is True
+        with db_conn() as c:
+            c.execute("DELETE FROM trackings WHERE group_id=77")
+            c.execute("INSERT INTO manual_recordings(username, max_duration_secs, status, started_at) VALUES('nacht_eule',60,'running','2026-12-25T22:00:00+00:00')")
+        assert A.dran(wann) == {}, "eine zweite Aufnahme derselben Quelle"
+    finally:
+        W.configure_db(db_path=alt[0], backend=alt[1])
+
+    # Die Schleife: nur bei live, nie an der Sperre vorbei, nach einem Fehlschlag fuenf Minuten Ruhe.
+    quelle = open("bot.py", encoding="utf-8").read()
+    baum = _ast.parse(quelle)
+    knoten = [n for n in baum.body if getattr(n, "name", "") == "_aufnahmefenster_loop"]
+    assert '_spawn(_aufnahmefenster_loop(), name="aufnahmefenster")' in quelle
+    uhr, gestartet, zustand = [100.0], [], {"live": "live", "sperre": "", "ok": True}
+
+    class _Ende(BaseException):
+        pass
+
+    def fahre(minuten, **k):
+        zustand.update({"live": "live", "sperre": "", "ok": True}, **k)
+        del gestartet[:]
+        bis = uhr[0] + 45 + minuten * 60
+
+        async def schlaf(s):
+            uhr[0] += s
+            if uhr[0] >= bis:
+                raise _Ende
+
+        async def neben(f):
+            return f()
+
+        async def status(u, s):
+            return zustand["live"], None
+
+        async def start(u, rest, session=None):
+            gestartet.append((u, rest))
+            return {"ok": zustand["ok"], "error": "keine Adresse"}
+        ns = {"asyncio": _ty.SimpleNamespace(sleep=schlaf, to_thread=neben), "_time_mod": _ty.SimpleNamespace(monotonic=lambda: uhr[0]),
+              "_nc_fenster": _ty.SimpleNamespace(dran=lambda: {"nacht_eule": 1800}), "get_live_status": status,
+              "_scraper_session": lambda: None, "_start_gesperrt": lambda *a: zustand["sperre"], "active_processes": {},
+              "_MANUAL_RECORDINGS": {}, "_aufnahme_deckel": lambda: 9, "trigger_manual_recording": start,
+              "log": _ty.SimpleNamespace(info=lambda *a: a[0] % a[1:], warning=lambda *a: a[0] % a[1:]),
+              "_loop_fehler": lambda n, e: gestartet.append(repr(e))}
+        exec(compile(_ast.Module(knoten, []), "bot.py", "exec"), ns)
+        try:
+            _aio.run(ns["_aufnahmefenster_loop"]())
+        except _Ende:
+            pass
+        return list(gestartet)
+    assert fahre(1) == [("nacht_eule", 1800)]
+    assert fahre(3, live="offline") == fahre(3, live="unknown") == fahre(3, sperre="Der Bot faehrt herunter") == []
+    assert len(fahre(10, ok=False)) == 2, "jede Minute ein Versuch waeren sechzig gescheiterte Zeilen je Fenster"
+    ok("v5.38: ein geplantes Aufnahmefenster nimmt auf — einmal, nur live, und nicht neben dem Worker her")
+
+
+def _test_v538_keine_abgeschnittene_zeit():
+    """v5.38: ein Zeitstempel ohne Versatz ist im Browser Ortszeit. Rund 35
+    Antworten schnitten ihn ab, und das Deck zeigte UTC. Die Klasse, an drei
+    Stellen: Server, Deck, und (test_mariadb.py) die echten Antworten."""
+    import ast as _ast
+    import glob
+    import re as _re
+    spalten = _re.compile(r"""['"](ts|at|last|last_rec|started_at|ended_at|created_at|updated_at|last_recording_at|captured_at|
+                              deleted_at|last_fired_at|last_attempt|last_run|last_seen|sent_at)['"]""", _re.X)
+    funde = []
+    dateien = ["bot.py", "discordbot.py", "telegramversand.py", "brain_bridge.py"] + sorted(glob.glob("nc/**/*.py", recursive=True))
+    for datei in dateien:
+        for n in _ast.walk(_ast.parse(open(datei, encoding="utf-8").read())):
+            if (isinstance(n, _ast.Subscript) and isinstance(n.slice, _ast.Slice) and n.slice.lower is None
+                    and isinstance(n.slice.upper, _ast.Constant) and n.slice.upper.value <= 32 and spalten.search(_ast.unparse(n.value))):
+                funde.append("%s:%d %s" % (datei, n.lineno, _ast.unparse(n)))
+    assert len(dateien) > 250 and not funde, "Zeitstempel zerschnitten — nc.ortszeit.iso/text/tag nehmen:\n  " + "\n  ".join(funde)
+
+    # Im Deck geht jede Zeit durch wann() oder ago(), nie roh und nie per slice().
+    felder = r"(?:ts|at|last_rec|started_at|ended_at|created_at|updated_at|last_recording_at|last_activity|last_attempt|starts_at|date)"
+    # Zwei Felder sind keine Zeitpunkte: der Plan um HH:MM und der Kalendertag eines Buchungssatzes.
+    kein_zeitpunkt = ("esc(s.at)",)
+    for datei in ("templates/dashboard.html", "templates/overlay.html"):
+        t = open(datei, encoding="utf-8").read()
+        roh = [m.group(0) for m in _re.finditer(
+            r"(?:esc|String|escapeHtml)\(\(?\w+(?:\.\w+)?\.%s(?:\s*\|\|\s*'[^']*')?\)+(?:\.(?:slice|substring|split)\([^)]*\))?" % felder, t)]
+        roh += [m.group(0) for m in _re.finditer(r"\.%s\s*(?:\|\|\s*'')?\)*\.(?:slice|substring)\(" % felder, t)]
+        roh += [m.group(0) for m in _re.finditer(r"session_start\)?\.slice\(", t)]
+        roh = [r for r in roh if r not in kein_zeitpunkt]
+        assert not roh, "%s zeigt Zeiten ohne wann(): %s" % (datei, roh)
+    ok("v5.38: kein Zeitstempel verliert unterwegs seinen Versatz")
+
+
+@_in_berlin
+def _test_v538_geld_und_ki_kennen_das_datum():
+    """v5.38: Spendenziel, Steuerjahr und AZRAELs Kalender haengen an der Zeit hier."""
+    import ast as _ast
+    import datetime as D
+    from nc import dbwrap as W, ledger, ortszeit as O, spendenziel as S
+    from nc.dbwrap import db_conn
+    # Silvester 23:30 UTC ist hier schon Januar.
+    silvester = D.datetime(2026, 12, 31, 23, 30, tzinfo=D.timezone.utc)
+    assert S.fenster_start(silvester, "monatlich") == "2027-01-01" and S.fenster_start(silvester, "gesamt") is None
+    alt = _v531_db()
+    try:
+        with db_conn() as c:
+            # 23:30 UTC ist hier Neujahr 00:30; 22:30 UTC noch Silvester.
+            for ts, betrag in (("2026-12-31T22:30:00+00:00", "10"), ("2026-12-31T23:30:00+00:00", "7")):
+                c.execute("INSERT INTO overlay_events(ts, kind, name, amount, platform) VALUES(?,?,?,?,?)",
+                          (ts, "donation", "w26_zeit", betrag, "kick"))
+            jan = S.eingang(c, "2027-01-01")
+            assert S.eingang(c, "2026-12-01") == 17 and jan == 7, jan
+            ledger.ensure_schema(c)
+            assert ledger.crosscheck(c, 2027, "('kick')")["overlay_estimate_eur"] == 7
+            assert ledger.crosscheck(c, 2026, "('kick')")["overlay_estimate_eur"] == 10
+    finally:
+        W.configure_db(db_path=alt[0], backend=alt[1])
+
+    quelle = open("bot.py", encoding="utf-8").read()
+    baum = _ast.parse(quelle)
+    satz = O.satz()
+    j = D.datetime.now()
+    assert satz.startswith("Jetzt ist ") and j.strftime("%d.%m.%Y") in satz and "Europe/Berlin" in satz, satz
+    rufer = {}
+    for f in _ast.walk(baum):
+        if isinstance(f, (_ast.AsyncFunctionDef, _ast.FunctionDef)):
+            n = sum(isinstance(c, _ast.Call) and _ast.unparse(c.func) == "_nc_ortszeit.satz" for c in _ast.walk(f))
+            if n:
+                rufer[f.name] = n
+    assert {"azrael_chat", "_reply", "_reaktions_anfrage"} <= set(rufer), rufer
+    # Im Auftrag stuende eine Uhrzeit, die sich jede Minute aendert: der lokale
+    # Server rechnete ihn jedes Mal neu (v5.37).
+    for d in _ast.walk(baum):
+        if isinstance(d, _ast.Dict) and any(isinstance(v, _ast.Constant) and v.value == "system" for v in d.values):
+            assert "satz(" not in _ast.unparse(d), _ast.unparse(d)[:120]
+    ok("v5.38: Monat und Jahr wechseln um Mitternacht hier, und AZRAEL weiss, welcher Tag ist")
+
+
+@_in_berlin
+def _test_v538_auswertungen_in_ortszeit():
+    """v5.38: Aufnahmen um 23:30 und 00:30 gehoeren zu zwei Tagen — hier, nicht in
+    Greenwich. Dort lagen beide am selben Tag, und die beste Sendezeit war 22 Uhr."""
+    import datetime as D
+    import types as _ty
+    from flask import Flask
+    from nc import creatoragg, dbwrap as W, discordeingabe as E, ortszeit as O, sqlutil, stats, ytchatstrom
+    from nc.dbwrap import db_conn
+    import nc.routes.archive as RA
+    import nc.routes.auskunft as RK
+    import nc.routes.insights as RI
+    import nc.routes.ops as RO
+    import nc.routes.stats as RS
+    alt = _v531_db()
+    heute = O.beginn(O.tag())
+    gestern = O.beginn((heute - D.timedelta(hours=12)).date())
+    spaet, frueh = heute - D.timedelta(minutes=30), heute + D.timedelta(minutes=30)
+    app = Flask(__name__)
+    for m in (RA, RK, RI, RO, RS):
+        app.register_blueprint(m.bp)
+    merken = {m: m._c for m in (RS, RI, RO, RK, RA) if hasattr(m, "_c")}
+    try:
+        for m in merken:
+            m._c = lambda: _ty.SimpleNamespace(arg_int=lambda n, v, *a: v, cfg={}, log=None)
+        with db_conn() as c:
+            for t in (spaet, frueh):
+                u = t.astimezone(D.timezone.utc).isoformat()
+                c.execute("INSERT INTO recordings(username, filepath, created_at, started_at, file_size) VALUES('eule',?,?,?,1048576)", (u, u, u))
+                c.execute("INSERT INTO recording_attempts(username, started_at, outcome) VALUES('eule',?,'ok')", (u,))
+        cl = app.test_client()
+        tage = [O.tag(gestern), O.tag(heute)]
+        d = {x["day"]: x["total"] for x in cl.get("/api/trend-7d").get_json()["days"]}
+        assert [d[t] for t in tage] == [1, 1] and len(d) == 7 and sum(d.values()) == 2, d
+        z = {x["date"]: (x["attempts"], x["recordings"], x["mb"]) for x in cl.get("/api/stats/timeline").get_json()["timeline"]}
+        assert [z[t] for t in tage] == [(1, 1, 1), (1, 1, 1)] and len(z) == 14, z
+        o = cl.get("/api/ops/metrics").get_json()
+        assert o["recordings"][-2:] == [1, 1] and sum(o["recordings"]) == 2 and o["dates"][-1] == tage[1][5:], o
+        assert [x["count"] for x in stats.aufnahmen_je_tag(2)] == [1, 1]
+        b = cl.get("/api/insights/best-times/eule").get_json()
+        assert sorted(x["hour"] for x in b["top_hours"]) == [0, 23], b
+        uhr = cl.get("/api/insights/activity-clock").get_json()["by_hour"]
+        assert uhr[0] == uhr[23] == 1 and sum(uhr) == 2, uhr
+        for g in (stats.get_lives_heatmap("eule")["grid"], stats.get_recordings_heatmap()["grid"]):
+            assert g[gestern.weekday()][23] == g[heute.weekday()][0] == 1 and sum(map(sum, g)) == 2, g
+        # Der Datumsfilter des Archivs meint den Tag hier, und der Endtag gehoert ganz dazu.
+        wo, werte = sqlutil._archive_where_clause(date_from=tage[0], date_to=tage[0])
+        with db_conn() as c:
+            assert c.execute("SELECT COUNT(*) AS n FROM recordings " + (wo if "WHERE" in wo.upper() else "WHERE " + wo), werte).fetchone()["n"] == 1, wo
+        wo, werte = sqlutil._archive_where_clause(date_from=tage[1])
+        with db_conn() as c:
+            assert c.execute("SELECT COUNT(*) AS n FROM recordings " + (wo if "WHERE" in wo.upper() else "WHERE " + wo), werte).fetchone()["n"] == 1, wo
+        assert "'%s'" % O.grenze(tage[1]) == sqlutil.zeitfenster_literal(True)
+        zeilen = [{"username": "eule", "started_at": t.astimezone(D.timezone.utc).isoformat(), "ended_at": None,
+                   "duration_secs": 60, "file_size": 1, "filepath": "x"} for t in (spaet, frueh)]
+        assert creatoragg.summarize(zeilen, ["eule"])[0]["active_days"] == 2
+    finally:
+        for m, f in merken.items():
+            m._c = f
+        W.configure_db(db_path=alt[0], backend=alt[1])
+
+    # /event: 20:00 heisst 20 Uhr hier, im Sommer wie im Winter.
+    jetzt = D.datetime(2026, 6, 1, tzinfo=D.timezone.utc)
+    assert E.event_zeit("2026-07-01 20:00", jetzt).hour == 18 and E.event_zeit("2026-12-31 20:00", jetzt).hour == 19
+    # YouTubes Kontingent kommt um Mitternacht Pazifik zurueck, auch am Tag mit 23 Stunden.
+    t = D.datetime(2027, 3, 14, 9, 0, tzinfo=D.timezone.utc).timestamp()      # 01:00 Pazifik, um 02:00 wird umgestellt
+    assert abs(ytchatstrom.bis_kontingent_frei(t) - 22 * 3600) <= 1, ytchatstrom.bis_kontingent_frei(t)
+    ok("v5.38: Verlaeufe, Heatmaps, beste Zeiten, Archivfilter und Ereignisse rechnen in Ortszeit")
+
+
+@_in_berlin
+def _test_v538_letzte_stunde_ist_eine_stunde():
+    """v5.38: das Log traegt Ortszeit. Als UTC gelesen lag jede Zeile der letzten
+    zwei Stunden (im Sommer drei) in „der letzten Stunde", und der Alarm kam zu frueh."""
+    import ast as _ast
+    import asyncio as _aio
+    import datetime as D
+    import sqlite3
+    import types as _ty
+    from nc import ortszeit as O
+    ordner = _ph.verzeichnis("nc-pruef-v538-")
+    jetzt = D.datetime.now()
+
+    def zeile(minuten, text):
+        return "%s,123 | ERROR | TikTokBot | x:1 | %s" % ((jetzt - D.timedelta(minutes=minuten)).strftime("%Y-%m-%d %H:%M:%S"), text)
+    with open(os.path.join(ordner, "error.log"), "w", encoding="utf-8") as f:
+        f.write("\n".join([zeile(170, "alt")] * 20 + [zeile(100, "alt")] * 20 + [zeile(m, "neu") for m in (50, 30, 5)] + ["Traceback"]) + "\n")
+    knoten = [n for n in _ast.parse(open("bot.py", encoding="utf-8").read()).body if getattr(n, "name", "") == "_alert_monitor_loop"]
+
+    class _Ende(BaseException):
+        pass
+
+    def fahre(schwelle):
+        raus, runde = [], []
+
+        async def schlaf(s):
+            runde.append(s)
+            if len(runde) > 1:
+                raise _Ende
+
+        async def neben(f, *a):
+            return f(*a)
+
+        async def alarm(titel, text, **k):
+            raus.append(text)
+        ns = {"asyncio": _ty.SimpleNamespace(sleep=schlaf, to_thread=neben, CancelledError=_aio.CancelledError), "os": os,
+              "datetime": D.datetime, "timezone": D.timezone, "timedelta": D.timedelta, "RECORDINGS_DIR": ordner, "LOG_DIR": ordner,
+              "ALERT_DISK_PCT": 101, "ALERT_CHECK_MIN": 1, "ALERT_ERRORS_PER_HOUR": schwelle, "_alert": alarm, "_nc_ortszeit": O,
+              "_loop_fehler": lambda n, e: raus.append(repr(e))}
+        exec(compile(_ast.Module(knoten, []), "bot.py", "exec"), ns)
+        try:
+            _aio.run(ns["_alert_monitor_loop"]())
+        except _Ende:
+            pass
+        return raus
+    assert fahre(4) == [] and [t[:2] for t in fahre(3)] == ["3 "], (fahre(4), fahre(3))
+    # Die Woche auf Discord: gemerkt wird streng gelesen, sonst postet „Datenbank gesperrt" noch einmal.
+    q = open("discordbot.py", encoding="utf-8").read()
+    for name in ("_weekly_digest_loop", "_clipoftheweek_loop"):
+        f = next(n for n in _ast.parse(q).body if getattr(n, "name", "") == name)
+        text = _ast.unparse(f)
+        assert "_nc_zeitplan.wochenlauf(" in text and "_nc_discordstate.stand" in text and "state_get" not in text, name
+    from nc import discordstate as DS
+    echt = DS.db_conn
+
+    def gesperrt():
+        raise sqlite3.OperationalError("database is locked")
+    DS.db_conn = gesperrt
+    try:
+        assert DS.state_get("digest_week") is None
+        try:
+            DS.stand("digest_week")
+            raise SystemExit("gesperrt las sich wie „noch nicht gepostet“")
+        except sqlite3.OperationalError:
+            pass
+    finally:
+        DS.db_conn = echt
+    ok("v5.38: die letzte Stunde hat 60 Minuten, und eine gesperrte Datenbank postet nichts doppelt")
+
+
 def _test_v5371_nie_ist_kein_zeitpunkt():
     """v5.37.1: die monotone Uhr zaehlt ab dem Hochfahren. „Noch nie" als 0
     heisst in der ersten Stunde danach „gerade eben": der Alarm „Platte voll"
@@ -62067,6 +62581,13 @@ def main():
     _test_v536_deck_ist_lesbar()
     _test_v537_ausspruch()
     _test_v5371_nie_ist_kein_zeitpunkt()
+    _test_v538_ortszeit()
+    _test_v538_einmal_am_tag()
+    _test_v538_aufnahmefenster()
+    _test_v538_keine_abgeschnittene_zeit()
+    _test_v538_geld_und_ki_kennen_das_datum()
+    _test_v538_auswertungen_in_ortszeit()
+    _test_v538_letzte_stunde_ist_eine_stunde()
     _test_v537_kein_ausgang_ohne_pruefung()
     _test_v537_log_laesst_sich_nicht_faelschen()
     _test_v537_meldedienst_liest_die_antwort()

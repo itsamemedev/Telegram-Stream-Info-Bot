@@ -297,6 +297,8 @@ if (typeof window.T !== "function") window.T = function (s) { return s; };
 const $ = (s) => document.querySelector(s);
 const esc = (x) => String(x ?? "").replace(/[&<>"']/g,
   (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+/* v5.38: das Brain rechnet in UTC-Stunden, gezeigt wird die Uhr des Browsers. */
+const ortsStunde = (h) => { const d = new Date(); d.setUTCHours(h, 0, 0, 0); return d.getHours(); };
 const fmtT = (ts) => ts ? new Date(ts * 1000).toLocaleTimeString("de-DE")
                         : "—";
 const J = (r) => r.ok ? r.json() : Promise.reject(new Error(r.status));
@@ -440,7 +442,7 @@ async function loadSchedule() {
     el.insertAdjacentHTML("beforeend", `<tr>
       <td>${esc(u.user)}</td>
       <td>${u.in_hours === 0 ? "jetzt" : "+" + u.in_hours + "h"}
-        <span class="sub">${u.hour_utc}:00 UTC</span></td>
+        <span class="sub">${ortsStunde(u.hour_utc)}:00</span></td>
       <td class="num">${(u.prob * 100).toFixed(0)}%</td>
       <td><span class="sub">${esc(u.basis)}</span></td></tr>`);
   }
@@ -453,7 +455,7 @@ async function loadSchedule() {
     cp.insertAdjacentHTML("beforeend", `<div class="bar${h.warn ? " warn" : ""}">
       <b>${v == null ? "–" : v.toFixed(2)}</b>
       <i style="height:${pct}%"></i>
-      <span>${h.hour_utc}h</span></div>`);
+      <span>${ortsStunde(h.hour_utc)}h</span></div>`);
   }
 }
 

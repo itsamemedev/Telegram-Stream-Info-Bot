@@ -572,7 +572,7 @@ async function poll(){
   }
   /* Zähler-Nullpunkt sichtbar machen — das Overlay zählt ab Sende-Start */
   const ds=$('#d_since');
-  if(ds) ds.textContent = d.session_start ? 'seit Sende-Start '+String(d.session_start).slice(11,16) : '';
+  if(ds) ds.textContent = d.session_start ? 'seit Sende-Start '+new Date(d.session_start).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}) : '';
 
   // Latest follower (+ Plattform-Badge)
   const lf=d.latest_follower;

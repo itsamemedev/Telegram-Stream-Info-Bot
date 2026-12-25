@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 
 from flask import Blueprint, jsonify, request
 
+from nc import ortszeit
 from nc import ctx as _ctx
 from nc import discordlimits as _nc_dclimits
 from nc import fehlertext as _nc_fehlertext
@@ -109,7 +110,7 @@ def api_system_preflight_history():
             rows = conn.execute("SELECT overall, fails, warns, created_at FROM preflight_history "
                                 "ORDER BY id DESC LIMIT 40").fetchall()
         items = [{"overall": r["overall"], "fails": r["fails"], "warns": r["warns"],
-                  "at": (r["created_at"] or "")[5:16].replace("T", " ")} for r in rows]
+                  "at": ortszeit.iso(r["created_at"])} for r in rows]
         return jsonify(ok=True, items=list(reversed(items)))
     except Exception as e:
         return jsonify(ok=False, error=_fehler_text(e, "api_system_preflight_history")), 500

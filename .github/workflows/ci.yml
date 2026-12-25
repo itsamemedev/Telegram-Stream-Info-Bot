@@ -274,9 +274,12 @@ jobs:
 
       # Wie im Rauchtest-Job unten: die Suiten oeffnen bot.py ohne encoding=,
       # ausserhalb einer UTF-8-Umgebung stirbt das mit UnicodeDecodeError.
+      # v5.38: und in der Zeitzone des Servers. Alle anderen Jobs laufen in UTC,
+      # dort sieht man nicht, wenn Ortszeit und UTC verwechselt werden.
       - name: Rauchtest gegen den Produktionsstand
         env:
           PYTHONUTF8: "1"
+          TZ: Europe/Berlin
         run: python test_smoke.py
 
       # v5.33-W21: was die Update-Funktion auf dem Server tut, bevor sie eine
@@ -294,6 +297,7 @@ jobs:
       - name: Verträge gegen den Produktionsstand
         env:
           PYTHONUTF8: "1"
+          TZ: Europe/Berlin
         run: |
           python test_restream.py
           python test_nc_modules.py

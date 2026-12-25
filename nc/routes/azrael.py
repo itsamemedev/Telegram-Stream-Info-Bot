@@ -39,6 +39,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, jsonify, request
+from nc import ortszeit
 from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 
 from nc import azraelstate as _nc_azrael
@@ -146,7 +147,7 @@ def api_azrael_core():
                                      "GROUP BY purpose ORDER BY n DESC, purpose LIMIT 8", (since,)).fetchall()]
             out["recent"] = [{"purpose": r["purpose"] or "?", "ms": r["ms"] or 0,
                               "ok": bool(r["ok"]), "chars": r["answer_chars"] or 0,
-                              "at": (r["created_at"] or "")[11:19]}
+                              "at": ortszeit.iso(r["created_at"])}
                              for r in conn.execute(
                                  "SELECT purpose, ms, ok, answer_chars, created_at "
                                  "FROM ai_interactions ORDER BY id DESC LIMIT 12").fetchall()]
@@ -179,7 +180,7 @@ def api_azrael_memories():
             rows = conn.execute("SELECT username, summary, created_at FROM stream_memories "
                                 "ORDER BY id DESC LIMIT 20").fetchall()
         mems = [{"username": r["username"], "summary": r["summary"],
-                 "at": (r["created_at"] or "")[:16].replace("T", " ")} for r in rows]
+                 "at": ortszeit.iso(r["created_at"])} for r in rows]
         return jsonify(ok=True, memories=mems, total=len(mems))
     except Exception as e:
         return _fehler(e)

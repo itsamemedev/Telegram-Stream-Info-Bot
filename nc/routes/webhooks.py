@@ -8,6 +8,7 @@ stellen muss, kommt ueber nc.ctx statt ueber einen Import aus bot.py.
 
 from datetime import datetime, timezone
 from flask import Blueprint, jsonify, request
+from nc import ortszeit
 from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 
 from nc import fehlertext as _nc_fehlertext
@@ -83,7 +84,7 @@ def api_webhooks():
         return jsonify(ok=True, webhooks=[
             {"id": r["id"], "url": r["url"], "events": r["events"],
              "enabled": bool(r["enabled"]), "last_status": r["last_status"],
-             "last_fired_at": (r["last_fired_at"] or "")[:19] if r["last_fired_at"] else None,
+             "last_fired_at": ortszeit.iso(r["last_fired_at"]) if r["last_fired_at"] else None,
              "fail_count": int(r["fail_count"] or 0)} for r in rows])
     except Exception as e:
         return jsonify(ok=False, error=_fehler_text(e, "api_webhooks")), 500

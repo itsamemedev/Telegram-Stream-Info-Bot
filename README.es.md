@@ -66,7 +66,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 comandos"]:::ein --> BOT
     TT["🎥 TikTok<br/>detección en directo + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolito · 29.799 líneas"]:::core
+    BOT["bot.py<br/>monolito · 29.837 líneas"]:::core
     BOT -->|configure| NC["nc/ — 185 módulos<br/>39 blueprints"]:::lib
     BOT --> BRAIN["brain/ — 19 agentes vigilantes"]:::brain
     BOT --> DB[("SQLite o MariaDB<br/>+ ajustes")]:::db
@@ -331,6 +331,20 @@ En Telegram, `/quelle ‹nombre›` mide cada vía hacia la dirección del strea
 Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
+
+## 🆕 Novedades en v5.38
+
+**“Hora local” (5.38.0)** — muchas horas del panel aparecían en UTC, con una hora de
+diferencia y dos en verano. Ahora vale siempre tu reloj, también en Año Nuevo y con el
+cambio de hora.
+
+- Las ventanas de grabación planificadas graban de verdad. Hasta ahora solo se guardaban.
+- El informe diario y la copia de seguridad se ejecutan una sola vez al día y se recuperan
+  tras un reinicio, igual que el resumen semanal en Discord.
+- “Hoy”, las mejores horas, el objetivo de donaciones y el año fiscal usan la hora local.
+- El aviso por muchos errores vuelve a contar una hora, no dos o tres.
+- AZRAEL sabe qué día es y qué hora es.
+- `ZEITZONE` fija la zona horaria. Sin ella vale la del servidor.
 
 ## 🆕 Novedades en v5.37
 
@@ -813,7 +827,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.37.1** — “Recién arrancado” (2026.12) |
+| Versión actual | **5.38.0** — “Hora local” (2026.12) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |

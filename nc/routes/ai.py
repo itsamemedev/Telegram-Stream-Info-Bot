@@ -13,8 +13,8 @@ import os
 import re
 import logging as _logging
 from flask import Blueprint, Response, jsonify, request
+from nc import ortszeit
 from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
-from nc.textmore import _parse_iso
 from nc.dbwrap import db_conn
 import threading
 import time as _time_mod
@@ -1045,12 +1045,9 @@ def api_ai_predict_golive(username):
         by_dow = [0] * 7
         n = 0
         for r in rows:
-            dt = _parse_iso(r["started_at"])
+            dt = ortszeit.ort(r["started_at"])
             if not dt:
                 continue
-            # BUG-FIX: naive datetimes als UTC behandeln (konsistent mit _streamer_health)
-            if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=timezone.utc)
             by_hour[dt.hour] += 1
             by_dow[dt.weekday()] += 1
             n += 1

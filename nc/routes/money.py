@@ -6,10 +6,12 @@ url_prefix); app-weite Hooks bleiben auf der App; was der Monolith weiterhin
 stellen muss, kommt ueber nc.ctx statt ueber einen Import aus bot.py.
 """
 
-from datetime import datetime, timezone
+from datetime import timezone
 from flask import Blueprint, Response, jsonify, request
 from nc.dbwrap import db_conn
 from nc.sqlutil import seit_iso as _seit_iso
+from nc import koerper as _nc_koerper
+from nc import ortszeit
 from nc import i18n as _nc_i18n
 from nc import revenue as _nc_revenue
 from nc import fehlertext as _nc_fehlertext
@@ -97,11 +99,9 @@ def api_donations_add():
     note = (str(src.get("note") or src.get("source") or "").strip())[:120] or "manuell"
     msg = (str(src.get("message") or "").strip())[:500]
     ts_in = str(src.get("date") or src.get("ts") or "").strip()
-    try:
-        ts = (datetime.fromisoformat(ts_in).astimezone(timezone.utc).isoformat()
-              if ts_in else datetime.now(timezone.utc).isoformat())
-    except Exception:
-        ts = datetime.now(timezone.utc).isoformat()
+    # v5.38: ein unlesbares Datum buchte still auf heute — im falschen Monat.
+    wann = _nc_koerper.zeitpunkt(ts_in, "date") if ts_in else ortszeit.jetzt()
+    ts = wann.astimezone(timezone.utc).isoformat()
     try:
         with db_conn() as conn:
             conn.execute("INSERT INTO overlay_events (ts, kind, name, amount, message, platform) "
@@ -220,7 +220,7 @@ def api_donations_summary():
 @bp.route("/api/finanzamt/entries")
 def api_finanzamt_entries():
     try:
-        year = _c().arg_int("year", datetime.now(timezone.utc).year)
+        year = _c().arg_int("year", int(ortszeit.tag()[:4]), 2000, 2100)
     except ValueError:
         return jsonify(ok=False, error=_t("year muss eine Jahreszahl sein")), 400
     try:
@@ -268,7 +268,7 @@ def api_finanzamt_add():
 def api_finanzamt_csv():
     """CSV fuer die Steuerberaterin (Semikolon + BOM, DE-Dezimalkomma)."""
     try:
-        year = _c().arg_int("year", datetime.now(timezone.utc).year)
+        year = _c().arg_int("year", int(ortszeit.tag()[:4]), 2000, 2100)
     except ValueError:
         return Response("year muss eine Jahreszahl sein", status=400)
     try:

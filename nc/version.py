@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.37.1"
-CODENAME = "Frisch gestartet"
+VERSION = "5.38.0"
+CODENAME = "Ortszeit"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,23 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.38.0",
+        "date": "2026-12",
+        "title": "Ortszeit",
+        "highlights": [
+            "Behoben: viele Zeiten im Deck standen in UTC, also eine Stunde daneben und im Sommer zwei, und aus vor 5 Minuten wurde vor 1 Stunde; jetzt gilt ueberall deine Ortszeit",
+            "Behoben: im Deck geplante Aufnahmefenster wurden gespeichert, aber nie aufgenommen; jetzt nehmen sie auf, und die Liste zeigt den naechsten Beginn",
+            "Behoben: Tagesbericht und Sicherung liefen in der Nacht der Zeitumstellung doppelt und fielen aus, wenn der Bot genau dann neu startete",
+            "Behoben: der Wochenrueckblick fiel aus, wenn Discord am Sonntagabend nicht erreichbar war; er wird bis zu 24 Stunden nachgeholt",
+            "Behoben: der Alarm Hohe Fehlerquote zaehlte zwei Stunden als eine, im Sommer drei, und schlug deshalb zu frueh an",
+            "Heute beginnt um Mitternacht hier und nicht mehr um eins: Statistik, beste Sendezeiten, Spendenziel und Steuerjahr rechnen in Ortszeit",
+            "Behoben: eine Spende mit unlesbarem Datum wurde still auf heute gebucht; jetzt wird sie abgelehnt",
+            "AZRAEL weiss, welcher Tag und wie spaet es ist; bisher erfand er auf Nachfrage eine Uhrzeit",
+            "Zeiten fuer Discord-Ereignisse gelten in Ortszeit statt in UTC",
+            "Neu: ZEITZONE legt im Deck oder in der .env fest, welche Zone gilt; ohne sie die des Servers",
+        ],
+    },
     {
         "version": "5.37.1",
         "date": "2026-12",

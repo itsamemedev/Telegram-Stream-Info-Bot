@@ -11,6 +11,7 @@ import json
 import os
 import re
 from flask import Blueprint, Response, jsonify, request
+from nc import ortszeit
 from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 
 from nc import fehlertext as _nc_fehlertext
@@ -20,7 +21,9 @@ from nc.dbwrap import db_conn
 from typing import Optional
 import time as _time_mod
 from nc import cfgstore as _nc_cfgstore
-from nc.cfgstore import get as _cfg_get, set_ as _cfg_set
+from nc.cfgstore import set_ as _cfg_set
+from nc import aufnahmefenster as _nc_aufnahmefenster
+from nc.textutil import clean_username, is_valid_tiktok_username
 from nc import cookiebezug as _nc_cookiebezug
 from nc import cookieholen as _nc_cookieholen
 from nc.dbexport import db_export_sql as _dbx_export, db_import_sql as _dbx_import, export_summary as _dbx_summary
@@ -609,8 +612,10 @@ def api_config_restore():
 def api_schedule_list():
     """Listet geplante Aufnahmefenster (in app_config gespeichert)."""
     try:
-        sched = _cfg_get("scheduled_recordings", []) or []
-        return jsonify(ok=True, count=len(sched), schedules=sched)
+        sched = _nc_aufnahmefenster.uebersicht(
+            _nc_cfgstore.lesen(_nc_aufnahmefenster.SCHLUESSEL, []) or [])
+        return jsonify(ok=True, count=len(sched), schedules=sched,
+                       zone=ortszeit.name())
     except Exception as e:
         return jsonify(ok=False, error=_fehler_text(e, "api_schedule_list")), 500
 
@@ -618,27 +623,21 @@ def api_schedule_list():
 @bp.route("/api/schedule/add", methods=["POST"])
 def api_schedule_add():
     """Fügt ein geplantes Aufnahmefenster hinzu.
-       Body: {username, weekday(0-6), hour(0-23), duration_min}"""
+       Body: {username, weekday(0-6), hour(0-23, Ortszeit), duration_min}"""
     data = request.get_json(silent=True) or {}
-    u = _nc_koerper.text(data, "username").lstrip("@")
-    if not u:
-        return jsonify(ok=False, error=_t("username erforderlich")), 400
-    try:
-        # BUG-FIX: int(datetime.now().timestamp()) hat Sekunden-Granularität.
-        # Zwei Einträge in derselben Sekunde bekommen die gleiche ID →
-        # api_schedule_remove löscht beide. Fix: Mikrosekunden-Timestamp.
-        uid = int(datetime.now(timezone.utc).timestamp() * 1_000_000)
-        entry = {"id": uid,
-                 "username": u, "weekday": int(data.get("weekday", 0)) % 7,
-                 "hour": int(data.get("hour", 20)) % 24,
-                 "duration_min": int(data.get("duration_min", 60))}
-    except (TypeError, ValueError):
-        return jsonify(ok=False, error=_t("weekday, hour und duration_min müssen Zahlen sein")), 400
+    u = clean_username(_nc_koerper.text(data, "username"))
+    if not is_valid_tiktok_username(u):
+        return jsonify(ok=False, error=_t("Das ist kein TikTok-Name.")), 400
+    # BUG-FIX: int(datetime.now().timestamp()) hat Sekunden-Granularität.
+    # Zwei Einträge in derselben Sekunde bekommen die gleiche ID →
+    # api_schedule_remove löscht beide. Fix: Mikrosekunden-Timestamp.
+    entry = _nc_aufnahmefenster.eintrag(
+        data, u, int(datetime.now(timezone.utc).timestamp() * 1_000_000))
     try:
         # v5.8-W199: streng gelesen. Mit get(…, []) schrieb ein Klick bei
         # gesperrter Datenbank eine Liste mit nur diesem Eintrag — alle
         # anderen Zeitpläne waren weg (nc/cfgstore.aendern).
-        sched = _nc_cfgstore.aendern("scheduled_recordings", lambda alt: alt + [entry],
+        sched = _nc_cfgstore.aendern(_nc_aufnahmefenster.SCHLUESSEL, lambda alt: alt + [entry],
                                      fehlt=[], art=list)
     except Exception as e:
         return jsonify(ok=False, error=_fehler_text(e, "api_schedule_add")), 503
@@ -657,7 +656,7 @@ def api_schedule_remove():
         return [s for s in alt if not (isinstance(s, dict) and str(s.get("id")) == str(sid))]
 
     try:
-        new = _nc_cfgstore.aendern("scheduled_recordings", _ohne, fehlt=[], art=list)
+        new = _nc_cfgstore.aendern(_nc_aufnahmefenster.SCHLUESSEL, _ohne, fehlt=[], art=list)
     except Exception as e:
         return jsonify(ok=False, error=_fehler_text(e, "api_schedule_remove")), 503
     return jsonify(ok=True, removed=vorher[0] - len(new), count=len(new))

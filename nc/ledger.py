@@ -519,7 +519,7 @@ def crosscheck(conn, year: int, revenue_sql_in: str) -> dict:
     Schaetzung aus Anzeigewerten (siehe Modul-Docstring). Sie taugt nur
     als Warnlampe — weicht sie stark ab, fehlt vermutlich eine
     Plattform-Abrechnung im Journal."""
-    from nc import donations as _donations
+    from nc import donations as _donations, ortszeit
     try:
         rows = conn.execute(
             "SELECT amount, platform, message FROM overlay_events WHERE kind='donation' "
@@ -530,8 +530,10 @@ def crosscheck(conn, year: int, revenue_sql_in: str) -> dict:
             # und liess eine fehlende Abrechnung wie eine zu viel gebuchte
             # aussehen.
             "AND platform IN " + revenue_sql_in +
-            " AND ts >= ? AND ts <= ?",
-            (f"{year}-01-01", f"{year}-12-31T23:59:59")).fetchall()
+            " AND ts >= ? AND ts < ?",
+            # v5.38: das Jahr des Betreibers, nicht das in Greenwich — gebucht
+            # wird in Ortszeit, geschaetzt wurde bis hier in UTC.
+            (ortszeit.grenze(f"{year}-01-01"), ortszeit.grenze(f"{year + 1}-01-01"))).fetchall()
         # v4.2-W178: war float(amount) mit stillem pass — „100 Bits", „$5.00"
         # und Subs ohne Betrag zaehlten 0, die Gegenprobe meldete dann eine
         # zu viel gebuchte Auszahlung, wo in Wahrheit Einnahmen fehlten.

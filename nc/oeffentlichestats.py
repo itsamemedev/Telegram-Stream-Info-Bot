@@ -12,6 +12,7 @@ import logging
 import time as _time_mod
 from datetime import datetime, timedelta, timezone
 
+from nc import ortszeit
 from nc import crypto as _nc_crypto
 from nc import meldetakt as _nc_meldetakt
 from nc import modstats as _nc_modstats
@@ -83,15 +84,11 @@ def public_stats() -> dict:
     try:
         with db_conn() as c:
             days = []
-            for i in range(6, -1, -1):
-                d0 = (datetime.now(timezone.utc) - timedelta(days=i)).date()
-                lo = datetime(d0.year, d0.month, d0.day, tzinfo=timezone.utc).isoformat()
-                hi = (datetime(d0.year, d0.month, d0.day, tzinfo=timezone.utc)
-                      + timedelta(days=1)).isoformat()
+            for tag, lo, hi in ortszeit.tage(7):
                 n = c.execute(
                     "SELECT COUNT(DISTINCT username) AS n FROM recording_attempts "
                     "WHERE started_at >= ? AND started_at < ?", (lo, hi)).fetchone()["n"]
-                days.append({"day": d0.isoformat(), "live": int(n or 0)})
+                days.append({"day": tag, "live": int(n or 0)})
             stats["live_7d"] = days
     except Exception as e:
         _teil_melden("live_7d", e)
@@ -141,16 +138,12 @@ def public_stats() -> dict:
     try:
         with db_conn() as c:
             _md = []
-            for i in range(6, -1, -1):
-                d0 = (datetime.now(timezone.utc) - timedelta(days=i)).date()
-                lo = datetime(d0.year, d0.month, d0.day, tzinfo=timezone.utc).isoformat()
-                hi = (datetime(d0.year, d0.month, d0.day, tzinfo=timezone.utc)
-                      + timedelta(days=1)).isoformat()
+            for tag, lo, hi in ortszeit.tage(7):
                 _bed, _arten = _nc_modstats.sql_bedingung()
                 n = c.execute(
                     "SELECT COUNT(*) AS n FROM kick_mod_log WHERE ts >= ? AND ts < ? "
                     "AND " + _bed, (lo, hi) + _arten).fetchone()["n"]
-                _md.append({"day": d0.isoformat(), "n": int(n or 0)})
+                _md.append({"day": tag, "n": int(n or 0)})
             stats["mod_7d"] = _md
     except Exception as e:
         _teil_melden("mod_7d", e)

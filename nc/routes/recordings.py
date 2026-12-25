@@ -36,6 +36,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from flask import Blueprint, jsonify, request
+from nc import ortszeit
 from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 
 from nc import ctx as _ctx
@@ -543,7 +544,7 @@ def api_recordings_list():
         out.append({
             "id": r["id"], "username": r["username"],
             "filename": os.path.basename(r["filepath"]) if r["filepath"] else "",
-            "created_at": r["created_at"][:19] if r["created_at"] else "",
+            "created_at": ortszeit.iso(r["created_at"]),
             "size_mb": round((size_bytes or 0) / 1024 / 1024, 2),
             "file_size": size_bytes or 0,
             "duration_secs": dur,
@@ -876,7 +877,7 @@ def api_recordings_starred():
                 "filename": os.path.basename(r["filepath"] or ""),
                 "size_mb": round((r["file_size"] or 0) / 1024 / 1024, 1),
                 "duration_secs": r["duration_secs"], "rating": r["rating"],
-                "label": r["label"], "created_at": (r["created_at"] or "")[:19]}
+                "label": r["label"], "created_at": ortszeit.iso(r["created_at"])}
                for r in rows]
         return jsonify(ok=True, recordings=out, count=len(out))
     except Exception as e:
@@ -938,7 +939,7 @@ def api_recordings_by_label(label):
         out = [{"id": r["id"], "username": r["username"],
                 "filename": os.path.basename(r["filepath"] or ""),
                 "size_mb": round((r["file_size"] or 0) / 1024 / 1024, 1),
-                "created_at": (r["created_at"] or "")[:19]} for r in rows]
+                "created_at": ortszeit.iso(r["created_at"])} for r in rows]
         return jsonify(ok=True, label=label, recordings=out, count=len(out))
     except Exception as e:
         return jsonify(ok=False, error=_fehler_text(e, "api_recordings_by_label")), 500

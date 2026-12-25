@@ -1795,7 +1795,6 @@
     "URI muss mit http:// oder https:// beginnen": "La URI debe empezar por http:// o https://",
     "URL Status": "Estado de la URL",
     "URL kopiert": "URL copiada",
-    "UTC": "UTC",
     "Ueber diesen Bot": "Acerca de este bot",
     "Uhr": "h",
     "Umbenannt →": "Renombrado →",
@@ -2503,7 +2502,6 @@
     "warum verbindet CrowdSec nicht?": "¿por qué no conecta CrowdSec?",
     "was AZRAEL hört": "lo que oye AZRAEL",
     "was Whisper hört": "lo que oye Whisper",
-    "weekday, hour und duration_min müssen Zahlen sein": "weekday, hour y duration_min deben ser números",
     "weg": "desaparecido",
     "weitere": "más",
     "weitere Einträge — die Suche eingrenzen": "entradas más — acota la búsqueda",
@@ -2799,7 +2797,6 @@
     "⚠️ Das Event braucht einen Titel.": "⚠️ El evento necesita un título.",
     "⚠️ Das kann kein TikTok-Name sein: 2–24 Zeichen, nur Buchstaben, Ziffern, Punkt und Unterstrich; kein Punkt am Ende.": "⚠️ Eso no puede ser un nombre de TikTok: 2–24 caracteres, solo letras, cifras, punto y guion bajo; sin punto al final.",
     "⚠️ Die letzte Aktualisierung ist unvollständig, {zahl} Datei(en) fehlen.": "⚠️ La última actualización está incompleta, faltan {zahl} archivo(s).",
-    "⚠️ Dieser Zeitpunkt liegt nicht in der Zukunft (Zeiten gelten in UTC).": "⚠️ Esta hora no está en el futuro (las horas son en UTC).",
     "⚠️ Events lassen sich höchstens 366 Tage im Voraus ankündigen.": "⚠️ Los eventos se pueden anunciar como máximo con 366 días de antelación.",
     "⚠️ Farbe als Hex angeben, z. B. 00ff9c oder #f0a — die Rolle wurde nicht angelegt.": "⚠️ Indica el color en hexadecimal, p. ej. 00ff9c o #f0a — el rol no se creó.",
     "⚠️ Keine Usernames erkannt.": "⚠️ No se reconocieron nombres de usuario.",
@@ -2954,6 +2951,14 @@
     "Zu viele Zeilen in kurzer Zeit — diese wurde nicht gesendet.": "Demasiadas líneas en poco tiempo: esta no se envió.",
     "AZRAEL schwieg": "AZRAEL guardó silencio",
     "ausgeblendet": "ocultos",
-    "Die Antwort hätte gegen die Chat-Regeln verstoßen.": "La respuesta habría infringido las reglas del chat."
+    "Die Antwort hätte gegen die Chat-Regeln verstoßen.": "La respuesta habría infringido las reglas del chat.",
+    "Das ist kein TikTok-Name.": "Eso no es un nombre de TikTok.",
+    "Das Feld „{feld}“ muss ein Datum sein (z. B. 2026-12-31).": "El campo «{feld}» debe ser una fecha (p. ej. 2026-12-31).",
+    "Es gilt die Uhr des Servers": "Rige el reloj del servidor",
+    "läuft gerade": "en curso",
+    "nächstes": "próximo",
+    "wird ohnehin aufgenommen": "se graba de todos modos",
+    "zuletzt": "último",
+    "⚠️ Dieser Zeitpunkt liegt nicht in der Zukunft (es gilt die Uhrzeit in {zone}).": "⚠️ Ese momento no está en el futuro (se aplica la hora de {zone})."
   }
 }

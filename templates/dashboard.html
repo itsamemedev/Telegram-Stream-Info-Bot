@@ -4820,6 +4820,16 @@ function humanBytes(n){ if(n==null) return '—'; n=+n; if(!n) return '0 B';
 function humanDur(s){ if(s==null) return '—'; s=Math.round(+s);
   const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;
   return (h?h+'h ':'')+(m||h?m+'m ':'')+x+'s'; }
+/* v5.38: der Server schickt jede Zeit mit Versatz, gezeigt wird sie in der Zone
+   des Browsers. EINE Stelle: wer einen Stempel mit slice() zerschneidet, zeigt
+   UTC als Ortszeit. */
+function wann(iso, art){
+  const d=new Date(iso); if(!iso||isNaN(d)) return '';
+  const tag={day:'2-digit',month:'2-digit'}, uhr={hour:'2-digit',minute:'2-digit'};
+  const form={tag:{...tag,year:'numeric'}, uhr:{...uhr,second:'2-digit'}, kurz:{...tag,...uhr},
+    wochentag:{weekday:'short'}}[art]||{...tag,year:'numeric',...uhr};
+  return d.toLocaleString(document.documentElement.lang||'de',form);
+}
 function ago(iso){ if(!iso) return '—'; const d=new Date(iso); if(isNaN(d)) return '—';
   let s=Math.floor((Date.now()-d.getTime())/1000); if(s<0)s=0;
   if(s<60) return s+'s'; if(s<3600) return Math.floor(s/60)+'m';
@@ -4894,7 +4904,7 @@ document.addEventListener('visibilitychange', function(){
 })();
 
 /* ============ CLOCK ============ */
-pulsIntervall(()=>{ const el=$('#ledClock'); if(el) el.textContent=new Date().toLocaleTimeString('en-GB',{hour12:false})+T(' UTC'); }, 1000);
+pulsIntervall(()=>{ const el=$('#ledClock'); if(el) el.textContent=new Date().toLocaleTimeString('de-DE',{timeZoneName:'short'}); }, 1000);
 
 /* THEME-SWITCHER (Footer) entfernt — Farbthema steuert der Topbar-Schalter
    (◑ Blaupause / ◐ Messing). Der frühere Footer-Cycler bot u.a. das nirgends
@@ -5258,7 +5268,7 @@ async function loadKiEvolution(){
   if(!h.length){ box.innerHTML='<div class="faint" style="font-size:11px">Noch kein Lern-Zyklus gelaufen.</div>'; return; }
   box.innerHTML=h.slice(0,12).map(r=>
     '<div class="kc-row"><div><div class="kc-t">'+esc(r.version||'?')+
-    ' <span class="faint" style="font-weight:400;font-size:10px">'+esc(r.ts||'')+' · '+esc(r.trigger||'')+'</span></div>'+
+    ' <span class="faint" style="font-weight:400;font-size:10px">'+esc(wann(r.ts))+' · '+esc(r.trigger||'')+'</span></div>'+
     '<div class="kc-d">'+esc(r.summary||'')+'</div></div></div>').join('');
 }
 async function runKiEvolution(){
@@ -5962,7 +5972,7 @@ async function loadAzReactions(){
   if(!r.length){ box.innerHTML='<div class="faint" style="font-size:11px">Noch keine Reaktionen.</div>'; return; }
   box.innerHTML=r.map(x=>
     '<div class="kc-row"><div><div class="kc-t" style="font-weight:400">'+esc(x.text||'')+'</div>'+
-    '<div class="kc-d">'+esc(x.ts||'')+(x.on?' · auf: '+esc(x.on):'')+'</div></div></div>').join('');
+    '<div class="kc-d">'+esc(wann(x.ts))+(x.on?' · auf: '+esc(x.on):'')+'</div></div></div>').join('');
 }
 async function loadAzWhisper(){
   const sel=$('#al_whisper'), st=$('#al_whisper_state');
@@ -6064,7 +6074,7 @@ async function loadKmSnapshots(){
   if(!s.length){ box.innerHTML='<div class="faint" style="font-size:11px">Keine Snapshots.</div>'; return; }
   box.innerHTML=s.slice(0,8).map(x=>
     '<div class="kc-logline"><span class="m">'+esc(x.file||'?')+'</span>'+
-    '<span class="p">'+esc(x.ts||'')+'</span>'+
+    '<span class="p">'+esc(wann(x.ts))+'</span>'+
     '<span class="faint" style="font-size:10px">'+(x.size_kb!=null?x.size_kb+' KB':'')+'</span></div>').join('');
 }
 async function loadKmSkills(){
@@ -6176,7 +6186,7 @@ async function loadCreatorDossier(){
     const items=(d&&d.items)||[];
     if(tag) tag.textContent=items.length?(items.length+T(' Creator')):'leer';
     if(!items.length){ body.innerHTML='<div class="faint">Noch kein Dossier — „Neu bewerten" starten. Azraels Urteil braucht die KI.</div>'; return; }
-    const gen=d.generated_ts?(' · Stand '+esc(String(d.generated_ts).slice(0,16).replace('T',' '))):'';
+    const gen=d.generated_ts?(' · Stand '+esc(wann(d.generated_ts))):'';
     body.innerHTML='<div class="faint" style="font-size:11px;margin-bottom:8px">Zeitraum '+(d.days||7)+' Tage'+gen+'</div>'+
       items.map(u=>{
         const active=u.sessions>0;
@@ -6514,14 +6524,14 @@ async function showProfile(username){
     <div class="pf-row"><span>Aufnahmen gesamt</span><b>${s.rec_count||0}</b></div>
     <div class="pf-row"><span>Erfolgreich</span><b>${s.success_count||0} · ${s.success_rate||0}%</b></div>
     <div class="pf-row"><span>Daten gesamt</span><b>${humanBytes(s.total_bytes)}</b></div>`;
-  if(s.last_attempt) h+=`<div class="pf-row"><span>Letzter Versuch</span><b>${esc(s.last_attempt)}</b></div>`;
+  if(s.last_attempt) h+=`<div class="pf-row"><span>Letzter Versuch</span><b>${esc(wann(s.last_attempt))}</b></div>`;
   if(d.outcomes && d.outcomes.length){
     h+='<div class="pf-sec">▚ Outcome-Verteilung</div>';
     d.outcomes.forEach(o=>{ h+=`<div class="pf-row"><span>${esc(o.outcome)}</span><b>${o.count}</b></div>`; });
   }
   if(d.recent_recordings && d.recent_recordings.length){
     h+='<div class="pf-sec">▚ Letzte Aufnahmen</div>';
-    d.recent_recordings.forEach(r=>{ h+=`<div class="pf-row"><span class="faint" style="max-width:58%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.filename)}</span><b>${r.size_mb} MB · ${esc(r.created_at)}</b></div>`; });
+    d.recent_recordings.forEach(r=>{ h+=`<div class="pf-row"><span class="faint" style="max-width:58%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.filename)}</span><b>${r.size_mb} MB · ${esc(wann(r.created_at))}</b></div>`; });
   }
   h+=`<div class="btnrow" style="margin-top:14px">
     <span class="btn sm cyan" onclick="inspectStream('${escJs(username)}')">SCAN STREAM</span>
@@ -7197,6 +7207,7 @@ VIEW_LOADERS.system = async function(){
         <div class="panel" id="sched_panel">
           <div class="head"><h3>▚ Scheduler</h3><span class="tag">server-zeit</span></div>
           <div class="body">
+            <div id="sched_uhr" class="faint" style="font-size:11px;margin-bottom:8px" data-i18n-skip></div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
               <select class="field" id="sch_kind" style="width:110px"><option value="announce">Discord</option><option value="push">Push</option></select>
               <input class="field" id="sch_time" placeholder="HH:MM" style="width:74px" maxlength="5">
@@ -7514,7 +7525,7 @@ async function loadPfHistory(){
   const d=await apiGet('/api/system/preflight_history'); const el=$('#pf_hist'); if(!el) return;
   if(!d||d.__neterr||!d.items||!d.items.length){ el.innerHTML=''; return; }
   const col={ok:'var(--neon)',warn:'var(--amber)',fail:'var(--magenta)'};
-  el.innerHTML=d.items.map(x=>`<div title="${esc(x.at)} · ${esc(x.overall)}${x.fails?(' · '+x.fails+T(' Fehler')):''}" style="flex:1;min-width:3px;height:14px;background:${col[x.overall]||'#3a4550'};opacity:.7"></div>`).join('');
+  el.innerHTML=d.items.map(x=>`<div title="${esc(wann(x.at))} · ${esc(x.overall)}${x.fails?(' · '+x.fails+T(' Fehler')):''}" style="flex:1;min-width:3px;height:14px;background:${col[x.overall]||'#3a4550'};opacity:.7"></div>`).join('');
 }
 /* v37 Welle 1: Audit-Log */
 async function loadAudit(){
@@ -7522,7 +7533,7 @@ async function loadAudit(){
   if(!d||d.__neterr){ el.textContent='—'; return; }
   if(!d.items||!d.items.length){ el.innerHTML='<div class="empty">Noch keine Aktionen protokolliert</div>'; return; }
   el.innerHTML='<div class="tbl-wrap"><table><thead><tr><th>Zeit</th><th>Methode</th><th>Pfad</th><th>IP</th><th class="right">Status</th></tr></thead><tbody>'
-    +d.items.map(a=>`<tr><td class="mono" style="font-size:10px">${esc(a.at)}</td>
+    +d.items.map(a=>`<tr><td class="mono" style="font-size:10px">${esc(wann(a.at,'kurz'))}</td>
       <td class="mono" style="color:var(--cyan)">${esc(a.method)}</td>
       <td class="mono" style="font-size:10px">${esc(a.path)}</td>
       <td class="mono faint" style="font-size:10px">${esc(a.ip)}</td>
@@ -7547,6 +7558,8 @@ async function testNotify(){
 async function loadScheduler(){
   const d=await apiGet('/api/scheduler/list'); const el=$('#sched_body'); if(!el) return;
   if(!d||d.__neterr){ el.textContent='—'; return; }
+  const u=d.uhr||{}, z=$('#sched_uhr');
+  if(z) z.textContent=u.uhr?T('Es gilt die Uhr des Servers')+': '+u.uhr+' ('+u.zone+')':'';
   if(!d.items||!d.items.length){ el.innerHTML='<div class="empty">Keine geplanten Aufgaben</div>'; return; }
   el.innerHTML='<div class="tbl-wrap"><table><tbody>'+d.items.map(s=>
     `<tr><td class="mono" style="color:var(--cyan);width:44px">${esc(s.at)}</td>
@@ -7701,7 +7714,7 @@ async function loadErrors(){
           <div style="flex:1;height:16px;background:rgba(255,255,255,.04);border:1px solid var(--border);position:relative">
             <div style="height:100%;width:${w}%;background:${sev};opacity:.45"></div>
             <span class="mono" style="position:absolute;left:8px;top:0;line-height:16px;font-size:10px;color:var(--text);white-space:nowrap;overflow:hidden;max-width:90%;text-overflow:ellipsis">${esc(c.sample)}</span></div>
-          <span class="mono faint" style="width:56px;font-size:10px">${esc(c.last)}</span></div></div>`;
+          <span class="mono faint" style="width:56px;font-size:10px">${esc(wann(c.last,'uhr'))}</span></div></div>`;
     }).join('');
 }
 /* v37: Preflight — Betriebsbereitschafts-Scorecard */
@@ -7737,7 +7750,7 @@ async function loadEgress(){
   el.innerHTML=`Tunnel (Polen-VPS): <b style="color:${d.active?'var(--neon)':'var(--text-faint)'}">${d.active?'AKTIV':'aus'}</b><br>`
     +`Effektiver Egress: <b style="color:var(--cyan)">${esc(d.effective||'direkt')}</b><br>`
     +`Konfiguriert (.env): <b>${esc(d.configured||'—')}</b>`
-    +(d.last_test?`<br>Letzter TikTok-Test: <b style="color:${d.last_test.ok?'var(--neon)':'var(--magenta)'}">HTTP ${esc(String(d.last_test.http_code))}</b> · ${d.last_test.ms}ms · ${esc(d.last_test.at||'')}`:'');
+    +(d.last_test?`<br>Letzter TikTok-Test: <b style="color:${d.last_test.ok?'var(--neon)':'var(--magenta)'}">HTTP ${esc(String(d.last_test.http_code))}</b> · ${d.last_test.ms}ms · ${esc(wann(d.last_test.at,'uhr'))}`:'');
 }
 /* v4.2-W145: Einstellungen. Was das Deck setzen darf und was nicht, entscheidet
    der Server (nc/einstellungen.py) — hier wird nur gezeigt. Gebaut mit
@@ -8976,7 +8989,8 @@ async function bpLoadSchedule(){
   if(!d.count){ el.innerHTML='<div class="empty">Keine geplanten Aufnahmen — oben ein Fenster hinzufügen.</div>'; return; }
   const dn=['Mo','Di','Mi','Do','Fr','Sa','So'];
   el.innerHTML=d.schedules.map(s=>`<div class="lab-row" style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px">
-    <span>@${esc(s.username)} · ${dn[s.weekday]||'?'} ${String(s.hour).padStart(2,'0')}:00 · ${s.duration_min}min</span>
+    <span>@${esc(s.username)} · ${dn[s.weekday]||'?'} ${String(s.hour).padStart(2,'0')}:00 · ${s.duration_min}min
+      <span class="faint">${s.versorgt?T('wird ohnehin aufgenommen'):s.offen?T('läuft gerade'):T('nächstes')+': '+esc(wann(s.naechstes))}</span></span>
     <a href="#" onclick="bpScheduleRemove('${escJs(s.id)}');return false" style="color:var(--red)">entfernen</a></div>`).join('');
 }
 async function bpScheduleRemove(id){
@@ -9438,7 +9452,7 @@ async function loadTranscript(){
   const d=await apiGet('/api/stream/transcript'); const el=$('#tx_body'); if(!el) return;
   if(!d||d.__neterr||!d.user){ el.textContent='Kein aktiver Stream.'; return; }
   if(!d.lines||!d.lines.length){ el.innerHTML='<span class="faint">Noch nichts gehört (Whisper/Reaction-Engine aktiv?).</span>'; return; }
-  el.innerHTML=d.lines.map(l=>`<div><span class="mono faint" style="font-size:10px">${esc(l.at)}</span> ${esc(l.text)}</div>`).join('');
+  el.innerHTML=d.lines.map(l=>`<div><span class="mono faint" style="font-size:10px">${esc(wann(l.at,'uhr'))}</span> ${esc(l.text)}</div>`).join('');
   el.scrollTop=el.scrollHeight;
 }
 async function restreamStartDue(){
@@ -9470,7 +9484,7 @@ async function loadTimeline(){
   window._tlChapters=d.chapters||[];
   if(info) info.innerHTML=(d.live?'🔴 läuft · ':'Session · ')+fmtDur(dur)+((d.chapters&&d.chapters.length)?' · Marker antippen':'');
 }
-function tlPick(i){const c=(window._tlChapters||[])[i]; const info=$('#tl_info'); if(c&&info) info.innerHTML=`🎬 <b>${esc(c.title||c.reason||'Moment')}</b> bei +${fmtDur(c.offset)} · ${esc(c.at||'')}`;}
+function tlPick(i){const c=(window._tlChapters||[])[i]; const info=$('#tl_info'); if(c&&info) info.innerHTML=`🎬 <b>${esc(c.title||c.reason||'Moment')}</b> bei +${fmtDur(c.offset)} · ${esc(wann(c.at,'uhr'))}`;}
 async function sendReport(){
   const r=await api('/api/restream/report',{method:'POST',body:{}});
   const info=$('#tl_info');
@@ -9522,7 +9536,7 @@ function showTunTest(r){
   const el=$('#tun_test'); if(!el||!r) return;
   el.innerHTML=(r.ok?'<span style="color:var(--neon)">✓ erreichbar</span>':'<span style="color:var(--magenta)">✗ Fehler</span>')
     +` · HTTP ${esc(String(r.http_code))} · ${r.ms}ms · via ${esc(r.via||'?')}`
-    +(r.err?` · <span class="faint">${esc(r.err)}</span>`:'')+(r.at?` · ${esc(r.at)}`:'');
+    +(r.err?` · <span class="faint">${esc(r.err)}</span>`:'')+(r.at?` · ${esc(wann(r.at,'uhr'))}`:'');
 }
 /* F85: ON-AIR-Deck — Signalfluss-Status (Quelle → Relay → Kick) */
 async function rsDeck(){
@@ -9737,7 +9751,7 @@ async function kmLoad(){
   if(log){
     const kc={send:'var(--cyan)',reply:'var(--neon)',timeout:'var(--red)',warn:'var(--amber)',flag:'var(--amber)',delete:'var(--red)'};
     log.innerHTML = rows.length? rows.map(r=>`<div class="ev"><span class="s" style="border-left:3px solid ${kc[r.kind]||'var(--text-dim)'};padding-left:8px;display:block">
-      <b style="color:${kc[r.kind]||'var(--text-dim)'}">${esc(r.kind)}</b> <span class="faint mono" style="font-size:9px">${esc(r.ts)}</span><br>${esc(r.content||'')}</span></div>`).join('')
+      <b style="color:${kc[r.kind]||'var(--text-dim)'}">${esc(r.kind)}</b> <span class="faint mono" style="font-size:9px">${esc(wann(r.ts))}</span><br>${esc(r.content||'')}</span></div>`).join('')
       : '<div class="empty">noch keine Aktionen</div>';
   }
 }
@@ -11132,7 +11146,7 @@ async function loadClipWeek(){
   el.innerHTML='<div class="tbl-wrap"><table><tbody>'+d.clips.map(c=>
     `<tr><td style="width:30px">${c.highlighted?'⭐':'<span class="faint">·</span>'}</td>
       <td><b>@${esc(c.username)}</b></td>
-      <td class="mono faint right" style="font-size:10px">${esc(c.at)}</td></tr>`).join('')+'</tbody></table></div>'
+      <td class="mono faint right" style="font-size:10px">${esc(wann(c.at))}</td></tr>`).join('')+'</tbody></table></div>'
     +`<div class="faint" style="font-size:11px;margin-top:6px">${d.highlighted} von ${d.total} Clips haben die ${d.threshold}⭐-Schwelle erreicht.</div>`;
 }
 async function loadDiscord(){
@@ -11163,7 +11177,7 @@ async function loadDiscord(){
   if(!d.warns || !d.warns.length){ w.innerHTML='<div class="empty">Keine Verwarnungen — brave Community</div>'; }
   else{
     let h='<div class="tbl-wrap"><table><thead><tr><th>Member</th><th>Grund</th><th>Von</th><th>Wann</th></tr></thead><tbody>';
-    d.warns.forEach(r=>{ h+=`<tr><td><b>${esc(r.name)}</b></td><td class="muted">${esc(r.reason)}</td><td class="muted">${esc(r.moderator)}</td><td class="mono">${esc(r.at)}</td></tr>`; });
+    d.warns.forEach(r=>{ h+=`<tr><td><b>${esc(r.name)}</b></td><td class="muted">${esc(r.reason)}</td><td class="muted">${esc(r.moderator)}</td><td class="mono">${esc(wann(r.at))}</td></tr>`; });
     w.innerHTML=h+'</tbody></table></div>';
   }
 }
@@ -11323,7 +11337,7 @@ async function loadMemories(){
   if(c) c.textContent=(d.total||0)+T(' Erinnerungen');
   if(!d.memories||!d.memories.length){ el.innerHTML='<div class="empty">Noch keine Erinnerungen — entstehen nach Stream-Ende</div>'; return; }
   el.innerHTML=d.memories.map(m=>`<div style="padding:8px 0;border-bottom:1px solid var(--border)">
-    <div style="display:flex;justify-content:space-between;gap:8px"><b style="color:var(--cyan)">@${esc(m.username)}</b><span class="mono faint" style="font-size:10px">${esc(m.at)}</span></div>
+    <div style="display:flex;justify-content:space-between;gap:8px"><b style="color:var(--cyan)">@${esc(m.username)}</b><span class="mono faint" style="font-size:10px">${esc(wann(m.at))}</span></div>
     <div class="faint" style="font-size:12px;line-height:1.6;margin-top:3px">${esc(m.summary)}</div></div>`).join('');
 }
 async function loadAutomation(){
@@ -11384,7 +11398,7 @@ async function loadAzrael(){
   const rc=$('#azr_recent');
   if(!d.recent||!d.recent.length){rc.innerHTML='<div class="empty">—</div>';}
   else{let h='<div class="tbl-wrap"><table><thead><tr><th>Zeit</th><th>Zweck</th><th class="right">ms</th><th></th></tr></thead><tbody>';
-    d.recent.forEach(r=>{h+=`<tr><td class="mono">${esc(r.at)}</td><td>${esc(r.purpose)}</td><td class="mono right">${r.ms}</td><td>${r.ok?'<span style="color:var(--neon)">✓</span>':'<span style="color:var(--magenta)">✗</span>'}</td></tr>`;});
+    d.recent.forEach(r=>{h+=`<tr><td class="mono">${esc(wann(r.at,'uhr'))}</td><td>${esc(r.purpose)}</td><td class="mono right">${r.ms}</td><td>${r.ok?'<span style="color:var(--neon)">✓</span>':'<span style="color:var(--magenta)">✗</span>'}</td></tr>`;});
     rc.innerHTML=h+'</tbody></table></div>';}
 }
 
@@ -11651,7 +11665,7 @@ async function loadArchive(reset){
   const rowHtml=r=>{ const miss=r.exists===false;
     return `<tr${miss?' style="opacity:.45"':''}><td style="width:24px;text-align:center"><input type="checkbox" class="arc-cb" value="${r.id}"></td><td class="mono" style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.title||r.filename||'—')}${miss?' <span style="color:var(--magenta)">✗</span>':''}</td>`
       +`<td class="faint">${esc(r.kind||'—')}</td><td class="mono right">${mb(r.size_bytes)}</td>`
-      +`<td class="mono">${esc((r.created_at||'').slice(0,16))}</td>`
+      +`<td class="mono">${esc(wann(r.created_at))}</td>`
       +`<td class="nowrap">${miss?'—':`<a class="btn sm" href="/archive/${r.id}/download" target="_blank" rel="noopener" aria-label="Herunterladen" title="Herunterladen">⬇</a>`}`
       +` <button class="btn sm" onclick="arcRename(${r.id},'${escJs(r.filename||'')}')" aria-label="Umbenennen" title="Umbenennen">✎</button></td></tr>`; };
   if(_arcPage===1){
@@ -11765,7 +11779,7 @@ async function loadWall(){
       <div class="top"><div class="who"><div class="mono-badge">${esc(init)}</div>
         <div class="nm">@${esc(t.username)}</div></div>
         <div class="lamp">${lamp}</div></div>
-      <div class="foot"><span>REC <b>${t.recs}</b></span><span>${t.last_rec?esc(t.last_rec):'—'}</span></div>
+      <div class="foot"><span>REC <b>${t.recs}</b></span><span>${esc(wann(t.last_rec)||'—')}</span></div>
     </div>`;
   }).join('');
   wallFilter();
@@ -11910,7 +11924,7 @@ async function loadRtManual(){
       : '';
     return '<div class="kc-row"><div style="flex:1"><div class="kc-t">@'+esc(r.username)+' '+punkt+
       '</div><div class="kc-d">'+esc(wort[st]||st)+groesse+' · '+
-      esc((r.started_at||'').slice(0,19).replace('T',' '))+
+      esc(wann(r.started_at))+
       (r.filename?(' · '+esc(r.filename)):'')+'</div></div>'+knopf+'</div>';
   }).join('');
 }
@@ -11934,7 +11948,7 @@ async function loadRtActive(){
   box.innerHTML=rows.map(r=>
     '<div class="kc-row"><div style="flex:1"><div class="kc-t">@'+esc(r.username)+
     ' '+(r.alive?'<span style="color:var(--ok)">●</span>':'<span style="color:var(--red)">●</span>')+
-    '</div><div class="kc-d">'+esc(r.output_file||'')+' · '+esc(r.started_at||'')+'</div></div>'+
+    '</div><div class="kc-d">'+esc(r.output_file||'')+' · '+esc(wann(r.started_at))+'</div></div>'+
     '<button class="btn sm" onclick="rtStopActive('+r.tracking_id+')">Stop</button></div>').join('');
 }
 async function rtStopActive(tid){
@@ -11953,7 +11967,7 @@ async function loadRtAttempts(){
     const good=okset.has(r.outcome);
     return '<div class="kc-logline'+(good?'':' err')+'"><span class="m">@'+esc(r.username)+'</span>'+
     '<span class="p" title="'+esc(r.outcome||'')+'">'+esc(r.outcome||'')+' · '+esc(r.recorder||'')+'</span>'+
-    '<span class="faint" style="font-size:10px">'+esc((r.started_at||'').slice(11))+'</span></div>';
+    '<span class="faint" style="font-size:10px">'+esc(wann(r.started_at,'uhr'))+'</span></div>';
   }).join('');
 }
 async function loadRtLabels(){
@@ -12129,7 +12143,7 @@ async function rtTimeline(){
   out.innerHTML='<div class="kc-sub" style="margin-top:6px">@'+esc(user)+' ('+t.length+')</div>'+
     (t.length?t.slice(0,30).map(r=>
       '<div class="kc-logline"><span class="m">#'+r.id+'</span>'+
-      '<span class="p">'+esc((r.at||'').slice(0,16))+(r.label?' · #'+esc(r.label):'')+(r.rating?' · '+r.rating+'★':'')+'</span>'+
+      '<span class="p">'+esc(wann(r.at))+(r.label?' · #'+esc(r.label):'')+(r.rating?' · '+r.rating+'★':'')+'</span>'+
       '<span class="faint" style="font-size:10px">'+rtMb(r.mb)+'</span></div>').join('')
      :'<div class="faint" style="font-size:11px">Keine Aufnahmen.</div>');
 }
@@ -12471,9 +12485,13 @@ function rsPflege(l){
 async function faLoad(){
   const sel=$('#fa_year'), list=$('#fa_list'), sum=$('#fa_sum'), tag=$('#fa_tag');
   if(!list) return;
-  if(sel && !sel.options.length){
-    const y=new Date().getFullYear();
+  /* v5.38: auch nach Neujahr nachgefuellt — ein offen gelassenes Deck kannte
+     das neue Jahr bis zum Neuladen nicht. */
+  const y=new Date().getFullYear();
+  if(sel && (!sel.options.length || +sel.options[0].value<y)){
+    const war=sel.value; sel.textContent='';
     for(let i=y;i>=y-4;i--){ const o=document.createElement('option'); o.value=o.textContent=i; sel.appendChild(o); }
+    if(war) sel.value=war;
   }
   const year = sel ? sel.value : new Date().getFullYear();
   const d = await apiGet('/api/finanzamt/entries?year='+encodeURIComponent(year));
@@ -13270,11 +13288,7 @@ function _szDauer(sek){
   const s=Math.max(0,Math.round(sek)), h=Math.floor(s/3600), m=Math.floor((s%3600)/60);
   return h ? h+' h '+String(m).padStart(2,'0')+' min' : m+' min';
 }
-function _szZeit(iso){
-  if(!iso) return '—';
-  const d=new Date(iso); return isNaN(d) ? String(iso).slice(0,16).replace('T',' ')
-    : d.toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
-}
+function _szZeit(iso){ return wann(iso,'kurz')||'—'; }
 async function sitzungenLoad(){
   const box=$('#sz_body'), tag=$('#sz_tag');
   if(!box) return;
@@ -13614,7 +13628,7 @@ async function loadIn5Dormant(){
   if(!dm.length){ box.innerHTML='<div class="faint" style="font-size:11px">Keine ruhenden Streamer.</div>'; return; }
   box.innerHTML=dm.map((x,i)=>
     '<div class="kc-logline" data-dmi="'+i+'"><span class="m">@'+esc(x.username)+'</span>'+
-    '<span class="p faint">'+esc(x.last_activity? ('zuletzt '+String(x.last_activity).slice(0,10)) : 'nie aktiv')+'</span>'+
+    '<span class="p faint">'+esc(x.last_activity? (T('zuletzt')+' '+wann(x.last_activity,'tag')) : 'nie aktiv')+'</span>'+
     '<span class="dm-act" style="display:flex;gap:5px;align-items:center;justify-content:flex-end">'+
       '<button class="btn sm" onclick="in5CheckExists('+i+')" title="Existiert der TikTok-Account noch?">prüfen</button>'+
     '</span></div>').join('');
@@ -13668,10 +13682,10 @@ async function loadIn5Trend(){
   const d=await apiGet('/api/trend-7d');
   const days=(d&&d.days)||[];
   if(!days.length){ box.innerHTML='<div class="faint" style="font-size:11px">Keine Daten.</div>'; return; }
-  box.innerHTML=in5Bars(days.map(x=>x.total), days.map(x=>x.weekday+' '+(x.rate!=null?x.rate+'%':'')),
+  box.innerHTML=in5Bars(days.map(x=>x.total), days.map(x=>wann(x.day+'T12:00','wochentag')+' '+(x.rate!=null?x.rate+'%':'')),
       (v,i)=>{const r=days[i].rate; return r==null?'var(--text-faint)':in5RateCol(r);})+
     '<div style="display:flex;justify-content:space-between;margin-top:6px" class="faint mono" style="font-size:10px">'+
-    days.map(x=>'<span>'+esc(x.weekday)+'</span>').join('')+'</div>';
+    days.map(x=>'<span>'+esc(wann(x.day+'T12:00','wochentag'))+'</span>').join('')+'</div>';
 }
 async function loadIn5Pulse(){
   const box=$('#in5_pulse');
@@ -13726,7 +13740,7 @@ async function loadIn5UserStats(){
       '<td class="mono">'+esc(r.rec_count!=null?r.rec_count:'—')+'</td>'+
       '<td class="mono">'+esc(r.total_bytes!=null?hb(r.total_bytes):'—')+'</td>'+
       '<td class="mono">'+esc(r.success_rate!=null?r.success_rate+' %':'—')+'</td>'+
-      '<td class="mono faint">'+esc((r.last_recording_at||'').slice(0,10))+'</td></tr>';
+      '<td class="mono faint">'+esc(wann(r.last_recording_at,'tag'))+'</td></tr>';
   });
   box.innerHTML=t+'</tbody></table></div>';
 }
@@ -13764,7 +13778,7 @@ async function in5Lupe(){
     h+=jr.journal.slice(0,15).map(it=>
       '<div class="kc-logline'+(it.type==='attempt'&&it.outcome&&!['ok','stall_killed_partial'].includes(it.outcome)?' err':'')+'">'+
       '<span class="m">'+(it.type==='recording'?'▪ REC':'· try')+'</span>'+
-      '<span class="p">'+esc((it.at||'').slice(0,16))+(it.outcome?' · '+esc(it.outcome):'')+(it.mb?' · '+it.mb+' MB':'')+'</span>'+
+      '<span class="p">'+esc(wann(it.at))+(it.outcome?' · '+esc(it.outcome):'')+(it.mb?' · '+it.mb+' MB':'')+'</span>'+
       '<span></span></div>').join('');
   }
   out.innerHTML=h||'<div class="faint" style="font-size:11px">Keine Daten für @'+esc(user)+'.</div>';
@@ -14449,7 +14463,7 @@ function updListe(d){
   var ul=updEl('up_neu'); if(!ul) return;
   var z=d.teilweise?(d.fehlgeschlagen||[]).map(function(f){return '<li class="mono">'+esc(f)+'</li>';})
     :(d.update_available?(d.neu||[]):[]).map(function(a){
-      return '<li><span class="mono faint">'+esc((a.date||'').slice(0,10))+'</span> <span data-i18n-skip>'+esc(a.message)+'</span></li>';});
+      return '<li><span class="mono faint">'+esc(wann(a.date,'tag'))+'</span> <span data-i18n-skip>'+esc(a.message)+'</span></li>';});
   ul.hidden=!z.length;
   ul.innerHTML=z.slice(0,8).join('')
     +(z.length>8?`<li class="faint">${T('… und {0} weitere').replace('{0}',z.length-8)}</li>`:'');
@@ -14481,7 +14495,7 @@ async function updCheck(manual){
   } else {
     var r=d.remote||{};
     updSet('up_remote', r.short||'–');
-    updSet('up_date', (r.date||'').slice(0,10)||'–');
+    updSet('up_date', wann(r.date,'tag')||'–');
     var ci=updCi((d.ci||{}).lage);
     updSet('up_ci', ci[0], ci[1]);
     if(d.teilweise){
@@ -14644,7 +14658,7 @@ async function updApply(){
 
 async function updRollback(){
   var z=(UPD_LAST||{}).zurueck; if(!z) return;
-  var s=z.stand||{}, ziel=[s.short,(s.date||'').slice(0,10),s.message].filter(Boolean).join(' · ');
+  var s=z.stand||{}, ziel=[s.short,wann(s.date,'tag'),s.message].filter(Boolean).join(' · ');
   if(!confirm(T('Letztes Backup zurückspielen?')+'\n\n'
     +T('Damit gilt wieder der Stand von vor der letzten Aktualisierung.')+(ziel?'\n'+ziel:'')+'\n\n'
     +T('Ein Neustart ist danach nötig.'))) return;

@@ -28,6 +28,7 @@ from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, jsonify, request
 
+from nc import ortszeit
 from nc import schnappschuss as _nc_schnappschuss  # v4.2-W119
 from nc import bandbreite as _nc_band
 from nc import fehlertext as _nc_fehlertext
@@ -176,7 +177,7 @@ def api_checks():
     res = []
     for c in rows:
         d = json.loads(c["data"]) if c["data"] else {}
-        res.append({"id": c["id"], "created_at": c["created_at"][:19] if c["created_at"] else "",
+        res.append({"id": c["id"], "created_at": ortszeit.iso(c["created_at"]),
                     "username": c["username"],
                     "follower_count": d.get("follower_count"),
                     "heart_count": d.get("heart_count"),
@@ -207,7 +208,7 @@ def api_active_recordings():
         "tracking_id": r["id"],
         "username": r["username"],
         "output_file": os.path.basename(r["output_file"]) if r["output_file"] else "",
-        "started_at": r["created_at"][:19] if r["created_at"] else "",
+        "started_at": ortszeit.iso(r["created_at"]),
         # B36: PID-Reuse-Schutz. Ohne den Check würde "alive=true" zurück-
         # gegeben werden auch wenn die PID inzwischen einem fremden Prozess
         # gehört → User sieht grünen Dot obwohl Aufnahme tot ist.
@@ -265,27 +266,18 @@ def api_userstats():
 def api_trend_7d():
     """Pro Tag der letzten 7 Tage: total, ok, success-rate. Für Sparkline."""
     days = []
-    cutoff = datetime.now(timezone.utc) - timedelta(days=7)
     with db_conn() as conn:
-        # Portabel über SQLite und MariaDB: pro Tag SUBSTR(started_at, 1, 10)
-        rows = conn.execute(
-            "SELECT SUBSTR(started_at, 1, 10) AS day, "
-            "  COUNT(*) AS total, "
+        # v5.38: ein Fenster je Ortstag. SUBSTR(started_at, 1, 10) teilte nach UTC.
+        zahlen = [(tag, conn.execute(
+            "SELECT COUNT(*) AS total, "
             "  SUM(CASE WHEN outcome IN ('ok', 'stall_killed_partial') "
             "    THEN 1 ELSE 0 END) AS ok_count "
-            "FROM recording_attempts "
-            "WHERE started_at >= ? "
-            "GROUP BY SUBSTR(started_at, 1, 10) "
-            "ORDER BY day ASC",
-            (cutoff.isoformat(),)).fetchall()
-    by_day = {r["day"]: (r["total"] or 0, r["ok_count"] or 0) for r in rows}
-    # Ensure 7 days even if some have no data (so the bar chart has consistent layout)
-    for i in range(7):
-        d = (datetime.now(timezone.utc) - timedelta(days=6 - i)).strftime("%Y-%m-%d")
-        total, ok = by_day.get(d, (0, 0))
+            "FROM recording_attempts WHERE started_at >= ? AND started_at < ?",
+            (von, bis)).fetchone()) for tag, von, bis in ortszeit.tage(7)]
+    for tag, r in zahlen:
+        total, ok = int(r["total"] or 0), int(r["ok_count"] or 0)
         days.append({
-            "day": d,
-            "weekday": (datetime.now(timezone.utc) - timedelta(days=6 - i)).strftime("%a"),
+            "day": tag,
             "total": total,
             "ok": ok,
             "rate": int(100.0 * ok / total) if total else None,
@@ -351,8 +343,8 @@ def api_recording_attempts():
         "id": r["id"],
         "username": r["username"],
         "recorder": r["recorder"],
-        "started_at": (r["started_at"] or "")[:19].replace("T", " "),
-        "ended_at": (r["ended_at"] or "")[:19].replace("T", " ") if r["ended_at"] else None,
+        "started_at": ortszeit.iso(r["started_at"]),
+        "ended_at": ortszeit.iso(r["ended_at"]) if r["ended_at"] else None,
         "duration_secs": r["duration_secs"],
         "returncode": r["returncode"],
         "file_size": r["file_size"],

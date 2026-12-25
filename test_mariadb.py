@@ -67,6 +67,8 @@ def _wert(spalte, typ, i, wuerfel, jetzt, tabelle):
                  "last_live", "transcode"):
             return i % 2
         return round(i * 1.37, 2) if typ in ("REAL", "DOUBLE") else wuerfel.choice([0, 1, 7, 100, 999999])
+    if s == "deleted_at" and i % 5:      # v5.38: sonst liegt alles im Papierkorb, und Archiv,
+        return None                      # Liste und Suche vergleichen leer mit leer
     if s.endswith(("_at", "_ts")) or s in ("ts", "updated", "booked_on"):
         return zeit.isoformat()
     if s in ("username", "streamer", "name", "actor", "uploader", "author"):
@@ -74,9 +76,15 @@ def _wert(spalte, typ, i, wuerfel, jetzt, tabelle):
     if s == "platform":
         return ["kick", "twitch", "youtube", "manual", "tiktok", "", None][i % 7]
     if s == "kind":
-        return ["donation", "follow", "gift", "chat", "ban", "timeout", "reply"][i % 7]
+        # Spenden auf vier Plattformen: mit i % 7 wie oben gab es nur welche von Kick.
+        return ["donation", "follow", "donation", "donation", "donation", "ban", "timeout",
+                "gift", "chat", "reply", "reaction", "warn", "stumm", "gift"][i % 14]
     if s == "amount":
         return ["5.00", "12,50", "3 €", "", None, "1.000,00"][i % 6]
+    if s == "label":
+        return ["ZOE", "anna.live", None][i % 3]
+    if s == "filename":
+        return "%s_%02d.%s" % (tabelle, i, ["mp4", "MP3", "jpg", "bin"][i % 4])
     if s in ("filepath", "path"):
         return "/rec/%s_%02d.mp4" % (tabelle, i)
     if s in ("meta", "data", "payload", "json", "tags", "config"):
@@ -84,7 +92,7 @@ def _wert(spalte, typ, i, wuerfel, jetzt, tabelle):
     if s == "outcome":
         return ["ok", "success", "stall_killed", "error", "offline", "running"][i % 6]
     if s in ("status", "lang", "action", "source", "engine"):
-        return ["done", "open", "de"][i % 3]
+        return ["done", "proposed", "de"][i % 3]
     return ["Text %d mit 'Quote' und %% 100%%" % i, "Ärger \\ Backslash 😀 %d" % i, "",
             "Zeile1\nZeile2; %d" % i][i % 4]
 
@@ -329,7 +337,9 @@ FRAGEN = ["/api/suche?k=30&q=" + q for q in (
     "backslash+%5C", "%27quote%27", "sicher+strasse&art=ton", "hallo&art=chat", "hallo+@zoe", "@zoe", "@straße",
     "hallo&vor=9", "hallo&nur=5", "text+quote", "kommtnichtvor")] + [
     "/api/suche?q=hallo&k=2", "/api/search?q=100%25", "/api/search?q=bob_", "/api/search?q=%C3%A4rger",
-    "/api/recordings/3/text?um=60"]
+    "/api/recordings/3/text?um=60", "/api/archive?from=2026-01-01&to=2030-12-31", "/api/archive?from=gestern",
+    "/api/archive?kind=video&sort=size&dir=asc",
+    "/api/stats/failures-by-pattern?hours=9000", "/api/recordings/disconnects?days=60"]
 
 
 def routen_lauf(backend, arbeit, ziel):
@@ -420,6 +430,29 @@ def abweichungen(a, b, wo=""):
         yield wo, a, b
 
 
+# v5.38: zwei leere Antworten sind immer gleich. Bis dahin lag jede Aufnahme der
+# Saat im Papierkorb und das Archiv war aus: hier verglich der Lauf nichts.
+NIE_LEER = {"/api/recordings/list": "", "/api/recordings/starred": "recordings", "/api/recordings/by-label/ZOE": "recordings",
+            "/api/recordings/sessions": "sessions", "/api/recordings/trash": "trash", "/api/archive": "entries",
+            "/api/archive?from=2026-01-01&to=2030-12-31": "entries",
+            "/api/donations/manual": "items", "/api/bookmarks": "bookmarks", "/api/azrael/reactions": "reactions",
+            "/api/stats/failures-by-pattern?hours=9000": "patterns", "/api/suche?k=30&q=strasse": "treffer",
+            "/api/suche?k=30&q=hallo&art=chat": "treffer", "/api/suche?q=hallo&k=2": "treffer"}
+OHNE_VERSATZ = re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d+)?)?")
+
+
+def texte(o, wo=""):
+    """(Pfad, Text) jeder Zeichenkette einer Antwort."""
+    if isinstance(o, dict):
+        for k, v in o.items():
+            yield from texte(v, "%s.%s" % (wo, k))
+    elif isinstance(o, list):
+        for v in o:
+            yield from texte(v, wo + "[]")
+    elif isinstance(o, str):
+        yield wo, o
+
+
 def gleiche_zeit(x, y):
     """Zwei Uhrzeiten, hoechstens zwei Minuten auseinander? Dann rechnet die
     Route vom Augenblick aus („vor 59 Minuten"), und die Laeufe erreichen sie
@@ -442,7 +475,8 @@ def pruefe_routen(saat_db, maria_db, arbeit):
     for kennung, backend in (("sqlite1", "sqlite"), ("sqlite2", "sqlite"), ("maria", "mariadb")):
         ordner = os.path.join(arbeit, kennung, "lauf")
         os.makedirs(ordner)
-        env = dict(os.environ, DB_BACKEND=backend, TZ="Europe/Berlin")
+        env = dict(os.environ, DB_BACKEND=backend, TZ="Europe/Berlin", ARCHIVE_ENABLED="1",
+                   ARCHIVE_DIR=os.path.join(arbeit, "archiv"))
         if backend == "sqlite":
             shutil.copy(saat_db, os.path.join(ordner, "tiktok_bot.db"))
         else:
@@ -463,6 +497,13 @@ def pruefe_routen(saat_db, maria_db, arbeit):
         with open(ziel, encoding="utf-8") as f:
             a[kennung] = json.load(f)
     assert len(a["maria"]) > 200, len(a["maria"])
+    leer = [p for p, feld in NIE_LEER.items() if not (a["sqlite1"][p]["body"][feld] if feld else a["sqlite1"][p]["body"])]
+    assert not leer, "ohne Inhalt verglichen — die Saat trifft diese Routen nicht mehr: %s" % leer
+    # v5.38: ein Stempel ohne Versatz ist fuer den Browser Ortszeit; er steht
+    # aber in UTC da. Bei 24 Feldern war das so, und das Deck ging eine Stunde nach.
+    ohne = sorted({"%s%s = %s" % (pfad, wo, wert) for lauf in ("sqlite1", "maria")
+                   for pfad, r in a[lauf].items() for wo, wert in texte(r["body"]) if OHNE_VERSATZ.fullmatch(wert)})
+    assert not ohne, "%d Zeitstempel ohne Versatz (nc.ortszeit.iso nehmen):\n  %s" % (len(ohne), "\n  ".join(ohne[:20]))
     befunde = ["%s: SQL-Fehler unter %s: %s" % (pfad, k, z)
                for k in ("sqlite1", "maria") for pfad, r in a[k].items() for z in r.pop("sql")
                if "(1061," not in z]       # „Index gibt es schon": das Ledger legt wiederholbar an

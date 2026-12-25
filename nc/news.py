@@ -51,6 +51,7 @@ from dataclasses import dataclass
 import hashlib
 from datetime import datetime, timedelta, timezone
 
+from nc import ortszeit
 from nc import creatoragg as _nc_creatoragg
 from nc import freeai as _nc_freeai
 from nc.cfgstore import get as _cfg_get, set_ as _cfg_set
@@ -645,7 +646,7 @@ def collect_facts() -> dict:
                     continue
                 _s7 += 1
                 _u7.add(_u)
-                _d7.add(str(_r["started_at"] or "")[:10])
+                _d7.add(ortszeit.tag(_r["started_at"] or ""))
             facts["live_7d_count"] = len(_u7)
             facts["active_days_7d"] = len({d for d in _d7 if d})
             facts["sessions_7d"] = _s7
@@ -733,7 +734,7 @@ def creator_facts_line(u: dict) -> str:
     oc = u.get("outcomes") or {}
     fails = sum(v for k, v in oc.items()
                 if k not in ("success", "ok", "running", "?"))
-    last = (u.get("last_seen") or "")[:16].replace("T", " ")
+    last = ortszeit.text(u.get("last_seen"))
     part = f"{u['sessions']}× live an {u['active_days']} Tag(en), zuletzt {last}"
     if fails:
         part += f", {fails} Aufnahme(n) fehlgeschlagen (Zugriff/Region)"

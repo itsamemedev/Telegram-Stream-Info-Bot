@@ -33,6 +33,8 @@ als Parameter. Werkzeug braucht allein `int_konverter()`, beim Aufruf — der
 Konverter ist der Pfad-Zwilling von `ganzzahl()` und gehoert neben ihn.
 """
 
+from datetime import datetime
+
 from nc.envnum import SQL_GANZ_MAX, SQL_GANZ_MIN
 from nc.envnum import ziffern as _envziffern
 
@@ -61,10 +63,11 @@ FELD_SCHALTER = _t("Das Feld „{feld}“ muss ja oder nein sein (true oder fals
 FELD_BEREICH = _t("Das Feld „{feld}“ muss zwischen {min} und {max} liegen.")
 FELD_HOECHSTENS = _t("Das Feld „{feld}“ darf höchstens {max} sein.")
 FELD_MINDESTENS = _t("Das Feld „{feld}“ muss mindestens {min} sein.")
+FELD_DATUM = _t("Das Feld „{feld}“ muss ein Datum sein (z. B. 2026-12-31).")
 
 _SAETZE = {"text": FELD_TEXT, "ganzzahl": FELD_GANZZAHL, "zahl": FELD_ZAHL,
            "textliste": FELD_TEXTLISTE, "ganzzahlliste": FELD_GANZZAHLLISTE,
-           "bereich": FELD_BEREICH, "schalter": FELD_SCHALTER}
+           "bereich": FELD_BEREICH, "schalter": FELD_SCHALTER, "datum": FELD_DATUM}
 
 # Typnamen fuer die Antwort (`art`). Deutsch wie die Satzschluessel, damit ein
 # Aufrufer, der darauf verzweigt, nicht Pythons Klassennamen lernen muss.
@@ -171,6 +174,15 @@ def antwort(e, uebersetzen):
     werte["feld"] = e.feld
     return ({"ok": False, "error": uebersetzen(satz, **werte),
              "feld": e.feld, "art": e.art}, 400)
+
+
+def zeitpunkt(wert, feld):
+    """„2026-12-31", mit oder ohne Uhrzeit, als Zeitpunkt. Ohne Zone gilt die
+    Uhr des Servers, denn so tippt es der Betreiber (v5.38)."""
+    try:
+        return datetime.fromisoformat(str(wert).strip()).astimezone()
+    except (ValueError, OverflowError) as e:
+        raise FeldFalsch(feld, "datum") from e
 
 
 def text(d, feld, vorgabe=""):

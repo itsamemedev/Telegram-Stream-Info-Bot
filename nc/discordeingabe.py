@@ -130,7 +130,11 @@ _ZEITPUNKT = re.compile(
 
 
 def event_zeit(wann, jetzt=None):
-    """'+2h', '+30m', '+1d' oder 'YYYY-MM-DD HH:MM' (UTC) -> datetime.
+    """'+2h', '+30m', '+1d' oder 'YYYY-MM-DD HH:MM' -> datetime (UTC).
+
+    v5.38: die Uhrzeit gilt in Ortszeit. Bis dahin galt sie in UTC, und wer
+    20:00 eintippte, kuendigte 21:00 an (im Sommer 22:00) — gesagt wurde das
+    nur in der Fehlermeldung.
 
     Ungueltig("format"), wenn nichts passt; ("vergangen"), wenn der Zeitpunkt
     nicht in der Zukunft liegt — ein Event von gestern stand bis W11 fuer
@@ -156,8 +160,8 @@ def event_zeit(wann, jetzt=None):
         if not z:
             raise Ungueltig("format")
         try:     # das Muster laesst „2026-02-30“ oder „25:00“ noch durch
-            when = datetime(*(int(x) for x in z.groups(default="0")), tzinfo=timezone.utc)
-        except ValueError:
+            when = datetime(*(int(x) for x in z.groups(default="0"))).astimezone(timezone.utc)
+        except (ValueError, OverflowError):
             raise Ungueltig("format") from None
     if when <= jetzt:
         raise Ungueltig("vergangen")

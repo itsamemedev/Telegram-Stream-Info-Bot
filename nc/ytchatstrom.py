@@ -477,7 +477,9 @@ def bis_kontingent_frei(jetzt=None) -> float:
     tz = _pazifik()
     t = datetime.fromtimestamp(time.time() if jetzt is None else jetzt, tz)
     morgen = (t + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
-    return max(60.0, (morgen - t).total_seconds())
+    # v5.38: ueber die Unixzeit. Zwei Zeiten DERSELBEN Zone zieht Python nach
+    # der Uhr an der Wand ab — am Tag der Umstellung eine Stunde daneben.
+    return max(60.0, morgen.timestamp() - t.timestamp())
 
 
 class Kontingent:

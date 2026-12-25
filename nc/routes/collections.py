@@ -8,6 +8,7 @@ stellen muss, kommt ueber nc.ctx statt ueber einen Import aus bot.py.
 
 from datetime import datetime, timezone
 from flask import Blueprint, jsonify, request
+from nc import ortszeit
 from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 
 from nc import fehlertext as _nc_fehlertext
@@ -79,7 +80,7 @@ def api_collections():
         return jsonify(ok=True, collections=[
             {"id": r["id"], "name": r["name"], "color": r["color"],
              "members": int(r["members"] or 0),
-             "created_at": (r["created_at"] or "")[:19]} for r in rows])
+             "created_at": ortszeit.iso(r["created_at"])} for r in rows])
     except Exception as e:
         return jsonify(ok=False, error=_fehler_text(e, "api_collections")), 500
 

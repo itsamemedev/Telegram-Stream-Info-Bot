@@ -33,12 +33,20 @@ SESSION = {"attempt": 0, "connected_since": None, "last_error": None,
            "last_disconnect": None, "reconnects": 0}
 
 
+def stand(k):
+    """Ein Wert aus der Tabelle discord_state; ein Datenbankfehler fliegt durch.
+
+    v5.38: fuer alles, was danach etwas tut. „Datenbank gesperrt" las sich hier
+    als „diese Woche noch nicht gepostet"."""
+    with db_conn() as conn:
+        r = conn.execute("SELECT v FROM discord_state WHERE k=?", (k,)).fetchone()
+    return r["v"] if r else None
+
+
 def state_get(k):
-    """Ein Wert aus der Tabelle discord_state (Wochenstaende der Digests)."""
+    """Wie stand(), fuer Anzeigen: bei einem Fehler None."""
     try:
-        with db_conn() as conn:
-            r = conn.execute("SELECT v FROM discord_state WHERE k=?", (k,)).fetchone()
-        return r["v"] if r else None
+        return stand(k)
     except Exception:
         return None
 

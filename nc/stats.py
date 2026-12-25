@@ -8,6 +8,7 @@ import time as _time_mod
 from datetime import datetime, timezone, timedelta  # noqa: F401
 import os
 
+from nc import ortszeit
 from nc.dbwrap import db_conn
 from nc.textmore import _parse_iso
 
@@ -169,7 +170,7 @@ def get_activity_pulse(minutes: int = 60) -> list:
 
 
 def aufnahmen_je_tag(tage: int = 14) -> list:
-    """Aufnahmen je Kalendertag (UTC) ueber die letzten `tage` Tage, aelteste
+    """Aufnahmen je Kalendertag (Ortszeit) ueber die letzten `tage` Tage, aelteste
        zuerst: [{"day": "2026-11-13", "count": 4}, ...].
 
        v5.10-W207: aus api_recordings_daily hierher, weil der Leitstand der
@@ -178,14 +179,12 @@ def aufnahmen_je_tag(tage: int = 14) -> list:
        Datumsfenster: exakt und backend-agnostisch (SQLite und MariaDB)."""
     out = []
     with db_conn() as conn:
-        for i in range(tage - 1, -1, -1):
-            d0 = (datetime.now(timezone.utc) - timedelta(days=i)).date()
-            lo = datetime(d0.year, d0.month, d0.day, tzinfo=timezone.utc)
+        for tag, von, bis in ortszeit.tage(tage):
             n = conn.execute(
                 "SELECT COUNT(*) AS n FROM recordings "
                 "WHERE deleted_at IS NULL AND created_at >= ? AND created_at < ?",
-                (lo.isoformat(), (lo + timedelta(days=1)).isoformat())).fetchone()["n"]
-            out.append({"day": d0.isoformat(), "count": int(n or 0)})
+                (von, bis)).fetchone()["n"]
+            out.append({"day": tag, "count": int(n or 0)})
     return out
 
 
@@ -203,7 +202,7 @@ def trefferquote() -> dict:
 
 
 def get_lives_heatmap(username: str) -> dict:
-    """24x7 grid: für welche (weekday, hour) gab es bisher live-Detektionen.
+    """24x7 grid in Ortszeit: für welche (weekday, hour) gab es bisher live-Detektionen.
        Datenquelle: recording_attempts (alle, auch fehlgeschlagene), weil
        'lebte zu Zeitpunkt X' = check returned status=live.
        MariaDB-portabel: SUBSTR vom ISO-Timestamp."""
@@ -221,7 +220,7 @@ def get_lives_heatmap(username: str) -> dict:
     total = 0
     for r in rows:
         try:
-            d = datetime.fromisoformat(r["started_at"].replace("Z", "+00:00"))
+            d = ortszeit.ort(r["started_at"])
             grid[d.weekday()][d.hour] += 1
             total += 1
         except Exception: pass
@@ -322,7 +321,7 @@ def _dir_stats(path):
 
 
 def get_recordings_heatmap() -> dict:
-    """Global: wann starten Recordings (24x7)."""
+    """Global: wann starten Recordings (24x7, Ortszeit)."""
     grid = [[0]*24 for _ in range(7)]
     try:
         with db_conn() as conn:
@@ -336,7 +335,7 @@ def get_recordings_heatmap() -> dict:
     total = 0
     for r in rows:
         try:
-            d = datetime.fromisoformat(r["created_at"].replace("Z", "+00:00"))
+            d = ortszeit.ort(r["created_at"])
             grid[d.weekday()][d.hour] += 1
             total += 1
         except Exception: pass

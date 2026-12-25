@@ -15,10 +15,10 @@ import os
 import re
 from datetime import datetime, timedelta, timezone
 
+from nc import ortszeit
 from nc.dbwrap import db_conn
 from nc.persona import _learn_param
 from nc.stats import ERFOLG_SQL as _ERFOLG_SQL   # v5.28: eine Definition fuer jede Quote
-from nc.textmore import _parse_iso  # bereits bot-freies nc/-Modul
 
 # Outcomes die WEDER Erfolg NOCH Aufnahme-Fehler sind (nicht in den Nenner).
 _EVO_NEUTRAL_OUTCOMES = ("running", "cancelled")
@@ -319,10 +319,8 @@ def analyze(*, db_conn, _evolution_llm_note, EVOLUTION_WINDOW_DAYS):
                     (u,)).fetchall()
                 buckets = [0] * 24
                 for hr in hrows:
-                    dt = _parse_iso(hr["started_at"])
+                    dt = ortszeit.ort(hr["started_at"])
                     if dt:
-                        if dt.tzinfo is None:
-                            dt = dt.replace(tzinfo=timezone.utc)
                         buckets[dt.hour] += 1
                 best_h = max(range(24), key=lambda h: buckets[h])
                 conf = min(1.0, int(top["n"]) / 20.0)

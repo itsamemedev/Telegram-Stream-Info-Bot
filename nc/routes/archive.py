@@ -22,6 +22,8 @@ import shutil
 
 from flask import Blueprint, jsonify, request
 
+from nc import koerper
+from nc import ortszeit
 from nc import ctx as _ctx
 from nc import recdb
 from nc import i18n as _nc_i18n
@@ -589,8 +591,9 @@ def api_archive():
     # bekommen ein sauberes Fallback auf 'all'.
     if kind not in ("all", "video", "audio", "image"): kind = "all"
     query = (request.args.get("q") or "").strip() or None
-    date_from = (request.args.get("from") or "").strip() or None   # v37: Datums-Range
-    date_to = (request.args.get("to") or "").strip() or None
+    # v37: Datums-Range. v5.38: ein falsches Datum ist 400, nicht „alles".
+    date_from, date_to = (ortszeit.tag(koerper.zeitpunkt(d, feld)) if d else None for feld, d in (
+        (f, (request.args.get(f) or "").strip()) for f in ("from", "to")))
     check_files = request.args.get("check") in ("1", "true", "yes")
 
     writable = archive_writeable()
@@ -616,7 +619,7 @@ def api_archive():
             "size_bytes": r["size_bytes"] or 0,
             "mime_type": r["mime_type"],
             "source_url": r["source_url"],
-            "created_at": (r["created_at"] or "")[:19].replace("T", " "),
+            "created_at": ortszeit.iso(r["created_at"]),
             "kind": _kind_from_filename(r["filename"]),
             "exists": exists,
         })

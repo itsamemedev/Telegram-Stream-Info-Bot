@@ -8,6 +8,7 @@ stellen muss, kommt ueber nc.ctx statt ueber einen Import aus bot.py.
 
 from flask import Blueprint, jsonify
 
+from nc import ortszeit
 from nc import fehlertext as _nc_fehlertext
 from nc import stats as _nc_stats   # v5.10-W207: Trefferquote, geteilt mit dem Leitstand
 from nc.textmore import _parse_iso
@@ -54,7 +55,7 @@ def api_insights_best_times(username):
         by_dow = [0] * 7        # 0=Montag … 6=Sonntag
         total = 0
         for r in rows:
-            dt = _parse_iso(r["started_at"])
+            dt = ortszeit.ort(r["started_at"])
             if not dt:
                 continue
             by_hour[dt.hour] += 1
@@ -169,7 +170,7 @@ def api_insights_activity_clock():
                 "WHERE started_at IS NOT NULL").fetchall()
         by_hour = [0] * 24
         for r in rows:
-            dt = _parse_iso(r["started_at"])
+            dt = ortszeit.ort(r["started_at"])
             if dt:
                 by_hour[dt.hour] += 1
         peak = max(range(24), key=lambda h: by_hour[h]) if any(by_hour) else None

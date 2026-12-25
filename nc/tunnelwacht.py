@@ -125,7 +125,7 @@ def probe(eff, jetzt_ms=None):
     return {"ok": ok, "http_code": code, "via": maske,
             "ms": int((_t.time() - t0) * 1000) if jetzt_ms is None else jetzt_ms,
             "err": err,
-            "at": datetime.now(timezone.utc).strftime("%H:%M:%S")}
+            "at": datetime.now(timezone.utc).isoformat()}
 
 
 def _code_text(code) -> str:

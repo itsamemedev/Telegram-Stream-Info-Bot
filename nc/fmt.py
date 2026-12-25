@@ -9,7 +9,6 @@ Extrahiert aus bot.py:
 
 import html
 import json
-from datetime import datetime, timezone
 
 
 def _sse(event, data):
@@ -52,9 +51,6 @@ def fmt_size_mb(mb) -> str:
         return f"{v:.1f} MB"
     return f"{v/1024:.2f} GB"
 
-
-def utc_clock() -> str:
-    return datetime.now(timezone.utc).strftime("%H:%M:%S")
 
 def pre_table(rows, label_w=10, align='right') -> str:
     """Baut eine Key-Value-Tabelle für <pre>-Block.

@@ -28,7 +28,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **29.799 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **29.837 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -44,7 +44,7 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
 `find` antwortet aus `.claude/INDEX.md` — 403 Routen (34 in `bot.py`, 369 in
-`nc/routes/`), 68 Slash-Commands, 756 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`nc/routes/`), 68 Slash-Commands, 758 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -73,7 +73,7 @@ Auf diesem Windows-Rechner heißt der Interpreter **`python`** (3.13.12);
     brain_bridge.py      Adapter Bot ↔ brain/ (M2)
     brain/               KI-Kern: state, rules, router, agents, memory,
                          semantic, knowledge, scheduler, llm, report
-    nc/                  265 Fachmodule: db, scraping, restream, oauth, ledger,
+    nc/                  267 Fachmodule: db, scraping, restream, oauth, ledger,
                          i18n, …
     nc/routes/           42 Flask-Blueprints mit 369 weiteren API-Routen
     locales/             de.json, en.json, es.json — der Übersetzungskatalog
@@ -421,6 +421,8 @@ Zeile zählt", `_loeschen()` → `False` „nichts zu löschen", `epoche()` → 
 `stillecheck` fiel auf 974, dazu kamen drei, die das Ergebnis selbst sind:
 `epoche()`, `modspeicher.laden()` (der unbrauchbare Schalter steht in der Rückgabe,
 der Bot nennt ihn) und `twitchereignisse.laufen()` (reicht den Fehler an `verloren`).
+v5.38 senkte es auf 970; die drei in `nc/ortszeit.py` heißen „kein lesbarer Zeitpunkt",
+und jede Anzeige macht daraus Text.
 
 **ffprobe öffnet jeden Decoder — und gibt auf, wenn einer nicht aufgeht.**
 Am 26./27.11. scheiterten Discord- und Telegram-Uploads in Serie: „Alle Teile
@@ -1885,7 +1887,9 @@ Sortieren kam eine Spalte hinein, die es nicht gibt; ein stilles `except` machte
 daraus in beiden Datenbanken dieselbe leere Liste, und der Vergleich war grün.
 Seither zählt er jeden SQL-Fehler mit, auch den gefangenen. Rauschen (Uhr, Last)
 findet er, indem er SQLite zweimal fährt: was schon dort abweicht, ist kein
-Unterschied der Datenbank.
+Unterschied der Datenbank. Und zwei leere Antworten sind immer gleich: bis v5.38 lag jede
+Aufnahme der Saat im Papierkorb (`deleted_at` endet auf `_at`), und Liste, Suche und Archiv
+verglichen nichts. `NIE_LEER` nennt seither die Routen, die etwas sagen müssen.
 
 **Was sich nie ändert, wird einmal gezeichnet.** v5.30 hat gemessen, wohin die
 Rechenzeit geht, und drei Mal dasselbe gefunden: Arbeit für Bilder, die niemand
@@ -2055,6 +2059,26 @@ Laden der Seite. **Eine rote CI, die beim zweiten Mal grün wäre, ist erst dann
 Ausrutscher, wenn man weiß, warum.** `-inf` ist wahr — wer den Wert auch als „gesetzt?"
 liest, prüft das vorher.
 
+**Gespeichert wird UTC, gezeigt wird Ortszeit, und umgerechnet wird an einer Stelle.** Rund
+35 Antworten schnitten den Stempel auf 19 Zeichen, also den Versatz ab. `new Date()` hält
+ihn dann für Ortszeit: das Deck ging eine Stunde nach, im Sommer zwei, und „vor 5 min" hieß „vor
+1 h". Auf dem Entwicklungsrechner ist das unsichtbar, denn dort ist UTC Ortszeit. Seit v5.38 gibt
+es `nc/ortszeit.py` (`iso()` für den Browser, `text()` für Menschen, `tag()`/`grenze()`/`danach()`
+für Tage) und im Deck `wann()`. Eine Sperre im Syntaxbaum fällt bei jedem abgeschnittenen Stempel,
+und `test_mariadb.py` lehnt jede Antwort mit einer Zeit ohne Versatz ab. Der CI-Job
+„Produktionsstand“ läuft deshalb in Berliner Zeit, alle anderen in UTC. **Wer etwas mit Zeit
+baut, fährt es mit `TZ=Europe/Berlin`.**
+
+**Ein Tag hat nicht immer 24 Stunden, und ein Termin ist keine Uhrzeit.** „Bis morgen um vier" als
+Differenz zweier nackter Uhrzeiten wachte am 25.10. um drei auf und lief zweimal. Gerechnet wird
+mit Zeitpunkten (`nc.zeitplan.termin`), und **ob** ein Lauf schon war, steht in der Datenbank,
+nicht im Schlaf der Schleife: sonst fällt er aus, wenn der Bot genau dann neu startet. Neue
+tägliche Aufgaben gehen durch `bot._taeglich()`.
+
+**Gespeichert ist nicht ausgeführt.** Das Deck nahm geplante Aufnahmefenster an, bestätigte sie
+und listete sie, seit v37; gelesen hat sie nie jemand. **Bei jeder Einstellung nachsehen, wer sie
+liest** (`grep` auf den Schlüssel), nicht nur, ob sie ankommt.
+
 **`hidden` verliert gegen jedes `display`.** `.btn` setzt `inline-flex`; „Zurück-
 rollen" und „Dienst neu starten" standen damit immer im Deck. v5.19
 hatte genau das bemerkt und nur für seinen eigenen Knopf behoben. Jetzt gilt
@@ -2166,7 +2190,7 @@ Ledger-Einträge sind append-only mit Hash-Kette; Korrektur = Gegenbuchung.
 
 ## Sicherheit
 
-`.env` hat rund 667 Variablen und enthält Cookies, OAuth-Tokens und Stream-Keys — sie
+`.env` hat rund 668 Variablen und enthält Cookies, OAuth-Tokens und Stream-Keys — sie
 liegt nie im Archiv und wird nie ausgegeben. Beim Logging von
 `streamlink`/`ffmpeg`-Kommandos werden Cookie-Header redacted (F4); dieser
 Redact-Pfad darf bei Änderungen an der Kommandozeile nicht umgangen werden. Das
