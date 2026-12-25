@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.37.0"
-CODENAME = "Eigene Stimme"
+VERSION = "5.37.1"
+CODENAME = "Frisch gestartet"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,17 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.37.1",
+        "date": "2026-12",
+        "title": "Frisch gestartet",
+        "highlights": [
+            "Behoben: nach einem Neustart des Servers schwiegen Alarme bis zu einer Stunde, darunter Platte voll und hohe Fehlerquote; der erste Alarm geht jetzt immer sofort hinaus",
+            "Behoben: in den ersten Minuten danach blieben auch Clips, der Streamtitel, Antworten von AZRAEL und der Discord-Fehlerkanal aus",
+            "Behoben: der Discord-Befehl /clip meldete kurz nach dem Serverstart eine Wartezeit, obwohl ihn noch niemand benutzt hatte",
+            "Behoben: das Clip-Archiv im Deck blieb nach dem Laden der Seite eine halbe Minute leer",
+        ],
+    },
     {
         "version": "5.37.0",
         "date": "2026-12",

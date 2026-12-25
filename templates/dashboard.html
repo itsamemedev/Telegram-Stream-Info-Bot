@@ -11001,7 +11001,7 @@ function drawAvatarOn(c,t){
   // Scanline
   const ssy=((t*0.06)%H); x.fillStyle=avHexa(col,0.05); x.fillRect(0,ssy,W,2);
 }
-let _clipsLoaded=0;
+let _clipsLoaded=-1e9;   // performance.now() zaehlt ab dem Laden der Seite: mit 0 blieben die Clips 30 s leer
 function deleteClip(name){
   if(!confirm(T('Clip löschen?')+'\n'+name)) return;
   apiDel('/api/clip/'+encodeURIComponent(name)).then(d=>{

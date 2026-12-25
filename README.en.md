@@ -599,6 +599,10 @@ read out its complete instructions. Now everything is checked before it goes out
 - Alerts to Discord, ntfy, Pushover and webhooks say in the log when they do not arrive.
 - The dashboard and the overlay no longer load third-party scripts.
 
+**“Fresh Start” (5.37.1)** — after a server reboot the bot stayed silent for up to an
+hour, even for “disk full” and a high error rate. Clips, stream titles and replies were
+missing in the first minutes as well. Now the first alert always goes out at once.
+
 ## 🆕 New in v5.36
 
 **“House Rules” (5.36.0)** — Kick, Twitch and YouTube are moderated the same way, and
@@ -1191,7 +1195,7 @@ Every wave on its own: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Current version | **5.37.0** — “Own Voice” (2026.12) |
+| Current version | **5.37.1** — “Fresh Start” (2026.12) |
 | Flask routes | 403 (34 in `bot.py` · 369 in `nc/routes/`) |
 | Discord slash commands | 67 |
 | Domain modules | 265 in `nc/` (+42 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |

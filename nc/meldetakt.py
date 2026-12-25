@@ -88,6 +88,12 @@ from typing import Dict, Tuple
 # _loop_fehler und audiotap — bewusst identisch, nicht neu erfunden.
 ABSTAND_S = 900.0
 
+# „Noch nie" auf der monotonen Uhr (v5.37.1). Sie zaehlt ab dem HOCHFAHREN des
+# Rechners: mit 0 als Vorgabe heisst `jetzt - letzter < 3600` in der ersten
+# Stunde „gerade erst gewesen", und der Alarm „Platte voll" schwieg genau nach
+# einem Server-Neustart. Gefunden hat das ein frischer CI-Rechner.
+NIE = float("-inf")
+
 # Register: schluessel -> [unterdrueckt, {grund: letzte_meldung_ts}]
 # Ein Dict und keine Modul-Globals: wer den Zustand zuruecksetzt, muss ihn
 # fuer ALLE Leser zuruecksetzen (dieselbe Falle wie bei _RESTREAM_ACTIVE,

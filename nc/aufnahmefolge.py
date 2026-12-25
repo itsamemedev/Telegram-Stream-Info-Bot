@@ -26,6 +26,7 @@ Die Funktionen bekommen die Uhr deshalb GETRENNT uebergeben und mischen sie
 nie selbst.
 """
 
+from nc import meldetakt
 from nc.envnum import ziffern as _ziffern   # v5.21: statt str.isdigit() ("²")
 
 # Kategorien, bei denen eine kleine Datei bedeutet: es sind keine echten Daten
@@ -173,7 +174,7 @@ def sperre_rest(sperre, key, jetzt):
 
 def melden_erlaubt(zuletzt, key, jetzt, abstand_s=MELDE_ABSTAND_S):
     """True und merkt sich den Zeitpunkt. Entspammt die Backoff-Meldung."""
-    if jetzt - (zuletzt.get(key) or 0) <= abstand_s:
+    if jetzt - zuletzt.get(key, meldetakt.NIE) <= abstand_s:
         return False
     zuletzt[key] = jetzt
     return True
