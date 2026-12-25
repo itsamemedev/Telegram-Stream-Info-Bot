@@ -29,6 +29,7 @@ from nc import admod, badwords, shield
 ERSATZ = "Zuschauer"        # steht im Sendebild und in Chatzeilen (deutsch wie diese)
 NAME_MAX = 30               # YouTube laesst 100 Zeichen Anzeigenamen zu — das ist ein Satz
 LECK_WOERTER = 18           # „Ich bin AZRAEL, der KI-Moderations-Assistent und …" darf er sagen
+STUECK, UEBERLAPP = 600, 120
 
 _KONF = {"woerter": lambda: (), "eigenes": lambda: ((), ())}
 # Steuerzeichen, unsichtbare Trenner und die Umkehrer der Schreibrichtung: mit
@@ -49,6 +50,25 @@ def saubern(text) -> str:
     return " ".join(_STEUER.sub(" ", str(text or "")).split()).lstrip("/!.\\ ")
 
 
+def _stuecke(text):
+    """Der ganze Text in Stuecken, die sich ueberlappen.
+
+    Geprueft wird alles, was hinausgeht — aber nicht am Stueck: die Muster von
+    Schild und Linkpruefung kosten quadratisch, 20 000 Zeichen ohne Leerraum
+    hielten den Event-Loop vier Sekunden an. Geschnitten wird an Wortgrenzen,
+    sonst entstuende am Schnitt ein Wort, das niemand geschrieben hat."""
+    text = " ".join(str(text or "").split())
+    ab = 0
+    while True:
+        bis = ab + STUECK
+        if bis >= len(text):
+            yield text[ab:]
+            return
+        bis = text.rfind(" ", ab + STUECK // 2, bis) + 1 or bis
+        yield text[ab:bis]
+        ab = text.find(" ", bis - UEBERLAPP, bis) + 1 or bis - UEBERLAPP
+
+
 @functools.lru_cache(maxsize=512)
 def _urteil(text, woerter, _schild):
     hart = shield._sentinel_screen(text)
@@ -62,14 +82,23 @@ def gesperrt(text) -> str:
 
     Gemerkt: das Overlay fragt dieselben achtzehn Namen jede Sekunde. Der
     Schalter des Schilds gehoert zum Schluessel, sonst wirkte er erst spaeter."""
-    return _urteil(str(text or "")[:600], tuple(_KONF["woerter"]() or ()),
-                   os.getenv("SENTINEL_SHIELD", "1"))
+    woerter, schild = tuple(_KONF["woerter"]() or ()), os.getenv("SENTINEL_SHIELD", "1")
+    return next(filter(None, (_urteil(s, woerter, schild) for s in _stuecke(text))), "")
 
 
 def werbung(text) -> str:
     """Fremder Link oder fremde Einladung. „Folgt uns auf Twitch" ist hier keine:
     aus dem Mund des Kanals meint es den Kanal."""
-    return admod.erkennen(text, *_KONF["eigenes"](), aufruf=False) or ""
+    eigenes = _KONF["eigenes"]()
+    return next(filter(None, (admod.erkennen(s, *eigenes, aufruf=False)
+                              for s in _stuecke(text))), "")
+
+
+def zeile(text) -> str:
+    """Eine fremde Zeile fuer das Sendebild: unveraendert oder gar nicht. Fuer
+    alles, was kein Hausrecht gesehen hat — Spendentext, der Chat eines fremden
+    Lives, ein Untertitel aus der KI."""
+    return "" if gesperrt(text) or werbung(text) else str(text or "")
 
 
 def leck(text, auftrag) -> bool:

@@ -38,6 +38,7 @@ from datetime import datetime, timedelta, timezone
 import nc.community as _community
 from nc import dbgesundheit as _nc_dbgesund    # v5.28: DB-Groesse in beiden Backends
 from nc import dcspar as _nc_dcspar            # v5.2-W193: Discord ohne volle Mitgliederliste
+from nc import ausspruch as _nc_ausspruch    # v5.37-W25: Anzeigenamen im Clip
 from nc import azraelstate as _nc_azrael
 from nc import badwords as _nc_badwords
 from nc import brainstate as _nc_brainstate
@@ -2868,8 +2869,8 @@ async def _discord_run_once():
                 u = names[0]
             await inter.response.defer()
             _disc_clip_last[inter.user.id] = now
-            out = await clip_moment(u, reason=f"/clip von {inter.user.display_name}",
-                                    caption=f"Clip by {inter.user.display_name}")
+            wer = _nc_ausspruch.anzeigename(inter.user.display_name)    # v5.37: freier Text
+            out = await clip_moment(u, reason=f"/clip von {wer}", caption=f"Clip by {wer}")
             if out:
                 await inter.followup.send(_nc_i18n.t("✂ Clip von **@{u}** erstellt — landet gleich in **#{kanal}**. ⭐ nicht vergessen!").format(u=u, kanal=_nc_ziele.clip_kanal()))
             else:

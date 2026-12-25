@@ -222,7 +222,7 @@ def api_overlay_state():
                                  "AND platform IN" + _nc_revenue.sql_in() + " " + _and_sess +
                                  " ORDER BY id DESC LIMIT 10", _sp).fetchall()
             donations = [{"name": _zeig(r["name"]), "amount": r["amount"],
-                          "message": "" if ausspruch.gesperrt(r["message"]) else r["message"],
+                          "message": ausspruch.zeile(r["message"]),
                           "ts": (r["ts"] or "")[:19],
                           "platform": r["platform"] or "kick"} for r in drows]
             # Ziel-Fortschritt + Plattform-Bilanz über ALLE Session-Events

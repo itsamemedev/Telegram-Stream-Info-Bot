@@ -126,12 +126,12 @@ def schwaerzen(text: str) -> str:
 # schriebe er sich sonst einen eigenen Eintrag samt Stufe — und Deck, `grep`
 # und der Betreiber lesen ihn als echten. ESC faerbt und loescht im Terminal.
 _KOPF_MUSTER = _re.compile(r"\n(?=\d{4}-\d\d-\d\d[ T]\d\d:)")
-_STEUER_MUSTER = _re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+_STEUER = {i: "\\x%02x" % i for i in (*range(0x20), *range(0x7f, 0xa0)) if chr(i) not in "\t\n"}
 
 
 def eine_zeile(text: str) -> str:
     """Fremdtext kann keinen Logeintrag faelschen; Tracebacks bleiben ganz."""
-    text = _STEUER_MUSTER.sub(lambda m: "\\x%02x" % ord(m.group(0)), text)
+    text = text.translate(_STEUER)
     return _KOPF_MUSTER.sub("\n | ", text) if "\n" in text else text
 
 

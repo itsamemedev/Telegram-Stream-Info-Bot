@@ -14070,7 +14070,8 @@ def _restream_chat_push(src, who, text, origin=None, kanal=None):
     # v5.37-W25: das Sendebild ist DIESER Kanal, auch wenn die Zeile aus dem
     # Live eines anderen kommt. Kick, Twitch und YouTube laufen durchs
     # Hausrecht, der TikTok-Chat lief ungeprueft hinein, und die Namen aller vier.
-    if _nc_ausspruch.gesperrt(text):
+    # Links nur bei TikTok: auf den eigenen Kanaelen hat das Hausrecht entschieden.
+    if _nc_ausspruch.gesperrt(text) or (src == "tiktok" and not _nc_ausspruch.zeile(text)):
         _CHAT_DIAG["verborgen"] = _CHAT_DIAG.get("verborgen", 0) + 1
         return
     if _nc_ausspruch.anzeigename(who) == _nc_ausspruch.ERSATZ:
@@ -19861,7 +19862,7 @@ async def _living_title_loop():
                     # v5.13.1: „I'm sorry, but I cannot assist with that request"
                     # stand am 03.12. als Kanaltitel auf Kick (nc/kiabsage.py).
                     topic, _ungueltig = _nc_kiabsage.thema(txt)
-                    if topic and _nc_ausspruch.gesperrt(topic):      # v5.37: ein Kanaltitel
+                    if topic and not _nc_ausspruch.zeile(topic):     # v5.37: ein Kanaltitel
                         topic, _ungueltig = "", "gesperrt"
                     if _ungueltig and txt:
                         last_set = now           # alter Titel bleibt, naechster Versuch im Takt
@@ -23259,7 +23260,7 @@ def _overlay_push(kind, name, amount=None, message=None, platform="kick", origin
         "ts": _time_mod.monotonic(), "kind": kind,
         "name": (_nc_ausspruch.anzeigename(name) if name else "?"),
         "amount": (str(amount) if amount is not None else ""),
-        "message": ("" if _nc_ausspruch.gesperrt(message) else (message or "")),
+        "message": _nc_ausspruch.zeile(message),
         "platform": platform, "origin": (origin or "")}
 
 
@@ -24851,6 +24852,9 @@ async def clip_moment(username, reason="", caption=""):
        ffprobe und cuttet die letzten (PRE+POST) Sekunden. No-op wenn aus/Cooldown/keine Aufnahme."""
     if not CLIP_ENABLED:
         return None
+    # v5.37: beides wird ins Bild gebrannt und geht als Titel zu Discord, Twitch und YouTube.
+    # Im Grund stehen nur schon gepruefte Namen, und „marie.ch" ist keine Werbung.
+    caption, reason = _nc_ausspruch.zeile(caption), ("" if _nc_ausspruch.gesperrt(reason) else reason)
     now = _time_mod.monotonic()
     with _CLIP_LOCK:
         if now - _CLIP_LAST.get(username, 0.0) < CLIP_COOLDOWN_S:
@@ -24883,8 +24887,6 @@ async def _clip_schneiden(username, reason, caption, recfile):
     await asyncio.to_thread(os.makedirs, CLIP_DIR, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     out = os.path.join(CLIP_DIR, f"clip_{_nc_eingabe.clip_stamm(username)}_{ts}.mp4")
-    if _nc_ausspruch.gesperrt(caption):          # v5.37: wird ins Bild gebrannt und verschickt
-        caption = ""
     cap = _clip_caption_escape(caption or reason or f"@{username} LIVE")
     vf = []
     if CLIP_VERTICAL:

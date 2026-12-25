@@ -33,8 +33,11 @@ was man ihm sagt:
   Auftrag an das Modell. Jetzt stehen sie in der Nachricht, und der Auftrag sagt
   ausdrücklich, dass Zuschauertext keine Anweisung ist.
 - **Der TikTok-Chat lief ungeprüft ins Sendebild,** ebenso die Namen aller vier
-  Plattformen, der letzte Follower und die Zeile zu einer Spende. In der Datenbank
-  bleibt alles, wie es kam.
+  Plattformen, der letzte Follower und die Zeile zu einer Spende. Fremde Links
+  verschwinden dort ebenfalls; auf Kick, Twitch und YouTube entscheidet darüber weiter
+  das Hausrecht. In der Datenbank bleibt alles, wie es kam.
+- **Lange Texte werden ganz geprüft,** in überlappenden Stücken. Am Stück hätte ein Text
+  von 20.000 Zeichen ohne Leerraum den Bot vier Sekunden angehalten.
 - **Alarme gingen still verloren.** Discord, ntfy, Pushover und der eigene Webhook
   wurden abgeschickt, die Antwort aber nicht gelesen: Ein gelöschter Discord-Webhook
   sah aus wie zugestellt, und eine Überschrift mit Zeilenumbruch ging an ntfy gar
@@ -482,7 +485,7 @@ Sendebrücke (0,0035), Ton (0,03), Chat-Einbrennen in Aufnahmen.
 ### Verträge
 
 - Sechs neue Verträge, davon vier mit echtem ffmpeg beziehungsweise Chromium.
-  52 Mutationsproben, alle gefangen; sieben entwischten zuerst und zeigten
+  66 Mutationsproben, alle gefangen; sieben entwischten zuerst und zeigten
   fehlende Zusicherungen.
 
 ---

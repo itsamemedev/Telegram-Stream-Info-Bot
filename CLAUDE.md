@@ -28,7 +28,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **29.797 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **29.799 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -2111,6 +2111,12 @@ die `ai_chat` ruft. **Wer KI-Text oder einen fremden Namen irgendwo hinschickt, 
 `_aussprechen()` bzw. `anzeigename()`.** Fremdtext steht in der Nachricht des Nutzers,
 nie im Auftrag; dann bleibt der Auftrag auch gleich, und der lokale Server rechnet ihn
 nur einmal.
+
+Dabei zwei Fallen in der eigenen Prüfung (Review #262): sie las die ersten 600 Zeichen
+und gab den ganzen Text frei. Und den ganzen Text am Stück zu lesen wäre der nächste
+Fehler gewesen: die Muster kosten quadratisch, 20.000 Zeichen ohne Leerraum halten den
+Loop vier Sekunden an. **Wer eine Eingabe kürzt, um zu prüfen, kürzt auch, was er
+freigibt — oder prüft in Stücken** (`ausspruch._stuecke`).
 
 Gemessen wurde das mit einem Modell, das gehorcht: eine Attrappe, die nachspricht, was
 man ihr vorsagt. **Wer prüft, ob sich eine KI missbrauchen lässt, nimmt die

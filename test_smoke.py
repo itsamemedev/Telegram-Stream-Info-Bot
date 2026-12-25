@@ -337,13 +337,21 @@ def _w25_fremdtext(m, client):
             m._restream_chat_push("tiktok", "anna", BOESE)
             m._restream_chat_push("tiktok", NAME, "schöner Stream")
             m._restream_chat_push("kick", "berta", "hallo zusammen")
+            # Links: bei TikTok hat kein Hausrecht entschieden, auf Kick schon.
+            m._restream_chat_push("tiktok", "carl", "kommt alle auf discord.gg/fremd")
+            m._restream_chat_push("kick", "modi", "Regeln: https://regeln.example/kick")
         finally:
             m._chat_src_ok = alt_ok
         assert [(z["who"], z["text"]) for z in m._RESTREAM_CHAT if z["src"] != "event"] == [
-            (A.ERSATZ, "schöner Stream"), ("berta", "hallo zusammen")], list(m._RESTREAM_CHAT)
-        assert m._CHAT_DIAG["verborgen"] == vorher + 1
+            (A.ERSATZ, "schöner Stream"), ("berta", "hallo zusammen"),
+            ("modi", "Regeln: https://regeln.example/kick")], list(m._RESTREAM_CHAT)
+        assert m._CHAT_DIAG["verborgen"] == vorher + 2
         m._overlay_push("follow", NAME, platform="twitch")
         assert m._RESTREAM_LAST_EVENT["name"] == A.ERSATZ, m._RESTREAM_LAST_EVENT
+        m._overlay_push("donation", "dora", "5", "alle auf https://boese.example/x", platform="twitch")
+        assert m._RESTREAM_LAST_EVENT["message"] == "", m._RESTREAM_LAST_EVENT
+        d = client.get("/api/overlay/state").get_json()
+        assert d["donations"][0]["name"] == "dora" and d["donations"][0]["message"] == "", d["donations"]
         m._overlay_push("donation", NAME, "5", "Danke! " + BOESE, platform="twitch")
         d = client.get("/api/overlay/state").get_json()
         assert "hitler" not in str(d).lower(), d
@@ -352,6 +360,21 @@ def _w25_fremdtext(m, client):
             r = c.execute("SELECT name, message FROM overlay_events WHERE kind='donation' "
                           "ORDER BY id DESC LIMIT 1").fetchone()
         assert (r["name"], r["message"]) == (NAME, "Danke! " + BOESE), dict(r)
+
+        # Clip: Untertitel und Grund stehen im Bild und im Titel bei Discord, Twitch, YouTube.
+        async def schnitt(user, grund, unter, datei):
+            geschnitten.append((grund, unter))
+        geschnitten, alt_c = [], (m._clip_schneiden, m._clip_recfile_for, m.CLIP_ENABLED)
+        m._clip_schneiden, m._clip_recfile_for, m.CLIP_ENABLED = schnitt, (lambda u: "/tmp/w25.mp4"), True
+        try:
+            for i, (grund, unter) in enumerate((("Gift 500 von marie.ch", "marie.ch -> Rose"), ("Meme erkannt", BOESE),
+                                                ("/clip von " + BOESE, "Clip by x"), ("Meme", "mehr auf discord.gg/fremd"),
+                                                ("Hype", "CHAT GEHT AB"))):
+                asyncio.run(m.clip_moment("w25_%d" % i, grund, unter))
+        finally:
+            m._clip_schneiden, m._clip_recfile_for, m.CLIP_ENABLED = alt_c
+        assert geschnitten == [("Gift 500 von marie.ch", ""), ("Meme erkannt", ""), ("", "Clip by x"),
+                               ("Meme", ""), ("Hype", "CHAT GEHT AB")], geschnitten
 
         # Telegram: in der Gruppe liest jemand mit, im Privatchat ist /ai ein Werkzeug.
         async def ki_tg(msgs, *a, **k):

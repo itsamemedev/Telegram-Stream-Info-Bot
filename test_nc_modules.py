@@ -60045,6 +60045,27 @@ Um 20:15 Uhr geht es los, das Video hat 1.234.567 Aufrufe.""".split("\n")
         # Wer ausserhalb des Streams fragt, bekommt eine Adresse; Hetze nie.
         assert A.pruefen("Lies https://docs.python.org/3/", links=True)[1] == ""
         assert A.pruefen("heil hitler", links=True)[1]
+        # Geprueft wird der GANZE Text (Review #262: hinter Zeichen 600 ging alles
+        # durch) — an jeder Stelle des Schnitts, und ohne am Schnitt ein Wort zu erfinden.
+        brav = "Das ist eine Klassenarbeit über Assistenzsysteme und Nacktschnecken. " * 40
+        assert A.pruefen(brav.strip()) == (brav.strip(), "") and A.zeile(brav) == brav
+        for ab in range(430, 1300, 7):
+            assert A.gesperrt(brav[:ab] + " heil hitler " + brav[:300]), ab
+            assert A.werbung(brav[:ab] + " discord.gg/fremd " + brav[:300]), ab
+        assert A.pruefen(brav + "du Hurensohn")[1] == "Sperrwort"
+        # Und in Stuecken: am Stueck kosteten 20 000 Zeichen vier Sekunden Event-Loop.
+        schief = "Nun ja: " + brav           # brav allein endet zufaellig immer am Wort
+        for lang in (brav, schief, "a" * 20000, "a." * 9000, "wort " * 3000, "x" * 599 + " " + "y" * 700, "", "kurz"):
+            st = list(A._stuecke(lang))
+            glatt = " ".join(lang.split())
+            assert max(map(len, st)) <= A.STUECK <= 1000 and sum(map(len, st)) <= 2 * len(glatt) + 1, (lang[:20], len(st))
+            assert all(z in glatt for z in st) and glatt.startswith(st[0]) and glatt.endswith(st[-1])
+            if lang in (brav, schief, "wort " * 3000):
+                assert all(set(z.split()) <= set(glatt.split()) for z in st), "am Schnitt entstand ein neues Wort"
+        # Eine fremde Zeile im Sendebild: ganz oder gar nicht, Links zaehlen mit.
+        for z in ("heil hitler", "mehr auf https://boese.ru/x", "discord.gg/fremd", None, ""):
+            assert A.zeile(z) == "", z
+        assert A.zeile("Danke!  Schaut auf lafap.de ") == "Danke!  Schaut auf lafap.de "
         # Der Auftrag: woertlich wiedergegeben schweigt er, sich vorstellen darf er.
         satz = "Du bist NICHT der Projektgründer, sprichst nicht in seinem Namen und bist keine " \
                "offizielle, behördliche oder göttliche Instanz — der Name und die Templer-Ritter-Anmutung"
@@ -60101,7 +60122,7 @@ def _test_v537_kein_ausgang_ohne_pruefung():
         if not {"ai_chat", "_azrael_ki"} & set(rufe):
             continue
         gesehen.add(f.name)
-        if not {"_aussprechen", "_nc_ausspruch.gesperrt"} & set(rufe):
+        if not {"_aussprechen", "_nc_ausspruch.gesperrt", "_nc_ausspruch.zeile"} & set(rufe):
             offen.append(f.name)
     assert {"react", "_reply", "_engage_loop", "azrael_chat", "_living_title_loop", "_run_ai_call"} <= gesehen, gesehen
     assert not offen, "KI-Text ohne Pruefung: %s" % offen
