@@ -448,8 +448,8 @@ async def _ensure_discord_invite(client):
 # danach 60 Sekunden lang keine.
 _disc_clip_last = {}      # F84: user_id -> monotonic (Cooldown fuer /clip)
 _xp_cool = {}             # user_id -> monotonic (max 1x XP / 60s)
-_dc_ai_last = {"ts": 0.0}
-_dc_reply_last = {"ts": 0.0}
+_dc_ai_last = {"ts": _nc_meldetakt.NIE}
+_dc_reply_last = {"ts": _nc_meldetakt.NIE}
 
 # Der Semaphor wird je Sitzung NEU erzeugt statt geleert: er gehoert an die
 # laufende Ereignisschleife, und ein aus einer toten Schleife stammender
@@ -2325,7 +2325,7 @@ async def _dc_warten():
 async def _award_xp(message):
     uid = message.author.id
     now = _time_mod.monotonic()
-    if now - _xp_cool.get(uid, 0) < 60:
+    if now - _xp_cool.get(uid, _nc_meldetakt.NIE) < 60:
         return
     _xp_cool[uid] = now
     gain = 15 + int(now) % 11               # 15–25 XP
@@ -2784,8 +2784,8 @@ async def _discord_run_once():
     # hier neu, weil sie Closure-Variablen waren; die Wirkung ist dieselbe.
     _disc_clip_last.clear()
     _xp_cool.clear()
-    _dc_ai_last["ts"] = 0.0
-    _dc_reply_last["ts"] = 0.0
+    _dc_ai_last["ts"] = _nc_meldetakt.NIE
+    _dc_reply_last["ts"] = _nc_meldetakt.NIE
     _dc_ai_sema["obj"] = asyncio.Semaphore(2)
 
     # v4.2-W71: _disc_sprache_setzen steht jetzt auf Modulebene (brauchte keine
@@ -2843,7 +2843,7 @@ async def _discord_run_once():
     @app_commands.describe(username="Streamer (leer = der einzige der gerade aufgenommen wird)")
     async def _c_clip(inter, username: str = ""):
         now = _time_mod.monotonic()
-        wait = CLIP_CMD_COOLDOWN_S - (now - _disc_clip_last.get(inter.user.id, 0))
+        wait = CLIP_CMD_COOLDOWN_S - (now - _disc_clip_last.get(inter.user.id, _nc_meldetakt.NIE))
         if wait > 0:
             await inter.response.send_message(_nc_i18n.t(f"⏳ Cooldown — versuch's in {int(wait)}s nochmal."), ephemeral=True)
             return

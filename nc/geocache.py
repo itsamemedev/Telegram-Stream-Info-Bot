@@ -77,9 +77,11 @@ import json as _json            # noqa: E402
 import logging as _logging      # noqa: E402
 import time as _time            # noqa: E402
 
+from nc import meldetakt        # noqa: E402
+
 _log = _logging.getLogger("TikTokBot")
 RUHE_S = 5.0                    # hoechstens ein Stapel alle 5 s (45 Anfragen/min erlaubt)
-_LETZTER_ABRUF = [0.0]          # monotone Uhr der letzten ip-api-Anfrage
+_LETZTER_ABRUF = [meldetakt.NIE]    # monotone Uhr der letzten ip-api-Anfrage
 API_URL = "http://ip-api.com/batch"
 
 

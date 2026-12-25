@@ -2392,7 +2392,7 @@ _REFRESHABLE_COOKIES = {
 }
 _COOKIE_REFRESH: dict = {}          # name -> value (zuletzt von TikTok gesehen)
 _COOKIE_REFRESH_DIRTY = False
-_COOKIE_LAST_PERSIST = 0.0
+_COOKIE_LAST_PERSIST = _nc_meldetakt.NIE
 _COOKIE_LAST_REFRESH_TS = None      # ISO, fürs Dashboard
 _COOKIE_REFRESH_COUNT = 0
 
@@ -2945,7 +2945,7 @@ _INFLIGHT_GUARD_SECS = 90
 # uns dann ohne Auth). Zählen in Ringbuffer der letzten 50 Ergebnisse.
 # B4: import collections wurde an den Anfang verschoben.
 _RECENT_CHECK_RESULTS = _collections.deque(maxlen=50)
-_COOKIE_WARNING_LAST_LOGGED = [-99999.0]   # F35: negativ damit erste Warnung sofort fired
+_COOKIE_WARNING_LAST_LOGGED = [_nc_meldetakt.NIE]   # F35: die erste Warnung sofort
 
 def _record_check_outcome(status: str):
     """F35: Trackt globale 'unknown'/'ratelimited'-Rate über die letzten 50 Checks.
@@ -2974,7 +2974,7 @@ def _record_check_outcome(status: str):
 # V37-P3: Hint-Leser für den Brain-Scheduler. Liest brain.db read-only und
 # cached 60s — pro Check-Zyklus KEIN zusätzlicher DB-Roundtrip. Liefert bei
 # jedem Problem das unveränderte delay zurück (fail-open, niemals verlängern).
-_BRAIN_HINTS_CACHE = {"ts": 0.0, "by_user": {}, "id2user": {}}
+_BRAIN_HINTS_CACHE = {"ts": _nc_meldetakt.NIE, "by_user": {}, "id2user": {}}
 
 def _brain_hint_delay(tracking_id: int, delay: float) -> float:
     c = _BRAIN_HINTS_CACHE
@@ -7282,7 +7282,7 @@ async def _viewer_sample_loop():
                 continue
             jetzt = _time_mod.monotonic()
             for p in _nc_zuschauer.PLATTFORMEN:
-                if jetzt - zuletzt.get(p, -1e9) < _nc_zuschauer.takt_s(p) - 5:
+                if jetzt - zuletzt.get(p, _nc_meldetakt.NIE) < _nc_zuschauer.takt_s(p) - 5:
                     continue
                 zuletzt[p] = jetzt
                 zahl, grund = await _zuschauer_holen(p)
@@ -17120,7 +17120,7 @@ class RestreamManager:
         grenze = _env_int("RESTREAM_OHNE_BILD_S", 180)
         jetzt = _time_mod.monotonic()
         if br is None or grenze <= 0 or br.ohne_bild_s() < grenze \
-                or jetzt - self._ohne_bild_geprueft.get(rid, 0.0) < 120:
+                or jetzt - self._ohne_bild_geprueft.get(rid, _nc_meldetakt.NIE) < 120:
             return False
         self._ohne_bild_geprueft[rid] = jetzt      # Aufloesungen kosten TikTok-Anfragen
         rows = await db_async(lambda c: c.execute(
@@ -19082,7 +19082,7 @@ def _react_warn(key, msg, every=300):
     """Sichtbare, gedrosselte Warnung (max alle `every`s) — damit Reaktions-Fehler
        (das LLM down / Modell fehlt / Timeout) nicht still im Debug-Log verschwinden."""
     now = _time_mod.monotonic()
-    if now - _react_fail_ts.get(key, -1e9) >= every:
+    if now - _react_fail_ts.get(key, _nc_meldetakt.NIE) >= every:
         _react_fail_ts[key] = now
         log.warning(msg)
 _LIVE_REACT_PAUSED = _nc_azrael.LIVE_PAUSED     # v4.1-W19: geteilt
@@ -19178,7 +19178,7 @@ AZRAEL_CHAT_MAXLEN = _env_int_range("AZRAEL_CHAT_MAXLEN", 200, 60, 480)
 # haetten sich beide Funktionen still einen Zaehler geteilt und sich
 # gegenseitig gedrosselt — eine Reaktion haette 20s lang jede Antwort auf
 # "@azrael" unterdrueckt und umgekehrt.
-_AZRAEL_REACT_CHAT_LAST = {"ts": 0.0}
+_AZRAEL_REACT_CHAT_LAST = {"ts": _nc_meldetakt.NIE}
 
 
 async def _azrael_reaction_to_chats(text, source=""):
@@ -19249,7 +19249,7 @@ async def _gesprochen_notieren(username, text, wav):
 
 # ═══ F86: AZRAEL ORACLE — der Co-Host, der zuhört, antwortet & sich erinnert ═══
 _ORACLE_USER_LAST = {}      # kick-sender -> monotonic (Cooldown pro Chatter)
-_ORACLE_GLOBAL_LAST = 0.0
+_ORACLE_GLOBAL_LAST = _nc_meldetakt.NIE
 
 
 def _oracle_recent_text(username, max_lines=40):
@@ -19486,7 +19486,7 @@ async def oracle_handle(sender, content):
     now = _time_mod.monotonic()
     if now - _ORACLE_GLOBAL_LAST < ORACLE_GLOBAL_COOLDOWN_S:
         return None
-    if now - _ORACLE_USER_LAST.get(sender, 0) < ORACLE_USER_COOLDOWN_S:
+    if now - _ORACLE_USER_LAST.get(sender, _nc_meldetakt.NIE) < ORACLE_USER_COOLDOWN_S:
         return None
     _ORACLE_USER_LAST[sender] = now
     sender = _nc_ausspruch.anzeigename(sender)      # v5.37: so steht er in der Antwort
@@ -19606,12 +19606,12 @@ async def _oracle_memorize(username):
 # dahin las es nur Kick. Ein Fenster und ein Takt fuer alle drei: der Restream
 # ist EINE Sendung, und ihr Chat eskaliert gemeinsam.
 _CHAT_MSG_TIMES = []        # monotonic-Zeitstempel der Chat-Zeilen (Hype-Signal)
-_CHAT_VELO_LAST = 0.0
+_CHAT_VELO_LAST = _nc_meldetakt.NIE
 # v4.2-W24: eigenes Fenster/Cooldown fuer die KI-Meme-Erkennung — bewusst
 # UNABHAENGIG von auto_reply/auto_moderate, damit MEME_CLIP_ENABLED allein
 # reicht und ein Betreiber ohne AI-Moderation nicht still leer auslaeuft.
 _CHAT_MEME_FENSTER = _nc_memeklip.Fenster()
-_CHAT_MEME_LETZTE_FRAGE = [0.0]
+_CHAT_MEME_LETZTE_FRAGE = [_nc_meldetakt.NIE]
 
 
 def _chat_hype(plattform, wer, text):
@@ -19650,7 +19650,7 @@ async def _chat_meme_pruefen(plattform):
                        name="clip-meme")
     except Exception as e:
         _loop_fehler("_chat_meme_pruefen", e)
-_DIRECTOR_ANN_LAST = 0.0
+_DIRECTOR_ANN_LAST = _nc_meldetakt.NIE
 
 
 async def _director_mark(username, reason, recfile, offset_secs):
@@ -19820,7 +19820,7 @@ async def _living_title_loop():
         return
     ziel = ""                   # der Titel, den alle Plattformen tragen sollen
     ziel_fuer = ""              # ... und für welchen Nutzer er gilt
-    last_set = 0.0
+    last_set = _nc_meldetakt.NIE
     war_pause = False
     while True:
         try:
@@ -19840,7 +19840,7 @@ async def _living_title_loop():
                 await asyncio.sleep(60); continue
             if war_pause:
                 war_pause = False
-                last_set = 0.0          # sofort wieder ein Thema, sobald Transkript da ist
+                last_set = _nc_meldetakt.NIE          # sofort wieder ein Thema, sobald Transkript da ist
                 # Seit v5.14 wird ziel jede Minute verteilt. Ohne Leeren trug die
                 # Sendung nach der Pause wieder das Thema von VORHER, überschrieb
                 # den Pausentitel, ohne dass ein neues Thema da war — und nach
@@ -19849,7 +19849,7 @@ async def _living_title_loop():
                 ziel = ""
             if user != ziel_fuer:
                 # Nutzerwechsel ohne Pause: derselbe Fall, eine Schicht tiefer.
-                ziel, ziel_fuer, last_set = "", user, 0.0
+                ziel, ziel_fuer, last_set = "", user, _nc_meldetakt.NIE
             if not user:
                 _TITELPLAN.vergessen()   # nächster Stream startet frisch
             elif now - last_set >= max(60, LIVING_TITLE_INTERVAL_S):
@@ -19894,7 +19894,7 @@ async def _azrael_proactive_loop():
     if not (KICK_CLIENT_ID and KICK_CLIENT_SECRET):
         log.info("AZRAEL-Proactive: Kick-Creds fehlen — Loop aus.")
         return
-    last_proactive = 0.0
+    last_proactive = _nc_meldetakt.NIE
     while True:
         try:
             if not _auto_on("proactive", PROACTIVE_ENABLED):
@@ -19983,7 +19983,7 @@ async def _alert(title, message, level="warn", key=None, debounce_s=1800):
     """v37 Welle 2: EIN Alarm-Fanout → Discord + Push + Webhook, mit Debounce pro key."""
     if key:
         now = _time_mod.monotonic()
-        if now - _ALERT_STATE.get(key, 0) < debounce_s:
+        if now - _ALERT_STATE.get(key, _nc_meldetakt.NIE) < debounce_s:
             return
         _ALERT_STATE[key] = now
     try:
@@ -23558,7 +23558,7 @@ async def _discord_ops_alert(key, text):
     if not (DISCORD_OPS_ALERTS and _nc_discordstate.CLIENT["obj"]):
         return
     now = _time_mod.monotonic()
-    if now - _OPS_ALERT_LAST.get(key, 0) < 1800:
+    if now - _OPS_ALERT_LAST.get(key, _nc_meldetakt.NIE) < 1800:
         return
     _OPS_ALERT_LAST[key] = now
     try:
@@ -24857,7 +24857,7 @@ async def clip_moment(username, reason="", caption=""):
     caption, reason = _nc_ausspruch.zeile(caption), ("" if _nc_ausspruch.gesperrt(reason) else reason)
     now = _time_mod.monotonic()
     with _CLIP_LOCK:
-        if now - _CLIP_LAST.get(username, 0.0) < CLIP_COOLDOWN_S:
+        if now - _CLIP_LAST.get(username, _nc_meldetakt.NIE) < CLIP_COOLDOWN_S:
             return None
         _CLIP_LAST[username] = now
     recfile = _clip_recfile_for(username)
@@ -25297,7 +25297,7 @@ async def _youtube_send(text):
 
 def _wchat_thank_ok(user):
     now = _time_mod.monotonic()
-    if now - _WCHAT_THANK_LAST.get(user, 0.0) < 60:
+    if now - _WCHAT_THANK_LAST.get(user, _nc_meldetakt.NIE) < 60:
         return False
     _WCHAT_THANK_LAST[user] = now
     if len(_WCHAT_THANK_LAST) > 300:
@@ -25358,7 +25358,7 @@ def _azrael_chat_should_reply(text, nick_hint="", platform="?"):
     if not addressed:
         return False
     now = _time_mod.monotonic()
-    if now - float(_AZRAEL_CHAT_LAST.get(platform) or 0.0) < AZRAEL_CHAT_REPLY_COOLDOWN:
+    if now - float(_AZRAEL_CHAT_LAST.get(platform) or _nc_meldetakt.NIE) < AZRAEL_CHAT_REPLY_COOLDOWN:
         return False
     _AZRAEL_CHAT_LAST[platform] = now
     return True
@@ -25483,7 +25483,7 @@ async def _chat_ki_einstufen(n, k, fragen=True):
         return
     if fragen and mod.cfg.get("auto_reply") and cls.get("question") and k.senden:
         jetzt = _time_mod.monotonic()
-        if jetzt - _FREMD_FRAGE_LETZTE.get(n.plattform, 0.0) >= 12:
+        if jetzt - _FREMD_FRAGE_LETZTE.get(n.plattform, _nc_meldetakt.NIE) >= 12:
             _FREMD_FRAGE_LETZTE[n.plattform] = jetzt
             if n.plattform == "kick":
                 await mod._reply(n.name, n.text, None)
@@ -27008,7 +27008,7 @@ LOOP_LAG_WARN_S = _env_int("LOOP_LAG_WARN_S", 3)      # Loop länger blockiert =
 async def _loop_lag_monitor():
     interval = max(1, LOOP_LAG_INTERVAL_S)
     warn = max(1, LOOP_LAG_WARN_S)
-    last_warn = 0.0
+    last_warn = _nc_meldetakt.NIE
     peak = 0.0
     runde = 0
     while True:
@@ -27946,7 +27946,7 @@ async def _maybe_hype_clip(username, director):
     if director.energy < HYPE_CLIP_ENERGY:
         return
     now = _time_mod.monotonic()
-    if now - _HYPE_CLIP_LAST.get(username, 0) < HYPE_CLIP_COOLDOWN:
+    if now - _HYPE_CLIP_LAST.get(username, _nc_meldetakt.NIE) < HYPE_CLIP_COOLDOWN:
         return
     _HYPE_CLIP_LAST[username] = now
     maker = globals().get("clip_moment")

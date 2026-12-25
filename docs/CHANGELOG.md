@@ -9,6 +9,36 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.37.1] — 2026-12-25 · „Frisch gestartet" (nach einem Neustart des Servers)
+
+Die Uhr, mit der der Bot Abstände misst, zählt ab dem Hochfahren des **Rechners**. „Noch
+nie" stand in 25 Funktionen als 0 darin, und 0 heißt kurz nach dem Hochfahren „gerade eben".
+Jede Sperre galt damit als ausgelöst, bevor überhaupt etwas geschehen war. Ein Neustart
+nur des Dienstes war nicht betroffen, ein Neustart des Servers schon.
+
+| Was danach ausblieb | wie lange |
+|---|---|
+| Alarme „Platte voll" und „hohe Fehlerquote" an Discord, Push und Webhook | bis 60 Minuten |
+| übrige Alarme und der Discord-Fehlerkanal | bis 30 Minuten |
+| Streamtitel aus dem Gespräch, AZRAELs eigene Wortmeldungen | ein ganzer Abstand |
+| Clips, automatische Clips, `/clip` in Discord | 1 bis 3 Minuten |
+| Antworten im Chat, Dank an Zuschauer, Meldungen über verworfene Ereignisse | bis 1 Minute |
+
+### Behoben
+
+- **Der erste Alarm nach dem Hochfahren geht sofort hinaus,** und jede dieser Sperren
+  beginnt erst mit dem ersten echten Ereignis. Die Abstände selbst sind unverändert.
+- **Das Clip-Archiv im Deck** blieb nach dem Laden der Seite 30 Sekunden leer; die Uhr
+  des Browsers beginnt ebenfalls bei 0.
+
+### Wie es auffiel
+
+Der Rauchtest war im Pull Request zu 5.37.0 grün und danach auf `main` rot: Der eine
+Prüfrechner lief schon länger als 75 Sekunden, der andere nicht. Der Rauchtest beginnt
+seither immer bei 0, und ein Vertrag durchsucht den ganzen Code nach dieser Verwechslung.
+
+---
+
 ## [5.37.0] — 2026-12-25 · „Eigene Stimme" (was der Kanal sagt und zeigt)
 
 Seit v5.36 wird geprüft, was Zuschauer schreiben. Was danach im Namen des Kanals

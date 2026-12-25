@@ -602,6 +602,10 @@ oder las seinen kompletten Auftrag vor. Jetzt wird geprüft, bevor etwas hinausg
 - Alarme an Discord, ntfy, Pushover und Webhooks sagen im Log, wenn sie nicht ankommen.
 - Deck und Overlay laden keine fremden Skripte mehr.
 
+**„Frisch gestartet“ (5.37.1)** — nach einem Neustart des Servers schwieg der Bot bis zu
+einer Stunde lang, auch bei „Platte voll“ und hoher Fehlerquote. Clips, Streamtitel und
+Antworten blieben in den ersten Minuten ebenfalls aus. Jetzt meldet er sich sofort.
+
 ## 🆕 Neu in v5.36
 
 **„Hausrecht“ (5.36.0)** — Kick, Twitch und YouTube werden gleich moderiert, und der
@@ -1242,7 +1246,7 @@ Alle Wellen einzeln: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Aktuelle Version | **5.37.0** — „Eigene Stimme“ (2026.12) |
+| Aktuelle Version | **5.37.1** — „Frisch gestartet“ (2026.12) |
 | Flask-Routen | 403 (34 in `bot.py` · 369 in `nc/routes/`) |
 | Discord-Slash-Commands | 68 |
 | Fachmodule | 265 in `nc/` (+42 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |

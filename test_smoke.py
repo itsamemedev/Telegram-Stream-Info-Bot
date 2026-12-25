@@ -26,6 +26,8 @@ import threading
 import time
 import types
 
+_ph.frische_uhr()          # v5.37.1: immer der Rechner, der gerade hochgefahren ist
+
 ROOT = os.path.dirname(os.path.abspath(__file__))
 EXPECT_TRANSIENT = {"/api/channels/status", "/api/kick/channel"}
 # v5.26: die GET-Routen MIT Parametern — bis dahin uebersprungen. Ohne

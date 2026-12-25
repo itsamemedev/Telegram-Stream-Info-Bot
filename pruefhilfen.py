@@ -89,6 +89,19 @@ def attrappe(pfad, bytes_):
     return pfad
 
 
+def frische_uhr():
+    """Die monotone Uhr auf 0 stellen — ein Rechner, der gerade hochgefahren ist.
+
+    Der Rauchtest war im Pull Request gruen und auf `main` rot: der eine Runner
+    lief laenger als 75 s, der andere nicht (v5.37.1). Wer nur auf einem lange
+    laufenden Rechner prueft, sieht diese Fehler nie; der schlechteste Fall gilt
+    deshalb immer. Vor dem Import des Bots rufen."""
+    import time
+    echt = time.monotonic
+    null = echt()
+    time.monotonic = lambda: echt() - null
+
+
 def aufraeumen():
     """Alles wegraeumen, was `verzeichnis()` angelegt hat.
 

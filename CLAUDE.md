@@ -2043,6 +2043,18 @@ den ganzen Text nach, und „3 Aufnahme(n): @anna" steht in keinem Katalog. Eine
 Route, die so einen Satz liefert, reicht `aktive_sprache()` an die Quelle
 (`nc.neustart.laufend`). `--check en` meldet das nicht: der Schlüssel ist ja da.
 
+**„Noch nie" ist kein Zeitpunkt.** `monotonic()` zählt ab dem Hochfahren des
+Rechners, und `_ALERT_STATE.get(key, 0)` heißt in der ersten Stunde danach „gerade
+eben": „Platte voll" (Abstand 3600 s) schwieg genau nach einem Neustart des Servers.
+Zehnmal war das einzeln behoben (`-99999`, `-1e9`), 25-mal stand es daneben.
+Gefunden hat es ein CI-Rechner, der seit unter 75 s lief — im Pull Request grün, auf
+`main` rot. Seit v5.37.1 heißt „nie" `nc.meldetakt.NIE`, ein Vertrag sucht im
+Syntaxbaum nach der 0, und der Rauchtest stellt die Uhr auf 0
+(`pruefhilfen.frische_uhr`). Im Browser dasselbe: `performance.now()` zählt ab dem
+Laden der Seite. **Eine rote CI, die beim zweiten Mal grün wäre, ist erst dann ein
+Ausrutscher, wenn man weiß, warum.** `-inf` ist wahr — wer den Wert auch als „gesetzt?"
+liest, prüft das vorher.
+
 **`hidden` verliert gegen jedes `display`.** `.btn` setzt `inline-flex`; „Zurück-
 rollen" und „Dienst neu starten" standen damit immer im Deck. v5.19
 hatte genau das bemerkt und nur für seinen eigenen Knopf behoben. Jetzt gilt

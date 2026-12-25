@@ -40,6 +40,7 @@ import queue
 import threading
 import time
 
+from nc import meldetakt
 from nc.dbwrap import db_conn
 
 log = logging.getLogger("TikTokBot")
@@ -54,8 +55,8 @@ _SCHLANGE = queue.Queue(maxsize=KAPAZITAET)
 _ZAEHLER = {"geschrieben": 0, "verworfen": 0, "fehler": 0}
 _LAEUFT = {"an": False}          # modul-global, nicht als Objekt-Attribut
 _START_SPERRE = threading.Lock()
-_VERWORFEN_GEMELDET = {"ts": 0.0, "stand": 0}
-_FEHLER_GEMELDET = {"ts": 0.0}
+_VERWORFEN_GEMELDET = {"ts": meldetakt.NIE, "stand": 0}
+_FEHLER_GEMELDET = {"ts": meldetakt.NIE}
 
 
 def _schreiber():

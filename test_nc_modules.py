@@ -10186,7 +10186,7 @@ def _test_v42_w77_schleifen_folgen_dem_aktuellen_client():
     assert lauf is not None, "_discord_run_once ist verschwunden"
     rumpf = _ast.unparse(lauf)
     for zeile in ("_disc_clip_last.clear()", "_xp_cool.clear()",
-                  "_dc_ai_last['ts'] = 0.0", "_dc_reply_last['ts'] = 0.0",
+                  "_dc_ai_last['ts'] = _nc_meldetakt.NIE", "_dc_reply_last['ts'] = _nc_meldetakt.NIE",
                   "_dc_ai_sema['obj'] = asyncio.Semaphore(2)"):
         assert zeile in rumpf, \
             "_discord_run_once setzt %r nicht mehr zurueck — der " \
@@ -60104,6 +60104,134 @@ Um 20:15 Uhr geht es los, das Video hat 1.234.567 Aufrufe.""".split("\n")
     ok("v5.37: AZRAEL sagt nichts, was hier kein Zuschauer schreiben duerfte — und sonst alles")
 
 
+def _uhr_null_stellen():
+    """-> {"datei:funktion": Ausdruck} fuer jedes `monotone Uhr - X`, bei dem X
+    im Bestand mit 0 vorbelegt ist (Vorgabe in .get(), `or 0`, Zuweisung, Dict)."""
+    import ast as _ast
+    import glob as _glob
+
+    def null(n):
+        return isinstance(n, _ast.Constant) and type(n.value) in (int, float) and n.value == 0
+    dateien = ["bot.py", "discordbot.py", "telegramversand.py", "brain_bridge.py"] + sorted(
+        d for d in _glob.glob("nc/**/*.py", recursive=True) + _glob.glob("brain/*.py")
+        if "_vendor" not in d and "test_" not in os.path.basename(d))
+    baeume = {d: _ast.parse(open(d, encoding="utf-8").read()) for d in dateien}
+    felder, attribute, namen = {}, set(), {d: set() for d in dateien}      # felder: Name -> Schluessel mit 0
+
+    def letzter(n):
+        return n.id if isinstance(n, _ast.Name) else getattr(n, "attr", "")
+
+    def nullfelder(wert):
+        return {k.value for c in _ast.walk(wert) if isinstance(c, _ast.Dict)
+                for k, v in zip(c.keys, c.values) if isinstance(k, _ast.Constant) and null(v)}
+    for d, baum in baeume.items():
+        for n in _ast.walk(baum):
+            if not isinstance(n, (_ast.Assign, _ast.AnnAssign)) or n.value is None:
+                continue
+            wert, ziele = n.value, n.targets if isinstance(n, _ast.Assign) else [n.target]
+            paare = [(z, wert) for z in ziele]
+            if isinstance(wert, _ast.Tuple) and isinstance(ziele[0], _ast.Tuple):
+                paare = list(zip(ziele[0].elts, wert.elts))
+            for z, w in paare:
+                if isinstance(w, _ast.Dict) and letzter(z):
+                    felder.setdefault(letzter(z), set()).update(nullfelder(w))
+                if isinstance(w, _ast.List) and len(w.elts) == 1 and null(w.elts[0]):
+                    namen[d].add(_ast.unparse(z) + "[0]")
+                if null(w):
+                    namen[d].add(_ast.unparse(z))
+                    if isinstance(z, _ast.Attribute):
+                        attribute.add(z.attr)
+    gefunden = {}
+    for d, baum in baeume.items():
+        for f in _ast.walk(baum):
+            if not isinstance(f, (_ast.FunctionDef, _ast.AsyncFunctionDef)):
+                continue
+            uhr = {_ast.unparse(n.targets[0]) for n in _ast.walk(f)
+                   if isinstance(n, _ast.Assign) and _ast.unparse(n.value).endswith("monotonic()")}
+            uhr |= {a.arg for a in f.args.args + f.args.kwonlyargs if a.arg in ("jetzt", "mono")}
+            hier = {}                                       # c = _CACHE oder c = X.get(k) or {"ts": 0.0}
+            for n in _ast.walk(f):
+                if isinstance(n, _ast.Assign) and isinstance(n.targets[0], _ast.Name):
+                    hier.setdefault(n.targets[0].id, set()).update(nullfelder(n.value), felder.get(letzter(n.value), ()))
+            for n in _ast.walk(f):
+                if not (isinstance(n, _ast.BinOp) and isinstance(n.op, _ast.Sub)):
+                    continue
+                links, r = _ast.unparse(n.left), n.right
+                if links not in uhr and not links.endswith("monotonic()"):
+                    continue
+                vorgabe = any((isinstance(c, _ast.Call) and getattr(c.func, "attr", "") == "get" and len(c.args) == 2
+                               and null(c.args[1])) or (isinstance(c, _ast.BoolOp) and null(c.values[-1]))
+                              for c in _ast.walk(r))
+                if vorgabe or _ast.unparse(r) in namen[d] or getattr(r, "attr", None) in attribute or (
+                        isinstance(r, _ast.Subscript) and isinstance(r.slice, _ast.Constant)
+                        and r.slice.value in felder.get(letzter(r.value), set()) | hier.get(letzter(r.value), set())):
+                    gefunden["%s:%s" % (d, f.name)] = _ast.unparse(n)
+    return gefunden
+
+
+def _test_v5371_nie_ist_kein_zeitpunkt():
+    """v5.37.1: die monotone Uhr zaehlt ab dem Hochfahren. „Noch nie" als 0
+    heisst in der ersten Stunde danach „gerade eben": der Alarm „Platte voll"
+    (Abstand 3600 s) schwieg genau nach einem Neustart des Servers. Zehnmal
+    einzeln behoben (F35: -99999, sonst -1e9), deshalb hier die Klasse."""
+    from nc import aufnahmefolge as _af, eventlog as _ev, geocache as _geo, meldetakt as MT
+    # Nur diese duerfen: eine zweite Bedingung haelt die 0 auf, oder es ist eine
+    # Startzeit, die immer gesetzt ist. Ein toter Eintrag faellt auf.
+    ERLAUBT = {
+        "bot.py:_announce_loop": "beim Sendestart gesetzt", "bot.py:_audio_tap_melden": "Laufzeit fuer die Anzeige",
+        "bot.py:_azrael_spricht": "nur mit Text", "bot.py:_chat_disconnected": "davor geprueft",
+        "bot.py:_escalation_minutes": "zaehlt ohne Eintrag ohnehin ab 1", "bot.py:_kick_follower_count": "nur mit Zahl",
+        "bot.py:_leistung_erheben": "0 heisst dort sofort", "bot.py:_live_react_worker": "Startzeit",
+        "bot.py:_loop_fehler": "ohne Eintrag meldet es sofort", "bot.py:_overlay_kanalweit": "ohne `fuer` wird gelesen",
+        "bot.py:api_channels_status": "nur mit Daten", "nc/cookiebezug.py:faellig": "davor geprueft",
+        "nc/overlaybrowser.py:_befund": "Anzeige", "nc/overlaybrowser.py:schuss": "nur nach einem Start",
+        "nc/overlaytext.py:alert_fuer": "nur mit Namen", "nc/overlaytext.py:reaktion_fuer": "nur mit Text",
+        "nc/restreamgesundheit.py:frische_tee_fehler": "je Eintrag gesetzt",
+        "nc/routes/overlay.py:_test_ereignis": "nur mit Ereignis", "nc/routes/overlay.py:api_overlay_state": "Anzeige",
+        "nc/routes/restream.py:gesundheit": "davor geprueft", "nc/stats.py:get_stats": "nur mit Wert",
+        "nc/stats.py:get_tiktok_status_distribution": "vom Bot beim Start gesetzt",
+    }
+    da = _uhr_null_stellen()
+    neu = {k: v for k, v in da.items() if k not in ERLAUBT}
+    assert not neu, "„noch nie“ als 0 auf der monotonen Uhr — nc.meldetakt.NIE nehmen: %s" % neu
+    assert not set(ERLAUBT) - set(da), "Eintrag ohne Stelle: %s" % (set(ERLAUBT) - set(da))
+    assert 5.0 - MT.NIE > 86400 * 365 and not 5.0 - MT.NIE < 3600
+
+    # Verhalten auf einem Rechner, der seit fuenf Sekunden laeuft.
+    quelle = open("bot.py", encoding="utf-8").read()
+    raus = []
+
+    async def _sende(*a, **k):
+        raus.append(a[0])
+    import types as _ty
+    ns = {"_time_mod": _ty.SimpleNamespace(monotonic=lambda: uhr[0]), "_nc_meldetakt": MT, "_ALERT_STATE": {},
+          "_discord_notify": _sende, "_push_notify": _sende, "_event_webhook": _sende, "log": _ty.SimpleNamespace(
+              debug=print, warning=print, error=print)}
+    import ast as _ast
+    knoten = [n for n in _ast.parse(quelle).body if getattr(n, "name", "") == "_alert"]
+    exec(compile(_ast.Module(knoten, []), "bot.py", "exec"), ns)
+    uhr = [5.0]
+    import asyncio as _aio
+    _aio.run(ns["_alert"]("Platte", "voll", key="disk", debounce_s=3600))
+    assert raus, "der erste Alarm nach dem Hochfahren ging nicht hinaus"
+    anzahl = len(raus)
+    uhr[0] = 3000.0
+    _aio.run(ns["_alert"]("Platte", "voll", key="disk", debounce_s=3600))
+    assert len(raus) == anzahl, "die Drossel selbst muss bleiben"
+    zuletzt = {}
+    assert _af.melden_erlaubt(zuletzt, "u", 5.0) and not _af.melden_erlaubt(zuletzt, "u", 6.0)
+    assert _geo._LETZTER_ABRUF[0] <= MT.NIE or _geo._LETZTER_ABRUF[0] > 0
+    assert _ev._FEHLER_GEMELDET["ts"] != 0 and _ev._VERWORFEN_GEMELDET["ts"] != 0
+
+    # Dasselbe im Browser: performance.now() zaehlt ab dem Laden der Seite.
+    import re as _re
+    for datei in ("templates/dashboard.html", "templates/overlay.html", "templates/brain.html"):
+        t = open(datei, encoding="utf-8").read()
+        for name in set(_re.findall(r"performance\.now\(\)\s*-\s*(_?[A-Za-z]\w*)\s*[<>]", t)):
+            assert not _re.search(r"\b(let|var)\s+%s\s*=\s*0\s*[;,]" % name, t), (datei, name)
+    ok("v5.37.1: „noch nie“ ist kein Zeitpunkt — Alarme und Sperren stimmen auch direkt nach dem Hochfahren")
+
+
 def _test_v537_kein_ausgang_ohne_pruefung():
     """v5.37: jede Funktion, die KI-Text in Chat, Stimme oder Titel bringt, fragt
     vorher nc/ausspruch — im Syntaxbaum, damit die naechste es auch muss."""
@@ -61935,6 +62063,7 @@ def main():
     _test_v536_extraktor_sieht_attribute()
     _test_v536_deck_ist_lesbar()
     _test_v537_ausspruch()
+    _test_v5371_nie_ist_kein_zeitpunkt()
     _test_v537_kein_ausgang_ohne_pruefung()
     _test_v537_log_laesst_sich_nicht_faelschen()
     _test_v537_meldedienst_liest_die_antwort()

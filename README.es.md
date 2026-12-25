@@ -346,6 +346,10 @@ nombre del canal o leyera sus instrucciones completas. Ahora todo se revisa ante
 - Los avisos a Discord, ntfy, Pushover y webhooks dicen en el registro si no llegan.
 - El panel y el overlay ya no cargan scripts ajenos.
 
+**“Recién arrancado” (5.37.1)** — tras reiniciar el servidor, el bot callaba hasta una
+hora, incluso con “disco lleno” o muchos errores. También faltaban clips, títulos y
+respuestas en los primeros minutos. Ahora el primer aviso sale siempre de inmediato.
+
 ## 🆕 Novedades en v5.36
 
 **“Reglas de la casa” (5.36.0)** — Kick, Twitch y YouTube se moderan igual, y el
@@ -809,7 +813,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.37.0** — “Voz propia” (2026.12) |
+| Versión actual | **5.37.1** — “Recién arrancado” (2026.12) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |
