@@ -53233,8 +53233,11 @@ def _test_v514_gleichstand():
     def rufe(name):
         return {_ast.unparse(c.func) for c in _ast.walk(fn[name]) if isinstance(c, _ast.Call)}
 
+    from nc import meldetakt as _meldetakt
+
     def ausfuehren(namen, ns):
         """Funktionen aus bot.py in einen Namensraum mit Attrappen holen."""
+        ns.setdefault("_nc_meldetakt", _meldetakt)          # v5.37.1: NIE statt 0
         for n in namen:
             exec(compile(_ast.Module(body=[fn[n]], type_ignores=[]), "bot.py", "exec"), ns)
         return ns
@@ -53658,7 +53661,7 @@ def _test_v514_gleichstand():
         "_TITELPLAN": type("P", (), {"vergessen": staticmethod(lambda: None)}),
         "_oracle_recent_text": lambda u, n: runden[schritt["i"]][2],
         "ai_chat": _lt_ki, "_nc_kiabsage": _KA,
-        "_nc_meldetakt": type("M", (), {"melden": staticmethod(lambda *a: (True, 0)),
+        "_nc_meldetakt": type("M", (), {"NIE": float("-inf"), "melden": staticmethod(lambda *a: (True, 0)),
                                         "zusatz": staticmethod(lambda w: "")}),
         "_loop_fehler": lambda n, e: schleifenfehler.append(repr(e)),
         "asyncio": type("A", (), {"sleep": staticmethod(_lt_sleep)}),
