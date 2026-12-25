@@ -117,6 +117,8 @@ Deck)`. Without “aus dem Deck” nobody has saved anything there yet.
 | `Twitch … nur lesend` | the token is no longer valid | “Twitch verbinden” in the dashboard |
 | Your own shop or a friend's channel counts as advertising | the bot does not know the address | `MOD_EIGENE_DOMAINS=shop.example twitch.tv/friend` |
 | Ordinary words are punished | they are in the banned list | the dashboard names them below the list; remove them there |
+| `AZRAEL schweigt (…)`, or “AZRAEL stayed silent” in the dashboard | the model was about to say something no viewer would be allowed to write here; the reason is given | look at the text in the dashboard under moderation; for “Sperrwort” remove the word from the list, for “Fremdwerbung” add the address to `MOD_EIGENE_DOMAINS` |
+| `… hat eine Meldung nicht angenommen (HTTP …)` | Discord, ntfy, Pushover or your own webhook refuses alerts | check the variable named in the log; a deleted Discord webhook answers 404 |
 
 ---
 

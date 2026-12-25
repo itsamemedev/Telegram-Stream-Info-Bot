@@ -28,7 +28,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **29.725 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **29.797 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -44,7 +44,7 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
 `find` antwortet aus `.claude/INDEX.md` — 403 Routen (34 in `bot.py`, 369 in
-`nc/routes/`), 68 Slash-Commands, 755 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`nc/routes/`), 68 Slash-Commands, 756 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -73,7 +73,7 @@ Auf diesem Windows-Rechner heißt der Interpreter **`python`** (3.13.12);
     brain_bridge.py      Adapter Bot ↔ brain/ (M2)
     brain/               KI-Kern: state, rules, router, agents, memory,
                          semantic, knowledge, scheduler, llm, report
-    nc/                  263 Fachmodule: db, scraping, restream, oauth, ledger,
+    nc/                  265 Fachmodule: db, scraping, restream, oauth, ledger,
                          i18n, …
     nc/routes/           42 Flask-Blueprints mit 369 weiteren API-Routen
     locales/             de.json, en.json, es.json — der Übersetzungskatalog
@@ -2100,6 +2100,27 @@ Archiv-Indexer hielt `[]` von Whisper für „fertig, stumm" und versuchte es ni
 wieder; dabei fehlte Whisper. Und eine Aufnahme ohne Datei blieb für immer die
 erste seiner Schlange. **Eine Arbeitsliste muss an einem Eintrag vorbeikommen, der
 nie gelingt.**
+
+**Ein Filter am Eingang prüft nicht, was hinausgeht.** v5.36 moderierte die Chatzeilen,
+und im selben Prozess schrieb und sprach AZRAEL „heil hitler" im Namen des Kanals: es
+stand im **Anzeigenamen** des Zuschauers, und der Name stand im Auftrag an das Modell.
+Ein Modell lässt sich überreden, das ist kein Fehler im Auftrag, den man wegformuliert.
+Seit v5.37 entscheidet `nc/ausspruch.py`, was der eigene Kanal sagt und zeigt, und
+`_test_v537_kein_ausgang_ohne_pruefung` verlangt es im Syntaxbaum von jeder Funktion,
+die `ai_chat` ruft. **Wer KI-Text oder einen fremden Namen irgendwo hinschickt, fragt
+`_aussprechen()` bzw. `anzeigename()`.** Fremdtext steht in der Nachricht des Nutzers,
+nie im Auftrag; dann bleibt der Auftrag auch gleich, und der lokale Server rechnet ihn
+nur einmal.
+
+Gemessen wurde das mit einem Modell, das gehorcht: eine Attrappe, die nachspricht, was
+man ihr vorsagt. **Wer prüft, ob sich eine KI missbrauchen lässt, nimmt die
+schwächste, nicht die brave** — sonst prüft er, wie gut das Modell von heute ist.
+
+**`esc()` in einem `on…`-Attribut maskiert nichts.** Der Browser wandelt `&#39;` im
+Attribut zurück, bevor er den Code liest. Im Text gilt `esc()`, in einer Zeichenkette
+im Code `escJs()`; ein Vertrag sperrt den Rest. Und seit v5.37 trägt jede HTML-Antwort
+eine Content-Security-Policy (`_SEITENREGEL`): **ein Skript oder `fetch` zu einem
+fremden Server läuft im Deck nicht**, und das meldet nur die Browserkonsole.
 
 **Einmal-`await` ohne Supervisor.** Jeder Long-Running-Client braucht Reconnect
 mit Backoff **und** ein Abbruchkriterium für deterministische Fehler.

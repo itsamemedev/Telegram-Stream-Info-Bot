@@ -121,6 +121,20 @@ def schwaerzen(text: str) -> str:
     return _TOKEN_MUSTER.sub(r"\1:<geschwaerzt>", text)
 
 
+# v5.37-W25: ein Eintrag im Log beginnt mit einem Zeitstempel. Bringt ein
+# fremder Text (Chatzeile, Fehlerantwort einer API) einen Zeilenumbruch mit,
+# schriebe er sich sonst einen eigenen Eintrag samt Stufe — und Deck, `grep`
+# und der Betreiber lesen ihn als echten. ESC faerbt und loescht im Terminal.
+_KOPF_MUSTER = _re.compile(r"\n(?=\d{4}-\d\d-\d\d[ T]\d\d:)")
+_STEUER_MUSTER = _re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+def eine_zeile(text: str) -> str:
+    """Fremdtext kann keinen Logeintrag faelschen; Tracebacks bleiben ganz."""
+    text = _STEUER_MUSTER.sub(lambda m: "\\x%02x" % ord(m.group(0)), text)
+    return _KOPF_MUSTER.sub("\n | ", text) if "\n" in text else text
+
+
 class Schleuse(QueueHandler):
     """Legt den Datensatz in die Schlange — und wartet dabei nie.
 
@@ -132,7 +146,7 @@ class Schleuse(QueueHandler):
     def prepare(self, record):
         record = super().prepare(record)
         if isinstance(record.msg, str):
-            record.msg = schwaerzen(record.msg)
+            record.msg = eine_zeile(schwaerzen(record.msg))
         return record
 
     def enqueue(self, record):

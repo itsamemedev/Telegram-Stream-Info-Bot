@@ -54,6 +54,12 @@ volle Text bleibt im Log, wo er für den Betreiber steht. Ein nacktes
 Zugangsdaten nach außen — 22 solcher Stellen sind in v4.2 W3 nachträglich
 geschlossen worden, nachdem die erste Runde sie durchgelassen hatte.
 
+**Was der Kanal sagt und zeigt (v5.37).** KI-Text geht durch `bot._aussprechen()`,
+fremde Namen durch `nc.ausspruch.anzeigename()`, bevor sie in Chat, Stimme, Sendebild,
+Discord oder einen Titel kommen. Fremdtext steht nie im Auftrag an das Modell. Alarme
+nach draußen gehen durch `nc.meldedienst.senden()`: es liest die Antwort und nennt die
+Adresse nie im Log.
+
 ## Das Dashboard
 
 Bindung ist `127.0.0.1:8050`. Zugriff läuft über SSH-Tunnel:

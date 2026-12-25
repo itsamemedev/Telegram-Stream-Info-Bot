@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Callable, Optional
 
-from nc import hausrecht
+from nc import ausspruch, hausrecht
 
 VORHER_S = 2.0       # so viel darf eine Zeile aelter sein als die Verbindung
 # So lange nach dem Verbinden kann ueberhaupt Verlauf kommen. Ohne die Grenze
@@ -185,7 +185,7 @@ class Chatweg:
             return False
         if entscheid.was == "verwarnen":
             (ok, grund), geloescht = await asyncio.gather(
-                k.senden(hausrecht.warntext(n.name, befund)), self._loeschen(n, k, weg))
+                k.senden(hausrecht.warntext(ausspruch.anzeigename(n.name), befund)), self._loeschen(n, k, weg))
             self._buchen("warn", n, befund, {"geloescht": geloescht},
                          note="" if ok else "Verwarnung nicht zugestellt: %s" % grund)
             return True

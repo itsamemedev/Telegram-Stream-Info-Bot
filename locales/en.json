@@ -2951,6 +2951,9 @@
     "Voller System-Prompt für AZRAEL… (leer lassen für die eingebaute Persona)": "Full system prompt for AZRAEL… (leave empty for the built-in persona)",
     "Woher die Stream-Adressen der letzten Stunde kamen (/healthz → quellen)": "Where the stream addresses of the last hour came from (/healthz → quellen)",
     "Ziel €": "Goal €",
-    "Zu viele Zeilen in kurzer Zeit — diese wurde nicht gesendet.": "Too many lines in a short time — this one was not sent."
+    "Zu viele Zeilen in kurzer Zeit — diese wurde nicht gesendet.": "Too many lines in a short time — this one was not sent.",
+    "AZRAEL schwieg": "AZRAEL stayed silent",
+    "ausgeblendet": "hidden",
+    "Die Antwort hätte gegen die Chat-Regeln verstoßen.": "The answer would have broken the chat rules."
   }
 }

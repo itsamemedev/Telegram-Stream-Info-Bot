@@ -107,7 +107,7 @@ def api_azrael_ask():
     if chat is None:
         return jsonify(ok=False, error=_t("Bot-Loop startet noch"), transient=True), 503
     try:
-        txt, err = _c().run_async(chat("Dashboard-Test", q, timeout=30), timeout=35)
+        txt, err = _c().run_async(chat("Dashboard-Test", q, timeout=30, links=True), timeout=35)
         if err == "budget":
             return jsonify(ok=False, error=_t("KI-Budget erreicht — gleich nochmal"))
         return jsonify(ok=bool(txt), answer=txt or "", error=(err or None))

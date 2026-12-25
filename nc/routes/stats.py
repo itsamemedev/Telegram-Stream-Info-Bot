@@ -249,13 +249,20 @@ def api_moderation_feed():
         with db_conn() as c:
             rows = c.execute(
                 "SELECT ts, kind, actor, content, meta FROM kick_mod_log "
-                "WHERE ts >= ? AND kind IN ('timeout','ban','flag','delete','warn') "
+                "WHERE ts >= ? AND kind IN ('timeout','ban','flag','delete','warn','stumm') "
                 "ORDER BY ts DESC LIMIT ?", (cut, limit)).fetchall()
         for r in rows:
             try:
                 meta = json.loads(r["meta"] or "{}")
             except Exception:
                 meta = {}
+            if r["kind"] == "stumm":
+                # v5.37: AZRAEL wollte etwas sagen und durfte nicht. Kein
+                # Durchgreifen gegen jemanden, also in keiner Plattform-Zahl.
+                items.append({"ts": r["ts"], "platform": "azrael", "kind": "stumm",
+                              "user": meta.get("wo") or "AZRAEL", "cat": meta.get("grund", ""),
+                              "detail": (r["content"] or "")[:160], "note": "", "content": ""})
+                continue
             plat = _platform(r["actor"])
             counts[plat] = counts.get(plat, 0) + 1
             items.append({
