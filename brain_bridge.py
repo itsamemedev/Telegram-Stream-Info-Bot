@@ -27,6 +27,7 @@ import time
 from typing import Callable, Optional
 
 from brain import get_brain
+from nc import ortszeit
 from nc.envnum import clamp_float, env_float, env_int  # v4.0-W78: leer-gesetzte .env-Werte robust
 
 log = logging.getLogger("brain.bridge")
@@ -572,7 +573,7 @@ def _register_db_handlers() -> None:
         if not decisions:
             raise Unhandled("keine Entscheidungen im Log")
         lines = "\n".join(
-            f"- {time.strftime('%H:%M', time.gmtime(d['ts']))} UTC "
+            f"- {ortszeit.text(d['ts'], '%H:%M')} "
             f"[{d['rule']}] Grund: {d['reason']} → {d['result']}"
             for d in decisions)
         return _llm_guarded(
@@ -932,12 +933,11 @@ _briefing_day = [""]
 
 
 def _daily_briefing():
-    """V37: Einmal pro Tag (erster Tick nach Mitternacht UTC) eine kompakte
+    """V37: Einmal pro Tag (erster Tick nach Mitternacht) eine kompakte
     Lagemeldung ins Decision-Log — Dashboard-Warum-Feed und /brain zeigen
     sie. Bewusst als 'Regel-Feuerung' verbucht: gleiche Pipeline, GC,
     Sichtbarkeit — kein neuer Kanal."""
-    import datetime as _dt
-    today = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%d")
+    today = ortszeit.tag()
     if _briefing_day[0] == today:
         return
     _briefing_day[0] = today

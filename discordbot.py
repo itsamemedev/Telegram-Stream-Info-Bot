@@ -36,6 +36,8 @@ import types
 from datetime import datetime, timedelta, timezone
 
 import nc.community as _community
+from nc import ortszeit as _nc_ortszeit          # v5.38: gezeigt und eingegeben wird Ortszeit
+from nc import zeitplan as _nc_zeitplan
 from nc import dbgesundheit as _nc_dbgesund    # v5.28: DB-Groesse in beiden Backends
 from nc import dcspar as _nc_dcspar            # v5.2-W193: Discord ohne volle Mitgliederliste
 from nc import ausspruch as _nc_ausspruch    # v5.37-W25: Anzeigenamen im Clip
@@ -1043,7 +1045,8 @@ def _eingabe_satz(grund):
     if grund == "titel":
         return _nc_i18n.t("⚠️ Das Event braucht einen Titel.")
     if grund == "vergangen":
-        return _nc_i18n.t("⚠️ Dieser Zeitpunkt liegt nicht in der Zukunft (Zeiten gelten in UTC).")
+        return _nc_i18n.t("⚠️ Dieser Zeitpunkt liegt nicht in der Zukunft (es gilt die Uhrzeit "
+                          "in {zone}).").format(zone=_nc_ortszeit.name())
     if grund == "weit":
         return _nc_i18n.t("⚠️ Events lassen sich höchstens 366 Tage im Voraus ankündigen.")
     return _nc_i18n.t("⚠ Zeit nicht verstanden. Formate: `2026-07-10 20:00`, `+2h`, `+30m`, `+1d`.")
@@ -1694,7 +1697,7 @@ def _reg_daily_profil(tree):
     @tree.command(name="daily", description=_nc_i18n.t("Tägliche XP-Belohnung abholen (Streak-Bonus!)"))
     async def _c_daily(inter):
         try:
-            today = datetime.now(timezone.utc).date()
+            today = datetime.now().date()        # v5.38: Mitternacht hier, nicht in UTC
             # v4.1-W29: Erst LESEN, dann antworten, dann schreiben.
             #
             # Vorher lag das `await inter.response.send_message(...)` im
@@ -2090,7 +2093,7 @@ def _reg_streamer(tree):
                                     "WHERE username=? ORDER BY captured_at DESC LIMIT 1", (u,)).fetchone()
                 live = conn.execute("SELECT last_live, recording FROM trackings WHERE username=? LIMIT 1", (u,)).fetchone()
             n = rc["n"] if rc else 0
-            last = (rc["last"] or "")[:10] if rc and rc["last"] else "—"
+            last = _nc_ortszeit.tag(rc["last"]) if rc and rc["last"] else "—"
             status = "🔴 REC" if (live and live["recording"]) else ("🟢 LIVE" if (live and live["last_live"]) else "⚫ offline")
             lines = [f"📊 **@{u}** · {status}", f"🎬 Aufnahmen: **{n}**" + (f" (letzte {last})" if n else "")]
             if snap:
@@ -2169,7 +2172,7 @@ def _reg_verwarnungen(tree):
                 await inter.response.send_message(_nc_i18n.t(f"{member.display_name} hat keine Verwarnungen."), ephemeral=True); return
             # v5.23-W11: Altbestand kann Gruende mit tausenden Zeichen tragen —
             # gekuerzt und begrenzt, sonst lehnt Discord die ganze Liste ab.
-            lines = [f"• {(r['created_at'] or '')[:10]} — "
+            lines = [f"• {_nc_ortszeit.tag(r['created_at'] or '')} — "
                      f"{_nc_eingabe.kuerzen(r['reason'], _nc_eingabe.GRUND_ECHO)} "
                      f"_(von {_nc_eingabe.kuerzen(r['moderator'], 60)})_" for r in rows]
             await inter.response.send_message(_nc_eingabe.zeilen(
@@ -2236,7 +2239,7 @@ def _reg_system(tree):
             if agg and agg["avgd"]:
                 emb.add_field(name="Ø Dauer", value=f"{int(agg['avgd'] // 60)} min", inline=True)
             if agg and agg["last"]:
-                emb.add_field(name="Zuletzt gesehen", value=str(agg["last"])[:16].replace("T", " "), inline=True)
+                emb.add_field(name="Zuletzt gesehen", value=_nc_ortszeit.text(agg["last"]), inline=True)
             if len(snaps) >= 2 and snaps[0]["follower_count"] and snaps[-1]["follower_count"]:
                 diff = int(snaps[-1]["follower_count"]) - int(snaps[0]["follower_count"])
                 emb.add_field(name="Follower 30d",
@@ -2528,9 +2531,11 @@ async def _weekly_digest_loop():
     while True:                      # v5.11.4 (DC-5): siehe _dc_warten
         await _dc_warten()
         try:
-            now = datetime.now(timezone.utc)
-            wk = now.strftime("%Y-W%W")
-            if DISCORD_WEEKLY_DIGEST and now.weekday() == 6 and now.hour >= 18 and _disc_state_get("digest_week") != wk:
+            # v5.38: 18 Uhr hier (war UTC), und wer am Sonntagabend nicht
+            # verbunden war, holt es bis Montagabend nach (nc/zeitplan.py).
+            wk = DISCORD_WEEKLY_DIGEST and _nc_zeitplan.wochenlauf(
+                18, 6, await asyncio.to_thread(_nc_discordstate.stand, "digest_week"))
+            if wk:
                 await _post_weekly_digest()
                 _disc_state_set("digest_week", wk)
         except Exception as e:
@@ -2595,9 +2600,9 @@ async def _clipoftheweek_loop():
     while True:                      # v5.11.4 (DC-5): siehe _dc_warten
         await _dc_warten()
         try:
-            now = datetime.now(timezone.utc)
-            wk = now.strftime("%Y-CW%W")
-            if DISCORD_CLIP_OF_WEEK and now.weekday() == 6 and now.hour >= 19 and _disc_state_get("cotw_week") != wk:
+            wk = DISCORD_CLIP_OF_WEEK and _nc_zeitplan.wochenlauf(
+                19, 6, await asyncio.to_thread(_nc_discordstate.stand, "cotw_week"), "%Y-CW%W")
+            if wk:
                 await _post_clip_of_week()
                 _disc_state_set("cotw_week", wk)
         except Exception as e:
@@ -2889,7 +2894,7 @@ async def _discord_run_once():
         try:
             up = int(_time_mod.time() - _BOOT_TS)
             d, rem = divmod(up, 86400); h, rem = divmod(rem, 3600); m = rem // 60
-            today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+            today = _nc_ortszeit.grenze(_nc_ortszeit.tag())
             with db_conn() as conn:
                 tr = conn.execute("SELECT COUNT(*) AS c FROM trackings").fetchone()["c"]
                 lv = conn.execute("SELECT COUNT(*) AS c FROM trackings WHERE last_live=1").fetchone()["c"]

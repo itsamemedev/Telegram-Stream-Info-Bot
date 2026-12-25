@@ -776,6 +776,9 @@ load_dotenv()
 _EINST_DIR = os.path.dirname(os.path.abspath(__file__))
 _nc_einst.in_umgebung_laden(os.environ, env_pfad=os.path.join(_EINST_DIR, ".env"),
                             beispiel_pfad=os.path.join(_EINST_DIR, ".env.example"))
+# v5.38: welche Uhr gilt — vor der ersten Logzeile (nc/ortszeit.py).
+from nc import ortszeit as _nc_ortszeit
+_nc_ortszeit.einrichten()
 # v5.2-W191: glibc-Arenen deckeln, solange erst wenige Threads laufen — jede
 # spaeter angelegte Arena behaelt freien Speicher fuer sich (nc/heapzaum.py).
 # Direkt nach den Einstellungen, damit SPEICHER_ARENEN aus .env und Deck gilt.
@@ -920,6 +923,7 @@ from nc import quellstat as _nc_quellstat    # v4.2-W141: Herkunft der Stream-Ad
 from nc import overlayeinst as _nc_overlayeinst  # v5.28: Stimme uebersteht den Neustart
 from nc import fremdantwort as _nc_antwort     # v5.28: Fehlerstatus ist keine Aussage
 from nc import zeitplan as _nc_zeitplan        # v5.28: verpasste Aufgaben nachholen
+from nc import aufnahmefenster as _nc_fenster  # v5.38: im Deck geplante Aufnahmen
 from nc import dbgesundheit as _nc_dbgesund  # v4.2-W146: Datenbank-Waechter
 from nc import durchreicher as _nc_durch     # v4.2-W148: Restream ohne eigene Adresse
 from nc import quellprobe as _nc_quellprobe  # v4.2-W142: /quelle ‹name›
@@ -2248,7 +2252,7 @@ from nc.shield import _sentinel_screen  # noqa: F401
 # V37-MOD: reine Format-/Stream-Helfer.
 from nc.fmt import (  # noqa: F401
     _fmt_offset,
-    fmt_duration, utc_clock, pre_table)
+    fmt_duration, pre_table)
 # V37-MOD: kleine reine Logik-Helfer.
 from nc.util import (  # noqa: F401
     _looks_like_vision_model, _safe_callback_data, _topic_key)
@@ -6082,14 +6086,14 @@ async def live(update: Update, context: ContextTypes.DEFAULT_TYPE):
             text = (f"🔴 <b>LIVE · @{safe(username)}</b>\n"
                     f"<i>streamt aktuell auf TikTok</i>\n"
                     f"\n"
-                    f"<code>{utc_clock()} UTC</code>")
+                    f"<code>{_nc_ortszeit.uhr()}</code>")
             kb = InlineKeyboardMarkup([[InlineKeyboardButton(
                 "📺 Live ansehen", url=f"https://www.tiktok.com/@{username}/live")]])
         else:
             text = (f"⚫ <b>OFFLINE · @{safe(username)}</b>\n"
                     f"<i>kein laufender Stream</i>\n"
                     f"\n"
-                    f"<code>{utc_clock()} UTC</code>")
+                    f"<code>{_nc_ortszeit.uhr()}</code>")
             kb = InlineKeyboardMarkup([[InlineKeyboardButton(
                 "🌐 Profil", url=f"https://www.tiktok.com/@{username}")]])
         await msg.edit_text(_nc_i18n.t(text), parse_mode=ParseMode.HTML, reply_markup=kb)
@@ -6302,7 +6306,7 @@ async def tracklist(update: Update, context: ContextTypes.DEFAULT_TYPE):
         status_extra += f", {ueber_n} ⏱"
     kopf = (f"📋 <b>TRACKINGS · {len(trackings)} aktiv "
             f"({live_n} live, {rec_n} rec{status_extra})</b>\n")
-    fuss = f"\n<code>Aktualisiert: {utc_clock()} UTC</code>"
+    fuss = f"\n<code>Aktualisiert: {_nc_ortszeit.uhr()}</code>"
     # v4.2-W175: geteilt — ab rund 80 Trackings war die eine Nachricht ueber
     # 4096 Zeichen lang (nc.textmore.pre_nachrichten).
     for text in pre_nachrichten(kopf, rows, fuss):
@@ -7401,34 +7405,40 @@ async def _protokoll_loop():
         await asyncio.sleep(24 * 3600)
 
 
-async def _daily_summary_loop(bot_app):
-    """F55: Hintergrund-Loop. Wartet bis zur nächsten Stunde X (DAILY_SUMMARY_HOUR),
-       postet das Summary in DAILY_SUMMARY_CHAT_ID, schläft 24h."""
+async def _taeglich(name, stunde, nachlauf_h, lauf):
+    """Ruft einmal am Tag zur Ortsstunde `stunde` den Lauf auf. Er liefert True,
+    wenn er erledigt ist, sonst gibt es genau eine Wiederholung.
+
+    v5.38: welcher Tag schon gelaufen ist, steht in app_config. Rechnung und
+    Begruendung: nc/zeitplan.tageslauf."""
+    schluessel = "tageslauf." + name
     while True:
+        warte = 60.0            # die Datenbank antwortet nicht: bald wieder
         try:
-            now = datetime.now()
-            # Nächste DAILY_SUMMARY_HOUR im lokalen TZ berechnen
-            target = now.replace(hour=DAILY_SUMMARY_HOUR, minute=0, second=0, microsecond=0)
-            if target <= now:
-                target += timedelta(days=1)
-            wait_secs = max(60, (target - now).total_seconds())
-            log.info(f"Daily-Summary nächster Run: {target} (in {wait_secs/3600:.1f}h)")
-            await asyncio.sleep(wait_secs)
-            try:
-                # v4.2-W176: neben dem Loop — die Zusammenfassung liest
-                # mehrere Tabellen und hielt sonst den ganzen Bot an.
-                text = await asyncio.to_thread(_build_daily_summary)
-                await bot_app.bot.send_message(
-                    chat_id=DAILY_SUMMARY_CHAT_ID,
-                    text=text, parse_mode=ParseMode.HTML)
-                log.info(f"Daily-Summary erfolgreich gepostet zu chat={DAILY_SUMMARY_CHAT_ID}")
-            except Exception as e:
-                log.error(f"Daily-Summary posten fehlgeschlagen: {e}", exc_info=True)
-        except asyncio.CancelledError:
-            raise
+            merker = await asyncio.to_thread(_nc_cfgstore.lesen, schluessel)
+            tag, warte = _nc_zeitplan.tageslauf(stunde, merker, nachlauf_h)
+            if tag:
+                merker = _nc_zeitplan.naechster_versuch(merker, tag)
+                await asyncio.to_thread(_nc_cfgstore.set_, schluessel, merker)
+                if await lauf():
+                    merker["fertig"] = True
+                    await asyncio.to_thread(_nc_cfgstore.set_, schluessel, merker)
         except Exception as e:
-            log.error(f"_daily_summary_loop unerwarteter Fehler: {e}", exc_info=True)
-            await asyncio.sleep(3600)   # bei Wiederholung Fehler nicht zu schnell
+            _loop_fehler(name, e)
+        await asyncio.sleep(warte)
+
+
+async def _daily_summary_loop(bot_app):
+    """F55: Tagesbericht um DAILY_SUMMARY_HOUR nach DAILY_SUMMARY_CHAT_ID."""
+    async def lauf():
+        # v4.2-W176: neben dem Loop — die Zusammenfassung liest mehrere
+        # Tabellen und hielt sonst den ganzen Bot an.
+        text = await asyncio.to_thread(_build_daily_summary)
+        await bot_app.bot.send_message(
+            chat_id=DAILY_SUMMARY_CHAT_ID, text=text, parse_mode=ParseMode.HTML)
+        log.info(f"Daily-Summary erfolgreich gepostet zu chat={DAILY_SUMMARY_CHAT_ID}")
+        return True
+    await _taeglich("daily_summary", DAILY_SUMMARY_HOUR, 3, lauf)
 
 
 async def _disk_alarm_loop(bot_app):
@@ -7764,7 +7774,7 @@ async def topusers(update: Update, context: ContextTypes.DEFAULT_TYPE):
         elif sort_key == "success_rate":
             primary = f"{sr_pct}% ({r['attempt_ok_count']}/{r['attempt_count']})"
         elif sort_key == "last_recording":
-            last = (r["last_recording_at"] or "")[:10] or "—"
+            last = _nc_ortszeit.tag(r["last_recording_at"] or "") or "—"
             primary = f"{last} · {r['rec_count']} recs"
         else:   # rec_count
             primary = f"{r['rec_count']} recs · {mb:.0f}MB"
@@ -9367,13 +9377,13 @@ async def _handle_single_tracking(t, bot_app):
                             f"💎 <b>@{safe(username)}</b> streamt <b>SUB-ONLY</b>\n"
                             f"<i>Nur für Abonnenten — Restream ist gesperrt; Aufnahme nur, "
                             f"wenn das Bot-Konto abonniert ist.</i>\n"
-                            f"\n<code>Erkannt: {utc_clock()} UTC</code>")
+                            f"\n<code>Erkannt: {_nc_ortszeit.uhr()}</code>")
                 else:
                     _tg_chat = chat_id
                     text = (f"🔴 <b>LIVE · @{safe(username)}</b>\n"
                             f"<i>streamt gerade · Aufnahme wird gestartet</i>\n"
                             f"\n"
-                            f"<code>Erkannt: {utc_clock()} UTC</code>")
+                            f"<code>Erkannt: {_nc_ortszeit.uhr()}</code>")
                 # B61: Direkt-Stream-URL (HLS bevorzugt) in die Notification
                 # packen. Im VLC öffnen (Medien → Netzwerkstream öffnen) zum
                 # ressourcenschonenden Mitschauen ohne dass der Bot transkodiert.
@@ -18553,7 +18563,8 @@ class KickModerator:
         # v5.37: der Name stand im Auftrag („Zuschauer '…' schrieb:") — ein
         # Anzeigename auf YouTube ist freier Text und war damit selbst Auftrag.
         zeig = _nc_ausspruch.anzeigename(sender)
-        _msgs.append({"role": "user", "content": f"{zeig} schreibt im Chat: {content[:400]}"})
+        _msgs.append({"role": "user", "content": f"{_nc_ortszeit.satz()}\n{zeig} schreibt "
+                                                 f"im Chat: {content[:400]}"})
         _t0 = _time_mod.monotonic()
         text, err = await ai_chat(_msgs, timeout=30, zweck="gespraech")
         _ai_telemetry("Kick-Reply", len(content or ""), len(text or ""),
@@ -18590,7 +18601,10 @@ class KickModerator:
         if _wissen:
             msgs.append(_wissen)
         lage = f"Lage im Stream: {ctx[:400]}\n\n" if ctx else ""
-        wer = f"{_nc_ausspruch.anzeigename(von)} schreibt im Chat: " if von else ""
+        # v5.38: wer fragt, will vielleicht wissen, wie spaet es ist. Im Auftrag
+        # aenderte die Uhrzeit ihn bei jedem Aufruf.
+        wer = (f"{_nc_ortszeit.satz()}\n{_nc_ausspruch.anzeigename(von)} schreibt im Chat: "
+               if von else "")
         msgs.append({"role": "user", "content": lage + wer + statement[:800]})
         return msgs
 
@@ -19436,6 +19450,8 @@ async def azrael_chat(purpose, user_content, extra_system="", timeout=25, model=
     _AI_CALL_TS.append(now)
     t0 = _time_mod.monotonic()
     auftrag = _azrael_system(purpose, extra_system)
+    if _nc_kiwahl.vorrang(purpose) == "gespraech":
+        user_content = f"{_nc_ortszeit.satz()}\n\n{user_content or ''}"      # v5.38
     try:
         txt, err = await ai_chat([{"role": "system", "content": auftrag},
                                   {"role": "user", "content": user_content}],
@@ -19510,7 +19526,7 @@ async def oracle_handle(sender, content):
             if not r.get("ok") or not r["hits"]:
                 return "🧠 Dazu finde ich nichts im Gedächtnis."
             h = r["hits"][0]
-            _d = datetime.fromtimestamp(h["ts"], tz=timezone.utc).strftime("%d.%m.")
+            _d = _nc_ortszeit.text(h["ts"], "%d.%m.")
             return f"🧠 @{h['username']} ({_d}): {h['text'][:220]}"
         except Exception as e:
             log.debug("oracle !mem: %s", e)
@@ -22256,6 +22272,7 @@ def healthz():
                    schema=_SCHEMA_STAND,                 # v4.2-W85
                    schema_erwartet=_nc_schemastand.ERWARTET,
                    uptime_s=_uptime_s(),                 # v4.0-W88
+                   zeit=_nc_ortszeit.lage(),             # v5.38: nach welcher Uhr er lebt
                    procs=len(active_processes),          # v4.0-W88: aktive Kindprozesse
                    zombies=_zomb,                        # v4.0-W88: defunkte Kinder (W75-Klasse)
                    loop_stalls=_nc_brainstate.STALLS["n"],        # v4.0-W88
@@ -23733,7 +23750,6 @@ async def _alert_monitor_loop():
                 path = os.path.join(LOG_DIR, "error.log")
                 if os.path.exists(path):
                     now = datetime.now(timezone.utc)
-                    cnt = 0
                     def _tail_err(p=path):
                         # B150: gedeckelter, NICHT-blockierender Tail (ASYNC230)
                         # statt readlines() der GESAMTEN error.log im Event-Loop.
@@ -23745,16 +23761,10 @@ async def _alert_monitor_loop():
                                 _f.seek(sz - 1_048_576)
                                 _f.readline()   # angebrochene erste Zeile verwerfen
                             return _f.read().decode("utf-8", errors="replace").splitlines()[-3000:]
-                    for raw in await asyncio.to_thread(_tail_err):
-                        m = re.match(r'(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2})', raw)
-                        if not m:
-                            continue
-                        try:
-                            ts = datetime.fromisoformat(m.group(1).replace(" ", "T")).replace(tzinfo=timezone.utc)
-                            if (now - ts).total_seconds() <= 3600:
-                                cnt += 1
-                        except Exception:
-                            pass
+                    # v5.38: das Log traegt Ortszeit. Als UTC gelesen zaehlten
+                    # hier zwei Stunden (im Sommer drei) als „die letzte Stunde".
+                    zeiten = map(_nc_ortszeit.logzeit, await asyncio.to_thread(_tail_err))
+                    cnt = sum(1 for ts in zeiten if ts and (now - ts).total_seconds() <= 3600)
                     if cnt >= ALERT_ERRORS_PER_HOUR:
                         await _alert("Hohe Fehlerrate",
                                      f"{cnt} Fehler in der letzten Stunde (Schwelle {ALERT_ERRORS_PER_HOUR}).",
@@ -24118,36 +24128,58 @@ _nc_routes_wartung.HAKEN["system"]["fn"] = _system_backup
 
 
 async def _system_backup_loop():
-    """F94: Täglich um SYS_BACKUP_HOUR:00 (lokale Serverzeit) ein System-Backup.
+    """F94: Täglich um SYS_BACKUP_HOUR:00 (Ortszeit) ein System-Backup.
        Fehler laufen als log.error → landen via F96 automatisch im Discord-
        Error-Channel."""
     if not SYS_BACKUP:
         return
+
+    async def lauf():
+        if not _backup_active():
+            log.warning("System-Backup übersprungen: kein Backup-Ziel konfiguriert "
+                        "(LOCAL_BACKUP_DIR / S3).")
+            return True
+        res = await asyncio.to_thread(_system_backup)
+        if not res.get("ok"):
+            log.error("System-Backup fehlgeschlagen: %s", res.get("error"))
+            return False
+        log.info("System-Backup: %s (%d Dateien, %.1f MB) → %s",
+                 res["file"], res["files"], res["size_mb"],
+                 " + ".join(res.get("targets") or []) or "?")
+        log_event("backup.system", "info",
+                  f"System-Backup {res['file']} ({res['files']} Dateien, {res['size_mb']} MB)",
+                  res)
+        return True
+    await _taeglich("system_backup", SYS_BACKUP_HOUR % 24, 12, lauf)
+
+
+async def _aufnahmefenster_loop():
+    """v5.38: nimmt auf, was im Deck als Fenster geplant ist (nc/aufnahmefenster.py)."""
+    await asyncio.sleep(45)
+    ruhe = {}                    # nutzer -> monotonic, ab wann wieder versucht wird
     while True:
-        now = datetime.now()
-        target = now.replace(hour=SYS_BACKUP_HOUR % 24, minute=0, second=0, microsecond=0)
-        if target <= now:
-            target += timedelta(days=1)
-        await asyncio.sleep(max(30, (target - now).total_seconds()))
         try:
-            if not _backup_active():
-                log.warning("System-Backup übersprungen: kein Backup-Ziel konfiguriert "
-                            "(LOCAL_BACKUP_DIR / S3).")
-                continue
-            res = await asyncio.to_thread(_system_backup)
-            if res.get("ok"):
-                log.info("System-Backup: %s (%d Dateien, %.1f MB) → %s",
-                         res["file"], res["files"], res["size_mb"],
-                         " + ".join(res.get("targets") or []) or "?")
-                log_event("backup.system", "info",
-                          f"System-Backup {res['file']} ({res['files']} Dateien, {res['size_mb']} MB)",
-                          res)
-            else:
-                log.error("System-Backup fehlgeschlagen: %s", res.get("error"))
+            for user, rest in (await asyncio.to_thread(_nc_fenster.dran)).items():
+                if _time_mod.monotonic() < ruhe.get(user, 0):
+                    continue
+                status, _info = await get_live_status(user, _scraper_session())
+                if status != "live" or _start_gesperrt(
+                        "aufnahme", "@" + user, len(active_processes) + len(_MANUAL_RECORDINGS),
+                        _aufnahme_deckel()):
+                    continue
+                r = await trigger_manual_recording(user, rest, session=_scraper_session())
+                if r["ok"]:
+                    log.info("Aufnahmefenster: @%s ist live, Aufnahme laeuft (noch %d min)",
+                             user, rest // 60)
+                    continue
+                # Live, aber keine Adresse, ist Alltag (W51). Jede Minute ein
+                # Versuch hinterliesse je Fenster sechzig gescheiterte Zeilen.
+                ruhe[user] = _time_mod.monotonic() + 300
+                log.warning("Aufnahmefenster: @%s ist live, die Aufnahme startet nicht: %s — "
+                            "naechster Versuch in 5 min", user, r.get("error"))
         except Exception as e:
-            # v4.1-W5: war log.error OHNE Traceback und ungedrosselt. Sichtbar war der
-            # Ausfall, die Ursache nicht — und ein Dauerfehler haette das Log geflutet.
-            _loop_fehler("_system_backup_loop", e)
+            _loop_fehler("_aufnahmefenster_loop", e)
+        await asyncio.sleep(60)
 
 
 async def _announce_loop():
@@ -26907,6 +26939,7 @@ async def run_bot():
     _spawn(_azrael_proactive_loop(), name="azrael-proactive")  # F91: KI ergreift bei Funkstille selbst das Wort
     _spawn(_alert_monitor_loop(), name="alert-monitor")   # v37 W2: Disk/Fehlerraten-Alarme
     _spawn(_scheduler_loop(), name="scheduler")           # v37 W2: geplante Aufgaben
+    _spawn(_aufnahmefenster_loop(), name="aufnahmefenster")  # v5.38: geplante Aufnahmen
     _spawn(_retention_loop(), name="retention")           # v37 W3: Auto-Retention (env-gated)
     _spawn(_backup_loop(), name="backup")                 # v37 W3b: S3/B2-Offsite-Backup (env-gated)
     _spawn(_system_backup_loop(), name="sys-backup")      # F94: tägliches 04:00-Systembackup (Bot-Dateien + SQL-Dump)
@@ -26939,8 +26972,7 @@ async def run_bot():
         try:
             uptime_info = ""
             if _BOT_START_TIME:
-                # Wir geben den UTC-Timestamp für Reproducibility, kein "vor Xs"
-                uptime_info = f"\n<code>started: {_BOT_START_TIME.strftime('%Y-%m-%d %H:%M:%S UTC')}</code>"
+                uptime_info = f"\n<code>started: {_nc_ortszeit.text(_BOT_START_TIME, '%d.%m.%Y %H:%M:%S %Z')}</code>"
             n_track = 0
             try:
                 with db_conn() as conn:
@@ -29009,6 +29041,12 @@ async def _selfcheck(verbose=True):
             "liest.")
     else:
         add("ok", "BOT_TOKEN", "gesetzt, Form plausibel")
+
+    # 1c) v5.38: nach welcher Uhr Zeitplan, Berichte und Anzeigen gehen.
+    _zone, _wunsch = _nc_ortszeit.lage(), os.getenv("ZEITZONE", "").strip()
+    add("warn" if _wunsch and _wunsch != _zone["zone"] else "ok", "Uhr",
+        f"{_zone['uhr']} · {_zone['zone']}" + (
+            f" — ZEITZONE={_wunsch} gilt nicht" if _wunsch and _wunsch != _zone["zone"] else ""))
 
     # 2) Binaries
     for binname, _why, hard in [("ffmpeg", "Aufnahme/Restream", True),

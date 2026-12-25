@@ -22,6 +22,7 @@ ersten Reconnect auf den alten Client.
 from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, jsonify, request
+from nc import ortszeit
 from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 
 from nc import i18n as _nc_i18n
@@ -113,7 +114,7 @@ def api_discord_overview():
                                  (_c().cfg["DISCORD_GUILD_ID"], _c().cfg["DISCORD_GUILD_ID"])).fetchall()]
             out["warns"] = [{"name": _dname(r["user_id"]), "reason": r["reason"] or "",
                              "moderator": r["moderator"] or "",
-                             "at": (r["created_at"] or "")[:16].replace("T", " ")}
+                             "at": ortszeit.iso(r["created_at"])}
                             for r in conn.execute(
                                 "SELECT user_id, moderator, reason, created_at FROM discord_warns "
                                 "WHERE (?=0 OR guild_id=?) "
@@ -177,7 +178,7 @@ def api_discord_clips_week():
                                 "ORDER BY stars_pushed DESC, id DESC LIMIT 12",
                                 (_c().cfg["DISCORD_GUILD_ID"], wk)).fetchall()
         clips = [{"username": r["username"] or "?", "highlighted": bool(r["stars_pushed"]),
-                  "at": (r["created_at"] or "")[:16].replace("T", " ")} for r in rows]
+                  "at": ortszeit.iso(r["created_at"])} for r in rows]
         return jsonify(ok=True, clips=clips,
                        highlighted=sum(1 for c in clips if c["highlighted"]),
                        total=len(clips), threshold=_c().cfg["CLIP_HIGHLIGHT_STARS"])

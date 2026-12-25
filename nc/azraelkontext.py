@@ -27,6 +27,7 @@ import time
 from typing import Callable, Iterable, Optional
 
 from . import meldetakt as _meldetakt
+from . import ortszeit
 
 log = logging.getLogger("nc.azraelkontext")
 
@@ -89,7 +90,7 @@ def block(user: str, f: dict, erinnerung: str = "",
     leerer Block waere nur ein Rauschen im Prompt)."""
     teile = []
     if "peak_hour_utc" in f:
-        teile.append(f"sendet meist um {f['peak_hour_utc']} Uhr UTC")
+        teile.append(f"sendet meist um {ortszeit.stunde_aus_utc(f['peak_hour_utc'])} Uhr")
     if "sessions_per_week" in f:
         teile.append(f"etwa {f['sessions_per_week']} Sendungen pro Woche")
     if f.get("duration_class") in _DAUER:

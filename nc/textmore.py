@@ -5,11 +5,13 @@ ISO-Datums-Parsing, sichere Archiv-Dateinamen, Video-Captions, Overlay-Umbruch."
 
 import os
 import re
-from datetime import datetime
 from typing import List
 
+from nc import ortszeit
 from nc.fmt import fmt_duration, fmt_size_mb
 from nc.textutil import safe
+
+_parse_iso = ortszeit.parse_iso        # die Aufrufer kennen ihn unter diesem Namen
 
 def split_for_telegram(text: str, limit: int = 4000) -> List[str]:
     """Splittet Text in Telegram-sichere Stücke (max 4096 chars), bevorzugt
@@ -70,20 +72,6 @@ def _compact_text(t, max_chars=3000):
             prev = s
     return "\n".join(out)[-max_chars:]
 
-def _parse_iso(s):
-    """Robustes ISO-8601-Parsing (mit 'Z'/Offset/Mikrosekunden). None bei Fehler."""
-    if not s or not isinstance(s, str):
-        return None
-    t = s.strip().replace("Z", "+00:00")
-    try:
-        return datetime.fromisoformat(t)
-    except Exception:
-        # Fallback: nur das Datum/Sekunden-Präfix versuchen
-        try:
-            return datetime.fromisoformat(t[:19])
-        except Exception:
-            return None
-
 def _safe_archive_filename(orig: str) -> str:
     """Sanitize filename for safe filesystem use; preserve extension.
        Strip path components, control chars, problematic chars."""
@@ -114,7 +102,7 @@ def _video_caption(username: str, started_at, ended_at, size_mb,
 
     line3 = ""
     if started_at:
-        line3 = f"<code>{started_at.strftime('%Y-%m-%d %H:%M')} UTC</code>"
+        line3 = f"<code>{ortszeit.text(started_at)}</code>"
 
     parts = [title]
     if line2: parts.append(f"<i>{line2}</i>")

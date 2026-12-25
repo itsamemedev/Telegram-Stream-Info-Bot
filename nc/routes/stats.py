@@ -11,6 +11,7 @@ import json
 import re
 from flask import Blueprint, jsonify
 
+from nc import ortszeit
 from nc import fehlertext as _nc_fehlertext
 
 from nc import i18n as _nc_i18n
@@ -197,7 +198,7 @@ def api_ai_log():
     rows = get_recent_ai_log(limit=50)
     return jsonify([{
         "id": r["id"],
-        "created_at": r["created_at"][:19] if r["created_at"] else "",
+        "created_at": ortszeit.iso(r["created_at"]),
         "chat_id": r["chat_id"],
         "user_id": r["user_id"],
         "prompt": (r["prompt"] or "")[:200],
@@ -285,12 +286,9 @@ def api_stats_timeline():
     try:
         out = []
         with db_conn() as conn:
-            for i in range(days - 1, -1, -1):
-                tag = (datetime.now(timezone.utc) - timedelta(days=i)).date()
-                day = tag.isoformat()
-                # v5.35-W23: `date(started_at)=?` liest je Tag die ganze
-                # Tabelle, ein Bereich nur den Index (1,8 s -> siehe CHANGELOG).
-                bereich = (day, (tag + timedelta(days=1)).isoformat())
+            # v5.35-W23: `date(started_at)=?` liest je Tag die ganze
+            # Tabelle, ein Bereich nur den Index (1,8 s -> siehe CHANGELOG).
+            for day, *bereich in ortszeit.tage(days):
                 a = conn.execute(
                     "SELECT COUNT(*) AS att, "
                     "SUM(CASE WHEN outcome IN ('ok','stall_killed_partial') THEN 1 ELSE 0 END) AS ok "

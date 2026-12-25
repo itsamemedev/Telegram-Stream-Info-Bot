@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 import os
 from flask import Blueprint, jsonify, request
 from nc.dbwrap import db_conn
+from nc import ortszeit
 from nc import i18n as _nc_i18n
 from nc import tiktokcheck as _nc_tiktokcheck
 from nc import fehlertext as _nc_fehlertext
@@ -67,7 +68,7 @@ def api_streamers_wall():
             for r in conn.execute("SELECT username, COUNT(*) AS n, MAX(created_at) AS last "
                                   "FROM recordings GROUP BY username").fetchall():
                 counts[r["username"]] = r["n"]
-                lasts[r["username"]] = (r["last"] or "")[:16].replace("T", " ")
+                lasts[r["username"]] = ortszeit.iso(r["last"])
     except Exception:
         pass
     tiles = []
@@ -107,7 +108,7 @@ def api_streamer_detail():
                                 "WHERE LOWER(username)=LOWER(?) "
                                 "ORDER BY id DESC LIMIT 10", (user,)).fetchall()
             out["recordings"] = [{"file": os.path.basename(r["filepath"] or ""),
-                                  "at": (r["created_at"] or "")[:16].replace("T", " ")} for r in recs]
+                                  "at": ortszeit.iso(r["created_at"])} for r in recs]
             out["rec_total"] = conn.execute("SELECT COUNT(*) AS c FROM recordings "
                                             "WHERE LOWER(username)=LOWER(?)",
                                             (user,)).fetchone()["c"]
@@ -116,7 +117,7 @@ def api_streamer_detail():
                                  "ORDER BY id DESC LIMIT 8", (user,)).fetchall()
             out["chapters"] = [{"offset": c["offset_secs"] or 0,
                                 "title": c["title"] or c["reason"] or "Moment",
-                                "at": (c["created_at"] or "")[:16].replace("T", " ")} for c in chaps]
+                                "at": ortszeit.iso(c["created_at"])} for c in chaps]
     except Exception as e:
         out["db_error"] = _fehler_text(e, "streamer")
     return jsonify(out)

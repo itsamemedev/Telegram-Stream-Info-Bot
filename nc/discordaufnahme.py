@@ -22,6 +22,7 @@ import asyncio
 import logging
 import os
 
+from nc import ortszeit
 from nc import i18n as _i18n
 from nc import videoteil as _videoteil
 
@@ -49,7 +50,7 @@ def _md(text) -> str:
 
 
 def beschriftung(nutzer, i, n, mb, beginn=None) -> str:
-    datum = beginn.strftime("%d.%m.%Y %H:%M") if beginn else "?"
+    datum = ortszeit.text(beginn) or "?"
     if n <= 1:
         return _i18n.t("🎬 Aufnahme @{nutzer} · {datum} · {mb} MB",
                        nutzer=_md(nutzer), datum=datum, mb="%.1f" % mb)

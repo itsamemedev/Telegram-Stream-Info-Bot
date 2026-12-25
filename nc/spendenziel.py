@@ -37,8 +37,9 @@ Bot-frei; die Datenbank kommt ueber nc.dbwrap.
 """
 
 import os
-from datetime import datetime, timezone
+from datetime import datetime
 
+from nc import ortszeit
 from nc import envnum as _envnum
 from nc import revenue as _revenue
 from nc import donations as _donations
@@ -61,14 +62,13 @@ def ist_monatlich(zr=None) -> bool:
 
 
 def fenster_start(jetzt=None, zr=None):
-    """ISO-Datum des Fensterbeginns, oder None (= seit Beginn).
+    """Erster Tag des Fensters („2026-11-01"), oder None (= seit Beginn).
 
-    Als Datum ohne Uhrzeit: '2026-11-01' ist kleiner als jeder Zeitstempel
-    desselben Tages in ISO-Form, der Vergleich in SQL ist damit ein reiner
-    Zeichenkettenvergleich und laeuft unter SQLite wie unter MariaDB gleich."""
+    v5.38: der Monat in Ortszeit. Eine Spende, im Deck auf den 1. datiert,
+    beginnt um Mitternacht hier — in UTC war das noch der Vormonat."""
     seit = None        # None heisst „seit Beginn" — kein Fehlerfall
     if ist_monatlich(zr):
-        j = jetzt or datetime.now(timezone.utc)
+        j = ortszeit.ort(jetzt) if jetzt else datetime.now()
         seit = "%04d-%02d-01" % (j.year, j.month)
     return seit
 
@@ -85,7 +85,7 @@ def eingang(conn, seit) -> float:
     """Spenden auf eigenen Kanaelen im Fenster — aus EINER Abfrage."""
     sql = ("SELECT amount, platform, message FROM overlay_events WHERE kind='donation' AND platform IN"
            + _revenue.sql_in() + (" AND ts >= ?" if seit else ""))
-    return summe(conn.execute(sql, ((seit,) if seit else ())).fetchall())
+    return summe(conn.execute(sql, ((ortszeit.grenze(seit),) if seit else ())).fetchall())
 
 
 def stand(conn, jetzt=None) -> dict:

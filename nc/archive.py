@@ -13,6 +13,7 @@ from typing import Optional
 
 from nc.dbwrap import db_conn
 from nc.sqlutil import _archive_where_clause, _archive_sort_clause, _ARCHIVE_KIND_MAP
+from nc import ortszeit
 from nc import meldetakt as _meldetakt
 
 log = logging.getLogger("TikTokBot")
@@ -68,7 +69,7 @@ def run_archive_file_check():
                     "filename":   r["filename"],
                     "filepath":   fp or "",
                     "size_bytes": r["size_bytes"] or 0,
-                    "created_at": (r["created_at"] or "")[:19].replace("T", " "),
+                    "created_at": ortszeit.iso(r["created_at"]),
                 })
                 total_size_missing += (r["size_bytes"] or 0)
     except Exception as e:

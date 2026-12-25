@@ -1795,7 +1795,6 @@
     "URI muss mit http:// oder https:// beginnen": "URI must start with http:// or https://",
     "URL Status": "URL status",
     "URL kopiert": "URL copied",
-    "UTC": "UTC",
     "Ueber diesen Bot": "About this bot",
     "Uhr": "h",
     "Umbenannt →": "Renamed →",
@@ -2503,7 +2502,6 @@
     "warum verbindet CrowdSec nicht?": "why is CrowdSec not connecting?",
     "was AZRAEL hört": "what AZRAEL hears",
     "was Whisper hört": "what Whisper hears",
-    "weekday, hour und duration_min müssen Zahlen sein": "weekday, hour and duration_min must be numbers",
     "weg": "gone",
     "weitere": "more",
     "weitere Einträge — die Suche eingrenzen": "more entries — narrow the search",
@@ -2799,7 +2797,6 @@
     "⚠️ Das Event braucht einen Titel.": "⚠️ The event needs a title.",
     "⚠️ Das kann kein TikTok-Name sein: 2–24 Zeichen, nur Buchstaben, Ziffern, Punkt und Unterstrich; kein Punkt am Ende.": "⚠️ That cannot be a TikTok name: 2–24 characters, only letters, digits, dot and underscore; no dot at the end.",
     "⚠️ Die letzte Aktualisierung ist unvollständig, {zahl} Datei(en) fehlen.": "⚠️ The last update is incomplete, {zahl} file(s) are missing.",
-    "⚠️ Dieser Zeitpunkt liegt nicht in der Zukunft (Zeiten gelten in UTC).": "⚠️ This time is not in the future (times are in UTC).",
     "⚠️ Events lassen sich höchstens 366 Tage im Voraus ankündigen.": "⚠️ Events can be announced at most 366 days in advance.",
     "⚠️ Farbe als Hex angeben, z. B. 00ff9c oder #f0a — die Rolle wurde nicht angelegt.": "⚠️ Give the colour as hex, e.g. 00ff9c or #f0a — the role was not created.",
     "⚠️ Keine Usernames erkannt.": "⚠️ No usernames recognised.",
@@ -2954,6 +2951,14 @@
     "Zu viele Zeilen in kurzer Zeit — diese wurde nicht gesendet.": "Too many lines in a short time — this one was not sent.",
     "AZRAEL schwieg": "AZRAEL stayed silent",
     "ausgeblendet": "hidden",
-    "Die Antwort hätte gegen die Chat-Regeln verstoßen.": "The answer would have broken the chat rules."
+    "Die Antwort hätte gegen die Chat-Regeln verstoßen.": "The answer would have broken the chat rules.",
+    "Das ist kein TikTok-Name.": "That is not a TikTok name.",
+    "Das Feld „{feld}“ muss ein Datum sein (z. B. 2026-12-31).": "The field “{feld}” must be a date (e.g. 2026-12-31).",
+    "Es gilt die Uhr des Servers": "The server's clock applies",
+    "läuft gerade": "running now",
+    "nächstes": "next",
+    "wird ohnehin aufgenommen": "is recorded anyway",
+    "zuletzt": "last",
+    "⚠️ Dieser Zeitpunkt liegt nicht in der Zukunft (es gilt die Uhrzeit in {zone}).": "⚠️ That time is not in the future (the time in {zone} applies)."
   }
 }

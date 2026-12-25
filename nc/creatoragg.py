@@ -3,11 +3,13 @@
 Rein: nimmt die recording_attempts-Zeilen des Fensters (username, started_at,
 outcome) plus die Liste ALLER getrackten Usernamen und liefert je User eine
 kompakte Bilanz — auch für inaktive (sessions=0). started_at ist ISO-8601, daher
-sortieren Strings lexikalisch korrekt nach Zeit; der Tag ist einfach das
-Datums-Präfix. Keine DB, kein I/O — der Aufrufer fragt ab und cacht. Testbar.
+sortieren Strings lexikalisch korrekt nach Zeit; der Tag ist der in Ortszeit
+(v5.38). Keine DB, kein I/O — der Aufrufer fragt ab und cacht. Testbar.
 """
 
 from collections import defaultdict
+
+from nc import ortszeit
 
 
 def summarize(rows, tracked):
@@ -32,7 +34,7 @@ def summarize(rows, tracked):
         if st > d["last_seen"]:
             d["last_seen"] = st          # ISO-Strings sortieren zeitlich korrekt
         if st:
-            d["_days"].add(st[:10])      # YYYY-MM-DD
+            d["_days"].add(ortszeit.tag(st))
         oc = (str(_get(r, "outcome") or "").strip() or "?")
         d["_oc"][oc] += 1
 

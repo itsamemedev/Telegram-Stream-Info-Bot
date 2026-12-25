@@ -1,6 +1,6 @@
 {
   "stille_bloecke": {
-    "bot.py": 255,
+    "bot.py": 254,
     "brain/__init__.py": 1,
     "brain/agents.py": 19,
     "brain/llm.py": 3,
@@ -70,6 +70,7 @@
     "nc/news.py": 7,
     "nc/notes.py": 1,
     "nc/oauthredirect.py": 1,
+    "nc/ortszeit.py": 3,
     "nc/overlaybrowser.py": 1,
     "nc/overlaytext.py": 1,
     "nc/persona.py": 1,
@@ -105,15 +106,15 @@
     "nc/routes/kick.py": 5,
     "nc/routes/kickmod.py": 8,
     "nc/routes/marketing.py": 3,
-    "nc/routes/money.py": 6,
+    "nc/routes/money.py": 5,
     "nc/routes/news.py": 5,
-    "nc/routes/ops.py": 22,
+    "nc/routes/ops.py": 20,
     "nc/routes/overlay.py": 1,
     "nc/routes/recordings.py": 38,
     "nc/routes/restream.py": 23,
     "nc/routes/scheduler.py": 4,
     "nc/routes/selbsttest.py": 3,
-    "nc/routes/settings.py": 10,
+    "nc/routes/settings.py": 9,
     "nc/routes/stats.py": 6,
     "nc/routes/streamer.py": 12,
     "nc/routes/systemlage.py": 6,
@@ -133,7 +134,6 @@
     "nc/sysload.py": 1,
     "nc/sysrun.py": 3,
     "nc/systemprobe.py": 9,
-    "nc/textmore.py": 2,
     "nc/textutil.py": 1,
     "nc/tghtml.py": 1,
     "nc/tiktokcheck.py": 3,
@@ -150,5 +150,5 @@
     "nc/ytoauth.py": 4,
     "telegramversand.py": 11
   },
-  "summe": 974
+  "summe": 970
 }

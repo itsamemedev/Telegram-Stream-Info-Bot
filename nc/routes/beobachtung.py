@@ -25,6 +25,7 @@ from typing import Optional
 
 
 from flask import Blueprint, jsonify, request
+from nc import ortszeit
 from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 
 from nc import azraelstate as _nc_azrael
@@ -319,7 +320,7 @@ def api_profile(username):
         "tiktok": tiktok_profile,
         "trackings": [{
             "id": t["id"], "group_id": t["group_id"],
-            "created_at": t["created_at"][:19] if t["created_at"] else "",
+            "created_at": ortszeit.iso(t["created_at"]),
             "last_live": bool(t["last_live"]),
             "recording": bool(t["recording"]),
             "paused": bool(t["paused"]),
@@ -330,11 +331,11 @@ def api_profile(username):
             "success_count": attempts["success"] or 0,
             "success_rate": round(100.0 * (attempts["success"] or 0) / max(1, attempts["total"] or 0), 1),
             "total_bytes": attempts["total_bytes"] or 0,
-            "last_attempt": (attempts["last_attempt"] or "")[:19],
+            "last_attempt": ortszeit.iso(attempts["last_attempt"]),
         },
         "outcomes": [{"outcome": o["outcome"], "count": o["c"]} for o in outcomes],
         "recent_recordings": [{
-            "created_at": (r["started_at"] or "")[:19],
+            "created_at": ortszeit.iso(r["started_at"]),
             "filename": os.path.basename(r["file_path"]) if r["file_path"] else "",
             "size_mb": round((r["file_size"] or 0) / 1024 / 1024, 1),
         } for r in recent_recs],
@@ -416,7 +417,7 @@ def api_stream_timeline():
     except Exception as e:
         return jsonify(ok=False, error=_fehler_text(e, "api_stream_timeline")), 500
     chapters = [{"offset": int(r["offset_secs"] or 0), "reason": r["reason"] or "",
-                 "title": r["title"] or "", "at": (r["created_at"] or "")[11:19]} for r in rows]
+                 "title": r["title"] or "", "at": ortszeit.iso(r["created_at"])} for r in rows]
     _sk = _nc_trackingdb.ci_key(_nc_rsstate.SESSION_START, user)
     start = _nc_rsstate.SESSION_START.get(_sk) if _sk else None
     dur = int(time.time() - start) if start else (max([c["offset"] for c in chapters], default=0) + 60)
@@ -432,7 +433,7 @@ def api_stream_transcript():
     if not user:
         return jsonify(ok=True, user=None, lines=[])
     buf = list(_nc_azrael.TRANSCRIPT.get(user) or [])[-30:]
-    lines = [{"text": x.get("text", ""), "at": (str(x.get("ts", ""))[11:19] if x.get("ts") else "")}
+    lines = [{"text": x.get("text", ""), "at": ortszeit.iso(x.get("ts"))}
              for x in buf if x.get("text")]
     return jsonify(ok=True, user=user, lines=lines)
 

@@ -16,6 +16,7 @@ import os
 
 from flask import Blueprint, jsonify, request
 
+from nc import ortszeit
 from nc import i18n as _nc_i18n
 from nc import evolution as _nc_evolution
 from nc import fehlertext as _nc_fehlertext
@@ -67,7 +68,7 @@ def api_evolution_status():
             learned_params=knew, avg_confidence=avg_conf, total_samples=samples,
             knowledge_level=knowledge, open_proposals=int(open_props or 0),
             build_dir=_nc_evolution.build_dir(),
-            last_cycle=(dict(version=last["version"], ts=(last["ts"] or "")[:19],
+            last_cycle=(dict(version=last["version"], ts=ortszeit.iso(last["ts"]),
                              summary=last["summary"], insights=last["insights"],
                              proposals=last["proposals"], files=last["files"],
                              trigger=last["trigger"]) if last else None))
@@ -101,7 +102,7 @@ def api_evolution_learned():
             out.append({"key": r["k"], "value": val,
                         "confidence": round((r["confidence"] or 0) * 100, 0),
                         "samples": r["samples"], "category": r["category"],
-                        "updated_at": (r["updated_at"] or "")[:19]})
+                        "updated_at": ortszeit.iso(r["updated_at"])})
         return jsonify(ok=True, params=out, count=len(out))
     except Exception as e:
         return jsonify(ok=False, error=_fehler_text(e, "api_evolution_learned")), 500
@@ -120,7 +121,7 @@ def api_evolution_proposals():
             q += "ORDER BY confidence DESC, id DESC LIMIT 100"
             rows = conn.execute(q).fetchall()
         return jsonify(ok=True, proposals=[
-            {"id": r["id"], "version": r["version"], "ts": (r["ts"] or "")[:19],
+            {"id": r["id"], "version": r["version"], "ts": ortszeit.iso(r["ts"]),
              "category": r["category"], "title": r["title"], "rationale": r["rationale"],
              "confidence": round((r["confidence"] or 0) * 100, 0),
              "impact": r["impact"], "status": r["status"]} for r in rows])
@@ -182,7 +183,7 @@ def api_evolution_history():
             rows = conn.execute("SELECT version, ts, summary, insights, proposals, files, `trigger` "
                                "FROM evolution_log ORDER BY id DESC LIMIT 40").fetchall()
         return jsonify(ok=True, history=[
-            {"version": r["version"], "ts": (r["ts"] or "")[:19], "summary": r["summary"],
+            {"version": r["version"], "ts": ortszeit.iso(r["ts"]), "summary": r["summary"],
              "insights": r["insights"], "proposals": r["proposals"], "files": r["files"],
              "trigger": r["trigger"]} for r in rows])
     except Exception as e:

@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 import json
 import re
 from flask import Blueprint, jsonify, request
+from nc import ortszeit
 from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 
 from nc import prueflage as _nc_prueflage  # v4.2-W138
@@ -257,7 +258,7 @@ def api_trackings():
             if "auto_disabled_at" in t.keys() else None) or "",            # B54
         "auto_disabled_reason": (t["auto_disabled_reason"]
             if "auto_disabled_reason" in t.keys() else None) or "",        # B54
-        "created_at": t["created_at"][:19] if t["created_at"] else "",
+        "created_at": ortszeit.iso(t["created_at"]),
         # v4.2-W138: WANN zuletzt geprueft und mit welchem Ergebnis. last_live
         # allein kann "seit Stunden nur noch unbekannt" nicht ausdruecken.
         "pruefung": _nc_prueflage.lage(

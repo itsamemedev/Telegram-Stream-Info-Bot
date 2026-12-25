@@ -3,6 +3,7 @@
 Extrahiert aus bot.py: Übersetzungs-Mapping natürlicher Begriffe,
 regelbasierter SQL-Bau, sichere ORDER-BY-Klauseln."""
 
+from nc import ortszeit
 
 
 def _translate_sql(sql: str, mit_parametern: bool = True) -> str:
@@ -58,7 +59,7 @@ def zeitfenster_literal(heute=False, jetzt=None) -> str:
     from datetime import datetime, timedelta, timezone
     jetzt = jetzt or datetime.now(timezone.utc)
     if heute:
-        return "'" + jetzt.strftime("%Y-%m-%d") + "'"
+        return "'" + ortszeit.grenze(ortszeit.tag(jetzt)) + "'"
     return "'" + (jetzt - timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%S") + "'"
 
 
@@ -152,13 +153,12 @@ def _archive_where_clause(kind: str = 'all', query=None, date_from=None, date_to
         ext_clauses = " OR ".join(["LOWER(filename) LIKE ?"] * len(exts))
         where.append(f"({ext_clauses})")
         params.extend([f"%.{e}" for e in sorted(exts)])
-    # v37: Datums-Range — created_at ist ISO ('YYYY-MM-DDTHH:MM:SS'), also reicht
-    # der String-Vergleich. date_to schließt den kompletten Endtag ein.
+    # v37: Datums-Range. v5.38: der gewaehlte Tag in Ortszeit, der Endtag ganz.
     if date_from:
         where.append("created_at >= ?")
-        params.append(str(date_from)[:10])
+        params.append(ortszeit.grenze(date_from))
     if date_to:
-        where.append("created_at <= ?")
-        params.append(str(date_to)[:10] + "T23:59:59")
+        where.append("created_at < ?")
+        params.append(ortszeit.danach(date_to))
     where_sql = ("WHERE " + " AND ".join(where)) if where else ""
     return where_sql, params

@@ -10,6 +10,7 @@ asyncio.to_thread aufrufen — ein Vertrag (W176) haelt das fuer die Schleife fe
 
 from datetime import datetime, timedelta, timezone
 
+from nc import ortszeit
 from nc.dbwrap import db_conn
 from nc.textutil import safe
 
@@ -79,7 +80,7 @@ def bauen() -> str:
 
     # Bauen
     lines = []
-    lines.append(f"<b>📋 DAILY SUMMARY</b> <i>{now.strftime('%d.%m.%Y')}</i>")
+    lines.append(f"<b>📋 DAILY SUMMARY</b> <i>{ortszeit.text(now, '%d.%m.%Y')}</i>")
     lines.append("")
     lines.append("<b>Status jetzt:</b>")
     lines.append(f"  {n_track} Trackings ({n_live} live, {n_rec_active} aufnehmend"

@@ -28,6 +28,7 @@ import logging
 import os
 
 from flask import Blueprint, jsonify, request
+from nc import ortszeit
 from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 
 from nc import badwords as _nc_badwords
@@ -116,7 +117,7 @@ def api_kickmod_status():
                                    "connected": _nc_channels.WCHAT_STATUS["youtube"]["connected"]}},
                    cfg=getattr(mod, "cfg", {}) or {}, stats=stats,
                    alltag=_nc_badwords.alltag((getattr(mod, "cfg", {}) or {}).get("banned_words")),
-                   log=[{"ts": (r["ts"] or "")[:19], "kind": r["kind"], "actor": r["actor"],
+                   log=[{"ts": ortszeit.iso(r["ts"]), "kind": r["kind"], "actor": r["actor"],
                          "content": r["content"]} for r in rows])
 
 

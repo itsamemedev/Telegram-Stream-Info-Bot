@@ -9,6 +9,72 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.38.0] — 2026-12-25 · „Ortszeit" (Jahreswechsel, Zeitumstellung, Zeitzone)
+
+Gespeichert wird jede Zeit in UTC, und das bleibt so. Was daraus vor einem Menschen
+stand, rechnete jede Stelle für sich um oder gar nicht. Gemessen auf einem Server in
+Berliner Zeit, das Deck in einem Browser in Berliner Zeit:
+
+| Gemessen | vorher | jetzt |
+|---|---|---|
+| Felder in Antworten an das Deck, die UTC ohne Kennzeichnung lieferten | 24 | 0 |
+| Bereiche im Deck, die eine falsche Uhrzeit zeigten | 12 | 0 |
+| Tagesbericht in der Nacht auf den 25.10. | zweimal | einmal |
+| „Fehler in der letzten Stunde" für den Alarm | zwei Stunden, im Sommer drei | eine Stunde |
+| Aufnahmen aus geplanten Fenstern | keine | jede, sobald die Quelle live ist |
+
+### Behoben
+
+- **Zeiten im Deck.** Der Server schnitt den Versatz vom Zeitstempel ab, der Browser hielt
+  UTC deshalb für Ortszeit: alles eine Stunde zu früh, im Sommer zwei, und „vor 5 min" hieß
+  „vor 1 h". Die Uhr oben rechts zeigte Ortszeit und nannte sie UTC.
+- **Geplante Aufnahmefenster** wurden gespeichert und angezeigt, aber es gab keine Stelle im
+  Bot, die sie las. Jetzt nimmt der Bot im Fenster auf, sobald die Quelle live ist, auch über
+  Mitternacht. Wer ohnehin verfolgt wird, bekommt keine zweite Aufnahme; das steht dann in der
+  Liste. Ein falscher Name, Wochentag oder eine falsche Stunde wird abgelehnt statt umgebogen.
+- **Tagesbericht und Sicherung** schliefen „bis morgen um vier" als Differenz zweier Uhrzeiten.
+  Am Tag mit 25 Stunden wachten sie um drei auf, liefen, und liefen um vier noch einmal. Startete
+  der Bot genau um vier neu, fiel der Tag aus. Jetzt steht in der Datenbank, welcher Tag schon
+  war; ein verpasster Lauf wird nachgeholt (Bericht bis 3, Sicherung bis 12 Stunden), ein
+  gescheiterter genau einmal wiederholt.
+- **Wochenrückblick und Clip der Woche** auf Discord fielen aus, wenn Discord am Sonntagabend
+  nicht erreichbar war. Jetzt bis zu 24 Stunden später.
+- **Der Alarm „Hohe Fehlerquote"** las die Ortszeit im Log als UTC und zählte zwei bis drei
+  Stunden zusammen.
+- **„Heute"** begann um ein Uhr nachts. Tageszahlen, Verläufe, Heatmaps, beste Sendezeiten und
+  die Prognose rechnen jetzt in Ortszeit, ebenso das Spendenziel des Monats und die Gegenprobe
+  im Steuerjahr.
+- **Eine Spende mit unlesbarem Datum** wurde still auf heute gebucht. Jetzt 400 mit Grund,
+  ebenso ein falsches Datum im Archivfilter.
+- **Zeiten für Discord-Ereignisse** (`/event`) galten in UTC, obwohl niemand das so tippt.
+- **Die Jahresauswahl der Auszahlungen** kannte das neue Jahr nicht, solange das Deck über
+  Neujahr offen stand.
+
+### Neu
+
+- **AZRAEL kennt Tag und Uhrzeit.** Die Zeile steht in der Frage, nicht im Auftrag: der
+  lokale Server rechnet den Auftrag damit weiterhin nur einmal.
+- **`ZEITZONE`** (Deck oder `.env`, etwa `Europe/Berlin`) gilt für den ganzen Prozess. Ohne sie
+  gilt die Zone des Servers. Ein falscher Name ändert nichts und steht als Fehler im Log und im
+  Selbsttest. Unter welcher Uhr der Bot läuft, zeigen `/healthz` und der Scheduler im Deck.
+
+### Geprüft
+
+Sieben neue Verträge, darunter eine Sperre für die ganze Klasse: kein Zeitstempel wird im Server
+abgeschnitten oder im Deck roh gezeigt. Dateinamen tragen weiterhin UTC, damit sie sich in der
+Nacht der Umstellung nicht überholen.
+
+Zwei Lücken in der Prüfung selbst sind dabei aufgefallen:
+
+- Alle Prüfläufe liefen in UTC, wo man eine Verwechslung mit Ortszeit nicht sieht. Der Lauf
+  gegen den Produktionsstand fährt jetzt in Berliner Zeit.
+- Im Vergleich SQLite gegen MariaDB lagen alle Test-Aufnahmen im Papierkorb, und das Archiv war
+  abgeschaltet: Liste, Suche und Archiv verglichen leer mit leer. Mit Inhalt antworten beide
+  Datenbanken gleich. Vierzehn Routen dürfen dort nicht mehr leer sein, und eine Antwort mit
+  einer Zeit ohne Versatz wird abgelehnt.
+
+---
+
 ## [5.37.1] — 2026-12-25 · „Frisch gestartet" (nach einem Neustart des Servers)
 
 Die Uhr, mit der der Bot Abstände misst, zählt ab dem Hochfahren des **Rechners**. „Noch

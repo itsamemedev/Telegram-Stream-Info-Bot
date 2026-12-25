@@ -6,12 +6,13 @@ url_prefix); app-weite Hooks bleiben auf der App; was der Monolith weiterhin
 stellen muss, kommt ueber nc.ctx statt ueber einen Import aus bot.py.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import os
 import re
 import shutil
 import subprocess
 from flask import Blueprint, jsonify, request
+from nc import ortszeit
 from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 from nc.dbwrap import db_conn
 from nc import dbgesundheit as _nc_dbgesund   # v5.28: Groesse in beiden Backends
@@ -172,35 +173,23 @@ def api_ops_resource_history():
 @bp.route("/api/ops/metrics")
 def api_ops_metrics():
     """Zeitreihen der letzten 14 Tage: Aufnahmen, KI-Calls, Clips pro Tag."""
-    days = 14
-    today = datetime.now(timezone.utc).date()
-    date_list = [(today - timedelta(days=i)).isoformat() for i in range(days - 1, -1, -1)]
-    start = date_list[0]
+    tage = ortszeit.tage(14)
 
-    def series(table):
-        # table stammt aus fixer Whitelist unten → kein Injection-Vektor
-        agg = {}
+    def series(table, wo=""):
+        # table und wo stammen aus fixer Whitelist unten → kein Injection-Vektor.
+        # v5.38: ein Fenster je Ortstag; substr(created_at,1,10) teilt nach UTC.
         try:
             with db_conn() as conn:
-                for r in conn.execute("SELECT substr(created_at,1,10) AS d, COUNT(*) AS n FROM " + table +
-                                      " WHERE created_at >= ? GROUP BY d", (start,)).fetchall():
-                    agg[r["d"]] = r["n"]
+                return [conn.execute("SELECT COUNT(*) AS n FROM " + table +
+                                     " WHERE created_at >= ? AND created_at < ?" + wo,
+                                     (von, bis)).fetchone()["n"] for _, von, bis in tage]
         except Exception:
-            pass
-        return [agg.get(dt, 0) for dt in date_list]
+            return [0] * len(tage)
 
-    ai_err = {}
-    try:
-        with db_conn() as conn:
-            for r in conn.execute("SELECT substr(created_at,1,10) AS d, COUNT(*) AS n FROM ai_interactions "
-                                  "WHERE created_at >= ? AND ok=0 GROUP BY d", (start,)).fetchall():
-                ai_err[r["d"]] = r["n"]
-    except Exception:
-        pass
-    return jsonify(ok=True, dates=[d[5:] for d in date_list],
+    return jsonify(ok=True, dates=[tag[5:] for tag, _, _ in tage],
                    recordings=series("recordings"),
                    ai_calls=series("ai_interactions"),
-                   ai_errors=[ai_err.get(dt, 0) for dt in date_list],
+                   ai_errors=series("ai_interactions", " AND ok=0"),
                    clips=series("discord_clips"))
 
 
@@ -226,13 +215,7 @@ def api_ops_errors():
         ln = raw.rstrip("\n")
         if not ln.strip():
             continue
-        ts = None
-        m = re.match(r'(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2})', ln)
-        if m:
-            try:
-                ts = datetime.fromisoformat(m.group(1).replace(" ", "T")).replace(tzinfo=timezone.utc)
-            except Exception:
-                ts = None
+        ts = ortszeit.logzeit(ln)
         mm = re.search(r'\b(ERROR|WARNING|CRITICAL)\b\s*(.*)$', ln)
         msg = (mm.group(2) if mm else ln).strip()
         sig = re.sub(r'@\w+', '@X', msg)
@@ -244,7 +227,7 @@ def api_ops_errors():
             continue
         sig_count[sig] += 1
         if ts:
-            sig_last[sig] = ts.isoformat()[11:19]
+            sig_last[sig] = ortszeit.iso(ts)
         sig_sample.setdefault(sig, msg[:140])
         if ts:
             age = (now - ts).total_seconds()
@@ -265,7 +248,7 @@ def api_ops_audit():
             rows = conn.execute("SELECT method, path, ip, status, created_at FROM audit_log "
                                 "ORDER BY id DESC LIMIT 40").fetchall()
         items = [{"method": r["method"], "path": r["path"], "ip": r["ip"], "status": r["status"],
-                  "at": (r["created_at"] or "")[5:19].replace("T", " ")} for r in rows]
+                  "at": ortszeit.iso(r["created_at"])} for r in rows]
         return jsonify(ok=True, items=items)
     except Exception as e:
         return jsonify(ok=False, error=_fehler_text(e, "api_ops_audit")), 500

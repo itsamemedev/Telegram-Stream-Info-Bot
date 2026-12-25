@@ -9,6 +9,7 @@ stellen muss, kommt ueber nc.ctx statt ueber einen Import aus bot.py.
 from datetime import datetime, timezone
 import re
 from flask import Blueprint, jsonify, request
+from nc import ortszeit
 from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 from nc import i18n as _nc_i18n
 from nc import envnum as _nc_envnum
@@ -57,7 +58,7 @@ def api_scheduler_list():
                                 "FROM scheduled_tasks ORDER BY at_hhmm, id").fetchall()
         items = [{"id": r["id"], "kind": r["kind"], "at": r["at_hhmm"], "payload": r["payload"] or "",
                   "enabled": bool(r["enabled"]), "last": r["last_run_date"] or "—"} for r in rows]
-        return jsonify(ok=True, items=items)
+        return jsonify(ok=True, items=items, uhr=ortszeit.lage())
     except Exception as e:
         return jsonify(ok=False, error=_fehler_text(e, "api_scheduler_list")), 500
 
