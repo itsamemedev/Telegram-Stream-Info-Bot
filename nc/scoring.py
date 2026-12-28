@@ -159,6 +159,10 @@ def build_report(data: dict, live: dict) -> str:
     if data.get("private"):      flags.append("🔒 privat")
     else:                        flags.append("public")
     if live.get("is_live"):      flags.append("🔴 LIVE")
+    # v5.41-W29: None heisst „nicht feststellbar". Bis hierher stand dann gar
+    # nichts da, und das las sich wie offline.
+    elif live.get("is_live") is None and "is_live" in live:
+        flags.append("❔ Live-Status unbekannt")
 
     sec_uid = short(str(data.get("sec_uid") or "—"), 20)
     user_id = str(data.get("user_id") or "").strip()

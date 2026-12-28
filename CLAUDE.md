@@ -28,7 +28,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **30.048 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **30.289 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -44,7 +44,7 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
 `find` antwortet aus `.claude/INDEX.md` — 403 Routen (34 in `bot.py`, 369 in
-`nc/routes/`), 68 Slash-Commands, 770 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`nc/routes/`), 68 Slash-Commands, 786 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -73,7 +73,7 @@ Auf diesem Windows-Rechner heißt der Interpreter **`python`** (3.13.12);
     brain_bridge.py      Adapter Bot ↔ brain/ (M2)
     brain/               KI-Kern: state, rules, router, agents, memory,
                          semantic, knowledge, scheduler, llm, report
-    nc/                  270 Fachmodule: db, scraping, restream, oauth, ledger,
+    nc/                  272 Fachmodule: db, scraping, restream, oauth, ledger,
                          i18n, …
     nc/routes/           42 Flask-Blueprints mit 369 weiteren API-Routen
     locales/             de.json, en.json, es.json — der Übersetzungskatalog
@@ -279,13 +279,13 @@ es gibt keinen stillen `except`, sondern ein **stilles `return`**.
 und drei ganz ohne Zeile; `_whisper_transcribe` verschluckte jeden Fehler auf
 `debug`. Ein `log.debug` erscheint in einem INFO- oder ERROR-Log **nie** —
 für den Betreiber ist ein Fehlerpfad auf `debug` dasselbe wie `pass`.
-`tools/blindstellen.py` misst diese Klasse, Bestand **543** (v5.6-W197: drei
+`tools/blindstellen.py` misst diese Klasse, Bestand **551** (v5.6-W197: drei
 verschwanden mit totem Code; v5.8-W200: sechs begründet dazu; v5.9-W202: vier;
 v5.11-W209: eine, s. u.; v5.11.4: eine weniger — die Upload-Schlange liest
 streng statt still `[]` zu liefern; v5.12.1: zwei, s. u.; v5.14: zwölf, s. u.;
 v5.17: zehn, s. u.; v5.20: vier, s. u.; v5.23: zwei, s. u.; v5.24: eine
 weniger — der orjson-Provider mit seinem `return False` ist weg; v5.27:
-eine, s. u.; v5.28: sechs weniger, s. u.; v5.33: sieben, s. u.; v5.35: zwei, s. u.; v5.36: drei, s. u.; v5.39: vier, s. u.; v5.40: zwei, s. u.), und wie bei
+eine, s. u.; v5.28: sechs weniger, s. u.; v5.33: sieben, s. u.; v5.35: zwei, s. u.; v5.36: drei, s. u.; v5.39: vier, s. u.; v5.40: zwei, s. u.; v5.41: acht, s. u.), und wie bei
 W65/W66 wird nur das Wachstum gesperrt. Die zehn aus v4.2-W130 sind keine
 Fehlerpfade, sondern der TS-Paketleser der Sendebrücke: `None` heißt dort
 „dieses Paket trägt keinen Zeitstempel", rund 4000-mal je Sekunde. Eine
@@ -432,6 +432,11 @@ Und die zwei aus v5.40 in `nc/tgprofil.py`: `seite_lesen()` und `seite_laden()` 
 heißt „diesen Namen gibt es bei Telegram nicht", belegt durch Telegrams eigene Seite; alles
 Unbekannte wirft. `stillecheck` stieg um den einen Fang in `_oder()` auf 968: Telegrams Nein
 ist dort die Antwort.
+Und die acht aus v5.41: `nc.liveabfrage._lesen()` → `None` heißt „kein JSON" (daraus macht `deuten()`
+die Art der Antwort), in `nc/tgdetails.py` heißen `alter()` → `""` und `rechenzentrum()` → `None` je
+zweimal „steht in dieser Kennung nicht", und in `bot.py` haben `_webcast_holen` und
+`_live_status_aufloesen` den Grund schon durch `_resolver_stumm` gemeldet; `_ende_belegt()` → `None`
+heißt „kein zweiter Beleg". `stillecheck` fiel auf 966.
 
 **ffprobe öffnet jeden Decoder — und gibt auf, wenn einer nicht aufgeht.**
 Am 26./27.11. scheiterten Discord- und Telegram-Uploads in Serie: „Alle Teile
@@ -1165,8 +1170,8 @@ Die größte Funktion steht ohnehin nicht in `bot.py`:
 `discordbot.py` wurde in v4.2-W15 aus `bot.py` herausgelöst, genau gegen dieses
 Problem. Die Masse zog um, statt zu schrumpfen. `tools/monolith.py` misst deshalb den **ganzen**
 Produktionscode und zählt, wie viele Funktionen über einer Stufe liegen —
-seit v5.36 sind das 51 über 100, 15 über 200, 8 über 300 und 1 über 500
-Zeilen, dazu 16 über 50 und keine über 100 Verzweigungen (v5.22:
+seit v5.41 sind das 50 über 100, 15 über 200, 8 über 300 und 1 über 500
+Zeilen, dazu 15 über 50 und keine über 100 Verzweigungen (v5.22:
 `nc/evolution.write_build` fiel von 52 auf 50, als das Schreiben nach
 `json_atomar` zog). Gezählt
 wird die Anzahl, nicht die Länge: eine Sperre, die jede zusätzliche
@@ -2114,6 +2119,27 @@ zählt nur Telegrams eigene Kontaktseite als Nein, alles andere ist ein Ausfall.
 von etwas schließt, prüft zuerst, ob er die richtige Seite vor sich hat.** Und: eine Prüfliste, die
 man von Hand pflegt, fehlt genau dort, wo man sie braucht — `i18n_extract` liest seither jedes Modul.
 
+**Ein leeres 200 ist eine Drossel, kein Ergebnis.** TikTok lehnt zu schnelles Fragen nicht mit 429 ab,
+sondern antwortet leer. Der Bot las „kein JSON", nahm zwei weitere Wege und yt-dlp dazu und machte es
+damit schlimmer. Seit v5.41 deutet `nc/liveabfrage.py` jede Antwort an **einer** Stelle, und `Takt`
+hält das Tempo (gemessen: 2/s ging fünf Minuten ohne eine leere Antwort, bei 4/s war jede dritte leer). Und
+`user_not_found` hieß jahrelang „unbekannt", weil die Suche ein Leerzeichen erwartete. **Wer eine
+fremde Schnittstelle abfragt, sammelt erst echte Antworten und schreibt dann die Deutung.**
+
+**Ein Ende braucht zwei Belege, ein Anfang einen.** `check_alive` beantwortet bis zu 50 Räume auf
+einmal, `room/info` nennt die Endzeit. Erst wenn beide Wege **denselben Raum** für zu erklären, gilt
+das Ende ohne die lange Gnadenfrist, und auch dann wartet der Bot 40 s: drei von 40 Streamern machten
+binnen 42 s einen neuen Raum auf. **Was am Raum hängt, wird mit dem Raum verglichen**, nicht mit dem
+Namen: ein altes „zu" darf den neuen Raum nicht schließen.
+
+**Ein Name ist kein Schlüssel.** TikTok-Namen wechseln, die Konto-ID nicht (`trackings.tiktok_id`).
+Beim Umbenennen zieht alles mit, was am Namen hängt: Tracking, Restream, Sperrliste, Fenster. Die
+Sperrliste **zuerst**, sonst sendet der Bot jemanden, den der Betreiber ausgeschlossen hat. **Wer etwas
+Neues unter dem TikTok-Namen speichert, trägt es in `bot._konto_umgezogen` ein.**
+
+**Ein Text fürs Log ist kein Text fürs Deck.** Die Abhilfen in `nc/resolvergrund.py` sind lang und
+deutsch; in der Beobachtungsliste zogen sie die Spalte am Handy auf 1176 px. Dort steht `kurz()`.
+
 **Auf dem Handy misst man, man schaut nicht nur.** 480 px Mindestbreite an **jeder** `table`, 9-px-Schrift
 in Klassen, deren Daten im Testlauf fehlten, Eingaben unter 16 px (iOS zoomt hinein und nicht zurück):
 auf dem Schreibtisch sieht man nichts davon. Gemessen wird bei 360, 390, 844×390 und 820 px, mit echten
@@ -2231,7 +2257,7 @@ Ledger-Einträge sind append-only mit Hash-Kette; Korrektur = Gegenbuchung.
 
 ## Sicherheit
 
-`.env` hat rund 668 Variablen und enthält Cookies, OAuth-Tokens und Stream-Keys — sie
+`.env` hat rund 671 Variablen und enthält Cookies, OAuth-Tokens und Stream-Keys — sie
 liegt nie im Archiv und wird nie ausgegeben. Beim Logging von
 `streamlink`/`ffmpeg`-Kommandos werden Cookie-Header redacted (F4); dieser
 Redact-Pfad darf bei Änderungen an der Kommandozeile nicht umgangen werden. Das

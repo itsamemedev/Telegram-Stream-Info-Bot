@@ -433,7 +433,7 @@ tr:hover td{background:rgba(0,255,156,0.03)}
 .pill.off{color:var(--text-faint)}
 .pill.paused{color:var(--amber);border-color:rgba(255,176,0,0.4)}
 .pill.unk{color:var(--amber);border-style:dashed}
-.pr-vor{font-size:10px;color:var(--text-faint);margin-top:2px}
+.pr-vor{font-size:10px;color:var(--text-faint);margin-top:2px;width:max-content;max-width:min(60ch,64vw);white-space:normal}
 .pill.vip{color:var(--magenta);border-color:color-mix(in srgb,var(--magenta) 50%,transparent);text-shadow:var(--glow-mag)}
 
 .tagchip{display:inline-block;padding:1px 7px;font-size:var(--fs-2xs);border:1px solid var(--border);color:var(--cyan);margin:1px 2px;letter-spacing:0.05em;cursor:pointer}
@@ -6506,16 +6506,22 @@ function renderTargetGrid(){
   let h='<div class="tbl-wrap"><table><thead><tr><th>Streamer</th><th>Status</th><th>Tags</th><th>Notiz</th><th class="right">Aktionen</th></tr></thead><tbody>';
   rows.forEach(t=>{
     let badge='';
-    const pr=t.pruefung||{};
+    const pr=t.pruefung||{}, tk=t.tiktok||{};
     if(t.recording) badge='<span class="pill rec">● REC</span>';
     else if(t.paused) badge='<span class="pill paused">❚❚ PAUSE</span>';
     /* v4.2-W138: „unbekannt" VOR live/offline. last_live aendert sich nur bei
        einer sicheren Antwort; ein Nutzer, der seit Stunden nur „unknown"
        liefert, stand sonst mit seinem alten Wert da — oft als LIVE. */
-    else if(pr.zustand==='unbekannt') badge='<span class="pill unk" title="Der Resolver liefert seit über 10 Minuten keine sichere Antwort. Zuletzt sicher: '+(pr.sicher_vor_s!=null?humanDur(pr.sicher_vor_s):'nie')+'">? unbekannt</span>';
+    else if(pr.zustand==='unbekannt') badge='<span class="pill unk" title="Der Resolver liefert seit über 10 Minuten keine sichere Antwort. Zuletzt sicher: '+(pr.sicher_vor_s!=null?humanDur(pr.sicher_vor_s):'nie')+'">? unbekannt</span>'+(tk.grund?'<div class="pr-vor amber">'+esc(tk.grund)+'</div>':'');
+    else if(tk.kontolage==='weg') badge='<span class="pill unk">🚫 gibt es nicht</span>';
     else if(pr.zustand==='ausstehend') badge='<span class="pill off" title="Seit dem Start noch nicht geprüft">… ausstehend</span>';
+    else if(t.last_live&&tk.ende) badge='<span class="pill off">gerade beendet</span>';
     else if(t.last_live) badge='<span class="pill live"><span class="dot"></span>LIVE</span>';
     else badge='<span class="pill off">offline</span>';
+    /* v5.41-W29: nur, was TikTok selbst nennt */
+    if(tk.beginn&&(t.recording||t.last_live)) badge+='<div class="pr-vor">'+T('live seit')+' '+esc(wann(tk.beginn))+'</div>';
+    else if(tk.kontolage) badge+='<div class="pr-vor">'+esc(tk.kontotext)+'</div>';
+    else if(tk.ende&&!t.recording) badge+='<div class="pr-vor">'+T('letzter Stream bis')+' '+esc(wann(tk.ende))+'</div>';
     if(pr.geprueft_vor_s!=null) badge+='<div class="pr-vor'+(pr.ueberfaellig?' amber':'')+'">'+(pr.ueberfaellig?'⏱ überfällig · ':'')+'geprüft vor '+humanDur(pr.geprueft_vor_s)+'</div>';
     // BUG-FIX (Perf): Tags aus dem gecachten Map lesen — kein Per-Row-Fetch mehr
     const tags=_tagsMap[String(t.id)]||[];

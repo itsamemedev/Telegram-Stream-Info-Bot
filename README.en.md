@@ -121,7 +121,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 slash commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>live detection + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolith · 30,048 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
+    BOT["bot.py<br/>monolith · 30,289 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
     BOT -->|configure| NC["nc/ — 185 domain modules<br/>39 blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — own brain.db<br/>rules · memory · knowledge graph<br/>19 watchdog agents"]:::brain
@@ -567,7 +567,7 @@ python3 -m pytest -k w145          # one wave on its own
 python3 tools/ncpatch.py find "donations"      # where is something in bot.py?
 ```
 
-`bot.py` has 30,048 lines and is never read in full — the navigation map
+`bot.py` has 30,289 lines and is never read in full — the navigation map
 `.claude/INDEX.md` knows 397 routes and 710 functions with line numbers. Before
 every pull request the full verification chain from
 **[`docs/en/CONTRIBUTING.md`](docs/en/CONTRIBUTING.md)** runs: lint, templates,
@@ -585,6 +585,18 @@ deploy/      Prometheus, Grafana, alert rules      docs/      guides, changelog
 ```
 
 ---
+
+## 🆕 New in v5.41
+
+**“Plain answers” (5.41.0)** — the TikTok status is right, and `/userinfo` says much more.
+
+- The end of a stream is noticed after about 50 seconds instead of two to three minutes, and a
+  new one sooner: with 40 trackings every 40 seconds instead of every 90.
+- Names that have never been live no longer stay on “unknown”. If a name does not exist or the
+  account is private, the dashboard, `/live` and `/track` say so.
+- If someone changes their TikTok name, the tracking follows, with everything attached to it.
+- `/userinfo` adds the approximate age of the account, status, gifts, opening hours, privacy,
+  rights in the group and what the bot itself knows about the person.
 
 ## 🆕 New in v5.40
 
@@ -1233,10 +1245,10 @@ Every wave on its own: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Current version | **5.40.0** — “Profile” (2026.12) |
+| Current version | **5.41.0** — “Plain answers” (2026.12) |
 | Flask routes | 403 (34 in `bot.py` · 369 in `nc/routes/`) |
 | Discord slash commands | 67 |
-| Domain modules | 270 in `nc/` (+42 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
+| Domain modules | 272 in `nc/` (+42 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
 | Sentinel agents | 19 |
 | Configuration variables | ~659 |
 | Languages | German (source), English, Spanish |

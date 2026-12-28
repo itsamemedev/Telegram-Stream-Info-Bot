@@ -3536,6 +3536,134 @@
         },
         "overrides": []
       }
+    },
+    {
+      "id": 64,
+      "type": "row",
+      "title": "TikTok-Live-Abfragen",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 120,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 65,
+      "type": "timeseries",
+      "title": "Antworten je Minute",
+      "description": "Beantwortete und leere Live-Abfragen. Leer heißt: TikTok drosselt diese Adresse. Der Bot fragt dann von selbst langsamer. Bleibt „leer\" über Stunden stehen, hilft RECORD_PROXY oder ein kleineres LIVE_ABFRAGEN_JE_S.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "nightcrawler-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 121,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "nightcrawler-prometheus"
+          },
+          "expr": "rate(nightcrawler_live_abfragen_gut[5m]) * 60",
+          "legendFormat": "beantwortet"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "nightcrawler-prometheus"
+          },
+          "expr": "rate(nightcrawler_live_abfragen_leer[5m]) * 60",
+          "legendFormat": "leer (gedrosselt)"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max",
+            "mean"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          },
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 66,
+      "type": "timeseries",
+      "title": "Erlaubtes Tempo",
+      "description": "Wie viele Live-Abfragen je Sekunde der Bot sich gerade erlaubt. Die Obergrenze ist LIVE_ABFRAGEN_JE_S, nach leeren Antworten liegt der Wert darunter.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "nightcrawler-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 121,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "nightcrawler-prometheus"
+          },
+          "expr": "nightcrawler_live_abfragen_je_s",
+          "legendFormat": "Abfragen je Sekunde"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max",
+            "mean"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          },
+          "min": 0
+        },
+        "overrides": []
+      }
     }
   ],
   "templating": {

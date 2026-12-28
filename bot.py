@@ -644,6 +644,7 @@ from nc import kennzahlen as _nc_kz  # v4.2-W122: Leistungs-Schnappschuss fuer /
 from nc import resolvergrund as _nc_rgrund  # v4.2-W81: warum die Aufloesung leer blieb
 from nc import telegramfehler as _nc_tgfehler  # v4.2-W93: warum das Telegram-Polling klemmt
 from nc import tghtml as _nc_tghtml  # v5.27-W15: was Telegram ablehnen wuerde
+from nc import liveabfrage as _nc_abfrage  # v5.41-W29: was TikTok auf „sendet der?“ sagt
 from nc import tgprofil as _nc_tgprofil  # v5.40-W28: /userinfo, das Telegram-Profil einer Person
 from nc import discordziele as _nc_discordziele  # v4.2-W168: ein Clip-Kanal
 from nc import discordaufnahme as _nc_dcaufnahme  # v4.2-W175: ganze Aufnahme nach Discord
@@ -2733,13 +2734,25 @@ def _resolver_stumm(username, grund):
                     _nc_meldetakt.zusatz(unterdrueckt))
 
 
-async def _resolve_via_html(username: str,
-                             session: "aiohttp.ClientSession") -> Optional[dict]:
+# TikTok hat mehrfach gewechselt, welches Tag die Live-Daten traegt — in dieser
+# Reihenfolge: seit 2024, frueher (heute noch mit dem Status), Next.js, uralt.
+_HTML_FUNDORTE = (
+    (r'<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>(.*?)</script>', "html_universal"),
+    (r'<script id="SIGI_STATE" type="application/json">(.*?)</script>', "html_sigi"),
+    (r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', "html_next"),
+    (r'window\.__INITIAL_STATE__\s*=\s*(\{.*?\});', "html_initial_state"),
+)
+
+
+async def _resolve_via_html(username: str, session: "aiohttp.ClientSession",
+                             befund: Optional[dict] = None) -> Optional[dict]:
     """F13 Original-Pfad: HTML-Scraping. Bleibt als Fallback weil manche
        Region/Cookie-Setups die API-Antwort blocken.
-       VERBESSERUNG: Zusätzliche Script-Tag-Patterns (__NEXT_DATA__,
-       window.__INITIAL_STATE__) als weitere Fallbacks — TikTok hat in 2024/25
-       mehrfach gewechselt welches Tag die Live-Daten enthält."""
+       Wo in der Seite gesucht wird: _HTML_FUNDORTE.
+
+       v5.41-W29: die Seite traegt auch den STATUS. Mit `befund` landet dort
+       "live"/"offline", wenn sie es sagt — bis dahin suchte dieser Weg nur
+       Adressen und konnte „offline" nie beantworten."""
     url = f"https://www.tiktok.com/@{username}/live"
     cookies = _load_cookies_dict()
     # VERBESSERUNG: document-spezifische sec-fetch Headers damit TikTok
@@ -2750,6 +2763,7 @@ async def _resolve_via_html(username: str,
     hdrs["sec-fetch-site"] = "none"
     hdrs["Cache-Control"] = "no-cache"
     _rp = get_random_proxy()   # 403-FIX: gleicher Proxy wie Pull (sonst Server-IP → 403)
+    await _ABFRAGE_TAKT.dran()
     try:
         async with session.get(url, headers=hdrs,
                                cookies=cookies, allow_redirects=True, proxy=_rp,
@@ -2764,66 +2778,30 @@ async def _resolve_via_html(username: str,
         log.debug(f"html-scrape @{username}: fetch failed: {e}")
         return None
 
-    # Pattern 1: __UNIVERSAL_DATA_FOR_REHYDRATION__ (primär seit 2024)
-    m = re.search(
-        r'<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>(.*?)</script>',
-        text, re.DOTALL)
-    if m:
+    for muster, via in _HTML_FUNDORTE:
+        m = re.search(muster, text, re.DOTALL)
+        if not m:
+            continue
         try:
             data = json.loads(html.unescape(m.group(1)))
-            scope = data.get("__DEFAULT_SCOPE__") or data
-            r = _find_stream_urls(scope)
-            if r:
-                r["via"] = "html_universal"
-                log.info(f"html-scrape resolved @{username} via __UNIVERSAL_DATA__")
-                return r
-        except Exception as e:
-            log.debug(f"html-scrape @{username}: universal parse: {e}")
-
-    # Pattern 2: SIGI_STATE (legacy, bis ~2023)
-    m = re.search(
-        r'<script id="SIGI_STATE" type="application/json">(.*?)</script>',
-        text, re.DOTALL)
-    if m:
-        try:
-            data = json.loads(html.unescape(m.group(1)))
+            if isinstance(data, dict):
+                data = data.get("__DEFAULT_SCOPE__") or data
             r = _find_stream_urls(data)
-            if r:
-                r["via"] = "html_sigi"
-                log.info(f"html-scrape resolved @{username} via SIGI_STATE (legacy)")
-                return r
         except Exception as e:
-            log.debug(f"html-scrape @{username}: sigi parse: {e}")
+            log.debug("html-scrape @%s: %s nicht lesbar: %s", username, via, e)
+            continue
+        if r:
+            r["via"] = via
+            log.info("html-scrape resolved @%s via %s", username, via)
+            return r
 
-    # Pattern 3: __NEXT_DATA__ (Next.js hydration, ab Q4 2024 manchmal aktiv)
-    m = re.search(
-        r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>',
-        text, re.DOTALL)
-    if m:
-        try:
-            data = json.loads(html.unescape(m.group(1)))
-            r = _find_stream_urls(data)
-            if r:
-                r["via"] = "html_next"
-                log.info(f"html-scrape resolved @{username} via __NEXT_DATA__")
-                return r
-        except Exception as e:
-            log.debug(f"html-scrape @{username}: next parse: {e}")
-
-    # Pattern 4: window.__INITIAL_STATE__ inline JS (sehr alt, aber noch manchmal)
-    m = re.search(r'window\.__INITIAL_STATE__\s*=\s*(\{.*?\});', text, re.DOTALL)
-    if m:
-        try:
-            data = json.loads(html.unescape(m.group(1)))
-            r = _find_stream_urls(data)
-            if r:
-                r["via"] = "html_initial_state"
-                log.info(f"html-scrape resolved @{username} via window.__INITIAL_STATE__")
-                return r
-        except Exception as e:
-            log.debug(f"html-scrape @{username}: initial_state parse: {e}")
-
-    _resolver_stumm(username, "html_kein_tag")
+    seite = _nc_abfrage.aus_seite(text)
+    if seite.art in ("live", "offline"):
+        _nc_abfrage.merken(username, seite)
+        if befund is not None:
+            befund["status"] = seite.art
+    else:
+        _resolver_stumm(username, "html_kein_tag")
     return None
 
 
@@ -2897,6 +2875,7 @@ _LIVE_STATUS_TTL  = 15.0
 # (kurze Streams nicht verpassen), idle-User seltener (TikTok-Last reduzieren).
 _NEXT_CHECK_AT = _nc_brainstate.NEXT_CHECK_AT   # tracking_id -> monotonic ts (W21: geteilt)
 _LAST_CHECK_RESULT = {}        # tracking_id -> last status ('live'/'offline'/'unknown')
+_TRACKINGS_ZULETZT = []        # v5.41: die aktiven Trackings der letzten Pruefrunde
 
 # Polling-Intervalle in Sekunden. Werden anhand des letzten Ergebnisses gewählt.
 # VERBESSERUNG: Polling-Intervalle optimiert:
@@ -3029,7 +3008,10 @@ def _schedule_next_check(tracking_id: int, last_status: str, was_live_before: bo
     # v4.2-W20: der Grundabstand kommt aus nc/livefolge.py. Was danach folgt,
     # darf ihn nur VERKUERZEN (X3, M5) — ein Hinweis, der verlaengern darf,
     # kann ein Tracking still einschlafen lassen.
-    delay = _nc_live.poll_abstand(last_status, was_live_before, ADAPTIVE_INTERVALS)
+    # v5.41-W29: „offline" so oft, wie es der Takt fuer alle zusammen hergibt.
+    delay = _nc_live.poll_abstand(last_status, was_live_before, dict(
+        ADAPTIVE_INTERVALS, offline=_nc_live.offline_abstand(
+            len(_TRACKINGS_ZULETZT), _ABFRAGE_TAKT.je_s(), ADAPTIVE_INTERVALS["offline"])))
     # v4.2-W119: unter Last offline/unknown dehnen, VOR X3/M5 — eine
     # VIP-Verkuerzung bleibt damit wirksam, Live-Nutzer werden nie gedehnt.
     if live_check_queue is not None:
@@ -3176,119 +3158,139 @@ async def _raumsperre_fragen(username, data, live_room, session, cookies):
         log.error("@%s ist live, aber verschlossen: %s", username, satz)
 
 
-async def _resolve_via_webcast_api_v2(username, session):
-    """Returns (status, info_dict) — 'live'/'offline'/'unknown'.
-       Erweiterte Version von _resolve_via_webcast_api die 'offline' explizit
-       erkennt und nicht mit Fehlern verwechselt."""
-    url = "https://www.tiktok.com/api-live/user/room"
-    params = {"aid": "1988", "sourceType": "54", "uniqueId": username}
-    # VERBESSERUNG: API-Requests brauchen sec-fetch-dest=empty (nicht document).
-    # TikTok-WAF prüft diese Headers und blockiert Requests die wie direkte
-    # Browser-Navigation aussehen aber JSON-Responses erwarten.
+# v5.41-W29: hoechstens so viele Einzelabfragen je Sekunde, ueber alle Worker.
+# Gemessen: darueber antwortet TikTok mit HTTP 200 und leerem Koerper.
+LIVE_ABFRAGEN_JE_S = max(0.1, _nc_envnum.env_float("LIVE_ABFRAGEN_JE_S", 2.0))
+_ABFRAGE_TAKT = _nc_abfrage.Takt(1.0 / LIVE_ABFRAGEN_JE_S)
+
+
+async def _webcast_holen(username, session):
+    """Der Abruf hinter _resolve_via_webcast_api_v2 (v5.41 eigener Schritt).
+    -> (text, None), oder ("", ergebnis), wenn schon der Abruf alles sagt.
+
+    Zwei Versuche. 502/503/504 sind bei TikTok meist transient oder kommen von
+    einem schlechten Pool-Proxy; der zweite geht deshalb ueber einen ANDEREN
+    Egress (v4.2-W82: vorher war es derselbe, gleiche Antwort bei doppelter Last)
+    und entfaellt, wo es keinen gibt. `None` heisst Direktverbindung und ist ein
+    eigener Egress, daher der Platzhalter _DIREKT.
+
+    Eine leere Antwort ist die Ausnahme: das ist TikToks Drossel, und dieselbe
+    Frage einen Takt spaeter kommt meistens durch."""
+    # API-Requests brauchen sec-fetch-dest=empty: mit "document" sehen sie fuer
+    # TikToks WAF aus wie eine Browser-Navigation, die JSON erwartet.
     headers = dict(_LIVE_RESOLVER_HEADERS)
-    headers["Referer"] = f"https://www.tiktok.com/@{username}/live"
-    headers["sec-fetch-dest"] = "empty"
-    headers["sec-fetch-mode"] = "cors"
-    headers["sec-fetch-site"] = "same-origin"
-    headers["Accept"] = "application/json, text/plain, */*"
-    headers["x-secsdk-csrf-version"] = "1.2.8"
+    headers.update({"Referer": f"https://www.tiktok.com/@{username}/live",
+                    "sec-fetch-dest": "empty", "sec-fetch-mode": "cors",
+                    "sec-fetch-site": "same-origin",
+                    "Accept": "application/json, text/plain, */*",
+                    "x-secsdk-csrf-version": "1.2.8"})
     cookies = _load_cookies_dict()
-    # 403-FIX: Live-Detection MUSS denselben Proxy nehmen wie der Pull, sonst
-    # geht die Abfrage direkt von der (geblockten) Server-IP raus → 403/unknown.
-    # 503/502/504 sind bei TikTok meist transient ODER kommen von einem schlechten
-    # (Free-Pool-)Proxy. Daher: bis zu 2 Versuche, jeweils mit FRISCHEM Proxy, und
-    # schlechte Pool-Proxys ans Routing zurückmelden (→ Eviction aus dem Pool).
-    text = None
     _using_pool = not RECORD_PROXY        # nur Pool-Proxys bewerten/evicten
-    # v4.2-W82: Der Zweitversuch war eine Attrappe. Der Kommentar darueber
-    # verspricht "Retry mit FRISCHEM Proxy", geholt wurde er aber mit
-    # get_random_proxy() — und das liefert bei gesetztem RECORD_PROXY
-    # BEDINGUNGSLOS denselben Proxy (nc/proxyutil.py, Prioritaet 0) und bei
-    # einer PROXY_LIST ein random.choice, das denselben erneut ziehen darf.
-    # Ein 502 ueber einen bestimmten Egress wurde also 0,5 Sekunden spaeter
-    # ueber denselben Egress noch einmal geholt: gleiche Antwort, doppelte
-    # Last, halbe Sekunde Verzoegerung pro Live-Pruefung.
-    #
-    # _pick_pull_proxy(exclude=...) kann rotieren und ist hier schon
-    # importiert. Wo es nichts zu rotieren GIBT (fester RECORD_PROXY, leerer
-    # Pool), wird der Zweitversuch uebersprungen statt blind wiederholt —
-    # zweimal dieselbe Frage an dieselbe Adresse ist keine Wiederholung,
-    # sondern eine Verdopplung.
+
+    def werten(proxy, gut):
+        if _using_pool and proxy:
+            try: report_proxy_result(proxy, gut)
+            except Exception as e: log.debug("Proxy-Bewertung: %s", e)
+
     _versucht = set()
-    _letzter_grund = ""
+    _letzter_grund = "netz"
     for _attempt in range(2):
-        if _attempt == 0:
-            _rp = get_random_proxy()
-        else:
-            _rp = _pick_pull_proxy(exclude=_versucht)
-            # `None` heisst Direktverbindung und ist ein eigener Egress — er
-            # darf nicht mit "kein Proxy gefunden" verwechselt werden. Ohne
-            # den Platzhalter waere zweimal direkt als Rotation durchgegangen.
-            if (_rp or _DIREKT) in _versucht:
-                # Nichts zu rotieren — der Zweitversuch waere identisch.
-                _resolver_stumm(username, _letzter_grund or "netz")
-                return "unknown", None
+        # 403-FIX: derselbe Proxy wie beim Pull, sonst fragt die geblockte Server-IP.
+        _rp = _pick_pull_proxy(exclude=_versucht) if _attempt else get_random_proxy()
+        if (_rp or _DIREKT) in _versucht and _letzter_grund != "leer":
+            break                          # nichts zu rotieren, derselbe Versuch noch einmal
         _versucht.add(_rp or _DIREKT)
+        await _ABFRAGE_TAKT.dran()
         try:
-            async with session.get(url, params=params, headers=headers,
-                                   cookies=cookies, allow_redirects=True, proxy=_rp,
-                                   timeout=aiohttp.ClientTimeout(total=15)) as resp:
+            async with session.get("https://www.tiktok.com/api-live/user/room",
+                                   params={"aid": "1988", "sourceType": "54",
+                                           "uniqueId": username},
+                                   headers=headers, cookies=cookies, allow_redirects=True,
+                                   proxy=_rp, timeout=aiohttp.ClientTimeout(total=15)) as resp:
                 # X15: HTTP-Status-Verteilung tracken (in-memory counter)
                 try: record_tiktok_status(resp.status)
-                except Exception: pass
+                except Exception as e: log.debug("Status-Zaehler: %s", e)
                 if resp.status == 404:
-                    return _offline_ergebnis(username)     # User nicht gefunden → wie offline
+                    return "", _offline_ergebnis(username)     # User nicht gefunden → wie offline
                 if resp.status == 429:
-                    return "ratelimited", None
+                    _ABFRAGE_TAKT.leer()
+                    return "", ("ratelimited", None)
                 if resp.status in (500, 502, 503, 504):
-                    if _using_pool and _rp:
-                        try: report_proxy_result(_rp, False)   # Pool-Proxy abstrafen
-                        except Exception: pass
+                    werten(_rp, False)
                     _letzter_grund = _nc_rgrund.http_grund(resp.status)
                     if _attempt == 0:
                         await asyncio.sleep(0.5)
-                        continue               # Retry, jetzt mit ANDEREM Proxy
-                    _resolver_stumm(username, _nc_rgrund.http_grund(resp.status))
-                    return "unknown", None     # Server-Fehler — kein Backoff
+                    continue
                 if resp.status != 200:
-                    _resolver_stumm(username, _nc_rgrund.http_grund(resp.status))
-                    return "unknown", None
+                    _letzter_grund = _nc_rgrund.http_grund(resp.status)
+                    break
                 text = await resp.text()
-                if _using_pool and _rp:
-                    try: report_proxy_result(_rp, True)        # guter Proxy → belohnen
-                    except Exception: pass
+                if not text.strip():
+                    _ABFRAGE_TAKT.leer()
+                    _letzter_grund = "leer"
+                    continue
+                _ABFRAGE_TAKT.gut()
+                werten(_rp, True)
                 _capture_set_cookies(resp); _persist_refreshed_cookies()
-                break
+                return text, None
         except Exception as e:
-            if _using_pool and _rp:
-                try: report_proxy_result(_rp, False)
-                except Exception: pass
+            werten(_rp, False)
             _letzter_grund = "netz"
+            log.debug(f"webcast-api @{username}: fetch failed: {e}")
             if _attempt == 0:
                 await asyncio.sleep(0.3)
-                continue                       # einmal mit ANDEREM Proxy neu
-            _resolver_stumm(username, "netz")
-            log.debug(f"webcast-api @{username}: fetch failed: {e}")
-            return "unknown", None
-    if text is None:
-        _resolver_stumm(username, "netz")
-        return "unknown", None
+    _resolver_stumm(username, _letzter_grund)
+    _nc_abfrage.grund(username, _letzter_grund)
+    if _letzter_grund == "leer":
+        _nc_abfrage.merken(username, _nc_abfrage.deuten(""))
+    return "", ("unknown", None)
 
-    try:
-        data = json.loads(text)
-    except Exception as e:
-        _resolver_stumm(username, "kein_json")
-        log.debug(f"webcast-api @{username}: not JSON: {e}")
-        return "unknown", None
 
-    sc = data.get("statusCode")
-    if sc != 0:
-        # statusCode != 0 — könnte "user not found" oder rate-limit sein
-        msg = (data.get("message") or "").lower()
-        if "not found" in msg or "user not" in msg or sc in (10202, 10222):
-            return _offline_ergebnis(username)
-        _resolver_stumm(username, "status_code")
-        log.debug(f"webcast-api @{username}: statusCode={sc} msg={msg[:80]}")
+async def _tiktok_holen(url, params=None, umleitung=False):
+    """Eine Nebenabfrage bei TikTok (Raeume, Konto) mit denselben Kopfzeilen,
+    Cookies und demselben Weg wie die Live-Abfrage. -> Antworttext; mit
+    `umleitung` das Ziel, ohne ihm zu folgen. Wirft, wenn keine Antwort kommt."""
+    if urlsplit(url).hostname == "www.tiktok.com":     # nur dieser Server drosselt so eng
+        await _ABFRAGE_TAKT.dran()
+    sitzung = _scraper_session()
+    if sitzung is None:
+        raise ValueError("keine Sitzung")
+    async with sitzung.get(url, params=params, headers=dict(_LIVE_RESOLVER_HEADERS),
+                           cookies=_load_cookies_dict(), proxy=get_random_proxy(),
+                           allow_redirects=not umleitung,
+                           timeout=aiohttp.ClientTimeout(total=12)) as resp:
+        if umleitung:
+            return resp.headers.get("Location", "")
+        if resp.status != 200:
+            raise ValueError("HTTP %d" % resp.status)
+        return await resp.text()
+
+
+async def _tiktok_umleitung(url):
+    return await _tiktok_holen(url, umleitung=True)
+
+
+async def _resolve_via_webcast_api_v2(username, session):
+    """Returns (status, info_dict) — 'live'/'offline'/'unknown'.
+       Erweiterte Version von _resolve_via_webcast_api die 'offline' explizit
+       erkennt und nicht mit Fehlern verwechselt. Was die Antwort heisst,
+       entscheidet nc/liveabfrage.py (v5.41-W29)."""
+    text, ergebnis = await _webcast_holen(username, session)
+    if ergebnis is not None:
+        return ergebnis
+    antwort = _nc_abfrage.deuten(text)
+    _nc_abfrage.merken(username, antwort)
+    data = antwort.daten
+    if antwort.art in ("offline", "kein_raum"):
+        return _offline_ergebnis(username)
+    if antwort.art in ("kein_json", "code", "raumstatus"):
+        # Ein unbekannter Raumstatus (1 = Vorbereitung) ist kein Offline: sonst
+        # loest er eine falsche Offline-Meldung aus.
+        _grund = {"code": "status_code", "raumstatus": "unbekannter_raumstatus"}.get(
+            antwort.art, antwort.art)
+        _resolver_stumm(username, _grund)
+        _nc_abfrage.grund(username, _grund)
+        log.debug("webcast-api @%s: %s (statusCode=%s)", username, antwort.art, antwort.code)
         return "unknown", None
 
     live_room = _as_dict(_as_dict(data.get("data")).get("liveRoom"))
@@ -3300,20 +3302,7 @@ async def _resolve_via_webcast_api_v2(username, session):
     if ABO_PROBE and ((ABO_PROBE_USER and _abo_key(username) == ABO_PROBE_USER)
                       or _ABO_LIVE.get(_abo_key(username))):
         _abo_probe_dump(username, data, reason="gezielt/erkannt")
-    status = live_room.get("status")
-    # status 4 = offline (laut streamlink-Plugin), 2 = live
-    if status == 4:
-        return _offline_ergebnis(username)
-    if status not in (2, None):
-        # BUG-FIX: Vorher wurden ALLE unbekannten Status-Werte (1, 3, 5, 6, ...)
-        # als "offline" behandelt. TikTok verwendet aber z.B. status=1 für
-        # "Vorbereitung" oder andere nicht-finale Zustände. Als "offline" zu
-        # klassifizieren ist falsch — besser "unknown" damit der nächste
-        # Check es nochmal versucht statt eine falsche Offline-Transition zu triggern.
-        _resolver_stumm(username, "unbekannter_raumstatus")
-        log.debug(f"webcast-api @{username}: unbekannter live_room.status={status} → unknown")
-        return "unknown", None
-
+    status = live_room.get("status")          # hier nur noch 2 = live oder None
     stream_data_wrap = _as_dict(live_room.get("streamData"))
     pull_data = _as_dict(stream_data_wrap.get("pull_data"))
     stream_data_str = pull_data.get("stream_data")
@@ -3326,7 +3315,8 @@ async def _resolve_via_webcast_api_v2(username, session):
         #                 Live-User fälschlich offline gemeldet UND die HTML/yt-dlp-
         #                 Fallbacks greifen nicht (laufen nur bei 'unknown'). → unknown.
         if status == 2:
-            return await _live_ohne_stream(username, data, live_room, session, cookies)
+            return await _live_ohne_stream(username, data, live_room, session,
+                                           _load_cookies_dict())
         _resolver_stumm(username, "kein_stream_data")
         return "unknown", None
 
@@ -3517,7 +3507,10 @@ async def _resolve_via_ytdlp(username: str):
         # rc != 0 → anhand der Fehlermeldung offline vs. unknown unterscheiden
         if any(h in err_s for h in _YTDLP_OFFLINE_HINTS):
             _ytdlp_note_result(True)       # klare Aussage (offline) → kein Fehlschlag
-            return "offline", None
+            # v5.41-W29: „not currently live" sagt yt-dlp auch, wenn SEINE Abfrage
+            # scheitert (leere Antwort, 18+-Raum ohne Status). Gut genug, um einen
+            # Nutzer offline zu lassen, nicht, um ihn offline zu melden.
+            return "offline", {"sicher": False}
         if "403" in err_s or "forbidden" in err_s:
             log.debug(f"yt-dlp detect @{username}: 403 auch über Proxy")
             _ytdlp_note_result(False)
@@ -3657,28 +3650,17 @@ async def _url_nachschlag(username, session, status, info):
     Rueckgabe: `(status, info)` — unveraendert, wenn nichts nachzuschlagen war
     oder nichts gefunden wurde.
     """
-    # v4.2-W51: der HTML-Fallback lief NUR bei 'unknown'. Damit uebersprang
-    # ihn ausgerechnet der haeufigste Fall.
+    # v4.2-W51: der HTML-Fallback lief NUR bei 'unknown' und uebersprang damit
+    # den haeufigsten Fall. Gemessen am 11.09., 84 Aufloesungen in zehn Minuten:
+    # 60x „live" ohne Stream-URL, TikTok gibt sie unserer Datacenter-IP nicht
+    # heraus. Der Recorder startete blind und quittierte mit „The channel is not
+    # currently live".
     #
-    # Gemessen am 11.09., 84 Aufloesungen in zehn Minuten:
-    #     60x  webcast-api: status=live ohne Stream-URL -> live
-    #     24x  webcast-api resolved (hls=yes, flv=yes)
-    #
-    # 71 % melden also "live", liefern aber keine URL — TikTok gibt sie
-    # unserer Datacenter-IP nicht heraus. Der Bot gab das als
-    # ("live", None) zurueck und KEHRTE SOFORT ZURUECK; der HTML-Weg, der
-    # die URL haette liefern koennen, lief nie. Der Recorder startete
-    # blind, fand nichts, und quittierte mit "The channel is not currently
-    # live" (28x im selben Zeitraum).
-    #
-    # v4.2-W102: hier stand „yt-dlp hilft hier NICHT: _resolve_via_ytdlp
-    # gibt auch bei 'live' grundsaetzlich info=None zurueck. Nur der
-    # HTML-Weg traegt eine URL." Das war eine Aussage ueber unsere HUELLE,
-    # nicht ueber yt-dlp — und sie war selbsterfuellend: die Adresse stand
-    # im JSON und wurde als Ja/Nein-Frage gelesen. Seit W102 traegt der
-    # yt-dlp-Weg eine URL und laeuft unten als ZWEITER Nachschlag, wenn
-    # auch HTML leer ausging. Ausgerechnet dieser Weg kommt durch, wo die
-    # Datacenter-IP 403 bekommt — er signiert selbst.
+    # v4.2-W102: hier stand „yt-dlp hilft hier NICHT … Nur der HTML-Weg traegt
+    # eine URL." Das war eine Aussage ueber unsere HUELLE, nicht ueber yt-dlp:
+    # die Adresse stand im JSON und wurde als Ja/Nein-Frage gelesen. Seither
+    # laeuft yt-dlp unten als ZWEITER Nachschlag — er signiert selbst und kommt
+    # durch, wo die Datacenter-IP 403 bekommt.
     if not _nc_live.braucht_url_nachschlag(status, info):
         # v4.2-W103: Lage vorbei — ohne Zuruecksetzen bliebe eine wiederkehrende
         # Stoerung bis 15 min unsichtbar (W81). v4.2-W176: erfolg() statt zuruecksetzen()
@@ -3689,7 +3671,11 @@ async def _url_nachschlag(username, session, status, info):
     else:
         _blind = status == "live"
         try:
-            html_info = await _resolve_via_html(username, session)
+            seite = {}
+            html_info = await _resolve_via_html(username, session, seite)
+            if status == "unknown" and seite.get("status"):    # v5.41-W29
+                status = seite["status"]
+                _blind = status == "live"
             # v4.2-W52: frueher `html_info.get("hls_url")` — ein
             # HTML-Treffer mit NUR flv_url fiel durch, obwohl FLV die
             # stabilere Quelle ist (eine Verbindung statt einer Kette
@@ -3791,6 +3777,17 @@ async def get_live_status(username: str, session, force_fresh: bool = False) -> 
                                        _gemessen, ("unknown", None))
 
 
+async def _raum_statt_konto(username) -> str:
+    """v5.41-W29: der Einzelweg sagt nichts — lebt der zuletzt bekannte Raum noch?
+    Ein anderer Server, eine kleine Antwort. „unknown", wenn auch das nichts sagt."""
+    try:
+        return await _nc_abfrage.raum_fragen(username, _tiktok_holen)
+    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
+        _resolver_stumm(username, "raum_netz")
+        log.debug("Raum von @%s nicht abfragbar: %s", username, type(e).__name__)
+        return "unknown"
+
+
 # v4.2-W119: username -> Future des laufenden Aufloesungslaufs (nc/livecache.einflug)
 _LIVE_EINFLUG = {}
 
@@ -3846,6 +3843,8 @@ async def _live_status_aufloesen(username: str, session, force_fresh: bool) -> t
             # yt-dlp 'unknown' → unten regulär HTTP versuchen
         # 1. API
         status, info = await _resolve_via_webcast_api_v2(username, session)
+        if status == "unknown":
+            status = await _raum_statt_konto(username)
 
         # F37: Backoff-Verwaltung — JETZT differenziert:
         # BUG-FIX: Vorher wurde jedes "unknown" (inkl. Netzwerkfehler, Timeout,
@@ -3862,11 +3861,15 @@ async def _live_status_aufloesen(username: str, session, force_fresh: bool) -> t
             # v4.2-W176: Uhr beim SCHREIBEN — `now` stammt von vor Semaphore und
             # Aufloesung; eine 15-s-Strafe war beim Setzen sonst schon abgelaufen.
             _RATE_LIMIT_BACKOFF[username] = _time_mod.monotonic() + penalty
-            status = "unknown"   # intern als unknown behandeln
             if penalty >= 60:
                 log.info(f"@{username}: 429 Backoff +{penalty}s (rate-limited von TikTok)")
             else:
                 log.debug(f"@{username}: 429 backoff +{penalty}s")
+            # v5.41-W29: der Raum-Server ist ein anderer. Weiss er es auch nicht,
+            # bleibt es unbekannt — HTML und yt-dlp fragten den gesperrten.
+            status = await _raum_statt_konto(username)
+            if status == "unknown":
+                return "unknown", None
         elif status in ("live", "offline"):
             # Echte Antwort → Rate-Limit-Backoff komplett reset
             _RATE_LIMIT_PENALTY.pop(username, None)
@@ -3876,6 +3879,10 @@ async def _live_status_aufloesen(username: str, session, force_fresh: bool) -> t
         # v4.2-W103: der Nachschlag ist ein benannter Schritt (siehe
         # `_url_nachschlag`). Er entscheidet selbst, ob er ueberhaupt etwas zu
         # tun hat, und meldet seine drei Ausgaenge gedrosselt.
+        # v5.41-W29: nach einer LEEREN Antwort nicht noch zwei Abfragen beim
+        # selben Server hinterher — die Drossel wird davon laenger.
+        if status == "unknown" and _nc_abfrage.gedrosselt(username):
+            return "unknown", None
         status, info = await _url_nachschlag(username, session, status, info)
 
         # 3. yt-dlp-Fallback: HTTP-Resolver lieferte 'unknown' (typisch bei 403
@@ -6121,11 +6128,6 @@ async def tiktok(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if data.get("ok"):
                 await redis_set_json(cache_key, data, ttl=PROFILE_CACHE_TTL)
         info = await _get_live_info(username, session=scraper.session)
-        # F33: None bedeutet "unbekannt" — wir behandeln das hier wie 'offline'
-        # für die Anzeige, aber loggen es separat
-        if info["is_live"] is None:
-            log.info(f"/tiktok @{username}: live-status nicht ermittelbar")
-            info = {"is_live": False, "info": None}
         if not data.get("ok"):
             await msg.edit_text(
                 f"⚠️ <b>FEHLER · @{safe(username)}</b>\n"
@@ -6136,7 +6138,7 @@ async def tiktok(update: Update, context: ContextTypes.DEFAULT_TYPE):
             _nc_i18n.t(build_report(data, info)),
             parse_mode=ParseMode.HTML,
             disable_web_page_preview=True,
-            reply_markup=profile_keyboard(username, info.get("is_live", False)))
+            reply_markup=profile_keyboard(username, bool(info.get("is_live"))))
     except Exception as e:
         log.exception(f"/tiktok @{username} failed")
         await msg.edit_text(
@@ -6208,20 +6210,26 @@ async def live(update: Update, context: ContextTypes.DEFAULT_TYPE):
         session = scraper.session if scraper else None
         info = await _get_live_info(username, session=session)
         if info["is_live"] is None:
+            grund = _nc_abfrage.auskunft(username)["grund"]
             await msg.edit_text(
                 f"⚠️ <b>STATUS UNBEKANNT · @{safe(username)}</b>\n"
-                f"<i>TikTok antwortet aktuell nicht — bitte später erneut versuchen</i>",
+                f"<i>TikTok antwortet aktuell nicht — bitte später erneut versuchen</i>"
+                + (f"\n<i>{safe(_nc_i18n.t(_nc_rgrund.kurz(grund)))}</i>" if grund else ""),
                 parse_mode=ParseMode.HTML); return
+        if not info["is_live"]:
+            await _kontolage_nachsehen(username)
+        mehr = "".join("\n" + safe(z) for z in _nc_abfrage.zeilen(
+            username, _nc_i18n.t, lambda w: _nc_ortszeit.text(w, "%d.%m. %H:%M"), fmt_duration))
         if info["is_live"]:
             text = (f"🔴 <b>LIVE · @{safe(username)}</b>\n"
-                    f"<i>streamt aktuell auf TikTok</i>\n"
+                    f"<i>streamt aktuell auf TikTok</i>{mehr}\n"
                     f"\n"
                     f"<code>{_nc_ortszeit.uhr()}</code>")
             kb = InlineKeyboardMarkup([[InlineKeyboardButton(
                 "📺 Live ansehen", url=f"https://www.tiktok.com/@{username}/live")]])
         else:
             text = (f"⚫ <b>OFFLINE · @{safe(username)}</b>\n"
-                    f"<i>kein laufender Stream</i>\n"
+                    f"<i>kein laufender Stream</i>{mehr}\n"
                     f"\n"
                     f"<code>{_nc_ortszeit.uhr()}</code>")
             kb = InlineKeyboardMarkup([[InlineKeyboardButton(
@@ -6232,6 +6240,19 @@ async def live(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await msg.edit_text(
             _nc_i18n.t(f"⚠️ <b>FEHLER · @{safe(username)}</b>\n<i>{safe(str(e))}</i>"),
             parse_mode=ParseMode.HTML)
+
+async def _kontolage_nachsehen(username):
+    """v5.41-W29: der Name hat keinen Live-Raum — gibt es das Konto ueberhaupt?
+    Eine Zugabe: scheitert sie, fehlt nur die Zeile."""
+    if _nc_abfrage.zu_pruefen([username], _time_mod.monotonic(), 600, 1):
+        try:
+            lage, _neu = await _nc_abfrage.konto_nachsehen(username, "", _tiktok_holen,
+                                                           _tiktok_umleitung)
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
+            log.info("@%s: Konto nicht nachsehbar (%s)", username, type(e).__name__)
+            return
+        _nc_abfrage.kontolage_merken(username, lage, _time_mod.monotonic())
+
 
 def _kein_handle_text(name: str) -> str:
     """v5.22-W10: dieselbe Ablehnung fuer /track und /track_exact. Bis hier
@@ -6342,6 +6363,24 @@ async def track(update: Update, context: ContextTypes.DEFAULT_TYPE):
         text = (f"ℹ️ <b>BEREITS AKTIV · @{safe(username)}</b>\n"
                 f"<i>Tracking läuft schon in dieser Gruppe.</i>")
     await update.message.reply_text(_nc_i18n.t(text), parse_mode=ParseMode.HTML)
+    if added:
+        await _track_name_pruefen(update.message, username)
+
+
+async def _track_name_pruefen(msg, username):
+    """v5.41-W29: ein Tippfehler im Namen sah bisher aus wie jemand, der nie live
+    geht. Nur TikToks klares „gibt es nicht" zaehlt; ein Ausfall sagt nichts."""
+    try:
+        lage, _neu = await _nc_abfrage.konto_nachsehen(username, "", _tiktok_holen,
+                                                       _tiktok_umleitung)
+    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
+        log.info("/track @%s: Name nicht nachsehbar (%s)", username, type(e).__name__)
+        return
+    if lage == "weg":
+        await msg.reply_text(
+            f"🚫 <b>@{safe(username)}</b>\n" + _nc_i18n.t(
+                "Diesen Namen gibt es bei TikTok nicht. Bitte die Schreibweise prüfen — das "
+                "Tracking bleibt bestehen, findet so aber nichts."), parse_mode=ParseMode.HTML)
 
 async def untrack(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not _is_authorized(update): return
@@ -6406,11 +6445,15 @@ async def tracklist(update: Update, context: ContextTypes.DEFAULT_TYPE):
         # F65: Pause-Icon hat Vorrang über Live (User hat manuell gestoppt)
         icon = {"pause": "⏸", "unbekannt": "❔", "ausstehend": "⏳"}.get(
             pr["zustand"], "🔴" if t["last_live"] else "⚫")
+        konto = _nc_abfrage.auskunft(t["username"])["kontolage"]     # v5.41-W29
+        if konto == "weg" and not is_paused:
+            icon = "🚫"
         handle = safe(("@" + t["username"]).ljust(handle_w + 1))
         flags = []
         if pr["zustand"] in ("live", "rec") and t["last_live"]: flags.append("LIVE")
         if t["recording"]: flags.append("•REC")
         if is_paused: flags.append("PAUSED")
+        if konto == "weg": flags.append(_nc_i18n.t("gibt es nicht"))
         if pr["zustand"] == "unbekannt":
             unbekannt_n += 1
             flags.append("?")
@@ -7852,7 +7895,20 @@ async def _userinfo_antwort(update, context, wen, tasten):
     chat = update.effective_chat
     await _nc_tgprofil.antworten(
         update.effective_message, context.bot, wen, gruppe=None if chat.type == "private" else chat.id,
-        abgelehnt=(BadRequest, Forbidden), t=_nc_i18n.t, tasten=tasten)
+        abgelehnt=(BadRequest, Forbidden), t=_nc_i18n.t, tasten=tasten, wissen=_userinfo_wissen)
+
+
+async def _userinfo_wissen(kennung):
+    """v5.41-W29: was dieser Bot selbst ueber die Person weiss."""
+    namen, n, am = await db_async(lambda c: _nc_trackingdb.von_nutzer(c, kennung))
+    t = _nc_i18n.t
+    return [(t("Darf den Bot bedienen"), t("ja") if kennung in ALLOWED_USER_IDS else t("nein"))
+            if ALLOWED_USER_IDS else ("", ""),
+            (t("Trackings angelegt"), "%d: %s%s" % (
+                len(namen), ", ".join("@" + x for x in namen[:8]), " …" if len(namen) > 8 else "")
+             if namen else ""),
+            (t("TikTok-Profile abgefragt"), "%d · %s %s" % (n, t("zuletzt"), _nc_ortszeit.text(am))
+             if n else "")]
 
 
 async def _fundclip_senden(chat_id, pfad, username, unterschrift, thema, ergebnis):
@@ -8593,7 +8649,8 @@ async def _get_live_info(username: str, session=None, force_fresh: bool = False)
     if status == "live":
         return {"is_live": True, "info": info}
     if status == "offline":
-        return {"is_live": False, "info": None}
+        # sicher=False: nur yt-dlp sagt es (v5.41-W29, s. _resolve_via_ytdlp).
+        return {"is_live": False, "info": None, "sicher": (info or {}).get("sicher", True)}
     return {"is_live": None, "info": None}      # unknown
 _nc_rsstate.LIVE_INFO["fn"] = _get_live_info   # v4.1-W23: Haken fuer die Blueprints
 
@@ -9342,6 +9399,158 @@ def _live_check_frist_melden(tracking):
                   "bremst jeden Prozessstart.%s", tracking["username"],
                   LIVE_CHECK_FRIST_S, _nc_meldetakt.zusatz(weg))
 
+# v5.41-W29: alle laufenden Lives in EINER Abfrage (nc/liveabfrage.py).
+LIVE_SAMMEL_S = _env_int_range("LIVE_SAMMEL_S", 10, 5, 120)
+KONTO_PRUEF_H = _env_int_range("KONTO_PRUEF_H", 12, 1, 720)
+
+
+async def _live_sammel_loop(bot_app):
+    """Fragt alle bekannten Raeume in einem Zug und stoesst die Pruefung an, sobald
+    einer zugeht. Vorher fragte der Bot jeden Live-Nutzer alle 20 s einzeln und
+    wartete dann noch zwei Minuten, ob er zurueckkommt."""
+    pflege = 0.0
+    while True:
+        _hb("live-sammel")
+        try:
+            await _live_sammeln()
+            if _time_mod.monotonic() >= pflege:
+                pflege = _time_mod.monotonic() + 120
+                await _konten_pflegen(bot_app)
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
+            _resolver_stumm("alle Live-Nutzer", "raum_netz")
+            log.debug("Sammelabfrage: %s", type(e).__name__)
+        except Exception as e:
+            _loop_fehler("_live_sammel_loop", e)
+        await asyncio.sleep(LIVE_SAMMEL_S)
+
+
+async def _live_sammeln():
+    namen = [t["username"] for t in _TRACKINGS_ZULETZT if t["last_live"]]
+    if not namen:
+        return
+    zu = {n.lower() for n in await _nc_abfrage.sammeln(namen, _tiktok_holen)}
+    _nc_meldetakt.erfolg("resolver", "alle Live-Nutzer")
+    for t in list(_TRACKINGS_ZULETZT):
+        if t["username"].lower() in zu:
+            log.info("@%s: TikTok hat den Raum geschlossen — Pruefung vorgezogen", t["username"])
+            _LIVE_STATUS_CACHE.pop(_nc_livecache.schluessel(t["username"]), None)
+            _NEXT_CHECK_AT[t["id"]] = 0
+
+
+async def _konten_pflegen(bot_app):
+    """Wem gehoert ein getrackter Name, und gibt es ihn noch?
+
+    TikTok-Namen lassen sich aendern, die Kennung des Kontos nicht. Ohne sie
+    antwortet ein umbenannter Nutzer fuer immer „gibt es nicht", und niemand
+    erfaehrt, wohin er gegangen ist."""
+    konten = {}
+    for z in await db_async(_nc_trackingdb.konten):
+        konten.setdefault(z["username"], z["tiktok_id"] or "")
+    faellig = _nc_abfrage.zu_pruefen(list(konten), _time_mod.monotonic(), KONTO_PRUEF_H * 3600, 3)
+    for name, bekannt in konten.items():
+        try:
+            jetzt_konto = _nc_abfrage.stand(name).get("konto")
+            if jetzt_konto and not bekannt:
+                await db_async(lambda c, n=name, k=jetzt_konto: _nc_trackingdb.konto_merken(c, n, k))
+            elif jetzt_konto and jetzt_konto != bekannt:
+                ort = await _tiktok_umleitung(_nc_abfrage.URL_KONTO + bekannt)
+                await _konto_umgezogen(bot_app, name, _nc_abfrage.neuer_name(ort), jetzt_konto)
+            elif name in faellig:
+                await _konto_suchen(bot_app, name, bekannt)
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
+            log.info("@%s: Konto nicht nachsehbar (%s)", name, type(e).__name__)
+
+
+async def _konto_suchen(bot_app, name, konto):
+    """Der Name hat keinen Live-Raum. Ohne klare Antwort in zehn Minuten noch einmal;
+    bis dahin sind andere an der Reihe."""
+    jetzt = _time_mod.monotonic()
+    _nc_abfrage.kontolage_merken(name, None, jetzt - KONTO_PRUEF_H * 3600 + 600)
+    lage, neu = await _nc_abfrage.konto_nachsehen(name, konto, _tiktok_holen, _tiktok_umleitung)
+    if lage:
+        _nc_abfrage.kontolage_merken(name, lage, jetzt)
+    if neu:
+        await _konto_umgezogen(bot_app, name, neu, None)
+    elif lage == "weg":
+        log.warning("@%s: diesen Namen gibt es bei TikTok nicht (mehr) — das Tracking "
+                    "kann nichts finden.", name)
+
+
+async def _konto_umgezogen(bot_app, alt, neu, fremd):
+    """Das Konto heisst jetzt `neu`: das Tracking zieht mit. Gehoert der alte Name
+    inzwischen jemand anderem (`fremd`) und das alte Konto ist weg, bleibt das
+    Tracking beim Namen, und die Gruppe erfaehrt es."""
+    if neu and is_valid_tiktok_username(neu) and neu.lower() != alt.lower():
+        # Zuerst: wer nicht gesendet werden soll, darf es auch unter dem neuen Namen nicht.
+        await asyncio.to_thread(_nc_rsliste.ausschluss_mitnehmen, alt, neu)
+        zeilen = await db_async(lambda c: _nc_trackingdb.umbenennen(c, alt, neu))
+        if zeilen:
+            await asyncio.to_thread(_nc_fenster.umbenennen, alt, neu)
+        text = (f"✏️ <b>@{safe(alt)} → @{safe(neu)}</b>\n"
+                + _nc_i18n.t("Dieses Konto hat auf TikTok seinen Namen geändert. Das Tracking läuft "
+                             "unter dem neuen Namen weiter, die bisherigen Aufnahmen bleiben unter "
+                             "dem alten."))
+    elif fremd:
+        zeilen = await db_async(lambda c: _nc_trackingdb.konto_merken(c, alt, fremd))
+        text = (f"⚠️ <b>@{safe(alt)}</b>\n"
+                + _nc_i18n.t("Hinter diesem Namen steht auf TikTok jetzt ein anderes Konto. Wenn das "
+                             "nicht gemeint ist, bitte das Tracking entfernen."))
+    else:
+        return
+    for tid, chat_id in zeilen:
+        log.info("Tracking #%d: @%s -> @%s", tid, alt, neu or "anderes Konto")
+        if neu:
+            await _thema_umbenennen(bot_app.bot, chat_id, alt, neu)
+            _NEXT_CHECK_AT[tid] = 0
+        if chat_id is not None and _nc_tgfehler.ist_telegram_chat(chat_id):
+            await _send_live_notice(bot_app.bot, chat_id, text, parse_mode=ParseMode.HTML)
+
+
+async def _thema_umbenennen(bot, chat_id, alt, neu):
+    """Das Thema des Nutzers behaelt seine Aufnahmen und bekommt den neuen Namen."""
+    with _TG_TOPICS_LOCK:
+        thema = _TG_TOPICS.pop(_topic_key(chat_id, alt), None)
+        if thema is not None:
+            _TG_TOPICS.setdefault(_topic_key(chat_id, neu), thema)
+            _tg_topics_save()
+    if thema is not None:
+        try:
+            await bot.edit_forum_topic(chat_id, thema, name=f"@{neu}"[:128])
+        except TelegramError as e:
+            log.info("Thema @%s nicht umbenannt (%s) — es bleibt unter dem alten Titel.", alt, e)
+
+
+async def _ende_belegt(username):
+    """True: der Raum ist nachweislich zu. False: er lebt. None: nicht feststellbar,
+    dann gilt der alte Weg mit Nachfragen und Gnadenfrist."""
+    if not _nc_abfrage.beendet(username) and await _raum_statt_konto(username) == "live":
+        return False
+    e = _nc_abfrage.stand(username)
+    if e.get("lebt") is False and not e.get("ende"):
+        try:
+            await _nc_abfrage.raumende_holen(username, e["raum"], _tiktok_holen)
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as f:
+            log.info("@%s: Schlusszeit nicht lesbar (%s)", username, type(f).__name__)
+    return True if _nc_abfrage.beendet(username) else None
+
+
+def _live_seit(username) -> str:
+    """„Live seit 21:58 · " — nur, wenn TikTok den Beginn nennt."""
+    beginn = _nc_abfrage.stand(username).get("beginn")
+    return "Live seit: %s\n" % _nc_ortszeit.text(beginn, "%d.%m. %H:%M") if beginn else ""
+
+
+def _offline_text(username, zusatz=""):
+    """Die OFFLINE-Meldung beider Wege — mit der Uhrzeit, die TikTok nennt."""
+    e = _nc_abfrage.stand(username)
+    wann = ""
+    if e.get("ende"):
+        wann = " um " + _nc_ortszeit.text(e["ende"], "%H:%M")
+        if e.get("beginn") and e["ende"] > e["beginn"]:
+            wann += " · lief " + fmt_duration(e["ende"] - e["beginn"])
+    return f"⚫ <b>OFFLINE · @{safe(username)}</b>\n<i>Stream beendet{wann}{zusatz}</i>"
+
+
 async def _live_ende_global(username):
     """Was am NUTZER haengt, wenn sein Stream endet: Discord-Embed mit Bilanz,
     Live-Thread schliessen, Gedaechtnis, Kapitel-Titel. Einmal je Nutzer
@@ -9381,7 +9590,8 @@ async def _live_sitzung_fortsetzen(username):
         return
     jetzt = _time_mod.time()
     try:
-        beginn = await db_async(lambda c: _nc_neustart.sitzungsbeginn(c, username, jetzt))
+        beginn = (_nc_abfrage.stand(username).get("beginn")          # v5.41: von TikTok selbst
+                  or await db_async(lambda c: _nc_neustart.sitzungsbeginn(c, username, jetzt)))
     except Exception as e:
         log.warning("@%s: Sitzungsbeginn nach dem Neustart nicht lesbar (%s) — die Bilanz "
                     "zaehlt ab jetzt.", username, e)
@@ -9419,11 +9629,23 @@ async def _handle_single_tracking(t, bot_app):
     old_last_live       = fresh_live
     _chk_t0 = _time_mod.monotonic()      # B127-PERF: Startzeit dieses Checks
 
+    # v5.41-W29: die Aufnahme laeuft, und die Sammelabfrage hat den Raum eben
+    # lebend gesehen — dann gibt es hier nichts zu fragen.
+    if old_last_live and currently_recording and _nc_abfrage.lebt(
+            username, _chk_t0, 3 * LIVE_SAMMEL_S):
+        _record_check_outcome("live")
+        _schedule_next_check(tid, "live", was_live_before=True)
+        _nc_live.live_gesehen(_PENDING_OFFLINE_COUNT, _PENDING_OFFLINE_SINCE, tid)
+        await _live_sitzung_fortsetzen(username)
+        return
+
     scraper = bot_app.bot_data.get("scraper")
     session = scraper.session if scraper else None
 
     info_resp = await _get_live_info(username, session=session)
     is_live   = info_resp["is_live"]
+    if is_live is False and old_last_live and not info_resp.get("sicher", True):
+        is_live = None           # v5.41: nur yt-dlp sagt es — kein Beleg fuer ein Ende
     detected_info = info_resp.get("info")    # F35: HLS-URL aus Detection wiederverwenden
 
     # F33: is_live=None bedeutet 'konnte nicht ermittelt werden'. NICHTS tun.
@@ -9452,7 +9674,14 @@ async def _handle_single_tracking(t, bot_app):
     # Wenn wir gerade von LIVE auf OFFLINE wechseln würden, machen wir
     # einen zweiten Check ohne Cache. Bestätigt der den OFFLINE, glauben
     # wir es. Sonst: ignorieren.
-    if not is_live and old_last_live:
+    # v5.41-W29: zuerst nachsehen, ob der RAUM zu ist. Das ist ein Beleg, und dann
+    # braucht es weder die zweite Abfrage noch die Gnadenfrist.
+    belegt = await _ende_belegt(username) if not is_live and old_last_live else None
+    if belegt is False:
+        log.info(f"@{username} | offline gemeldet, aber der Raum lebt — bleibt live")
+        is_live = True
+        _schedule_next_check(tid, "live", was_live_before=old_last_live)
+    elif belegt is None and not is_live and old_last_live:
         _LIVE_STATUS_CACHE.pop(_nc_livecache.schluessel(username), None)   # cache bypass (LIVE-6: Schluessel klein)
         await asyncio.sleep(2)                    # kurz warten dann nochmal
         verify_resp = await _get_live_info(username, session=session)
@@ -9486,8 +9715,11 @@ async def _handle_single_tracking(t, bot_app):
         _lf = _nc_live.offline_bestaetigt(
             _PENDING_OFFLINE_COUNT, _PENDING_OFFLINE_SINCE, tid,
             _time_mod.monotonic(),
-            debounce=OFFLINE_DEBOUNCE_COUNT, grace_s=RECORD_PAUSE_GRACE_SECS)
+            debounce=OFFLINE_DEBOUNCE_COUNT, grace_s=RECORD_PAUSE_GRACE_SECS,
+            belegt=bool(belegt))
         if not _lf["bestaetigt"]:
+            if belegt:           # v5.41: ein Neustart soll sofort aufgenommen werden
+                _NEXT_CHECK_AT[tid] = _time_mod.monotonic() + 15
             log.info(f"@{username} | pause-grace: offline {_lf['offline_for']:.0f}s/"
                      f"{RECORD_PAUSE_GRACE_SECS}s, debounce {_lf['pending']}/{OFFLINE_DEBOUNCE_COUNT} "
                      f"— als Pause behandelt, keine OFFLINE-Notif")
@@ -9506,7 +9738,9 @@ async def _handle_single_tracking(t, bot_app):
             # await zwischen dem Pruefen dort und dem Setzen.
             _erst = _nc_livemeldung.live_an(username)
             if _erst:
-                _LIVE_SESSION_START[username] = _time_mod.time()   # F84: Session-Start für Offline-Bilanz
+                # F84: Session-Start für Offline-Bilanz; v5.41: TikToks Startzeit
+                _LIVE_SESSION_START[username] = (_nc_abfrage.stand(username).get("beginn")
+                                                 or _time_mod.time())
             _is_abo = bool(ABO_STREAM_MODE and _ABO_LIVE.get(_abo_key(username)))   # B159
             # F95: Direkt-Stream-URL (HLS bevorzugt) — wie in Telegram (B61) jetzt
             # auch fürs Discord-Embed (VLC: Medien → Netzwerkstream öffnen).
@@ -9550,7 +9784,7 @@ async def _handle_single_tracking(t, bot_app):
                     text = (f"🔴 <b>LIVE · @{safe(username)}</b>\n"
                             f"<i>streamt gerade · Aufnahme wird gestartet</i>\n"
                             f"\n"
-                            f"<code>Erkannt: {_nc_ortszeit.uhr()}</code>")
+                            f"<code>{_live_seit(username)}Erkannt: {_nc_ortszeit.uhr()}</code>")
                 # B61: Direkt-Stream-URL (HLS bevorzugt) in die Notification
                 # packen. Im VLC öffnen (Medien → Netzwerkstream öffnen) zum
                 # ressourcenschonenden Mitschauen ohne dass der Bot transkodiert.
@@ -9595,9 +9829,7 @@ async def _handle_single_tracking(t, bot_app):
             if _is_quiet_hours():
                 log.info(f"@{username} OFFLINE — Notification unterdrückt (Quiet Hours).")
             else:
-                text = (f"⚫ <b>OFFLINE · @{safe(username)}</b>\n"
-                        f"<i>Stream beendet</i>")
-                _live_melden(bot_app.bot, chat_id, text, tid, False,
+                _live_melden(bot_app.bot, chat_id, _offline_text(username), tid, False,
                              parse_mode=ParseMode.HTML, disable_notification=True)
         else:
             log.debug(f"@{username} OFFLINE-Transition schon behandelt – kein Notif.")
@@ -10013,6 +10245,7 @@ def _pruef_runde(trackings, now, _pflege_runde):
         for m in (_RATE_LIMIT_BACKOFF, _RATE_LIMIT_PENALTY, _LIVE_STATUS_CACHE, _ABO_LIVE):
             stale = [u for u in list(m.keys()) if u not in valid_users]
             for u in stale: m.pop(u, None)
+        _nc_abfrage.vergessen(valid_users)
     # v4.2-W120: unbedingt, alle 10 Minuten — der Riegel oben greift nur
     # nach vielen Untracks, nie fuer /check- oder Restream-Namen.
     if _pflege_runde % 120 == 0:
@@ -10033,6 +10266,7 @@ async def check_all_trackings(bot_app):
     for i in range(WORKER_COUNT):
         _spawn(live_check_worker(bot_app, i), name=f"worker-{i}")
     _spawn(reaper_loop(), name="reaper")
+    _spawn(_live_sammel_loop(bot_app), name="live-sammel")      # v5.41-W29
     # Live-Reaction-Engine (Whisper-Sprach-Quelle) — nur wenn aktiviert.
     if LIVE_REACT_ENABLED:
         _spawn(_live_react_loop(), name="live-react-engine")
@@ -10129,6 +10363,7 @@ async def check_all_trackings(bot_app):
             log.error("check-loop: Trackings-Abruf fehlgeschlagen (%s) — retry in 5s", _e)
             await asyncio.sleep(5)
             continue
+        _TRACKINGS_ZULETZT[:] = trackings
         _pflege_runde += 1
         try:
             _pruef_runde(trackings, now, _pflege_runde)
@@ -11101,8 +11336,10 @@ async def _stream_vorbei(username, rc, schnitt) -> bool:
     if schnitt or rc != 0 or _nc_lage.stoppt():
         return False
     try:
-        return (await _get_live_info(username, session=_scraper_session(),
-                                     force_fresh=True))["is_live"] is False
+        lage = await _get_live_info(username, session=_scraper_session(), force_fresh=True)
+        # v5.41-W29: ein lebender Raum widerlegt es, und die Schlusszeit gehoert in die Meldung.
+        return (lage["is_live"] is False and lage.get("sicher", True)
+                and await _ende_belegt(username) is not False)
     except Exception as e:
         log.warning("@%s: Live-Stand nach dem Aufnahme-Ende nicht feststellbar (%s) — der "
                     "naechste Live-Check entscheidet.", username, e)
@@ -11130,7 +11367,7 @@ async def _offline_melden(bot_app, username, paare, zusatz):
             continue
         _live_melden(
             bot_app.bot, fchat,
-            f"⚫ <b>OFFLINE · @{safe(username)}</b>\n<i>Stream beendet{zusatz}</i>",
+            _offline_text(username, zusatz),
             ftid, False, parse_mode=ParseMode.HTML, disable_notification=True)
 
 
@@ -22480,6 +22717,9 @@ def healthz():
                    # v4.2-W142: wie viele Trackings unbekannt/ueberfaellig/
                    # ausstehend sind — ohne Namen, /healthz ist oeffentlich.
                    pruefung=_nc_prueflage.fuer_healthz(),
+                   # v5.41-W29: wie oft TikTok leer antwortet (= drosselt) und
+                   # welches Tempo der Bot sich gerade erlaubt.
+                   live_abfragen=_ABFRAGE_TAKT.lage(),
                    schema=_SCHEMA_STAND,                 # v4.2-W85
                    schema_erwartet=_nc_schemastand.ERWARTET,
                    uptime_s=_uptime_s(),                 # v4.0-W88
@@ -27499,6 +27739,7 @@ def _leistung_erheben():
             # Speicher: keine Datenbank, keine Datei, kein Netz.
             "quellen": _nc_quellstat.lage(),
             "pruefung": _nc_prueflage.fuer_healthz() or {},
+            "live_abfragen": _ABFRAGE_TAKT.lage(),            # v5.41-W29
             "zustand": _zustand_kennzahlen(),
         }
         _nc_kz.veroeffentlichen(daten)

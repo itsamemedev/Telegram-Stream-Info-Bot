@@ -56,7 +56,10 @@ def live_gesehen(zaehler, seit, tid):
     return bool(war_zaehler or war_seit)
 
 
-def offline_bestaetigt(zaehler, seit, tid, jetzt_mono, *, debounce, grace_s):
+NEUSTART_S = 40.0            # so lange nach einem belegten Ende auf einen neuen Raum warten
+
+
+def offline_bestaetigt(zaehler, seit, tid, jetzt_mono, *, debounce, grace_s, belegt=False):
     """Eine Offline-Beobachtung. Zaehlt und entscheidet, ob es eine echte
     Transition ist.
 
@@ -66,6 +69,13 @@ def offline_bestaetigt(zaehler, seit, tid, jetzt_mono, *, debounce, grace_s):
     Bei `bestaetigt` sind beide Register geraeumt: der naechste Offline-Lauf
     beginnt sauber bei 1. Bleiben sie stehen, waere die naechste Sitzung
     sofort "bestaetigt offline", noch bevor sie richtig begonnen hat.
+
+    `belegt` (v5.41-W29): TikTok hat den Raum geschlossen, zwei Wege sagen es
+    fuer denselben Raum. Das ist keine Pause: von 40 gemessenen geschlossenen
+    Raeumen lebte keiner wieder auf. Drei Streamer machten aber binnen 45 s einen
+    NEUEN auf; deshalb NEUSTART_S warten, statt „offline" und „live" hintereinander
+    zu melden. Die langen Schwellen gelten nur, wo das Offline eine einzelne
+    Antwort ist.
     """
     n = zaehler.get(tid, 0) + 1
     zaehler[tid] = n
@@ -77,7 +87,7 @@ def offline_bestaetigt(zaehler, seit, tid, jetzt_mono, *, debounce, grace_s):
     # BEIDE Schwellen. Ein `or` haette gereicht, um die haeufigste Stoerung
     # durchzulassen: zwei schnelle Ticks hintereinander (Debounce erfuellt,
     # Grace nicht) sind genau das Bild eines TikTok-Aussetzers.
-    if n < debounce or dauer < grace_s:
+    if (dauer < min(grace_s, NEUSTART_S)) if belegt else (n < debounce or dauer < grace_s):
         return {"pending": n, "offline_for": dauer, "bestaetigt": False}
     zaehler.pop(tid, None)
     seit.pop(tid, None)
@@ -235,3 +245,17 @@ def last_dehnung(status, war_live, fuellung, maximum) -> float:
     if anteil <= LAST_AB:
         return 1.0
     return 1.0 + (LAST_HOECHSTENS - 1.0) * (anteil - LAST_AB) / (1.0 - LAST_AB)
+
+
+def offline_abstand(anzahl, je_s, decke, boden=20.0) -> float:
+    """v5.41-W29: Abstand fuer Nutzer, die offline sind — so kurz, wie es das
+    erlaubte Tempo fuer alle zusammen hergibt.
+
+    Fest 90 s hiess: ein Live wurde im Mittel 45 s und im schlechten Fall 90 s zu
+    spaet bemerkt, bei fuenf Trackings genauso wie bei achtzig. Die Haelfte des
+    Tempos bleibt fuer alles andere frei (laufende Lives, Nachschlaege, /live).
+    `je_s` ist das GERADE erlaubte Tempo: drosselt TikTok, wird der Abstand von
+    selbst laenger, aber nie laenger als `decke`."""
+    if je_s <= 0:
+        return decke
+    return max(min(boden, decke), min(decke, anzahl / (je_s * 0.5)))

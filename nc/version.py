@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.40.0"
-CODENAME = "Steckbrief"
+VERSION = "5.41.0"
+CODENAME = "Klartext"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,21 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.41.0",
+        "date": "2026-12",
+        "title": "Klartext",
+        "highlights": [
+            "TikTok-Status: ein Ende faellt nach etwa 50 Sekunden auf statt nach zwei bis drei Minuten, weil der Bot die laufenden Raeume alle 10 Sekunden gesammelt abfragt",
+            "Ein neuer Live wird frueher bemerkt: bei 40 Trackings alle 40 statt alle 90 Sekunden, bei wenigen alle 20",
+            "Behoben: Namen, die noch nie live waren, standen fuer immer auf unbekannt und kosteten bei jeder Pruefung drei Umwege; das betraf mehr als die Haelfte der gemessenen Namen",
+            "Behoben: TikToks Drossel galt als Fehler, und der Bot fragte dann noch mehr; jetzt wird er von selbst langsamer",
+            "Aendert ein Streamer seinen Namen, zieht das Tracking mit, samt Restream, Sperrliste und geplanten Fenstern",
+            "Deck, /live und /track sagen, wenn es einen Namen bei TikTok nicht gibt oder das Konto privat ist, und zeigen live seit und letzter Stream bis",
+            "/userinfo zeigt viel mehr: etwa seit wann es das Konto gibt, Rechenzentrum, Geburtstag mit Alter, Status, Profilmusik, Geschenke, Oeffnungszeiten, Privatsphaere, Rechte in der Gruppe und was der Bot selbst ueber die Person weiss",
+            "Bei Gruppen und Kanaelen kommen Administratoren, Inhaber, verknuepfter Kanal, Regeln und Rechte dazu",
+        ],
+    },
     {
         "version": "5.40.0",
         "date": "2026-12",

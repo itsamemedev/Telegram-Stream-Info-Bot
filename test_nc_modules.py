@@ -9611,15 +9611,17 @@ def _test_v42_w82_zweitversuch_rotiert_wirklich():
     baum = _ast.parse(quelle)
     oben = {n.name: n for n in baum.body
             if isinstance(n, (_ast.FunctionDef, _ast.AsyncFunctionDef))}
-    fn = oben.get("_resolve_via_webcast_api_v2")
-    assert fn is not None, "_resolve_via_webcast_api_v2 ist verschwunden"
+    # ANKER GEWANDERT (v5.41-W29): der Abruf ist ein eigener Schritt.
+    fn = oben.get("_webcast_holen")
+    assert fn is not None, "_webcast_holen ist verschwunden"
+    assert "_webcast_holen(" in _ast.get_source_segment(quelle, oben["_resolve_via_webcast_api_v2"])
 
     # --- 1) Der Zweitversuch holt ueber _pick_pull_proxy MIT exclude ------
     rufe = [n for n in _ast.walk(fn)
             if isinstance(n, _ast.Call) and isinstance(n.func, _ast.Name)
             and n.func.id == "_pick_pull_proxy"]
     assert rufe, \
-        "_resolve_via_webcast_api_v2 ruft _pick_pull_proxy nicht mehr — mit " \
+        "_webcast_holen ruft _pick_pull_proxy nicht mehr — mit " \
         "get_random_proxy() kann der Zweitversuch nicht rotieren"
     assert any(k.arg == "exclude" for r in rufe for k in r.keywords), \
         "_pick_pull_proxy wird ohne exclude gerufen — dann darf es denselben " \
@@ -13727,7 +13729,7 @@ def _test_v42_w51_live_ohne_url():
     i = flach.find("_nc_live.braucht_url_nachschlag(status, info)")
     assert i > 0
     fenster = flach[i:i + 700]
-    assert "_resolve_via_html(username, session)" in fenster, \
+    assert "_resolve_via_html(username, session, seite)" in fenster, \
         "im Nachschlag-Zweig wird der HTML-Weg nicht gerufen"
     ok("W51: bot.py schlaegt im selben Zweig ueber den HTML-Weg nach")
 
@@ -23855,11 +23857,13 @@ def _w144_schnappschuss_zusatz():
     der ersten Pruefrunde ist er leer)."""
     from nc import kennzahlen as kz
     from nc import laufstand as LS
+    from nc import liveabfrage as LA
     from nc import quellstat as QS
     from nc import tunnelwacht as TW
     return {
         "speicher": {k: 0 for k in _W144_MAPS},
         "quellen": QS.lage(),
+        "live_abfragen": LA.Takt(0.5).lage(),            # v5.41-W29
         "pruefung": {"aktiv": 1, "ueberfaellig": 0, "unbekannt": 0, "ausstehend": 0},
         "zustand": {
             "tunnel": kz.einwertig("ok", (TW.LAGE_OK, TW.LAGE_DIREKT, TW.LAGE_AUS,
@@ -27170,7 +27174,7 @@ def _test_v42_w144_jeder_messwert_ein_panel():
     zusatz = _w144_schnappschuss_zusatz()
     basis = ["loop_lag", "gegendruck", "livecache", "kinder", "speicher", "log", "prozess",
              "betrieb", "start_s"]
-    assert _schluessel("_leistung_erheben", "loop_lag") == basis + ["quellen", "pruefung", "zustand"]
+    assert _schluessel("_leistung_erheben", "loop_lag") == basis + ["quellen", "pruefung", "live_abfragen", "zustand"]
     assert set(_schluessel("_zustand_kennzahlen")) == set(zusatz["zustand"]), \
         "Vertrag und bot._zustand_kennzahlen laufen auseinander"
     assert tuple(_schluessel("_speicher_maps")) == _W144_MAPS
@@ -34349,12 +34353,14 @@ def _test_v42_w175_kleinbefunde():
             "zustand": "offline", "ueberfaellig": False, "geprueft_vor_s": 0}),
         "pre_nachrichten": pre_nachrichten, "_nc_ortszeit": __import__("nc.ortszeit", fromlist=["x"]),
         "_nc_i18n": _ty.SimpleNamespace(t=lambda t: t),
+        "_nc_abfrage": _ty.SimpleNamespace(auskunft=lambda n: {"kontolage": "weg" if n.endswith("_149") else None}),
         "ParseMode": _ty.SimpleNamespace(HTML="HTML")})
     _aio.run(nst["tracklist"](_ty.SimpleNamespace(
         message=_Msg(), effective_chat=_ty.SimpleNamespace(id=-5)), None))
     assert len(antworten) > 1 and all(len(a) <= 4096 for a in antworten), \
         [len(a) for a in antworten]
     assert "// &lt;b&gt;&amp;" in antworten[0], "die Notiz geht roh ins HTML"
+    assert "🚫" in antworten[-1] and "🚫" not in antworten[0], "ein geloeschtes Konto sieht aus wie offline"
 
     # (7) Level-Up aus /daily: Interaction hat kein .author.
     dsrc = open("discordbot.py", encoding="utf-8").read()
@@ -48119,7 +48125,13 @@ def _test_v534_offline_nur_am_ende():
         if live["ist"] == "wirft":
             raise RuntimeError("Netz")
         return {"is_live": live["ist"], "info": None}
-    ns, zeilen, _b = _v534_bot(["_stream_vorbei"], _get_live_info=_info, _scraper_session=lambda: None)
+    # v5.41-W29: ein lebender Raum widerlegt das Ende (False), sonst gilt es.
+    raum = {"tot": None}
+
+    async def _belegt(user):
+        return raum["tot"]
+    ns, zeilen, _b = _v534_bot(["_stream_vorbei"], _get_live_info=_info, _scraper_session=lambda: None,
+                               _ende_belegt=_belegt)
 
     async def _vorbei():
         f = ns["_stream_vorbei"]
@@ -48127,6 +48139,10 @@ def _test_v534_offline_nur_am_ende():
         assert await f("a", 1, False) is False and await f("a", -9, False) is False
         assert gefragt == [], "ein geplanter Schnitt fragt TikTok"
         assert await f("a", 0, False) is True and gefragt == [True], "die Antwort kommt aus dem Cache"
+        raum["tot"] = False
+        assert await f("a", 0, False) is False, "der Raum lebt, und das Ende wird gemeldet"
+        raum["tot"] = True
+        assert await f("a", 0, False) is True
         for ist in (True, None, "wirft"):
             live["ist"] = ist
             assert await f("a", 0, False) is False, ist
@@ -48161,9 +48177,10 @@ def _test_v534_offline_nur_am_ende():
         frei = tid not in anspruch
         anspruch.add(tid)
         return frei
-    ruhe = {"an": False}
+    ruhe, beginn = {"an": False}, {}
     ns, zeilen, baum = _v534_bot(
         ["_offline_melden", "_live_ende_global", "_live_sitzung_fortsetzen"],
+        _offline_text=lambda u, z="": "OFFLINE @" + u + z, _nc_abfrage=_ty.SimpleNamespace(stand=lambda u: beginn),
         _is_quiet_hours=lambda: ruhe["an"], claim_live_transition=_claim, _live_melden=_live_melden,
         safe=str, ParseMode=_ty.SimpleNamespace(HTML="HTML"), _nc_livemeldung=M,
         _LIVE_SESSION_START=starts, _ACTIVE_TIER={},
@@ -60199,7 +60216,8 @@ def _tg_attrappe():
             active_usernames=("eva_k", "evchen"), bio="Mag <3 & @freund\nZeile zwei",
             birthdate=N(day=5, month=3, year=None), photo=N(big_file_id="gross"),
             personal_chat=N(title="Evas Kanal", username="evakanal"), rating=N(level=3),
-            business_intro=N(title="Laden", message="offen"), business_location=N(address="Weg 1"))
+            business_intro=N(title="Laden", message="offen"), business_location=N(address="Weg 1"),
+            paid_message_star_count=0)
     kanal = N(id=-1009, type="channel", title="Nachrichten", username="nachrichten",
               description="Alles Neue", photo=N(big_file_id="kanalbild"))
     chef = N(id=7, type="private", first_name="Chef", username=None)
@@ -60260,6 +60278,464 @@ def _tg_attrappe():
                 raise _TgNein(grund)
             self.aus.append((None, text, reply_markup))
     return N(bot=Bot(), msg=Msg, eva=eva, kanal=kanal, neu=N)
+
+
+def _test_v541_liveabfrage_deutung():
+    """v5.41-W29: was TikToks Antworten heissen. Gemessen am 28.12. an 202 Namen und 280 laufenden Lives."""
+    import json as _js
+    from nc import liveabfrage as L
+
+    def api(status, code=0, **raum):
+        return _js.dumps({"statusCode": code, "message": "", "data": {
+            "user": {"id": "77", "roomId": "7001", "status": status},
+            "liveRoom": {"status": status, "startTime": 1798225901, "title": "Hallo",
+                         "liveRoomStats": {"userCount": 12}, **raum}}})
+    a = L.deuten(api(2))
+    assert a[:5] == ("live", "7001", "77", 1798225901, 0), a
+    assert L.deuten(api(4)).art == "offline" and L.deuten(api(1)).art == "raumstatus" and L.deuten(api(None)).art == "ohne_status"
+    # Der haeufigste Irrtum: 107 von 202 Namen antworten so, und der Bot las „unbekannt".
+    assert L.deuten('{"statusCode":19881007,"message":"user_not_found","data":{}}').art == "kein_raum"
+    assert L.deuten('{"statusCode":5,"message":"User Not Found"}').art == "kein_raum"
+    assert L.deuten('{"statusCode":10201,"message":"deprecated"}').art == "code", "ein Fehler ist kein Offline"
+    # Die Drossel: HTTP 200 und nichts drin.
+    for leer in ("", "  \n", None):
+        assert L.deuten(leer).art == "leer", leer
+    for kaputt in ("<html>", "[1]", "null", '{"a'):
+        assert L.deuten(kaputt).art == "kein_json", kaputt
+    for krumm in ('{"statusCode":0}', '{"statusCode":0,"data":[]}', '{"statusCode":0,"data":{"liveRoom":"x","user":7}}'):
+        assert L.deuten(krumm).art == "ohne_status", krumm
+    assert L.deuten(_js.dumps({"statusCode": 0, "data": {"user": {"roomId": "0"}, "liveRoom": {
+        "status": 4, "startTime": 0}}}))[1:4] == ("", "", None), "0 heisst bei TikTok: keiner"
+    # Die Live-Seite traegt den Status auch, ohne LiveRoom sagt sie nichts.
+    seite = '<script id="SIGI_STATE" type="application/json">%s</script>'
+    voll = seite % _js.dumps({"LiveRoom": {"liveRoomUserInfo": {
+        "user": {"id": "77", "roomId": "7001"}, "liveRoom": {"status": 4, "startTime": 1798225901}}}})
+    assert L.aus_seite(voll)[:4] == ("offline", "7001", "77", 1798225901)
+    for ohne in (seite % "{}", seite % "{kaputt", "<html></html>", "", None):
+        assert L.aus_seite(ohne).art == "ohne_status", ohne
+    # Mehrere Raeume auf einmal: nur gefragte, nur was dasteht.
+    d = {"status_code": 0, "data": [{"room_id_str": "1", "alive": True}, {"room_id": 2, "alive": False},
+                                    {"room_id_str": "3"}, {"room_id_str": "9", "alive": False}, "x"]}
+    assert L.lebende(d, ["1", "2", "3", "4"]) == {"1": True, "2": False}, "ein fehlender Raum ist nicht aus"
+    for nichts in ({"status_code": 4003110, "data": d["data"]}, {"data": d["data"]}, {}, None, []):
+        assert L.lebende(nichts, ["1", "2"]) == {}, nichts
+    assert L.raumende({"data": {"status": 4, "finish_time": 1798437636}}) == 1798437636
+    for offen in ({"data": {"status": 2, "finish_time": 1798437636}}, {"data": {"status": 4, "finish_time": 0}}, {}, None):
+        assert L.raumende(offen) is None, offen
+    prof = '"webapp.user-detail":{"userInfo":{},"shareMeta":{},"statusCode":%d,"statusMsg":""}'
+    assert [L.profil_lage(prof % c) for c in (10221, 10222, 0, 5)] == ["weg", "privat", "da", None]
+    assert L.profil_lage("<html>Captcha</html>") is None and L.profil_lage(None) is None
+    for ort, soll in (("https://www.tiktok.com/@neu.er_1?x=1", "neu.er_1"), ("/@neu", "neu"), ("https://www.tiktok.com/@neu/", "neu"),
+                      ("https://evil.example/@neu", None), ("https://www.tiktok.com/", None), ("", None), (None, None),
+                      ("/@neu<b>", None), ("https://www.tiktok.com.evil.example/@neu", None)):
+        assert L.neuer_name(ort) == soll, (ort, L.neuer_name(ort))
+    ok("v5.41: TikToks Antworten — kein Raum, Drossel und Fehler sind drei verschiedene Dinge")
+
+
+def _test_v541_liveabfrage_takt():
+    """v5.41-W29: ueber ein paar Abfragen je Sekunde antwortet TikTok leer. Der Takt gilt fuer alle Worker."""
+    import asyncio as _aio
+    from nc import livefolge as F
+    from nc import liveabfrage as L
+    uhr = {"t": 100.0}
+    geschlafen = []
+
+    async def schlaf(s):
+        geschlafen.append(round(s, 3))
+
+    async def drei(k):
+        await _aio.gather(*(k.dran(lambda: uhr["t"], schlaf) for _ in range(3)))
+    k = L.Takt(0.5)
+    _aio.run(drei(k))
+    assert geschlafen == [0.5, 1.0], "drei Worker bekommen drei verschiedene Zeitpunkte: %r" % geschlafen
+    assert k.je_s() == 2.0
+    k.leer()
+    assert k.je_s() == 1.0
+    for _ in range(20):
+        k.leer()
+    assert k.strafe_s == k.hoechstens_s, "die Strafe waechst ohne Grenze"
+    vorher = k.strafe_s
+    k.gut()
+    assert vorher * 0.5 < k.strafe_s < vorher, "eine gute Antwort hebt nicht gleich alles auf"
+    for _ in range(60):
+        k.gut()
+    assert k.strafe_s == 0.0 and k.lage() == {"gut": 61, "leer": 21, "je_s": 2.0}
+    # Wie oft „offline" gefragt wird: so oft, wie es das Tempo hergibt, nie seltener als bisher.
+    assert F.offline_abstand(5, 2.0, 90) == 20 and F.offline_abstand(40, 2.0, 90) == 40
+    assert F.offline_abstand(500, 2.0, 90) == 90 and F.offline_abstand(5, 0, 90) == 90 and F.offline_abstand(0, 2.0, 10) == 10
+    ok("v5.41: ein Takt fuer alle Abfragen, langsamer bei leeren Antworten")
+
+
+def _test_v541_liveabfrage_stand():
+    """v5.41-W29: was der Bot sich merkt — und wann ein Ende belegt ist."""
+    import asyncio as _aio
+    import json as _js
+    from nc import liveabfrage as L
+    L._STAND.clear()
+    tt = {"lebt": {}, "ende": {}, "gefragt": [], "seite": "", "ort": "", "aus": False}
+
+    async def hole(url, params):
+        tt["gefragt"].append((url, params))
+        if tt["aus"]:
+            raise OSError("Netz")
+        if url == L.URL_LEBT:
+            return _js.dumps({"status_code": 0, "data": [{"room_id_str": r, "alive": tt["lebt"][r]}
+                                                         for r in params["room_ids"].split(",") if r in tt["lebt"]]})
+        if url == L.URL_RAUM:
+            return _js.dumps({"data": {"status": 4, "finish_time": tt["ende"].get(params["room_id"], 0)}})
+        return tt["seite"]
+
+    def antwort(art, raum="7001", konto="77", beginn=1798225901):
+        return L.Antwort(art, raum, konto, beginn, 0, {"data": {"liveRoom": {"title": "T", "liveRoomStats": {"userCount": 3}}}})
+    L.merken("@Mia", antwort("live"))
+    L.merken("tom", antwort("live", "7002", "78"))
+    assert L.raeume(["mia", "TOM", "wer"]) == {"7001": ["mia"], "7002": ["TOM"]}
+    assert L.auskunft("mia") == {"beginn": 1798225901, "ende": None, "kontolage": None, "grund": None}
+    # Eine Abfrage fuer alle; gemeldet wird, wer GERADE zuging, und nur einmal.
+    tt["lebt"], tt["ende"] = {"7001": True, "7002": False}, {"7002": 1798229501}
+    assert _aio.run(L.sammeln(["mia", "tom"], hole, lambda: 50.0)) == ["tom"]
+    assert [u for u, _p in tt["gefragt"]] == [L.URL_LEBT, L.URL_RAUM], tt["gefragt"]
+    assert L.lebt("mia", 60.0, 30) and not L.lebt("mia", 90.0, 30) and not L.lebt("tom", 50.0, 30)
+    assert _aio.run(L.sammeln(["mia", "tom"], hole, lambda: 60.0)) == [], "dasselbe Ende zweimal gemeldet"
+    assert L.beendet("tom") and L.stand("tom")["ende"] == 1798229501 and not L.beendet("mia")
+    # Der Raum ist zu, der Einzelweg noch nicht gefragt: „live seit" stimmt nicht mehr.
+    assert L.auskunft("tom")["beginn"] is None and L.auskunft("tom")["ende"] == 1798229501
+    L.merken("tom", antwort("offline", "7002", "78"))
+    assert L.auskunft("tom")["ende"] == 1798229501 and L.auskunft("tom")["beginn"] is None
+    # Ein neuer Raum: das alte Ende gilt nicht mehr.
+    L.merken("tom", antwort("live", "7003", "78", 1798230000))
+    assert not L.beendet("tom") and "ende" not in L.stand("tom") and L.auskunft("tom")["beginn"] == 1798230000
+    # Ein spaetes Ergebnis zum alten Raum aendert nichts am neuen.
+    assert L.lebt_merken("tom", "7002", False, 70.0) is False and "lebt" not in L.stand("tom")
+    L.merken("tom", antwort("live", "7003", "78", None))
+    assert L.stand("tom")["beginn"] == 1798230000, "eine Antwort ohne Startzeit loescht die bekannte"
+    # Nur EIN Weg sagt „aus": kein Beleg.
+    L.merken("eva", antwort("offline", "7009"))
+    assert not L.beendet("eva")
+    # Mehr als 50 Raeume: in Stuecken. Ein Raum ohne Antwort bleibt, was er war.
+    tt["gefragt"].clear()
+    for i in range(120):
+        L.merken("n%d" % i, antwort("live", str(9000 + i)))
+    assert _aio.run(L.sammeln(["n%d" % i for i in range(120)], hole, lambda: 1.0)) == []
+    assert [len(p["room_ids"].split(",")) for _u, p in tt["gefragt"]] == [50, 50, 20]
+    # Faellt nur die Schlusszeit aus, steht das Ende trotzdem fest.
+    async def ohne_ende(url, params):
+        if url == L.URL_RAUM:
+            raise OSError("Netz")
+        return await hole(url, params)
+    tt["lebt"]["7001"] = False
+    assert _aio.run(L.sammeln(["mia"], ohne_ende, lambda: 80.0)) == ["mia"] and "ende" not in L.stand("mia")
+    # Der Raum als zweite Quelle, wenn der Einzelweg schweigt.
+    L._STAND.clear()
+    assert _aio.run(L.raum_fragen("neu", hole)) == "unknown", "ohne bekannten Raum gibt es nichts zu fragen"
+    L.merken("mia", antwort("live"))
+    tt["lebt"] = {"7001": True}
+    assert _aio.run(L.raum_fragen("mia", hole)) == "live"
+    tt["lebt"] = {}
+    assert _aio.run(L.raum_fragen("mia", hole)) == "unknown"
+    tt["lebt"] = {"7001": False}
+    assert _aio.run(L.raum_fragen("mia", hole)) == "offline"
+    L.merken("mia", antwort("offline"))
+    assert _aio.run(L.raum_fragen("mia", hole)) == "unknown", "ein laengst geschlossener Raum sagt nichts ueber jetzt"
+    # Leere Antworten sagen nichts ueber den Nutzer. Nach dreien in Folge duerfen die anderen Wege ran.
+    leer = L.deuten("")
+    L.merken("mia", leer)
+    assert L.gedrosselt("mia") and L.stand("mia")["raum"] == "7001" and L.stand("mia")["art"] == "offline"
+    L.merken("mia", leer)
+    L.merken("mia", leer)
+    assert not L.gedrosselt("mia")
+    L.grund("mia", "leer")
+    assert L.auskunft("mia")["grund"] == "leer"
+    L.merken("mia", antwort("offline"))
+    assert L.auskunft("mia")["grund"] is None and not L.gedrosselt("mia"), "der Grund ueberlebt die gute Antwort"
+    # Konto: weg, privat, nie live — und erst nach der Ruhezeit wieder nachsehen.
+    ohne = L.deuten('{"statusCode":19881007,"message":"user_not_found"}')
+    for n in ("a", "b", "c", "d"):
+        L.merken(n, ohne)
+    assert L.zu_pruefen(["a", "b", "mia", "c", "d", "a"], 0.0, 600, 3) == ["a", "b", "c"], "schon beim ersten Mal"
+    prof = '"webapp.user-detail":{"statusCode":%d}'
+    tt["seite"], tt["ort"] = prof % 10221, "/@anna_neu"
+
+    async def um(url):
+        tt["gefragt"].append((url, None))
+        return tt["ort"]
+    assert _aio.run(L.konto_nachsehen("a", "77", hole, um)) == ("weg", "anna_neu")
+    assert _aio.run(L.konto_nachsehen("a", "", hole, um)) == ("weg", None), "ohne Kennung keine Spur"
+    assert _aio.run(L.konto_nachsehen("anna_NEU", "77", hole, um)) == ("weg", None), "umgezogen auf sich selbst"
+    tt["seite"] = prof % 0
+    assert _aio.run(L.konto_nachsehen("a", "77", hole, um)) == ("da", None)
+    L.kontolage_merken("a", "weg", 10.0)
+    assert L.zu_pruefen(["a"], 100.0, 600, 3) == [] and L.zu_pruefen(["a"], 700.0, 600, 3) == ["a"]
+    assert L.auskunft("a")["kontolage"] == "weg" and L.auskunft("b")["kontolage"] is None
+    L.kontolage_merken("a", None, 700.0)
+    assert L.auskunft("a")["kontolage"] == "weg", "ein Ausfall loescht nicht, was bekannt war"
+    L.kontolage_merken("b", "da", 1.0)
+    assert L.auskunft("b")["kontolage"] == "nie_live" and "keinen Livestream" in L.zeilen("b", str, str, str)[0]
+    L.merken("a", antwort("live"))
+    L.merken("a", ohne)
+    assert L.auskunft("a")["kontolage"] is None, "wer gesendet hat, den gibt es"
+    L.merken("a", antwort("live"))
+    z = L.zeilen("a", str, lambda w: "Z%d" % w, lambda s: "D%d" % s, jetzt=1798225961)
+    assert z == ["Live seit: Z1798225901 (D60)", "Zuschauer: 3", "Titel: T"], z
+    assert L.zeilen("unbekannt", str, str, str) == []
+    L.vergessen(["MIA"])
+    assert list(L._STAND) == ["mia"]
+    tt["aus"] = True
+    try:
+        _aio.run(L.sammeln(["mia"], hole))
+        raise AssertionError("ein Netzfehler muss beim Aufrufer ankommen")
+    except OSError:
+        pass
+    L._STAND.clear()
+    ok("v5.41: alle laufenden Lives in einer Abfrage, ein Ende braucht zwei Belege")
+
+
+def _test_v541_userinfo_einzelheiten():
+    """v5.41-W29: „Da fehlt etliches an Details." Alles, was Telegram herausgibt, in Abschnitten —
+    und nichts, was es nicht herausgegeben hat."""
+    import asyncio as _aio
+    from datetime import datetime, timedelta, timezone
+    from nc import tghtml
+    from nc import tgdetails as D
+    from nc import tgprofil as P
+    A = _tg_attrappe()
+    N, bot = A.neu, A.bot
+    gefragt = []
+
+    def antwortet(name, wert):
+        async def ruf(*a, **k):
+            gefragt.append((name, a, k))
+            if isinstance(wert, Exception):
+                raise wert
+            return wert
+        setattr(bot, name, ruf)
+    antwortet("get_user_gifts", N(total_count=1234))
+    antwortet("get_user_profile_audios", N(total_count=3, audios=[N(performer="Ramm <b>", title="Sonne")]))
+    antwortet("get_custom_emoji_stickers", [N(emoji="🔥")])
+    antwortet("get_user_chat_boosts", N(boosts=[1, 2]))
+    antwortet("get_chat_administrators", [N(status="administrator", user=N(first_name="Mia")),
+                                          N(status="creator", user=N(first_name="Chefin"))])
+    tag = [N(opening_minute=d * 1440 + 540, closing_minute=d * 1440 + 1080) for d in range(5)]
+    A.eva.__dict__.update(
+        birthdate=N(day=5, month=3, year=1990), emoji_status_custom_emoji_id="99", accent_color_id=5,
+        emoji_status_expiration_date=datetime(2027, 1, 1, 9, 40, tzinfo=timezone.utc),
+        has_private_forwards=True, has_restricted_voice_and_video_messages=True, paid_message_star_count=50,
+        accepted_gift_types=N(unlimited_gifts=False, limited_gifts=True, unique_gifts=True, premium_subscription=False),
+        rating=N(level=3, rating=1500, next_level_rating=2500),
+        personal_chat=N(id=-1009, title="Evas Kanal", username="evakanal"),
+        business_opening_hours=N(time_zone_name="Europe/Berlin", opening_hours=tag))
+
+    async def seite(name):
+        return {"name": name, "bio": "", "foto": None, "bot": False, "echt": name == "eva_k", "zahl": "8 885 421"}
+
+    async def wissen(kennung):
+        return [("Trackings angelegt", "2: @a, @b"), ("Leeres", "")] if kennung == 5 else []
+
+    def karte(wen, gruppe=None, **k):
+        gefragt.clear()
+        b = _aio.run(P.nachsehen(bot, wen, gruppe=gruppe, abgelehnt=(_TgNein,), seite=seite, **k))
+        assert not tghtml.pruefen(b.text), (tghtml.pruefen(b.text), b.text)
+        return b
+    t = karte(P.Ziel("id", 5), wissen=wissen).text
+    for teil in ("✅", "<b>Konto seit:</b> 2013 oder früher", "\n<b>Profil</b>\n", "05.03.1990 (", "<b>Status:</b> 🔥 bis 01.01.2027",
+                 "Evas Kanal <code>@evakanal</code> · 4.711 Abonnenten", "<b>Profilmusik:</b> 3 · Ramm &lt;b&gt; – Sonne",
+                 "<b>Geschenke:</b> 1.234", "3 · 1.500 / 2.500 Punkte", "<b>Namensfarbe:</b> Blau",
+                 "<b>Geöffnet:</b> Mo–Fr 09:00–18:00 (Europe/Berlin)", "\n<b>Privatsphäre</b>\n• Weiterleitungen",
+                 "Sprach- und Videonachrichten sind nicht", "kostet Fremde: 50 ⭐", "nicht an: normale, Premium-Abo",
+                 "\n<b>Bei diesem Bot</b>\n<b>Trackings angelegt:</b> 2: @a, @b"):
+        assert teil in t, (teil, t)
+    assert "Leeres" not in t and "In dieser Gruppe" not in t
+    assert ("get_user_gifts", (5,), {"limit": 1}) in gefragt, "nur die Zahl wird gebraucht, nicht die Liste"
+    # In einer Gruppe: Rechte und Boosts dazu; was der Bot selbst weiss, bleibt weg.
+    rolle = {}
+
+    async def mitglied(gruppe, wen):
+        return N(user=N(id=5, is_premium=True), **rolle)
+    bot.get_chat_member = mitglied
+    rolle.update(status="administrator", custom_title="Rechte Hand", can_delete_messages=True, can_pin_messages=False, is_anonymous=True)
+    t = karte(P.Ziel("id", 5), gruppe=-55, wissen=wissen).text
+    assert "<b>Rolle:</b> Administrator „Rechte Hand“\n<b>Darf:</b> Nachrichten löschen\n• schreibt anonym\n<b>Boosts:</b> 2" in t, t
+    assert "Bei diesem Bot" not in t, "die Trackings einer Person gehen die Gruppe nichts an"
+    rolle.clear()
+    rolle.update(status="restricted", can_send_messages=False, can_send_photos=True, until_date=datetime(2027, 1, 2, 12, 0, tzinfo=timezone.utc))
+    t = karte(P.Ziel("id", 5), gruppe=-55).text
+    assert "<b>Rolle:</b> eingeschränkt\n<b>Darf nicht:</b> schreiben\n<b>Bis:</b> 02.01.2027" in t, t
+    # Telegram sagt Nein: die Zeile fehlt. Telegram antwortet nicht: das steht da.
+    antwortet("get_user_gifts", _TgNein("no rights"))
+    antwortet("get_user_profile_audios", OSError("Netz"))
+    t = karte(P.Ziel("id", 5)).text
+    assert "Geschenke:</b>" not in t and "Gerade nicht geladen: Profilmusik" in t, t
+    # Eine aeltere Bibliothek kennt die Methode nicht: kein Absturz, keine Zeile, keine Klage.
+    del bot.get_user_gifts, bot.get_user_profile_audios
+    t = karte(P.Ziel("id", 5)).text
+    assert "Profilmusik" not in t and "nicht geladen" not in t
+    A.eva.accepted_gift_types = N(unlimited_gifts=False, limited_gifts=False, unique_gifts=False, premium_subscription=False)
+    assert "Nimmt keine Geschenke an" in karte(P.Ziel("id", 5)).text
+    A.eva.accepted_gift_types = N(unlimited_gifts=False)            # aeltere Bibliothek: den Rest kennt sie nicht
+    assert "nicht an: normale\n" in karte(P.Ziel("id", 5)).text
+    # Ein leeres Profil hat keine leeren Ueberschriften.
+    t = karte(P.Ziel("id", 7)).text
+    assert "<b>Profil</b>" not in t and "Privatsphäre" not in t and "Geschäftlich" not in t, t
+    # Bot: wie viele ihn benutzen, steht nur auf der oeffentlichen Seite.
+    helfer = N(id=11, type="private", first_name="Helfer", username="helfer_bot", is_bot=True)
+    bot.chats = bot.chats + [helfer]
+    t = karte(P.Ziel("person", helfer)).text
+    assert t.startswith("🤖") and "<b>Nutzer im Monat:</b> 8 885 421" in t, t
+    # Kanal und Gruppe.
+    bot.chats = bot.chats + [N(id=-1007, type="supergroup", title="Diskussion", username="disk", linked_chat_id=-1009, is_forum=True,
+                               slow_mode_delay=timedelta(seconds=30), message_auto_delete_time=86400, join_by_request=True,
+                               has_hidden_members=True, available_reactions=(), location=N(address="Kiel"), paid_message_star_count=5,
+                               permissions=N(can_send_photos=False, can_send_messages=True), photo=None)]
+    t = karte(P.Ziel("name", "disk")).text
+    for teil in ("👥 <b>Diskussion</b>", "Supergruppe · mit Themen", "<b>Mitglieder:</b> 4.711", "2 · Inhaber: Chefin",
+                 "<b>Verknüpft mit:</b> Nachrichten <code>-1009</code>", "<b>Ort:</b> Kiel", "<b>Langsamer Modus:</b> 30 s",
+                 "verschwinden nach:</b> 1 Tag", "kostet:</b> 5 ⭐", "Beitritt nur auf Antrag", "Mitgliederliste ist verborgen",
+                 "<b>Reaktionen:</b> keine erlaubt", "<b>Mitglieder dürfen nicht:</b> Fotos"):
+        assert teil in t, (teil, t)
+    assert "Konto seit" not in t and "Namensfarbe" not in t
+    # Das Aeusserste, was Telegram zulaesst, passt in eine Nachricht.
+    voll = {k: ("\"<&>" * 200 if isinstance(v, str) else v) for k, v in vars(A.eva).items()}
+    voll.update(id=5, type="private", username="u" * 32, active_usernames=tuple("n%031d" % i for i in range(9)),
+                emoji_status_custom_emoji_id="99", personal_chat=N(id=-1009, title="<" * 255, username="k" * 32),
+                business_intro=N(title="&" * 99, message="<" * 999), business_location=N(address="<" * 999))
+    voll.pop("first_name"), voll.update(first_name="<" * 64, last_name="&" * 64)
+    bot.chats = [N(**voll)]
+    rolle.clear()
+    rolle.update(status="administrator", custom_title="<" * 16, **{r: True for r, _w in D._AMT})
+    t = karte(P.Ziel("id", 5), gruppe=-55).text
+    assert "Admins ernennen" in t
+    # Oeffnungszeiten: ueber Mitternacht, zwei Fenster am Tag, durchgehend, nichts.
+    def zeit(*paare):
+        return D.zeiten(N(time_zone_name="UTC", opening_hours=[N(opening_minute=a, closing_minute=b) for a, b in paare]), str)
+    assert zeit((5 * 1440 + 1200, 6 * 1440 + 120)) == "Sa 20:00–02:00 (UTC)"
+    assert zeit((540, 720), (780, 1080)) == "Mo 09:00–12:00 + 13:00–18:00 (UTC)"
+    assert zeit((0, 7 * 1440)) == "rund um die Uhr" and zeit() == ""
+    assert zeit((0, 1440), (1440, 2880)) == "Mo–Di 00:00–24:00 (UTC)"
+    assert D.dauer(7 * 86400, str) == "7 Tage" and D.dauer(3600, str) == "1 Stunde" and D.dauer(90, str) == "90 s"
+    from datetime import date
+    g = N(day=29, month=12, year=2000)
+    assert D.geburtstag(g, str, date(2026, 12, 28)).endswith("(25)") and D.geburtstag(g, str, date(2026, 12, 29)).endswith("(26)")
+    assert D.geburtstag(N(day=1, month=2, year=None), str) == "01.02."
+    ok("v5.41: /userinfo zeigt das ganze Profil in Abschnitten, und nur, was Telegram herausgibt")
+
+
+def _test_v541_userinfo_alter_und_zentrum():
+    """v5.41-W29: zwei Angaben ohne Feld in der Bot-API — das Alter geschaetzt, das Rechenzentrum gelesen."""
+    import base64
+    from datetime import date
+    from nc import tgdetails as D
+    k, t = zip(*D._ALTER)
+    assert list(k) == sorted(k) and list(t) == sorted(t), "die Stuetzpunkte steigen nicht"
+    assert D.alter(500000000, str) == "etwa 2017–2018" and D.alter(700000000, str) == "etwa 2018–2019", D.alter(700000000, str)
+    assert D.alter(7000000000, str) == "etwa 2024", D.alter(7000000000, str)
+    assert D.alter(k[0], str).startswith("etwa 2013") and D.alter(k[-1], str) == "etwa 2025–2026"
+    assert D.alter(1, str) == "2013 oder früher" and D.alter(k[-1] + 1, str) == "Herbst 2025 oder später"
+    for kein in (0, -1001234, None, "5"):
+        assert D.alter(kein, str) == "", kein
+    # Jeder Punkt einmal weggelassen: die Schaetzung trifft das Jahr, das er wirklich hat.
+    daneben = 0
+    for i in range(1, len(D._ALTER) - 1):
+        alt, D._ALTER = D._ALTER, D._ALTER[:i] + D._ALTER[i + 1:]
+        try:
+            daneben += str(date.fromisoformat(alt[i][1]).year) not in D.alter(alt[i][0], str)
+        finally:
+            D._ALTER = alt
+    assert daneben <= 3, "%d von %d Schaetzungen nennen ein falsches Jahr" % (daneben, len(k) - 2)
+
+    def fid(art, dc, rest=b"\x05abcde" + b"\x01" * 20):
+        """So schreibt tdlib eine file_id: zwei Zahlen zu 4 Byte, Null-Folgen als 00 + Anzahl."""
+        roh, aus, i = art.to_bytes(4, "little") + dc.to_bytes(4, "little") + rest, bytearray(), 0
+        while i < len(roh):
+            j = i
+            while j < len(roh) and roh[j] == 0:
+                j += 1
+            aus += bytes([0, j - i]) if j > i else roh[i:i + 1]
+            i = max(j, i + 1)
+        return base64.urlsafe_b64encode(bytes(aus) + b"\x36\x04").decode().rstrip("=")
+    verweis = 1 << 25
+    assert [D.rechenzentrum(fid(1 | verweis, n)) for n in range(7)] == [None, 1, 2, 3, 4, 5, None]
+    assert D.rechenzentrum(fid(2, 4)) == 4 and D.rechenzentrum(fid(8 | verweis, 4)) is None, "kein Foto, keine Auskunft"
+    # Eine file_id aus der Anleitung von Telegram-Bibliotheken: „AgACAgIAAx…“ ist ein Foto in DC2.
+    assert D.rechenzentrum("AgACAgIAAxkBAAIBOWJimnCJHQJiJ4P3aasQCPNyo6mlAALDuzEbcD0YSxzjB") == 2
+    for kein in ("https://cdn4.telesco.pe/file/abc.jpg", "", "kurz", None, b"bild", "A" * 40, "ä" * 40, fid(1, 4)[:10]):
+        assert D.rechenzentrum(kein) is None, kein
+    ok("v5.41: Kontoalter als Jahr mit „etwa\", Rechenzentrum aus der file_id — sonst nichts")
+
+
+def _test_v541_ende_name_und_deck():
+    """v5.41-W29: ein belegtes Ende wartet nur auf einen Neustart, ein umbenanntes Konto nimmt mit,
+    was an seinem Namen haengt, und das Deck sagt nichts, was TikTok nicht gesagt hat."""
+    from nc import dbwrap as W
+    from nc import livefolge as F
+    from nc import liveabfrage as L
+    from nc import trackingdb as T
+    from nc.routes import trackings as R
+    z, s = {}, {}
+
+    def off(t, belegt):
+        return F.offline_bestaetigt(z, s, 1, t, debounce=3, grace_s=120, belegt=belegt)["bestaetigt"]
+    assert [off(0, True), off(39, True), off(40, True)] == [False, False, True] and not z and not s
+    assert [off(0, False), off(60, False), off(119, False), off(120, False)] == [False, False, False, True]
+    assert not off(0, False) and off(41, True), "ein Beleg gilt auch, wenn er spaeter kommt"
+    assert not F.offline_bestaetigt(z, s, 2, 0, debounce=1, grace_s=10, belegt=True)["bestaetigt"]
+    assert F.offline_bestaetigt(z, s, 2, 10, debounce=1, grace_s=10, belegt=True)["bestaetigt"], "laenger als eingestellt"
+
+    alt = _v531_db()
+    try:
+        with W.db_conn() as c:
+            for i, (g, n, rec, von) in enumerate(((-1, "Anna", 0, 5), (-2, "anna", 1, 5), (-3, "anna", 0, 6), (-3, "anna.neu", 0, 5)), 1):
+                c.execute("INSERT INTO trackings (id, group_id, username, recording, added_by, created_at) VALUES (?,?,?,?,?,'x')", (i, g, n, rec, von))
+            c.execute("INSERT INTO restreams (created_at, label, source_username, ingest_url, stream_key) VALUES ('x','Mein Kanal','ANNA','','')")
+            for am in ("2026-12-01", "2026-12-03", "2026-12-02"):
+                c.execute("INSERT INTO tiktok_checks (username, telegram_user_id, created_at) VALUES ('q',5,?)", (am,))
+            assert T.von_nutzer(c, 5) == (["Anna", "anna", "anna.neu"], 3, "2026-12-03") and T.von_nutzer(c, 99) == ([], 0, None)
+            assert sorted(T.konto_merken(c, "ANNA", "77")) == [(1, -1), (2, -2), (3, -3)]
+            assert {k["username"]: k["tiktok_id"] for k in T.konten(c)} == {"Anna": "77", "anna": "77", "anna.neu": None}
+            # Nimmt gerade auf: beim naechsten Mal. Gibt es den neuen Namen hier schon: stehen lassen.
+            assert T.umbenennen(c, "anna", "anna.neu") == [(1, -1)]
+            namen = [r["username"] for r in c.execute("SELECT username FROM trackings ORDER BY id").fetchall()]
+            assert namen == ["anna.neu", "anna", "anna", "anna.neu"], namen
+            assert [tuple(r) for r in c.execute("SELECT label, source_username FROM restreams").fetchall()] == [("Mein Kanal", "anna.neu")]
+            # Einen zweiten Restream auf denselben Namen gibt es nicht.
+            c.execute("INSERT INTO restreams (created_at, label, source_username, ingest_url, stream_key) VALUES ('x','z','anna','','')")
+            c.execute("UPDATE trackings SET recording=0")
+            assert T.umbenennen(c, "anna", "anna.neu") == [(2, -2)]
+            assert sorted(r["source_username"] for r in c.execute("SELECT source_username FROM restreams").fetchall()) == ["anna", "anna.neu"]
+            assert T.umbenennen(c, "keiner", "x") == []
+            # Wartet das Tracking auf das Ende seiner Aufnahme, wartet der Restream mit.
+            c.execute("INSERT INTO trackings (id, group_id, username, recording, created_at) VALUES (9,-1,'solo',1,'x')")
+            c.execute("INSERT INTO restreams (created_at, label, source_username, ingest_url, stream_key) VALUES ('x','s','solo','','')")
+            assert T.umbenennen(c, "solo", "solo.neu") == []
+            assert c.execute("SELECT source_username FROM restreams WHERE label='s'").fetchone()["source_username"] == "solo"
+    finally:
+        W.DB_PATH, W.DB_BACKEND = alt
+
+    # Die Zusage an das Deck: Zeiten mit Versatz, Klartext statt Kennung, sonst leer.
+    L._STAND.clear()
+    leer = {"beginn": "", "ende": "", "kontolage": "", "kontotext": "", "grund": ""}
+    assert R._tiktok_auskunft("wer") == leer
+    L.merken("wer", L.Antwort("live", "1", "2", 1798225901, 0, {}))
+    a = R._tiktok_auskunft("wer")
+    assert a["beginn"].startswith("2026-12-25T") and a["beginn"][-6] in "+-" and a["ende"] == "", a
+    L.lebt_merken("wer", "1", False, 0.0)
+    L.ende_merken("wer", "1", 1798229501)
+    L.merken("wer", L.Antwort("offline", "1", "2", 1798225901, 0, {}))
+    a = R._tiktok_auskunft("wer")
+    assert a["beginn"] == "" and a["ende"].startswith("2026-12-25T"), a
+    L.merken("weg", L.deuten('{"statusCode":19881007}'))
+    L.kontolage_merken("weg", "weg", 0.0)
+    a = R._tiktok_auskunft("weg")
+    assert a["kontolage"] == "weg" and "gibt es bei TikTok nicht" in a["kontotext"], a
+    L.merken("still", L.deuten(""))
+    L.grund("still", "leer")
+    # In der Liste steht der kurze Satz, nicht der fuers Log: der zog die Spalte am Handy auf 1176 px.
+    assert "drosselt" in R._tiktok_auskunft("still")["grund"]
+    assert set(R._rgrund.KURZ) <= set(R._rgrund.GRUND) and max(map(len, R._rgrund.KURZ.values())) < 90
+    assert "klare Auskunft" in R._rgrund.kurz("gibt_es_noch_nicht")
+    stil = re.search(r"\.pr-vor\{([^}]*)\}", open("templates/dashboard.html", encoding="utf-8").read()).group(1)
+    assert "white-space:normal" in stil and "max-width:min(" in stil, stil
+    L._STAND.clear()
+    ok("v5.41: belegtes Ende nach 40 s, Umbenennung nimmt den Restream mit, das Deck zeigt nur Belegtes")
 
 
 def _test_v540_userinfo_ziel():
@@ -60323,7 +60799,12 @@ def _test_v540_userinfo_karte():
     def frage(wen, gruppe=None, msg=None, **k):
         msg = msg or A.msg()
         _aio.run(P.antworten(msg, bot, wen, gruppe=gruppe, abgelehnt=(_TgNein,), seite=seite, **k))
-        assert len(msg.aus) == 1, msg.aus
+        # Zu lang fuer ein Bild: dann Bild mit Name und ID, die Einzelheiten danach.
+        assert len(msg.aus) in (1, 2), msg.aus
+        if len(msg.aus) == 2:
+            (bild, kopf, tasten), (kein, text, tasten2) = msg.aus
+            assert bild and kein is None and tasten is None and text.startswith(kopf), msg.aus
+            return bild, text, tasten2
         return msg.aus[0]
     P._GESEHEN.clear()
     foto, text, _ = frage(Z("id", 5))
@@ -60348,7 +60829,7 @@ def _test_v540_userinfo_karte():
     assert foto is None and "<code>42</code>" in text
     # @name: Kanal ueber die Bot-API, Person nur ueber die oeffentliche Seite.
     foto, text, _ = frage(Z("name", "Nachrichten"))
-    assert foto == b"kanalbild" and "4711" in text and "Alles Neue" in text and text.startswith("📢")
+    assert foto == b"kanalbild" and "4.711" in text and "Alles Neue" in text and text.startswith("📢")
     foto, text, _ = frage(Z("name", "otto_1"))
     assert foto == "https://cdn/x.jpg" and "Otto &amp; Co" in text and "<b>ID:" not in text and "Eine ID gibt" in text
     # Wer dem Bot schon geschrieben hat, ist auch ueber den Namen voll sichtbar ...
@@ -60359,7 +60840,7 @@ def _test_v540_userinfo_karte():
     P.gesehen(N(id=5, username="otto_1"))
     assert "Otto &amp; Co" in frage(Z("name", "otto_1"))[1] and "otto_1" not in P._GESEHEN
     P.gesehen(N(id=5, username="nachrichten"))
-    assert "4711" in frage(Z("name", "nachrichten"))[1], "der Name gehoert jetzt einem Kanal"
+    assert "4.711" in frage(Z("name", "nachrichten"))[1], "der Name gehoert jetzt einem Kanal"
     for i in range(P._GESEHEN_MAX + 5):
         P.gesehen(N(id=i, username="n%d" % i))
     assert len(P._GESEHEN) == P._GESEHEN_MAX and "n0" not in P._GESEHEN, "der Merker waechst ohne Grenze"
@@ -60384,16 +60865,14 @@ def _test_v540_userinfo_karte():
     # Ein Konto, das es nicht mehr gibt: der Name gilt, nicht die alte ID dazu.
     P.gesehen(N(id=404, username="otto_1", first_name="Alt"))
     assert "404" not in frage(Z("name", "otto_1"))[1]
-    # Zu lang fuer eine Bildunterschrift (1024 Zeichen): dann als Text, nicht gar nicht.
+    # Zu lang fuer eine Bildunterschrift (1024 Zeichen): Bild und Text getrennt (s. frage()).
     lang = N(**{**vars(A.eva), "first_name": "<" * 64, "last_name": "&" * 64, "bio": "\"<&>" * 200,
                 "username": "u" * 32, "active_usernames": tuple("n%031d" % i for i in range(9)),
                 "business_location": N(address="W" * 900), "personal_chat": N(title="T" * 255, username="k" * 32),
                 "business_intro": N(title="B" * 90, message="M" * 900)})
     bot.chats = [lang]
     foto, text, _ = frage(Z("id", 5), gruppe=-55)
-    assert foto is None and text.count("<code>@") == 6, text
-    lang.business_intro = lang.business_location = None
-    assert frage(Z("id", 5), gruppe=-55)[0] == "gross"
+    assert foto == "gross" and text.count("<code>@") == 6, text
     # Und die Tasten kommen in jedem Zweig mit.
     assert frage(Z("id", 5), tasten="T")[2] == "T" and frage(Z("unklar", ""), tasten="T")[2] == "T"
     P._GESEHEN.clear()
@@ -60409,8 +60888,12 @@ def _test_v540_userinfo_tme():
     voll = (kopf + '<img class="tgme_page_photo_image" src="https://cdn1.telesco.pe/a.jpg?x=1&amp;y=2">'
             '<div class="tgme_page_title" dir="auto">\n  <span dir="auto">Tom &amp; <b>Co</b></span><i>x</i></div>'
             '<div class="tgme_page_extra">@tom</div><div class="tgme_page_description " dir="auto">Zeile<br/>zwei</div>')
-    assert P.seite_lesen(voll) == {"name": "Tom & Co", "bio": "Zeile\nzwei", "bot": False,
-                                   "foto": "https://cdn1.telesco.pe/a.jpg?x=1&y=2"}
+    assert P.seite_lesen(voll) == {"name": "Tom & Co", "bio": "Zeile\nzwei", "bot": False, "echt": False,
+                                   "zahl": "", "foto": "https://cdn1.telesco.pe/a.jpg?x=1&y=2"}
+    # So stehen Haken und Nutzerzahl auf der echten Seite (@BotFather, @telegram, 28.12.).
+    for was, soll in (("7 813 513 monthly users", "7 813 513"), ("8 885 421 subscribers", "8 885 421"), ("\n  @tom", "")):
+        s = P.seite_lesen(voll.replace("@tom", was).replace("<i>x</i>", '<i class="verified-icon">x</i>'))
+        assert s["zahl"] == soll and s["echt"] is True, s
     assert P.seite_lesen(voll[:voll.index('<div class="tgme_page_desc')])["bio"] == "", "ein Profil ohne Bio"
     assert P.seite_lesen(kopf + '<div class="tgme_page_description">If you have <strong>Telegram</strong>, '
                                 'you can contact <a>@x</a> right away.</div>') is None
@@ -63062,6 +63545,12 @@ def main():
     _test_v539_recorder_schreibt_sofort()
     _test_v539_verdeckte_funktion()
     _test_v539_deck_auf_dem_handy()
+    _test_v541_liveabfrage_deutung()
+    _test_v541_liveabfrage_takt()
+    _test_v541_liveabfrage_stand()
+    _test_v541_ende_name_und_deck()
+    _test_v541_userinfo_einzelheiten()
+    _test_v541_userinfo_alter_und_zentrum()
     _test_v540_userinfo_ziel()
     _test_v540_userinfo_karte()
     _test_v540_userinfo_tme()

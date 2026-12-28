@@ -16,7 +16,7 @@ route.
 
 ## The one rule
 
-`bot.py` has **30,048 lines / 1.4 MB ≈ 290,000 tokens**. That file is **never**
+`bot.py` has **30,289 lines / 1.4 MB ≈ 290,000 tokens**. That file is **never**
 read in full and **never** searched blindly. First ask where something is, then
 fetch the excerpt:
 
@@ -345,6 +345,14 @@ soon as the object is recreated → parallel endless loops. Guard module-globall
 `router.route(topic, payload)`, check every call site:
 `grep -n 'router.route('`. A key drift (`prompt` vs. `question`) once failed
 only on the Telegram path, because the Flask route used the right key.
+
+**An empty 200 is a throttle, not a result.** TikTok answers too many questions with HTTP 200 and an
+empty body. The bot read that as “no JSON” and asked three more ways. Since v5.41
+`nc/liveabfrage.py` interprets every answer in **one** place, and `Takt` holds the pace. The end of a
+stream needs two sources for the **same room**; and because three of 40 streamers opened a new room
+within 42 s, the bot still waits 40 s. A TikTok name is not a key: whatever is stored under it moves
+along in `bot._konto_umgezogen`. **Whoever queries someone else's interface collects real answers
+first and writes the interpretation second.**
 
 ## Money — do not mix it up
 

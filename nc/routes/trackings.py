@@ -10,7 +10,9 @@ from datetime import datetime, timezone
 import json
 import re
 from flask import Blueprint, jsonify, request
+from nc import liveabfrage
 from nc import ortszeit
+from nc import resolvergrund as _rgrund
 from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 
 from nc import prueflage as _nc_prueflage  # v4.2-W138
@@ -265,7 +267,19 @@ def api_trackings():
             t["id"], bool(t["last_live"]),
             paused=bool(t["paused"]) if "paused" in t.keys() else False,
             recording=bool(t["recording"])),
+        "tiktok": _tiktok_auskunft(t["username"]),
     } for t in rows])
+
+
+def _tiktok_auskunft(name):
+    """v5.41-W29: seit wann live, wann der letzte Stream endete, ob es das Konto
+    gibt — nur, was TikTok gesagt hat; leer heisst „nicht bekannt"."""
+    a = liveabfrage.auskunft(name)
+    return {"beginn": ortszeit.iso(a["beginn"]) if a["beginn"] else "",
+            "ende": ortszeit.iso(a["ende"]) if a["ende"] else "",
+            "kontolage": a["kontolage"] or "",
+            "kontotext": _t(liveabfrage.KONTOLAGE[a["kontolage"]]) if a["kontolage"] else "",
+            "grund": _t(_rgrund.kurz(a["grund"])) if a["grund"] else ""}
 
 
 @bp.route("/api/trackings/<int:tracking_id>/notes", methods=["POST"])
