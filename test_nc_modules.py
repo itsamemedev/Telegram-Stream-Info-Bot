@@ -60443,7 +60443,8 @@ def _test_v540_userinfo_tme():
         lage.update(status=302, ort="//telegram.org/")
         assert _aio.run(P.seite_laden("joinchat")) is None and lage["zu"] == 1, "die geteilte Sitzung bleibt offen"
         for status, text, ort in ((200, "", ""), (200, "<title>502 Bad Gateway</title>", ""), (429, voll, ""),
-                                  (502, kopf, ""), (302, "", "https://sperre.example/")):
+                                  (502, kopf, ""), (302, "", "https://sperre.example/"),
+                                  (302, "", "https://sperre.example/?von=//telegram.org/"), (302, "", "")):
             lage.update(status=status, text=text, ort=ort)
             try:
                 raus = _aio.run(P.seite_laden("tom"))

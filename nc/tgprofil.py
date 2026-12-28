@@ -26,6 +26,7 @@ import logging
 import re
 import unicodedata
 from collections import OrderedDict, namedtuple
+from urllib.parse import urlsplit
 
 from nc import httpsitzung, tgantwort
 from nc.envnum import ziffern
@@ -136,7 +137,7 @@ async def seite_laden(name):
     try:
         async with sitzung.get("https://t.me/" + name, allow_redirects=False,
                                timeout=aiohttp.ClientTimeout(total=10)) as r:
-            if r.status == 302 and r.headers.get("Location", "").endswith("//telegram.org/"):
+            if r.status == 302 and urlsplit(r.headers.get("Location", "")).hostname == "telegram.org":
                 return None
             if r.status != 200:
                 raise ValueError("t.me: HTTP %d" % r.status)
