@@ -42,7 +42,8 @@ Mitglied, so gebaut seit B63) und `/untrack`, das dort seit W109 nur der
 Betreiber oder der Anleger darf.
 
 Bewusst nur auf Telegram: `/start` (der Telegram-Einstieg; Discord hat
-`/help`) und `/update`. Ein Update spielt Code vom Repo auf den Server — der
+`/help`), `/userinfo` (Telegram-Profile, seit v5.40; Discord hat `/profile`)
+und `/update`. Ein Update spielt Code vom Repo auf den Server — der
 Knopf gehoert an die kleinste Tuer, die es gibt, und das ist die
 Telegram-Freischaltliste, nicht eine Discord-Rolle, die ein Moderator
 vergeben kann.
@@ -151,6 +152,8 @@ BEFEHLE = (
     # ── nur Telegram ───────────────────────────────────────────────────────
     _b("start", "system", _t("Einstieg und Kurzuebersicht"), "start",
        discord=None, plattformen=_NUR_TG),
+    _b("userinfo", "analyse", _t("Telegram-Profil einer Person: Name, ID, Bio, Bild"),
+       "userinfo_cmd", "[@name | ID]", discord=None, plattformen=_NUR_TG),
     _b("update", "system", _t("Update vom Repo einspielen"), "update_cmd",
        discord=None, plattformen=_NUR_TG),
 

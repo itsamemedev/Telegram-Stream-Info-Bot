@@ -94,7 +94,9 @@ def _install_stubs():
         _stub(n)
     for c in ["Update", "InlineKeyboardButton", "InlineKeyboardMarkup", "Bot",
               "InputFile", "InputMediaPhoto", "InputMediaVideo", "BotCommand",
-              "ReplyKeyboardMarkup", "KeyboardButton"]:
+              "ReplyKeyboardMarkup", "KeyboardButton",
+              # v5.40-W28: der Knopf „Person auswaehlen" unter /userinfo
+              "KeyboardButtonRequestUsers", "ReplyKeyboardRemove"]:
         setattr(sys.modules["telegram"], c,
                 type(c, (), {"__init__": lambda self, *a, **k: None}))
     for c in ["Application", "ApplicationBuilder", "CommandHandler",
@@ -559,6 +561,67 @@ def _w20_fundclip(m, client, tghtml, Nachricht, rid):
         F._AUFTRAEGE.clear()
         F._BELEGT.clear()
     ok("W20: Suchtreffer als Clip — vom Knopf in den Chat, aus dem Deck in die Gruppe")
+
+
+def _w28_userinfo(m):
+    """v5.40 (nc/tgprofil.py): /userinfo am echten Handler — wer fragen darf, und wann der
+    Knopf „Person auswaehlen" kommt. Telegram erlaubt ihn nur im privaten Chat."""
+    import types as ty
+    N, aus = ty.SimpleNamespace, []
+
+    class Bot:
+        async def get_chat(self, wen):
+            if wen != 7:
+                raise m.BadRequest("Chat not found")
+            return N(id=7, type="private", first_name="Chef", username="chef")
+
+        async def get_user_profile_photos(self, wen, limit):
+            if wen != 7:
+                raise m.BadRequest("User not found")
+            return N(total_count=0, photos=[])
+
+        async def get_chat_member(self, gruppe, wen):
+            raise m.Forbidden("bot was kicked")
+
+    def frage(handler, *args, chat=7, wer=7, **mehr):
+        aus.clear()
+
+        async def text(t, **k):
+            aus.append((t, k.get("reply_markup")))
+        nutzer = N(id=wer, first_name="Chef", username="chef", language_code="de")
+        msg = N(from_user=nutzer, entities=(), reply_text=text, **mehr)
+        u = N(message=msg, effective_message=msg, effective_user=nutzer,
+              effective_chat=N(id=chat, type="private" if chat > 0 else "supergroup"))
+        asyncio.run(handler(u, N(args=args, bot=Bot())))
+        return list(aus)
+    alt = m.ALLOWED_USER_IDS, m.ALLOWED_CHAT_IDS
+    knopf = lambda a: type(a[0][1]).__name__   # noqa: E731
+    try:
+        m.ALLOWED_CHAT_IDS, m.ALLOWED_USER_IDS = set(), {7}
+        a = frage(m.userinfo_cmd)
+        assert len(a) == 1 and "<code>7</code>" in a[0][0] and knopf(a) == "ReplyKeyboardMarkup", a
+        assert knopf(frage(m.userinfo_cmd, chat=-55)) == "NoneType", "der Knopf in einer Gruppe: Telegram lehnt ab"
+        assert knopf(frage(m.userinfo_cmd, "7")) == "NoneType" and "nichts heraus" in frage(m.userinfo_cmd, "99")[0][0]
+        assert frage(m.userinfo_cmd, wer=8) == [], "wer nicht freigeschaltet ist, bekommt keine Antwort"
+        geteilt = N(request_id=m._nc_tgprofil.AUSWAHL_ID, users=(N(user_id=42, first_name="Neu", username=None),))
+        a = frage(m.on_userinfo_auswahl, users_shared=geteilt)
+        assert "<code>42</code>" in a[0][0] and knopf(a) == "ReplyKeyboardRemove", a
+        assert frage(m.on_userinfo_auswahl, users_shared=N(request_id=1, users=geteilt.users)) == []
+        assert frage(m.on_userinfo_auswahl, users_shared=geteilt, wer=8) == []
+        # Ohne Freischaltliste: die eigene ID ja (sie gehoert in die Liste), fremde Profile nein.
+        m.ALLOWED_USER_IDS = set()
+        a = frage(m.userinfo_cmd)
+        assert "<code>7</code>" in a[0][0] and knopf(a) == "NoneType", a
+        for a in (frage(m.userinfo_cmd, "7"), frage(m.on_userinfo_auswahl, users_shared=geteilt)):
+            assert len(a) == 1 and "ALLOWED_USER_IDS" in a[0][0] and "/userinfo" in a[0][0], a
+        # Der Sprach-Schritt vor jedem Handler merkt sich, welche ID zu einem @name gehoert.
+        m._nc_tgprofil._GESEHEN.clear()
+        asyncio.run(m._tg_sprache_setzen(N(effective_user=N(id=7, username="Chef", language_code="de")), None))
+        assert m._nc_tgprofil._GESEHEN["chef"].id == 7
+    finally:
+        m.ALLOWED_USER_IDS, m.ALLOWED_CHAT_IDS = alt
+        m._nc_tgprofil._GESEHEN.clear()
+    print("  v5.40 /userinfo: Zugriff, Auswahlknopf und Merker am echten Handler — OK")
 
 
 def _w27_staffel(m):
@@ -2247,6 +2310,7 @@ def main():
     _w21_update(m, client, _tg19)
     _w25_fremdtext(m, client)
     _w27_staffel(m)
+    _w28_userinfo(m)
     if _modus is None:
         os.environ.pop("AUFNAHME_CHAT", None)
     else:

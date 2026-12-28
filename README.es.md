@@ -66,7 +66,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 comandos"]:::ein --> BOT
     TT["🎥 TikTok<br/>detección en directo + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolito · 30.006 líneas"]:::core
+    BOT["bot.py<br/>monolito · 30.048 líneas"]:::core
     BOT -->|configure| NC["nc/ — 185 módulos<br/>39 blueprints"]:::lib
     BOT --> BRAIN["brain/ — 19 agentes vigilantes"]:::brain
     BOT --> DB[("SQLite o MariaDB<br/>+ ajustes")]:::db
@@ -213,6 +213,7 @@ esquema coincide con el código.
 | `/cookies` · `/sysres` · `/logs` · `/diag` | Cookies, recursos del sistema, últimos errores, diagnóstico completo |
 | `/about` · `/help` · `/start` · `/update` | Acerca de, ayuda, inicio, instalar actualización (solo Telegram) |
 | `/spenden` | Apoyar el proyecto: PayPal y direcciones cripto |
+| `/userinfo` `[@nombre \| ID]` | Perfil de Telegram de una persona: nombre, ID, bio, foto (solo Telegram) |
 
 **Discord — 67 comandos:** los comunes llevan el mismo nombre que en Telegram;
 además análisis (`/status`, `/streaminfo`), seguimiento (`/livenow`,
@@ -331,6 +332,18 @@ En Telegram, `/quelle ‹nombre›` mide cada vía hacia la dirección del strea
 Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
+
+## 🆕 Novedades en v5.40
+
+**“Ficha” (5.40.0)** — `/userinfo` muestra el perfil de Telegram de una persona.
+
+- Nombre, ID, nombre de usuario, bio, cumpleaños, canal propio, Premium, foto y, en grupos,
+  el rol: lo que Telegram da al bot sobre esa persona.
+- Se indica respondiendo a un mensaje, reenviando uno, compartiendo un contacto, con ID,
+  `@nombre` o enlace, o con el botón «Elegir a una persona» en un chat privado.
+- Telegram no da a un bot el ID de un `@nombre`. Entonces llegan nombre, bio y foto de la
+  página pública, y la respuesta dice cómo obtener el resto.
+- Solo quien figura en `ALLOWED_USER_IDS` o `ALLOWED_CHAT_IDS` puede consultar a otros.
 
 ## 🆕 Novedades en v5.39
 
@@ -839,7 +852,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.39.0** — “Sin cortes” (2026.12) |
+| Versión actual | **5.40.0** — “Ficha” (2026.12) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |

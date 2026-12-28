@@ -120,8 +120,8 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>68 Slash-Commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>Live-Erkennung + Chat"]:::ein --> BOT
-    BOT["bot.py<br/>Monolith · 30.006 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
-    BOT -->|configure| NC["nc/ — 269 Fachmodule<br/>42 Blueprints"]:::lib
+    BOT["bot.py<br/>Monolith · 30.048 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
+    BOT -->|configure| NC["nc/ — 270 Fachmodule<br/>42 Blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — eigene brain.db<br/>Regeln · Gedächtnis · Wissensgraph<br/>19 Wächter-Agenten"]:::brain
     BOT --> DB[("SQLite oder MariaDB<br/>+ Einstellungen")]:::db
@@ -329,6 +329,7 @@ Befehle heißen **auf beiden Plattformen gleich**; die früheren
 | `/help` | Alle Befehle anzeigen |
 | `/spenden` | Projekt unterstützen: PayPal und Krypto-Adressen |
 | `/start` | Einstieg und Kurzuebersicht (nur Telegram) |
+| `/userinfo` `[@name \| ID]` | Telegram-Profil einer Person: Name, ID, Bio, Bild (nur Telegram) |
 | `/update` | Update vom Repo einspielen (nur Telegram) |
 
 <details>
@@ -571,8 +572,8 @@ python3 -m pytest -k w145          # eine Welle einzeln
 python3 tools/ncpatch.py find "donations"      # wo steht etwas in bot.py?
 ```
 
-`bot.py` hat 30.006 Zeilen und wird nie ganz gelesen — die Navigationskarte
-`.claude/INDEX.md` kennt 403 Routen und 767 Funktionen mit Zeilennummer. Vor
+`bot.py` hat 30.048 Zeilen und wird nie ganz gelesen — die Navigationskarte
+`.claude/INDEX.md` kennt 403 Routen und 770 Funktionen mit Zeilennummer. Vor
 jedem Pull Request läuft die vollständige Prüfkette aus
 **[`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md)**: Lint, Templates, Doku-Zahlen,
 Sperren gegen stille Fehlerpfade und Riesenfunktionen, Übersetzungskatalog,
@@ -588,6 +589,18 @@ deploy/      Prometheus, Grafana, Alarmregeln      docs/      Anleitungen, Chang
 ```
 
 ---
+
+## 🆕 Neu in v5.40
+
+**„Steckbrief“ (5.40.0)** — `/userinfo` zeigt in Telegram das Profil einer Person.
+
+- Name, ID, Benutzername, Bio, Geburtstag, eigener Kanal, Premium, Profilbild und in
+  Gruppen die Rolle: was Telegram dem Bot zu dieser Person gibt.
+- Nennen lässt sie sich als Antwort auf eine Nachricht, weitergeleitet, als Kontakt, per
+  ID, `@name` oder Link, oder im privaten Chat über den Knopf „Person auswählen“.
+- Zu einem `@name` gibt Telegram einem Bot keine ID. Dann kommen Name, Bio und Bild von der
+  öffentlichen Seite, und die Antwort sagt, wie man den Rest bekommt.
+- Fremde Profile sieht nur, wer in `ALLOWED_USER_IDS` oder `ALLOWED_CHAT_IDS` steht.
 
 ## 🆕 Neu in v5.39
 
@@ -1271,10 +1284,10 @@ Alle Wellen einzeln: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Aktuelle Version | **5.39.0** — „Nahtlos“ (2026.12) |
+| Aktuelle Version | **5.40.0** — „Steckbrief“ (2026.12) |
 | Flask-Routen | 403 (34 in `bot.py` · 369 in `nc/routes/`) |
 | Discord-Slash-Commands | 68 |
-| Fachmodule | 269 in `nc/` (+42 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
+| Fachmodule | 270 in `nc/` (+42 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
 | Sentinel-Agenten | 19 |
 | Konfigurationsvariablen | ~668 |
 | Sprachen | Deutsch (Quelle), Englisch, Spanisch |

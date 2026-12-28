@@ -121,7 +121,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 slash commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>live detection + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolith · 30,006 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
+    BOT["bot.py<br/>monolith · 30,048 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
     BOT -->|configure| NC["nc/ — 185 domain modules<br/>39 blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — own brain.db<br/>rules · memory · knowledge graph<br/>19 watchdog agents"]:::brain
@@ -329,6 +329,7 @@ Since v4.2-W109 every command lives in **one** registry
 | `/help` | Show all commands |
 | `/spenden` | Support the project: PayPal and crypto addresses |
 | `/start` | Start and quick overview (Telegram only) |
+| `/userinfo` `[@name \| ID]` | Telegram profile of a person: name, ID, bio, picture (Telegram only) |
 | `/update` | Install update from the repo (Telegram only) |
 
 <details>
@@ -566,7 +567,7 @@ python3 -m pytest -k w145          # one wave on its own
 python3 tools/ncpatch.py find "donations"      # where is something in bot.py?
 ```
 
-`bot.py` has 30,006 lines and is never read in full — the navigation map
+`bot.py` has 30,048 lines and is never read in full — the navigation map
 `.claude/INDEX.md` knows 397 routes and 710 functions with line numbers. Before
 every pull request the full verification chain from
 **[`docs/en/CONTRIBUTING.md`](docs/en/CONTRIBUTING.md)** runs: lint, templates,
@@ -584,6 +585,18 @@ deploy/      Prometheus, Grafana, alert rules      docs/      guides, changelog
 ```
 
 ---
+
+## 🆕 New in v5.40
+
+**“Profile” (5.40.0)** — `/userinfo` shows a person's Telegram profile.
+
+- Name, ID, username, bio, birthday, own channel, Premium, profile picture and, in groups,
+  the role: whatever Telegram gives the bot about that person.
+- Name them by replying to a message, forwarding one, sharing a contact, by ID, `@name` or
+  link, or with the “Pick a person” button in a private chat.
+- Telegram does not give a bot an ID for an `@name`. You then get name, bio and picture from
+  the public page, and the answer says how to get the rest.
+- Only people listed in `ALLOWED_USER_IDS` or `ALLOWED_CHAT_IDS` can look up others.
 
 ## 🆕 New in v5.39
 
@@ -1220,10 +1233,10 @@ Every wave on its own: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Current version | **5.39.0** — “Seamless” (2026.12) |
+| Current version | **5.40.0** — “Profile” (2026.12) |
 | Flask routes | 403 (34 in `bot.py` · 369 in `nc/routes/`) |
 | Discord slash commands | 67 |
-| Domain modules | 269 in `nc/` (+42 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
+| Domain modules | 270 in `nc/` (+42 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
 | Sentinel agents | 19 |
 | Configuration variables | ~659 |
 | Languages | German (source), English, Spanish |

@@ -9,6 +9,44 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.40.0] — 2026-12-28 · „Steckbrief" (`/userinfo`: das Telegram-Profil einer Person)
+
+### Neu
+
+- **`/userinfo`** zeigt in Telegram, was Telegram dem Bot zu einer Person gibt: Name, ID, alle
+  Benutzernamen, Bio, Geburtstag, eigener Kanal, Geschäftsangaben, Premium, App-Sprache,
+  Sterne-Stufe, Profilbild und Zahl der Bilder, in Gruppen die Rolle. Was fehlt, fehlt auch in der
+  Antwort. Kanäle und Gruppen gehen ebenso, dort mit Beschreibung und Mitgliederzahl.
+
+| So nennt man die Person | Was herauskommt |
+|---|---|
+| Antwort auf ihre Nachricht | ganzes Profil |
+| Nachricht im privaten Chat weiterleiten, darauf antworten | ganzes Profil; wer Weiterleitungen verbirgt: nur der Name, mit Erklärung |
+| geteilter Kontakt, Knopf „Person auswählen" | ID, Name und Bild; das ganze Profil, wenn der Bot sie kennt |
+| ID | ganzes Profil, wenn der Bot sie kennt |
+| `@name` oder t.me-Link | Name, Bio, Bild von der öffentlichen Seite; das ganze Profil, wenn sie dem Bot seit dem Start geschrieben hat |
+| nichts | das eigene Profil, damit auch die eigene ID für `ALLOWED_USER_IDS` |
+
+- Dass es zu einem `@name` keine ID gibt, ist eine Grenze von Telegram: `getChat` löst für Bots nur
+  Kanäle und Gruppen auf. Die Antwort sagt das und nennt den Weg.
+- „Gibt es nicht" steht nur da, wenn Telegram es belegt. Bei Netzfehlern steht, dass Telegram gerade
+  nicht geantwortet hat.
+- Fremde Profile sieht nur, wer in der Freischaltliste steht. In einer Gruppe pingt die Antwort die
+  Person nicht an. Profile werden weder gespeichert noch ins Log geschrieben.
+
+### Behoben
+
+- **Bildunterschriften der Aufnahmen in Discord** standen in keinem Katalog und blieben auch auf
+  Englisch und Spanisch deutsch. Der Übersetzungsprüfer las nur Module aus einer Liste von Hand,
+  jetzt liest er alle.
+
+### Geändert
+
+- `python-telegram-bot` ab 21.1 statt 20.0, wegen des Auswahlknopfs. Ist auf dem Server eine ältere
+  Fassung installiert, hält der Probestart das Update auf und nennt das Paket.
+
+---
+
 ## [5.39.0] — 2026-12-25 · „Nahtlos" (Aufnahmen ohne Lücke, Deck auf dem Handy)
 
 Eine Aufnahme besteht aus mehreren Dateien: TikToks Adresse gilt rund 30 Minuten, und eine Datei

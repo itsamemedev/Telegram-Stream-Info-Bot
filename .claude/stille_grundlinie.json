@@ -136,6 +136,7 @@
     "nc/systemprobe.py": 9,
     "nc/textutil.py": 1,
     "nc/tghtml.py": 1,
+    "nc/tgprofil.py": 1,
     "nc/tiktokcheck.py": 3,
     "nc/trackingdb.py": 7,
     "nc/twitchereignisse.py": 1,
@@ -150,5 +151,5 @@
     "nc/ytoauth.py": 4,
     "telegramversand.py": 11
   },
-  "summe": 967
+  "summe": 968
 }

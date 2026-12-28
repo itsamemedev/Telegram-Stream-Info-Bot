@@ -644,6 +644,7 @@ from nc import kennzahlen as _nc_kz  # v4.2-W122: Leistungs-Schnappschuss fuer /
 from nc import resolvergrund as _nc_rgrund  # v4.2-W81: warum die Aufloesung leer blieb
 from nc import telegramfehler as _nc_tgfehler  # v4.2-W93: warum das Telegram-Polling klemmt
 from nc import tghtml as _nc_tghtml  # v5.27-W15: was Telegram ablehnen wuerde
+from nc import tgprofil as _nc_tgprofil  # v5.40-W28: /userinfo, das Telegram-Profil einer Person
 from nc import discordziele as _nc_discordziele  # v4.2-W168: ein Clip-Kanal
 from nc import discordaufnahme as _nc_dcaufnahme  # v4.2-W175: ganze Aufnahme nach Discord
 from nc import uploadschlange as _nc_uschlange  # v4.2-W175: Warteschlange wiederholt Fehlschlaege
@@ -751,7 +752,10 @@ from dotenv import load_dotenv
 # v4.2-W145: VOR load_dotenv() gebraucht — siehe dort. Liest beim Import keine
 # Umgebung (tools/importzeit.py haelt das fest).
 from nc import einstellungen as _nc_einst
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram import (
+    InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, KeyboardButtonRequestUsers,
+    ReplyKeyboardMarkup, ReplyKeyboardRemove, Update,
+)
 from telegram.constants import ParseMode
 from telegram.error import (
     BadRequest, ChatMigrated, Forbidden, NetworkError, RetryAfter, TelegramError,
@@ -6013,8 +6017,8 @@ async def _betreiber_pruefen(update) -> bool:
         await update.message.reply_text(_nc_i18n.t(
             "🔒 Dieser Befehl braucht eine Freischaltliste. Ohne ALLOWED_USER_IDS "
             "kann jeder, der den Bot findet, ihn bedienen — deshalb sind /update, "
-            "/logs, /diag und /cookies gesperrt. Eigene ID per @userinfobot, dann "
-            "ALLOWED_USER_IDS=DEINE_ID in die .env und Dienst neu starten."))
+            "/logs, /diag, /cookies und fremde Profile gesperrt. /userinfo zeigt deine "
+            "eigene ID, dann ALLOWED_USER_IDS=DEINE_ID in die .env und Dienst neu starten."))
     except Exception as e:
         log.warning("Betreiber-Hinweis nicht zustellbar: %s", e)
     return False
@@ -7815,6 +7819,42 @@ async def suche_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if tasten else None)
 
 
+async def userinfo_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """v5.40-W28: /userinfo — das Telegram-Profil einer Person (nc/tgprofil.py)."""
+    if not _is_authorized(update): return
+    msg, privat = update.effective_message, update.effective_chat.type == "private"
+    wen = _nc_tgprofil.ziel(msg, context.args, privat)
+    # Das eigene Profil auch ohne Freischaltliste: daraus liest der Betreiber
+    # einer frischen Installation die ID, die in die Liste gehoert.
+    if wen.art != "selbst" and not await _betreiber_pruefen(update):
+        return
+    tasten = None
+    if privat and wen.art == "selbst" and (ALLOWED_USER_IDS or ALLOWED_CHAT_IDS):
+        # Telegrams eigene Auswahl; Bots duerfen sie nur im privaten Chat anbieten.
+        tasten = ReplyKeyboardMarkup([[KeyboardButton(
+            "👤 " + _nc_i18n.t("Person auswählen"), request_users=KeyboardButtonRequestUsers(
+                _nc_tgprofil.AUSWAHL_ID, request_name=True, request_username=True,
+                request_photo=True))]], resize_keyboard=True, one_time_keyboard=True)
+    await _userinfo_antwort(update, context, wen, tasten)
+
+
+async def on_userinfo_auswahl(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Die Person, die ueber den Knopf aus /userinfo ausgewaehlt wurde."""
+    if not await _betreiber_pruefen(update): return
+    geteilt = update.effective_message.users_shared
+    if geteilt.request_id == _nc_tgprofil.AUSWAHL_ID:
+        for person in geteilt.users:
+            await _userinfo_antwort(update, context, _nc_tgprofil.Ziel("person", person),
+                                    ReplyKeyboardRemove())
+
+
+async def _userinfo_antwort(update, context, wen, tasten):
+    chat = update.effective_chat
+    await _nc_tgprofil.antworten(
+        update.effective_message, context.bot, wen, gruppe=None if chat.type == "private" else chat.id,
+        abgelehnt=(BadRequest, Forbidden), t=_nc_i18n.t, tasten=tasten)
+
+
 async def _fundclip_senden(chat_id, pfad, username, unterschrift, thema, ergebnis):
     """v5.32-W20: der Versand hinter nc/fundclip.py."""
     app = globals().get("bot_app")
@@ -9097,6 +9137,7 @@ async def _tg_sprache_setzen(update, context):
     try:
         nutzer = getattr(update, "effective_user", None)
         _nc_i18n.sprache_setzen(getattr(nutzer, "language_code", None))
+        _nc_tgprofil.gesehen(nutzer)       # v5.40: /userinfo @name braucht die ID dazu
     except Exception as e:
         # Der Spracherkenner darf niemals ein Update fallen lassen — lieber
         # deutsch antworten als gar nicht.
@@ -27076,6 +27117,7 @@ async def run_bot():
     # v5.4-W195: Cookie-Datei mit Beschriftung /cookies (vom Telefon aus)
     app.add_handler(MessageHandler(
         filters.Document.ALL & filters.CaptionRegex(r"^/cookies\b"), cookies_datei_cmd))
+    app.add_handler(MessageHandler(filters.StatusUpdate.USERS_SHARED, on_userinfo_auswahl))
     # F19: Nachrichten mit Antwort-Bezug. v5.8-W200: dazu gehoert in
     # Themen-Gruppen JEDE Nachricht (Bezug auf den Themen-Kopf) — entschieden
     # wird deshalb nicht am Filter, sondern in _tg_ki_dialog (nc/tgantwort.py).

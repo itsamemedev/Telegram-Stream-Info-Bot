@@ -43,8 +43,8 @@ DASHBOARD_UID = "nightcrawler"
 # „Information exposure through an exception", und es ist auch der richtige
 # Schnitt: das Deck braucht WAS los ist, das Log WARUM.
 #
-# Die Gruende sind Benutzertext: `_t` markiert sie fuer tools/i18n_extract.py
-# (MARKIERT), uebersetzt wird beim Ausliefern — die VORLAGE, bevor Werte
+# Die Gruende sind Benutzertext: `_t` markiert sie fuer tools/i18n_extract.py,
+# uebersetzt wird beim Ausliefern — die VORLAGE, bevor Werte
 # eingesetzt werden (siehe nc/beobachtungslage.py).
 
 

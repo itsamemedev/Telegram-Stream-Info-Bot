@@ -83,7 +83,7 @@ _SPERRE = threading.Lock()
 
 
 def _t(s):
-    """Markiert Benutzertext für tools/i18n_extract.py (MARKIERT). Übersetzt
+    """Markiert Benutzertext für tools/i18n_extract.py. Übersetzt
     wird in der Route (nc/routes/mcp.py): die Sprache steht erst je Anfrage
     fest, und ein Grund mit Platzhaltern wird dort NACH der Übersetzung
     gefüllt — sonst wäre er als Katalogschlüssel wertlos."""
