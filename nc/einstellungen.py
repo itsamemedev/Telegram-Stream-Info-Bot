@@ -113,7 +113,7 @@ _ZUSTAND = {"env_pfad": None, "beispiel_pfad": None, "start": None}
 
 
 def _t(s):
-    """Markiert Benutzertext fuer tools/i18n_extract.py (MARKIERT). Uebersetzt
+    """Markiert Benutzertext fuer tools/i18n_extract.py. Uebersetzt
     wird in der Route — die Sprache steht erst je Anfrage fest."""
     return s
 

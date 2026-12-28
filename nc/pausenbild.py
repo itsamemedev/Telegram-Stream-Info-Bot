@@ -48,7 +48,7 @@ _SCHREIBSPERRE = threading.Lock()
 
 
 def _t(s):
-    """Markiert Benutzertext für tools/i18n_extract.py (MARKIERT). Übersetzt
+    """Markiert Benutzertext für tools/i18n_extract.py. Übersetzt
     wird in der Route (nc/routes/restream.py), und ein Grund mit Platzhaltern
     wird dort NACH der Übersetzung gefüllt — wie in nc/mcpdienste.py. Hier
     bleibt der Text deutsch, weil er auch ins Log geht."""

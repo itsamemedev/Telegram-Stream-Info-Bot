@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.39.0"
-CODENAME = "Nahtlos"
+VERSION = "5.40.0"
+CODENAME = "Steckbrief"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,19 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.40.0",
+        "date": "2026-12",
+        "title": "Steckbrief",
+        "highlights": [
+            "Neu: /userinfo zeigt in Telegram das Profil einer Person: Name, ID, Benutzername, Bio, Geburtstag, eigener Kanal, Premium, Profilbild und in Gruppen die Rolle",
+            "Eine Person laesst sich nennen, wie es gerade passt: als Antwort auf ihre Nachricht, weitergeleitet, als Kontakt, per ID, @name oder t.me-Link, oder im privaten Chat ueber den Knopf \"Person auswaehlen\"",
+            "Zu einem @name gibt Telegram einem Bot keine ID; dann kommen Name, Bio und Bild von der oeffentlichen Seite, und die Antwort sagt, wie man den Rest bekommt",
+            "Antwortet Telegram nicht, steht das auch so da, und nie, dass es die Person nicht gibt",
+            "Fremde Profile sieht nur, wer freigeschaltet ist; in Gruppen wird die Person nicht angepingt, und gespeichert wird nichts",
+            "Behoben: die Bildunterschriften der Aufnahmen in Discord blieben auch auf Englisch und Spanisch deutsch",
+        ],
+    },
     {
         "version": "5.39.0",
         "date": "2026-12",

@@ -46,10 +46,11 @@
 # den der nachweislich laufenden Version.
 
 # ── Kern: Bot-Plattformen ────────────────────────────────────────────────
-python-telegram-bot >= 20.0    # import telegram — Telegram-Bot
-#   API-Zwang: Application.builder() (bot.py:22032) und telegram.constants.
-#   ParseMode. Nachgesehen: 13.15 hat kein telegram/ext/_application.py,
-#   20.0 hat es. Die 13er-Reihe kannte nur Updater — anderer Bauplan.
+python-telegram-bot >= 21.1    # import telegram — Telegram-Bot
+#   API-Zwang: KeyboardButtonRequestUsers(request_name=…) fuer den Knopf
+#   „Person auswaehlen" aus /userinfo (v5.40). Nachgesehen: 20.7 kennt die
+#   Klasse nicht, 21.0 kennt sie ohne request_name, 21.1 hat beides — und
+#   erst dort traegt getChat auch Geburtstag und eigenen Kanal.
 discord.py >= 2.0              # [optional] import discord  — Discord-Gateway + Slash-Commands
 #   API-Zwang: app_commands (die 65 Slash-Commands). Nachgesehen: 1.7.3
 #   hat kein discord/app_commands/, 2.0.0 hat es.

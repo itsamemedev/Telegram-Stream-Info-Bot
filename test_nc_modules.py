@@ -20783,10 +20783,11 @@ def _test_v42_w109_ein_befehlsverzeichnis():
         B.BEFEHLE = alt
 
     # ── (2) PARITAET: jeder Telegram-Befehl hat auf Discord DENSELBEN Namen —
-    # ausser den beiden, die bewusst nur auf Telegram stehen.
+    # ausser den dreien, die bewusst nur auf Telegram stehen.
     tg = {b.name for b in B.fuer(B.TG)}
     dc = {b.name for b in B.fuer(B.DC)}
-    assert tg - dc == {"start", "update"}, sorted(tg - dc)
+    # /userinfo (v5.40) zeigt Telegram-Profile; Discord hat dafuer /profile.
+    assert tg - dc == {"start", "update", "userinfo"}, sorted(tg - dc)
     assert B.NACH_NAME["update"].plattformen == frozenset({B.TG}), \
         "ein Code-Update gehoert an die Telegram-Freischaltliste, nicht an " \
         "eine Discord-Rolle, die ein Moderator vergeben kann"
@@ -39497,7 +39498,7 @@ def _test_v52_w190_sicherheit():
     ns["_is_authorized"] = lambda u: u.effective_user.id == 42
     assert _aio.run(bp(_upd(effective_user=_ty.SimpleNamespace(id=42)))) is True
     assert _aio.run(bp(_upd(effective_user=_ty.SimpleNamespace(id=7)))) is False
-    for name in ("update_cmd", "logs_cmd", "diag", "cookies_cmd"):
+    for name in ("update_cmd", "logs_cmd", "diag", "cookies_cmd", "userinfo_cmd", "on_userinfo_auswahl"):
         aufrufe = [_ast.unparse(c.func) for c in _ast.walk(fns[name]) if isinstance(c, _ast.Call)]
         assert "_betreiber_pruefen" in aufrufe, "%s fragt nur _is_authorized" % name
     dc = _ast.parse(open("discordbot.py", encoding="utf-8").read())
@@ -59853,23 +59854,21 @@ def _test_v529_ranglisten_eindeutig():
 def _test_v529_textmodule_im_extraktor():
     """v5.29-W17: `tools/i18n_extract.py --check` meldete „fehlend: 0", und
     neun neue Texte standen in keinem Katalog — die Module fehlten in der Liste,
-    die der Extraktor liest. Was er nicht liest, kann er nicht vermissen."""
-    import ast
+    die der Extraktor liest. Was er nicht liest, kann er nicht vermissen.
+    Seit v5.40 gibt es keine Liste mehr: nc/discordaufnahme.py ruft t() statt _t()
+    und war so an der Liste UND an diesem Vertrag vorbeigekommen."""
     import glob
     sys.path.insert(0, os.path.abspath("tools"))
     import i18n_extract as X
+    gelesen = {d for dateien in X.sammeln().values() for d in dateien}
     fehlt = []
     for pfad in sorted(glob.glob("nc/**/*.py", recursive=True) + glob.glob("brain/*.py")):
         pfad = pfad.replace("\\", "/")
-        if pfad.startswith(("nc/routes/", "nc/_vendor/")) or pfad in X.MARKIERT:
-            continue
-        with open(pfad, encoding="utf-8") as f:
-            baum = ast.parse(f.read())
-        if any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "_t"
-               for n in ast.walk(baum)):
+        if not pfad.startswith("nc/_vendor/") and X._bp_strings(pfad) and pfad not in gelesen:
             fehlt.append(pfad)
-    assert not fehlt, "Benutzertext mit _t(...), aber nicht in MARKIERT: %s" % fehlt
-    ok("v5.29-W17: jedes Modul mit Benutzertext steht in der Liste des Extraktors")
+    assert not fehlt, "Benutzertext, den der Extraktor nicht liest: %s" % fehlt
+    assert {"nc/discordaufnahme.py", "nc/tgprofil.py", "nc/befehle.py"} <= gelesen, sorted(gelesen)
+    ok("v5.29-W17: der Extraktor liest jedes Modul mit Benutzertext")
 
 
 def _test_ablage_grundlagen():
@@ -60184,6 +60183,276 @@ def _test_v539_verdeckte_funktion():
             m = muster.search(zeile)
             assert not m, "%s:%d: `%s` verdeckt die Funktion, die es selbst aufruft" % (pfad, nr, m.group(1))
     ok("v5.39: keine lokale Variable verdeckt die Funktion, die sie gerade aufruft")
+
+
+class _TgNein(Exception):
+    """So sagt Telegram Nein (BadRequest, Forbidden) — alles andere ist ein Ausfall."""
+
+
+def _tg_attrappe():
+    """Ein Bot, der ablehnt wie die Bot-API: getChat loest zu einem @name nur Kanaele und
+    Gruppen auf, eine fremde ID ist „chat not found", und jede Nachricht geht durch tghtml."""
+    import types as _ty
+    from nc import tghtml
+    N = _ty.SimpleNamespace
+    eva = N(id=5, type="private", first_name="Eva <b>", last_name="Klein\u202e", username="eva_k",
+            active_usernames=("eva_k", "evchen"), bio="Mag <3 & @freund\nZeile zwei",
+            birthdate=N(day=5, month=3, year=None), photo=N(big_file_id="gross"),
+            personal_chat=N(title="Evas Kanal", username="evakanal"), rating=N(level=3),
+            business_intro=N(title="Laden", message="offen"), business_location=N(address="Weg 1"))
+    kanal = N(id=-1009, type="channel", title="Nachrichten", username="nachrichten",
+              description="Alles Neue", photo=N(big_file_id="kanalbild"))
+    chef = N(id=7, type="private", first_name="Chef", username=None)
+
+    class Bot:
+        chats, bilder, stoerung, gerufen = [eva, kanal, chef], {5: ["klein", "gross"]}, (), []
+
+        def _ruf(self, was, wen):
+            self.gerufen.append((was, wen))
+            if was in self.stoerung:
+                raise OSError("Netz weg")
+
+        async def get_chat(self, wen):
+            self._ruf("get_chat", wen)
+            for c in self.chats:
+                if c.id == wen or (c.type != "private" and str(wen).lower() == "@" + c.username.lower()):
+                    return c
+            raise _TgNein("Chat not found")
+
+        async def get_user_profile_photos(self, wen, limit):
+            self._ruf("bilder", wen)
+            if wen not in [c.id for c in self.chats]:
+                raise _TgNein("User not found")
+            f = self.bilder.get(wen, [])
+            return N(total_count=4 if f else 0, photos=[[N(file_id=x) for x in f]] if f else [])
+
+        async def get_chat_member(self, gruppe, wen):
+            self._ruf("rolle", (gruppe, wen))
+            if wen != 5:
+                raise _TgNein("Member not found")
+            return N(status="administrator", custom_title="Rechte Hand",
+                     user=N(id=5, is_premium=True, is_bot=False, language_code="de"))
+
+        async def get_chat_member_count(self, wen):
+            self._ruf("zahl", wen)
+            return 4711
+
+        async def get_file(self, fid):
+            async def laden():
+                return bytearray(fid.encode())
+            return N(download_as_bytearray=laden)
+
+    class Msg:
+        def __init__(self, **k):
+            self.aus, self.nimmt_bild = [], True
+            self.from_user, self.entities = N(id=7, first_name="Chef", username="chef", language_code="de"), ()
+            self.__dict__.update(k)
+
+        async def reply_photo(self, foto, caption, parse_mode, reply_markup):
+            grund = tghtml.pruefen(caption, grenze=tghtml.CAPTION_MAX)
+            if grund or not self.nimmt_bild:
+                raise _TgNein(grund or "wrong file identifier/HTTP URL specified")
+            self.aus.append((foto, caption, reply_markup))
+
+        async def reply_text(self, text, parse_mode, disable_web_page_preview, reply_markup):
+            grund = tghtml.pruefen(text, grenze=tghtml.TEXT_MAX)
+            if grund:
+                raise _TgNein(grund)
+            self.aus.append((None, text, reply_markup))
+    return N(bot=Bot(), msg=Msg, eva=eva, kanal=kanal, neu=N)
+
+
+def _test_v540_userinfo_ziel():
+    """v5.40-W28: Wer ist gemeint? Jede Art, eine Person zu nennen, und keine geratene."""
+    from nc import tgprofil as P
+    A = _tg_attrappe()
+    N, Z = A.neu, P.Ziel
+    eva = N(id=5, first_name="Eva", username="eva_k")
+
+    def ziel(*args, privat=True, **k):
+        return P.ziel(A.msg(**k), args, privat)
+    for roh, soll in (("5", Z("id", 5)), ("-1001234567890", Z("id", -1001234567890)),
+                      ("tg://user?id=5", Z("id", 5)), ("@eva_k", Z("name", "eva_k")),
+                      ("eva_k", Z("name", "eva_k")), ("https://t.me/eva_k", Z("name", "eva_k")),
+                      ("t.me/s/eva_k", Z("name", "eva_k")), ("telegram.me/eva_k/?x=1", Z("name", "eva_k"))):
+        assert ziel(roh) == soll, (roh, ziel(roh))
+    # Was keine Person sein kann, wird nicht zu einer gemacht.
+    for roh in ("0", "²", "99999999999999999999", "+49 171", "abc", "1abc", "ab cd ef", "@", "a" * 33,
+                "https://t.me/../bot", "https://evil.example/eva_k", "t.me/+AbCdEf12", "eva_k#x", "ävchen"):
+        assert ziel(roh).art == "unklar", (roh, ziel(roh))
+    assert ziel().art == "selbst" and ziel().wert.id == 7
+    anonym = N(id=-55, type="supergroup")
+    assert ziel(sender_chat=anonym) == Z("chat", anonym), "ein anonymer Admin ist die Gruppe, nicht GroupAnonymousBot"
+    erw = N(type="text_mention", user=eva)
+    assert ziel("Eva", entities=(erw,)) == Z("person", eva)
+
+    def bezug(**k):
+        return N(**{"from_user": N(id=8), "sender_chat": None, **k})
+    offen = N(sender_user=eva)
+    # Weitergeleitet: im privaten Chat ist der Urheber gemeint, in der Gruppe der, der schrieb.
+    assert ziel(reply_to_message=bezug(forward_origin=offen)).wert is eva
+    assert ziel(reply_to_message=bezug(forward_origin=offen), privat=False).wert.id == 8
+    assert ziel(reply_to_message=bezug(forward_origin=N(sender_user_name="Max"))) == Z("verborgen", "Max")
+    assert ziel(reply_to_message=bezug(forward_origin=N(chat=A.kanal))) == Z("chat", A.kanal)
+    assert ziel(reply_to_message=bezug(sender_chat=A.kanal), privat=False) == Z("chat", A.kanal)
+    karte = N(user_id=5, first_name="Eva")
+    assert ziel(reply_to_message=bezug(contact=karte)) == Z("person", karte)
+    # Die Angabe hinter dem Befehl schlaegt die Antwort; ein Themen-Kopf ist keine Antwort.
+    assert ziel("9", reply_to_message=bezug()) == Z("id", 9)
+    kopf = bezug(forum_topic_created=N(name="Thema"), message_id=3)
+    assert ziel(reply_to_message=kopf, is_topic_message=True, message_thread_id=3, privat=False).art == "selbst"
+    with open("bot.py", encoding="utf-8") as f:
+        assert "\n    app.add_handler(MessageHandler(filters.StatusUpdate.USERS_SHARED, on_userinfo_auswahl))\n" in f.read(), \
+            "der Knopf „Person auswaehlen\" laeuft ins Leere"
+    ok("v5.40: /userinfo erkennt Antwort, Weiterleitung, Kontakt, Erwaehnung, ID, @name und Link")
+
+
+def _test_v540_userinfo_karte():
+    """v5.40-W28: was angezeigt wird, was fehlt, und dass ein Ausfall nie „gibt es nicht" heisst."""
+    import asyncio as _aio
+    from nc import tgprofil as P
+    A = _tg_attrappe()
+    N, bot, Z = A.neu, A.bot, P.Ziel
+    seiten = {"otto_1": {"name": "Otto & Co", "bio": "Bio", "foto": "https://cdn/x.jpg", "bot": False}}
+
+    async def seite(name):
+        if name == "netz_weg":
+            raise OSError("Netz")
+        return seiten.get(name)
+
+    def frage(wen, gruppe=None, msg=None, **k):
+        msg = msg or A.msg()
+        _aio.run(P.antworten(msg, bot, wen, gruppe=gruppe, abgelehnt=(_TgNein,), seite=seite, **k))
+        assert len(msg.aus) == 1, msg.aus
+        return msg.aus[0]
+    P._GESEHEN.clear()
+    foto, text, _ = frage(Z("id", 5))
+    assert foto == "gross", "das groesste Bild, nicht das Vorschaubild"
+    for teil in ("Eva &lt;b&gt; Klein</b>", "<code>5</code>", "<code>@eva_k</code> <code>@evchen</code>",
+                 "Mag &lt;3 &amp; @freund Zeile zwei", "05.03.\n", "Evas Kanal", "Laden — offen", "Weg 1",
+                 "<b>Sterne-Stufe:</b> 3", "<b>Profilbilder:</b> 4", 'href="https://t.me/eva_k"'):
+        assert teil in text, (teil, text)
+    assert "\u202e" not in text and "Premium" not in text and "Gruppe" not in text
+    # In der Gruppe: Rolle dazu, und nichts, was die Person anpingt.
+    _f, text, _ = frage(Z("person", N(id=5, username="eva_k", is_premium=True)), gruppe=-55)
+    assert "Administrator „Rechte Hand“" in text and "⭐ Premium" in text and "App-Sprache:</b> de" in text
+    import re as _re
+    assert "@freund" not in text and not _re.search(r"(?<!<code>)@\w", text) and "tg://" not in text, text
+    # Fremd fuer den Bot: was in der Nachricht stand, dazu der Hinweis. Ein Verweis ueber die ID nur privat.
+    fremd = N(user_id=42, first_name="Neu", username=None, photo=[N(file_id="k"), N(file_id="geteilt")])
+    foto, text, _ = frage(Z("person", fremd))
+    assert foto == "geteilt" and "<code>42</code>" in text and "tg://user?id=42" in text and "Mehr zeigt" in text
+    assert "tg://" not in frage(Z("person", fremd), gruppe=-55)[1]
+    # Nimmt Telegram das Bild nicht, kommt der Text trotzdem.
+    foto, text, _ = frage(Z("person", fremd), msg=A.msg(nimmt_bild=False))
+    assert foto is None and "<code>42</code>" in text
+    # @name: Kanal ueber die Bot-API, Person nur ueber die oeffentliche Seite.
+    foto, text, _ = frage(Z("name", "Nachrichten"))
+    assert foto == b"kanalbild" and "4711" in text and "Alles Neue" in text and text.startswith("📢")
+    foto, text, _ = frage(Z("name", "otto_1"))
+    assert foto == "https://cdn/x.jpg" and "Otto &amp; Co" in text and "<b>ID:" not in text and "Eine ID gibt" in text
+    # Wer dem Bot schon geschrieben hat, ist auch ueber den Namen voll sichtbar ...
+    P.gesehen(N(id=5, username="Eva_K"))
+    P.gesehen(N(id=6, username=None))
+    assert "<code>5</code>" in frage(Z("name", "EVA_K"))[1]
+    # ... aber nicht mehr, wenn der Name inzwischen jemand anderem gehoert.
+    P.gesehen(N(id=5, username="otto_1"))
+    assert "Otto &amp; Co" in frage(Z("name", "otto_1"))[1] and "otto_1" not in P._GESEHEN
+    P.gesehen(N(id=5, username="nachrichten"))
+    assert "4711" in frage(Z("name", "nachrichten"))[1], "der Name gehoert jetzt einem Kanal"
+    for i in range(P._GESEHEN_MAX + 5):
+        P.gesehen(N(id=i, username="n%d" % i))
+    assert len(P._GESEHEN) == P._GESEHEN_MAX and "n0" not in P._GESEHEN, "der Merker waechst ohne Grenze"
+    # Nein, Ausfall, Unsinn und verborgen: vier verschiedene Saetze.
+    nein, idnein = frage(Z("name", "gibtsnicht"))[1], frage(Z("id", 99))[1]
+    assert "gibt es bei Telegram nicht" in nein and "nichts heraus" in idnein
+    weg = frage(Z("name", "netz_weg"))[1]
+    assert "nicht geantwortet" in weg and "gibt es bei Telegram nicht" not in weg
+    bot.stoerung = ("get_chat",)
+    assert "nicht geantwortet" in frage(Z("id", 5))[1], "ein Netzfehler heisst nicht „kennt Telegram nicht\""
+    bot.stoerung = ("bilder", "rolle")
+    foto, text, _ = frage(Z("id", 5), gruppe=-55)
+    assert foto is None and "Gerade nicht geladen: Profilbild, Rolle in dieser Gruppe" in text and "Eva" in text
+    bot.stoerung = ()
+    halb = frage(Z("person", N(id=43, first_name="Da", username="netz_weg")))[1]
+    assert "Gerade nicht geladen: öffentliche Seite" in halb and "<code>43</code>" in halb
+    assert "/userinfo" in frage(Z("unklar", "+49"))[1]
+    assert "Max &lt;M&gt;" in frage(Z("verborgen", "Max <M>"))[1]
+    assert "kein Telegram-Konto" in frage(Z("person", N(user_id=None, first_name="Oma")))[1]
+    privat = N(id=-77, type="channel", title="Geheim", username=None)
+    assert "Geheim" in frage(Z("chat", privat))[1], "ein privater Kanal ist nicht „unbekannt\""
+    # Ein Konto, das es nicht mehr gibt: der Name gilt, nicht die alte ID dazu.
+    P.gesehen(N(id=404, username="otto_1", first_name="Alt"))
+    assert "404" not in frage(Z("name", "otto_1"))[1]
+    # Zu lang fuer eine Bildunterschrift (1024 Zeichen): dann als Text, nicht gar nicht.
+    lang = N(**{**vars(A.eva), "first_name": "<" * 64, "last_name": "&" * 64, "bio": "\"<&>" * 200,
+                "username": "u" * 32, "active_usernames": tuple("n%031d" % i for i in range(9)),
+                "business_location": N(address="W" * 900), "personal_chat": N(title="T" * 255, username="k" * 32),
+                "business_intro": N(title="B" * 90, message="M" * 900)})
+    bot.chats = [lang]
+    foto, text, _ = frage(Z("id", 5), gruppe=-55)
+    assert foto is None and text.count("<code>@") == 6, text
+    lang.business_intro = lang.business_location = None
+    assert frage(Z("id", 5), gruppe=-55)[0] == "gross"
+    # Und die Tasten kommen in jedem Zweig mit.
+    assert frage(Z("id", 5), tasten="T")[2] == "T" and frage(Z("unklar", ""), tasten="T")[2] == "T"
+    P._GESEHEN.clear()
+    ok("v5.40: /userinfo zeigt das Profil, maskiert, ohne Ping, und trennt Nein von Ausfall")
+
+
+def _test_v540_userinfo_tme():
+    """v5.40-W28: t.me antwortet auch zu einem erfundenen Namen mit 200. „Gibt es nicht" sagen
+    wir nur mit Beleg: am 28.12. kam zu @BotFather einmal etwas anderes als das Profil."""
+    import asyncio as _aio
+    from nc import httpsitzung, tgprofil as P
+    kopf = "<title>Telegram: Contact @x</title>"
+    voll = (kopf + '<img class="tgme_page_photo_image" src="https://cdn1.telesco.pe/a.jpg?x=1&amp;y=2">'
+            '<div class="tgme_page_title" dir="auto">\n  <span dir="auto">Tom &amp; <b>Co</b></span><i>x</i></div>'
+            '<div class="tgme_page_extra">@tom</div><div class="tgme_page_description " dir="auto">Zeile<br/>zwei</div>')
+    assert P.seite_lesen(voll) == {"name": "Tom & Co", "bio": "Zeile\nzwei", "bot": False,
+                                   "foto": "https://cdn1.telesco.pe/a.jpg?x=1&y=2"}
+    assert P.seite_lesen(voll[:voll.index('<div class="tgme_page_desc')])["bio"] == "", "ein Profil ohne Bio"
+    assert P.seite_lesen(kopf + '<div class="tgme_page_description">If you have <strong>Telegram</strong>, '
+                                'you can contact <a>@x</a> right away.</div>') is None
+    lage = {"status": 200, "text": voll, "ort": "", "zu": 0, "gefragt": []}
+
+    class Antwort:
+        async def __aenter__(self):
+            self.status, self.headers = lage["status"], {"Location": lage["ort"]}
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def text(self):
+            return lage["text"]
+
+    class Sitzung:
+        def get(self, url, **k):
+            lage["gefragt"].append((url, k["allow_redirects"], k["timeout"].total))
+            return Antwort()
+
+        async def close(self):
+            lage["zu"] += 1
+    alt = httpsitzung.sitzung
+    try:
+        httpsitzung.sitzung = lambda: (Sitzung(), True)
+        assert _aio.run(P.seite_laden("tom"))["name"] == "Tom & Co" and lage["zu"] == 1
+        assert lage["gefragt"] == [("https://t.me/tom", False, 10)]
+        httpsitzung.sitzung = lambda: (Sitzung(), False)
+        lage.update(status=302, ort="//telegram.org/")
+        assert _aio.run(P.seite_laden("joinchat")) is None and lage["zu"] == 1, "die geteilte Sitzung bleibt offen"
+        for status, text, ort in ((200, "", ""), (200, "<title>502 Bad Gateway</title>", ""), (429, voll, ""),
+                                  (502, kopf, ""), (302, "", "https://sperre.example/")):
+            lage.update(status=status, text=text, ort=ort)
+            try:
+                raus = _aio.run(P.seite_laden("tom"))
+            except ValueError:
+                continue
+            raise AssertionError("HTTP %d %r gilt als Auskunft: %r" % (status, text[:30], raus))
+    finally:
+        httpsitzung.sitzung = alt
+    ok("v5.40: t.me — nur Telegrams eigene Kontaktseite heisst „gibt es nicht“")
 
 
 def _test_v539_deck_auf_dem_handy():
@@ -62792,6 +63061,9 @@ def main():
     _test_v539_recorder_schreibt_sofort()
     _test_v539_verdeckte_funktion()
     _test_v539_deck_auf_dem_handy()
+    _test_v540_userinfo_ziel()
+    _test_v540_userinfo_karte()
+    _test_v540_userinfo_tme()
     _test_v538_ortszeit()
     _test_v538_einmal_am_tag()
     _test_v538_aufnahmefenster()

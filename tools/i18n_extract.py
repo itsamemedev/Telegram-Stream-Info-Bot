@@ -54,40 +54,11 @@ PY_DATEIEN = ["bot.py", "discordbot.py", "telegramversand.py"]
 # nie. Er trifft, weil im Blueprint schon uebersetzt wurde.
 BP_GLOB = "nc/routes/*.py"
 
-# v4.2-W109: Module ausserhalb der Blueprints, deren Benutzertext mit _t(...)
-# markiert ist. nc/befehle.py traegt die Beschreibungen aller Befehle — die
-# zeigen Telegram-Menue, Discord und /help. Ohne diesen Eintrag waeren sie in
-# der englischen Oberflaeche still deutsch geblieben.
-MARKIERT = ["nc/befehle.py",
-            # v5.36-W24: was der Bot im Chat zu einem Verstoss sagt.
-            "nc/hausrecht.py",
-            # v5.31-W19: was an einer Suchanfrage nicht stimmt.
-            "nc/volltext.py",
-            # v5.32-W20: warum es zu einer Fundstelle keinen Clip gibt.
-            "nc/ausschnitt.py", "nc/fundclip.py",
-            # v5.33-W21: was /update sagt, und was gegen einen Stand spricht.
-            "nc/updatetext.py", "nc/updater.py", "nc/probestart.py",
-            # v5.34-W22: was ein Neustart gerade unterbricht.
-            "nc/neustart.py",
-            # v4.2-W144: die Gruende der Beobachtungs-Lage im Deck.
-            "nc/beobachtungslage.py",
-            # v4.2-W145: Schutz- und Ablehnungsgruende der Einstellungen.
-            "nc/einstellungen.py",
-            # v4.2-W148: die Gruende der beiden Beobachtungs-Waechter.
-            "nc/beobachtungsdienst.py",
-            # v4.2-W172: die Antwort auf /spenden.
-            "nc/spendeninfo.py",
-            # v4.2-W178: die Abweisung fremder Schreibanfragen ans Deck.
-            "nc/herkunft.py",
-            # v5.6-W198: Ablehnungen, Testgruende und Abhilfe der MCP-Verwaltung.
-            # Die Route uebersetzt die Vorlage und fuellt sie erst danach.
-            "nc/mcpdienste.py",
-            # v5.13: warum ein hochgeladenes Pausenbild abgelehnt wird.
-            "nc/pausenbild.py",
-            # v5.20: Koerper kein Objekt, Feld vom falschen Typ (400).
-            "nc/koerper.py",
-            # v5.29: Ablehnungen des DB-Imports und des Restore-Knopfs im Deck.
-            "nc/dbexport.py", "nc/dbrestore.py"]
+# Module ausserhalb der Blueprints: gelesen werden ALLE, eingesammelt nur, was in
+# t(...) oder _t(...) steht. Bis v5.39 stand hier eine Liste von Hand (22 Module).
+# Wer sie vergass, bekam „fehlend: 0" und eine halb deutsche Oberflaeche — so
+# nc/discordaufnahme.py, dessen Bildunterschriften in keinem Katalog standen.
+NC_GLOB = "nc/*.py"
 
 # Ein Text ist uebersetzbar, wenn er ueberhaupt Sprache enthaelt. Reine Zahlen,
 # Symbole, CSS-Werte und Platzhalter fliegen raus.
@@ -946,8 +917,7 @@ def sammeln():
         if os.path.exists(os.path.join(ROOT, p)):
             for s in _py_strings(p):
                 gefunden.setdefault(s, set()).add(p)
-    for p in sorted(glob.glob(os.path.join(ROOT, BP_GLOB))) + \
-            [os.path.join(ROOT, m) for m in MARKIERT]:
+    for p in sorted(glob.glob(os.path.join(ROOT, BP_GLOB)) + glob.glob(os.path.join(ROOT, NC_GLOB))):
         rel = os.path.relpath(p, ROOT).replace("\\", "/")
         for s in _bp_strings(p):
             gefunden.setdefault(s, set()).add(rel)
@@ -982,7 +952,7 @@ def main():
     print("gefunden: %d uebersetzbare Zeichenketten in %d Dateien"
           % (len(gefunden),
              len(HTML_DATEIEN) + len(PY_DATEIEN)
-             + len(glob.glob(os.path.join(ROOT, BP_GLOB)))))
+             + len(glob.glob(os.path.join(ROOT, BP_GLOB))) + len(glob.glob(os.path.join(ROOT, NC_GLOB)))))
 
     sprache = a.write or a.check or a.liste
     if not sprache:

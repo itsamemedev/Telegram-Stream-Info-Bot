@@ -13,7 +13,7 @@ Das Grafana-Passwort verlaesst diese Funktion nie — nur, OB es hinterlegt ist.
 
 Die Gruende sind Benutzertext: `_t` uebersetzt die VORLAGE, bevor die Werte
 eingesetzt werden — ein Katalogeintrag fuer den fertigen Satz traefe nie.
-tools/i18n_extract.py sammelt die `_t("…")` dieser Datei ein (MARKIERT).
+tools/i18n_extract.py sammelt die `_t("…")` dieser Datei ein.
 """
 
 import json
