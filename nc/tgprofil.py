@@ -24,12 +24,13 @@ import asyncio
 import html
 import logging
 import re
-import unicodedata
 from collections import OrderedDict, namedtuple
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
-from nc import httpsitzung, tgantwort
+from nc import httpsitzung, tgantwort, tgdetails, tghtml
 from nc.envnum import ziffern
+from nc.tgdetails import sauber as _sauber
 
 log = logging.getLogger("TikTokBot")
 
@@ -44,7 +45,7 @@ _ID_LINK = re.compile(r"(?:tg://user\?id=)?(-?)([0-9]+)", re.IGNORECASE)
 
 # art: selbst | person | id | name | chat | verborgen | unklar
 Ziel = namedtuple("Ziel", "art wert")
-Befund = namedtuple("Befund", "text foto")
+Befund = namedtuple("Befund", "text foto kopf", defaults=("",))     # kopf: die Zeilen fuers Bild allein
 
 
 def _t(text):
@@ -126,9 +127,12 @@ def seite_lesen(quelle):
         raise ValueError("t.me: unbekannte Seite")
     bio = re.search(r'<div class="tgme_page_description[^"]*"[^>]*>(.*?)</div>', quelle, re.S)
     bild = re.search(r'<img class="tgme_page_photo_image" src="(https://[^"]+)"', quelle)
+    # „7 813 513 monthly users" bei Bots, „8 885 421 subscribers" bei Kanaelen
+    zahl = re.search(r'<div class="tgme_page_extra">\s*([0-9][0-9 ]*)(?:monthly|subscriber|member)', quelle)
     return {"name": _roh(titel.group(1)), "bio": _roh(bio.group(1)) if bio else "",
             "foto": html.unescape(bild.group(1)) if bild else None,
-            "bot": ">Start Bot<" in quelle}
+            "bot": ">Start Bot<" in quelle, "echt": "verified-icon" in quelle,
+            "zahl": _roh(zahl.group(1)) if zahl else ""}
 
 
 async def seite_laden(name):
@@ -179,10 +183,11 @@ async def _bild(bot, wer_id, person, chat, seite, abgelehnt):
     return (geteilt[-1].file_id if geteilt else (seite or {}).get("foto")), anzahl
 
 
-async def nachsehen(bot, wen, *, gruppe=None, abgelehnt=(), t=str, seite=seite_laden):
+async def nachsehen(bot, wen, *, gruppe=None, abgelehnt=(), t=str, seite=seite_laden, wissen=None):
     """-> Befund. `gruppe`: Kennung der Gruppe, in der gefragt wurde (None im
     privaten Chat). `abgelehnt`: die Fehler, mit denen Telegram Nein sagt — alles
-    andere ist ein Ausfall und geht an den Aufrufer."""
+    andere ist ein Ausfall und geht an den Aufrufer. `wissen(kennung)` liefert
+    [(Bezeichnung, Wert)] aus der eigenen Datenbank (async)."""
     if wen.art == "unklar":
         return Befund(hilfe(t), None)
     if wen.art == "verborgen":
@@ -227,102 +232,115 @@ async def nachsehen(bot, wen, *, gruppe=None, abgelehnt=(), t=str, seite=seite_l
             offen.append(was)
             return ersatz
 
-    async def rolle():
-        return await bot.get_chat_member(gruppe, wer_id) if gruppe and mensch and wer_id else None
+    def frage(methode, *a, **k):
+        """Methoden, die eine aeltere python-telegram-bot noch nicht kennt, fehlen dann."""
+        ruf = getattr(bot, methode, None)
+        return ruf(*a, **k) if ruf is not None else _nichts()
 
-    async def groesse():
-        return None if mensch else await bot.get_chat_member_count(wer_id)
+    async def nur(bedingung, was, methode, *a, **k):
+        return await teil(was, frage(methode, *a, **k), None) if bedingung else None
 
-    (foto, bilder), mitglied, zahl = await asyncio.gather(
+    voll = mensch and chat is not None               # der Bot sieht dieses Profil
+    kanal, status = getattr(chat, "personal_chat", None), getattr(chat, "emoji_status_custom_emoji_id", None)
+    q = SimpleNamespace(chat=chat, person=person)
+    ((q.foto, q.bilder), q.mitglied, q.mitglieder, q.geschenke, q.musik, q.kanal_zahl, emoji, q.boosts,
+     q.leitung, q.verbunden, q.seite) = await asyncio.gather(
         teil(_t("Profilbild"), _bild(bot, wer_id, person, chat, oeffentlich, abgelehnt), (None, 0)),
-        teil(_t("Rolle in dieser Gruppe"), rolle(), None),
-        teil(_t("Mitgliederzahl"), groesse(), None))
-    return Befund(_karte(chat, person, oeffentlich, mitglied, bilder, zahl, offen, wer_id, rufname,
-                         mensch, gruppe, t), foto)
+        nur(gruppe and mensch and wer_id, _t("Rolle in dieser Gruppe"), "get_chat_member", gruppe, wer_id),
+        nur(not mensch, _t("Mitgliederzahl"), "get_chat_member_count", wer_id),
+        nur(voll, _t("Geschenke"), "get_user_gifts", wer_id, limit=1),
+        nur(voll, _t("Profilmusik"), "get_user_profile_audios", wer_id, limit=1),
+        nur(kanal is not None, _t("Eigener Kanal"), "get_chat_member_count", getattr(kanal, "id", None)),
+        nur(status, _t("Status"), "get_custom_emoji_stickers", [status]),
+        nur(gruppe and mensch and wer_id, "Boosts", "get_user_chat_boosts", gruppe, wer_id),
+        nur(not mensch, _t("Administratoren"), "get_chat_administrators", wer_id),
+        nur(getattr(chat, "linked_chat_id", None), _t("Verknüpft mit"), "get_chat",
+            getattr(chat, "linked_chat_id", None)),
+        _seite_dazu(seite, oeffentlich, chat is not None and (getattr(chat, "username", None) or rufname)))
+    q.status_emoji = getattr(emoji[0], "emoji", None) if emoji else None
+    eigenes = (await teil(_t("Bei diesem Bot"), wissen(wer_id), ()) if wissen and mensch and wer_id
+               and not gruppe else ())       # was der Bot selbst weiss, geht nur den Fragenden an
+    b, kopfzeilen = _karte(q, wer_id, rufname, mensch, gruppe, t)
+    _fuss(b, q, offen, wer_id, mensch, gruppe, eigenes)
+    return Befund("\n".join(b.z), q.foto, "\n".join(kopfzeilen))
+
+
+async def _nichts():
+    return None
+
+
+async def _seite_dazu(seite, schon, rufname):
+    """Zum vollen Profil noch die oeffentliche Seite: nur dort steht der Haken fuer
+    „bestaetigt" und wie viele einen Bot benutzen. Eine Zugabe — fehlt sie, fehlen
+    genau diese beiden Zeilen."""
+    if schon is not None or not rufname:
+        return schon or {}
+    try:
+        return await seite(rufname) or {}
+    except Exception as e:
+        log.info("/userinfo: t.me antwortet nicht (%s)", type(e).__name__)
+        return {}
 
 
 # ── Ausgabe ───────────────────────────────────────────────────────────────
-
-_ROLLEN = {"creator": _t("Inhaber"), "administrator": _t("Administrator"), "member": _t("Mitglied"),
-           "restricted": _t("eingeschränkt"), "left": _t("nicht dabei"), "kicked": _t("gesperrt")}
-
 
 def _namen(wer):
     alle = [getattr(wer, "username", None)] + list(getattr(wer, "active_usernames", None) or ())
     return list(OrderedDict.fromkeys(n.lower() for n in alle if n))
 
 
-def _sauber(text, gruppe, laenge=300):
-    """Fremder Text fuer die Ausgabe: ohne Steuer- und Richtungszeichen (ein
-    U+202E im Namen dreht die ganze Zeile um), gekuerzt, maskiert, ohne Ping."""
-    s = "".join(" " if z in "\r\n\t" else z for z in str(text or "")
-                if z in "\r\n\t\u200d" or unicodedata.category(z) not in ("Cc", "Cf", "Cs"))
-    s = " ".join(s.split())
-    s = html.escape(s[:laenge - 1] + "…" if len(s) > laenge else s, quote=False)
-    return s.replace("@", "@\u2060") if gruppe else s
-
-
-def _datum(g):
-    return "%02d.%02d." % (g.day, g.month) + (str(g.year) if getattr(g, "year", None) else "")
-
-
-def _karte(chat, person, seite, mitglied, bilder, zahl, offen, wer_id, rufname, mensch, gruppe, t):
-    seite = seite or {}
+def _karte(q, wer_id, rufname, mensch, gruppe, t):
+    """-> (Blatt, die Zeilen, die auch allein unter ein Bild passen)"""
+    chat, person = q.chat, q.person
     # is_premium und language_code stehen nur am User, nicht im Profil aus getChat.
-    konto = getattr(mitglied, "user", None) or person
+    konto = getattr(q.mitglied, "user", None) or person
 
     def feld(name):
         return getattr(chat, name, None) or getattr(person, name, None) or getattr(konto, name, None)
 
-    ein_bot = bool(getattr(konto, "is_bot", False) or seite.get("bot"))
+    ein_bot = bool(getattr(konto, "is_bot", False) or q.seite.get("bot"))
     titel = (" ".join(x for x in (feld("first_name"), feld("last_name")) if x) or feld("title")
-             or seite.get("name") or t("Ohne Namen"))
+             or q.seite.get("name") or t("Ohne Namen"))
     zeichen = "🤖" if ein_bot else "👤" if mensch else "📢" if chat.type == "channel" else "👥"
-    z = ["%s <b>%s</b>%s" % (zeichen, _sauber(titel, gruppe, 130),
-                             " ⭐ Premium" if getattr(konto, "is_premium", False) else "")]
-
-    def zeile(label, wert):
-        if wert:
-            z.append("<b>%s:</b> %s" % (html.escape(t(label), quote=False), wert))
-
+    b = tgdetails.Blatt(t)
+    b.frei("%s <b>%s</b>%s%s" % (zeichen, _sauber(titel, gruppe, 130), " ✅" if q.seite.get("echt") else "",
+                                 " ⭐ Premium" if getattr(konto, "is_premium", False) else ""))
     namen = [getattr(chat or person, "username", None) or rufname]
     namen += [n for n in getattr(chat, "active_usernames", None) or () if n != namen[0]]
-    zeile("ID", "<code>%s</code>" % wer_id if wer_id else "")
-    zeile(_t("Benutzername"), " ".join("<code>@%s</code>" % _sauber(n, None) for n in namen[:5] if n))
-    zeile("Bio" if mensch else _t("Beschreibung"),
-          _sauber(feld("bio") or feld("description") or seite.get("bio"), gruppe))
-    geburt = feld("birthdate")
-    zeile(_t("Geburtstag"), geburt and _datum(geburt))
-    kanal = feld("personal_chat")
-    zeile(_t("Eigener Kanal"), kanal and _sauber(kanal.title, gruppe, 130) + (
-        " <code>@%s</code>" % _sauber(kanal.username, None) if kanal.username else ""))
-    laden, ort = feld("business_intro"), feld("business_location")
-    zeile(_t("Geschäftlich"), laden and _sauber(
-        " — ".join(x for x in (laden.title, laden.message) if x), gruppe))
-    zeile(_t("Adresse"), ort and _sauber(ort.address, gruppe))
-    zeile(_t("App-Sprache"), _sauber(feld("language_code"), gruppe, 20))
-    stufe = getattr(feld("rating"), "level", None)
-    zeile(_t("Sterne-Stufe"), "" if stufe is None else str(stufe))
-    zeile(_t("Profilbilder"), str(bilder) if bilder else "")
-    zeile(_t("Mitglieder"), str(zahl) if zahl else "")
-    if mitglied is not None:
-        amt = getattr(mitglied, "custom_title", None)
-        zeile(_t("In dieser Gruppe"), html.escape(t(_ROLLEN.get(str(mitglied.status), "")) or str(mitglied.status))
-              + (" „%s“" % _sauber(amt, gruppe, 40) if amt else ""))
-    if namen[0]:
-        z.append('<a href="https://t.me/%s">%s</a>' % (_sauber(namen[0], None), html.escape(t("Profil öffnen"))))
+    q.name = namen[0]
+    tgdetails.konto(b, feld, wer_id, namen, tgdetails.rechenzentrum(q.foto) if mensch else None, konto)
+    kopf = list(b.z)
+    if ein_bot:
+        b.zeile(_t("Nutzer im Monat"), _sauber(q.seite.get("zahl"), None, 20))
+    if mensch:
+        tgdetails.profil(b, feld, q, gruppe)
+        tgdetails.geschaeft(b, feld, gruppe)
+        tgdetails.privates(b, feld, chat)
+        tgdetails.in_gruppe(b, q.mitglied, q.boosts, gruppe)
+    else:
+        tgdetails.gemeinschaft(b, feld, q, gruppe)
+    return b, kopf
+
+
+def _fuss(b, q, offen, wer_id, mensch, gruppe, wissen):
+    t = b.t
+    b.abschnitt(_t("Bei diesem Bot"))
+    for label, wert in wissen:
+        b.zeile(label, _sauber(wert, None))
+    b.abschnitt(None)
+    if q.name:
+        b.frei('\n<a href="https://t.me/%s">%s</a>' % (_sauber(q.name, None), html.escape(t("Profil öffnen"))))
     elif mensch and wer_id and not gruppe:
-        z.append('<a href="tg://user?id=%d">%s</a>' % (wer_id, html.escape(t("Profil öffnen"))))
+        b.frei('\n<a href="tg://user?id=%d">%s</a>' % (wer_id, html.escape(t("Profil öffnen"))))
     if offen:
-        z.append("⚠️ <i>%s %s</i>" % (html.escape(t("Gerade nicht geladen:")),
-                                      html.escape(", ".join(t(x) for x in offen))))
-    if chat is None:
-        z.append("<i>%s</i>" % html.escape(
+        b.frei("⚠️ <i>%s %s</i>" % (html.escape(t("Gerade nicht geladen:")),
+                                    html.escape(", ".join(t(x) for x in offen))))
+    if q.chat is None:
+        b.frei("<i>%s</i>" % html.escape(
             t("Mehr zeigt Telegram dem Bot erst, wenn die Person ihm schreibt oder mit ihm in einer "
               "Gruppe ist.") if wer_id else
             t("Eine ID gibt Telegram zu einem Namen nicht heraus. Dafür auf eine Nachricht der Person "
               "antworten oder sie im privaten Chat mit /userinfo auswählen."), quote=False))
-    return "\n".join(z)
 
 
 def hilfe(t):
@@ -332,19 +350,26 @@ def hilfe(t):
         _t("mit @name, t.me-Link oder ID"))))
 
 
-async def antworten(msg, bot, wen, *, gruppe=None, abgelehnt=(), t=str, tasten=None, seite=seite_laden):
-    """Nachsehen und antworten — mit Bild, wenn es eins gibt und Telegram es nimmt."""
-    foto = None
+async def antworten(msg, bot, wen, *, gruppe=None, abgelehnt=(), t=str, tasten=None, seite=None,
+                    wissen=None):
+    """Nachsehen und antworten — mit Bild, wenn es eins gibt und Telegram es nimmt.
+    Unter ein Bild passen 1024 Zeichen. Steht mehr da, kommt das Bild mit Name und
+    ID, und die Einzelheiten folgen als eigene Nachricht."""
+    foto, kopf = None, ""
     try:
-        text, foto = await nachsehen(bot, wen, gruppe=gruppe, abgelehnt=abgelehnt, t=t, seite=seite)
+        text, foto, kopf = await nachsehen(bot, wen, gruppe=gruppe, abgelehnt=abgelehnt, t=t, seite=seite or seite_laden,
+                                           wissen=wissen)
     except Exception as e:
         log.warning("/userinfo: Abfrage gescheitert (%s: %s)", type(e).__name__, str(e)[:120])
         text = "⚠️ " + html.escape(t("Telegram hat gerade nicht geantwortet. Das heißt nicht, dass es "
                                      "die Person nicht gibt — bitte noch einmal versuchen."), quote=False)
     if foto:
+        passt = not tghtml.pruefen(text, grenze=tghtml.CAPTION_MAX)
         try:
-            await msg.reply_photo(foto, caption=text, parse_mode="HTML", reply_markup=tasten)
-            return
-        except abgelehnt as e:       # Bild tot, oder der Text passt nicht unter ein Bild (1024 Zeichen)
+            await msg.reply_photo(foto, caption=text if passt else kopf, parse_mode="HTML",
+                                  reply_markup=tasten if passt else None)
+            if passt:
+                return
+        except abgelehnt as e:       # Bild tot
             log.info("/userinfo: Bild nicht angenommen (%s) — nur Text", e)
     await msg.reply_text(text, parse_mode="HTML", disable_web_page_preview=True, reply_markup=tasten)

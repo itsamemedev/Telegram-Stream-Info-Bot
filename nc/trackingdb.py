@@ -41,6 +41,57 @@ def empfaenger(conn, username):
                 (username or "",)).fetchall()]
 
 
+def von_nutzer(conn, kennung):
+    """v5.41-W29: was dieser Telegram-Nutzer hier angelegt und nachgeschlagen hat.
+    -> (Namen der Trackings, Zahl der /tiktok-Abfragen, Zeitpunkt der letzten)"""
+    namen = [z["username"] for z in conn.execute(
+        "SELECT DISTINCT username FROM trackings WHERE added_by=? ORDER BY username",
+        (kennung,)).fetchall()]
+    z = conn.execute("SELECT COUNT(*) AS n, MAX(created_at) AS am FROM tiktok_checks "
+                     "WHERE telegram_user_id=?", (kennung,)).fetchone()
+    return namen, z["n"] or 0, z["am"]
+
+
+def konten(conn):
+    """v5.41-W29: jeder getrackte Name mit der TikTok-Kennung, die zu ihm gemerkt ist."""
+    return [dict(z) for z in conn.execute(
+        "SELECT username, MAX(tiktok_id) AS tiktok_id FROM trackings GROUP BY username").fetchall()]
+
+
+def konto_merken(conn, username, konto):
+    """Die Kennung des Kontos hinter einem Namen festhalten. -> [(id, group_id)]"""
+    zeilen = conn.execute("SELECT id, group_id FROM trackings WHERE LOWER(username)=LOWER(?)",
+                          (username,)).fetchall()
+    conn.execute("UPDATE trackings SET tiktok_id=? WHERE LOWER(username)=LOWER(?)", (konto, username))
+    conn.commit()
+    return [(z["id"], z["group_id"]) for z in zeilen]
+
+
+def umbenennen(conn, alt, neu):
+    """Trackings auf den neuen Namen ziehen. -> [(id, group_id)] der umbenannten.
+
+    Laeuft gerade eine Aufnahme, wartet die Zeile bis zum naechsten Durchgang: der
+    Aufnahme-Riegel haengt am Namen. Trackt die Gruppe den neuen Namen schon,
+    bleibt die alte Zeile stehen — loeschen ist Sache des Betreibers."""
+    fertig = []
+    for z in conn.execute("SELECT id, group_id, recording FROM trackings "
+                          "WHERE LOWER(username)=LOWER(?)", (alt,)).fetchall():
+        if z["recording"] or conn.execute(
+                "SELECT 1 FROM trackings WHERE group_id=? AND LOWER(username)=LOWER(?)",
+                (z["group_id"], neu)).fetchone():
+            continue
+        conn.execute("UPDATE trackings SET username=? WHERE id=?", (neu, z["id"]))
+        fertig.append((z["id"], z["group_id"]))
+    # Der Restream zieht mit, sonst fragte er weiter den alten Namen.
+    if fertig and not conn.execute("SELECT 1 FROM restreams WHERE LOWER(source_username)=LOWER(?)",
+                                   (neu,)).fetchone():
+        conn.execute("UPDATE restreams SET source_username=? WHERE LOWER(source_username)=LOWER(?)",
+                     (neu, alt))
+        conn.execute("UPDATE restreams SET label=? WHERE LOWER(label)=LOWER(?)", (neu, alt))
+    conn.commit()
+    return fertig
+
+
 def get_state(conn, tracking_id):
     """F27: Frische Werte aus DB statt der stale Row aus der Queue.
        Returns (last_live, recording, paused) oder (None, None, None) wenn nicht

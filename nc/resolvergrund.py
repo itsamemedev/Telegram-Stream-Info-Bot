@@ -60,6 +60,13 @@ GRUND = {
     "kein_json":
         "Die Antwort war kein JSON. Typisch fuer eine Captcha- oder "
         "Blockseite, die mit HTTP 200 ausgeliefert wird.",
+    "leer":
+        "TikTok antwortet mit HTTP 200 und leerem Koerper — so sieht seine Drossel "
+        "aus, nicht ein Fehler. Der Bot wird von selbst langsamer. Haelt es an, "
+        "LIVE_ABFRAGEN_JE_S senken oder RECORD_PROXY setzen.",
+    "raum_netz":
+        "Die Sammelabfrage der laufenden Raeume (webcast.tiktok.com) kommt nicht "
+        "durch. Die Einzelabfrage gilt weiter, ein Ende faellt nur spaeter auf.",
     "status_code":
         "Die API meldet einen Fehlerstatus im JSON. Steht dort dauerhaft "
         "derselbe Code, sind die Cookies abgelaufen.",
@@ -169,6 +176,29 @@ def quelle_laut(lage: str) -> bool:
     gehoert gesagt, gedrosselt.
     """
     return lage in (LAGE_OHNE_URL, LAGE_UNBEKANNT, LAGE_FEHLER)
+
+
+def _t(text):
+    """Markiert Benutzertext fuer tools/i18n_extract.py."""
+    return text
+
+
+# v5.41-W29: dieselbe Auskunft fuer Deck und /live — kurz und uebersetzbar. Der lange
+# Text oben ist fuers Log; in der Beobachtungsliste zog er die Spalte auf 1176 px.
+_NETZ = _t("TikTok ist von hier aus gerade nicht erreichbar.")
+_FEHLER = _t("TikTok antwortet mit einem Fehler.")
+_FREMD = _t("TikTok schickt etwas, das der Bot nicht lesen kann, meist eine Captcha-Seite.")
+KURZ = {
+    "leer": _t("TikTok drosselt gerade. Der Bot fragt von selbst langsamer."),
+    "http_403": _t("TikTok blockt die Adresse dieses Servers. RECORD_PROXY hilft."),
+    "netz": _NETZ, "html_netz": _NETZ, "raum_netz": _NETZ,
+    "http_5xx": _FEHLER, "http_502": _FEHLER, "http_andere": _FEHLER, "html_http": _FEHLER,
+    "status_code": _FEHLER, "kein_json": _FREMD, "html_kein_tag": _FREMD,
+}
+
+
+def kurz(grund: str) -> str:
+    return KURZ.get(grund, _t("TikTok gibt gerade keine klare Auskunft."))
 
 
 def text(grund: str) -> str:

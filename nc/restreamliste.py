@@ -37,6 +37,7 @@ Bot-frei; die Verbindung kommt vom Aufrufer.
 import logging
 import os
 
+from nc import cfgstore
 from nc.textutil import clean_username
 
 log = logging.getLogger(__name__)
@@ -119,6 +120,14 @@ def ausschliessen(liste, username):
     if u and u not in {_schluessel(x) for x in aus}:
         aus.append(u)
     return aus
+
+
+def ausschluss_mitnehmen(alt, neu):
+    """v5.41-W29: das Konto heisst jetzt `neu`. Wer nicht gesendet werden soll, darf
+    es auch unter dem neuen Namen nicht; der alte bleibt stehen."""
+    if _schluessel(alt) in {_schluessel(x) for x in cfgstore.lesen(AUSSCHLUSS_SCHLUESSEL, []) or []
+                            if isinstance(x, str)}:
+        cfgstore.aendern(AUSSCHLUSS_SCHLUESSEL, lambda x: ausschliessen(x, neu), fehlt=[], art=list)
 
 
 def zulassen(liste, username):

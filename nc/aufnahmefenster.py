@@ -60,6 +60,16 @@ def offen(zeilen, jetzt=None) -> dict:
     return aus
 
 
+def umbenennen(alt, neu):
+    """v5.41-W29: das Konto heisst jetzt `neu`; seine Fenster ziehen mit."""
+    def _mit(zeilen):
+        return [dict(z, username=neu) if isinstance(z, dict)
+                and str(z.get("username") or "").lower() == alt.lower() else z for z in zeilen]
+    if alt.lower() in {str(z.get("username") or "").lower() for z in cfgstore.lesen(SCHLUESSEL, []) or []
+                       if isinstance(z, dict)}:
+        cfgstore.aendern(SCHLUESSEL, _mit, fehlt=[], art=list)
+
+
 def versorgt(nutzer) -> bool:
     """Nimmt den schon jemand auf? Ein nicht pausiertes Tracking tut es von
     selbst, sonst zaehlt, was gerade laeuft."""

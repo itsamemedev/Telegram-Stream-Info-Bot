@@ -161,6 +161,8 @@ def create_schema(conn, *, pk, txt_idx, txt_long, txt_big, iv, tbl_opts, is_my,
         # werden beide auf NULL gesetzt.
         "auto_disabled_at":     txt_long,
         "auto_disabled_reason": txt_long,
+        # v5.41-W29: TikToks Kennung des Kontos. Namen aendern sich, sie nicht.
+        "tiktok_id":            txt_idx,
     })
     _migrate_columns(conn, "tiktok_checks", {
         "telegram_user_id": "BIGINT" if is_my else "INTEGER",

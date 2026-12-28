@@ -563,6 +563,288 @@ def _w20_fundclip(m, client, tghtml, Nachricht, rid):
     ok("W20: Suchtreffer als Clip — vom Knopf in den Chat, aus dem Deck in die Gruppe")
 
 
+def _w29_tiktok(m):
+    """v5.41 (nc/liveabfrage.py): der echte Pruefweg gegen ein nachgebautes TikTok, das drosselt
+    (HTTP 200 ohne Inhalt), Namen nicht kennt, Raeume schliesst und Konten umbenennt."""
+    import json as js
+    import time
+    import types as ty
+    L, db = m._nc_abfrage, m.db_conn
+    jetzt = int(time.time())
+    tt = {"raum": {}, "leer": set(), "weg": {}, "privat": set(), "gefragt": [], "tot": False}
+
+    class Antwort:
+        def __init__(self, url, params):
+            self.status, self.headers, self.cookies, self.url = 200, {}, {}, url
+            tt["gefragt"].append((url.split("?")[0].replace("https://", ""), dict(params or {})))
+            self.t = self._text(url, params or {})
+
+        def _text(self, url, p):
+            if tt["tot"]:
+                raise m.aiohttp.ClientError("Netz")
+            if "/api-live/user/room" in url:
+                n = p["uniqueId"]
+                if n in tt["leer"]:
+                    return ""
+                r = tt["raum"].get(n)
+                if not r:
+                    return js.dumps({"statusCode": 19881007, "message": "user_not_found"})
+                return js.dumps({"statusCode": 0, "data": {
+                    "user": {"id": r["konto"], "roomId": r["id"], "status": r["status"]},
+                    "liveRoom": {"status": r["status"], "startTime": r["ab"], "title": "Titel <x>",
+                                 "liveRoomStats": {"userCount": 42}, "streamData": {"pull_data": {"stream_data": js.dumps({
+                                     "data": {"sd": {"main": {"flv": "https://pull.example/%s.flv" % r["id"], "hls": "",
+                                                              "sdk_params": js.dumps({"VCodec": "h264"})}}}})}}}}})
+            alle = {r["id"]: r for r in tt["raum"].values()}
+            if "/check_alive/" in url:
+                return js.dumps({"status_code": 0, "data": [
+                    {"room_id_str": i, "alive": alle[i]["status"] == 2} for i in p["room_ids"].split(",") if i in alle]})
+            if "/room/info/" in url:
+                r = alle[p["room_id"]]
+                return js.dumps({"data": {"status": r["status"], "finish_time": r.get("bis", 0)}})
+            if "/share/user/" in url:
+                self.headers = {"Location": tt["weg"].get(url.rsplit("/", 1)[1], "https://www.tiktok.com/")}
+                return ""
+            n = url.split("/@")[1].split("/")[0]
+            if n == tt.get("bricht"):
+                raise m.aiohttp.ClientError("Netz")
+            if url.endswith("/live"):
+                return "<html>leer</html>"
+            code = 10222 if n in tt["privat"] else 0 if n in tt["raum"] or n == "w29_nie" else 10221
+            return '"webapp.user-detail":{"statusCode":%d}' % code
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def text(self):
+            return self.t
+
+    sitzung = ty.SimpleNamespace(closed=False, get=lambda url, params=None, **k: Antwort(url, params))
+    aus, ytdlp = [], []
+
+    async def senden(bot, chat, text, bericht=None, **k):
+        aus.append((chat, text))
+        return True
+
+    async def kein_rec(*a, **k):
+        return None, None
+
+    async def yt(name):
+        ytdlp.append(name)
+        return "offline", {"sicher": False}
+
+    async def nichts(*a, **k):
+        return None
+    ersatz = {"_scraper_session": lambda: sitzung, "_send_live_notice": senden, "build_recording_cmd": kein_rec,
+              "_resolve_via_ytdlp": yt, "_ytdlp_detect_available": lambda: True, "DETECT_VIA_YTDLP": "auto",
+              "_discord_post_user": nichts, "_discord_live_thread": nichts, "_is_quiet_hours": lambda: False,
+              "_ABFRAGE_TAKT": L.Takt(0.0), "_is_authorized": lambda u: True}
+    alt = {k: getattr(m, k) for k in ersatz}
+    themen = []
+
+    async def thema(chat, nr, name):
+        themen.append((chat, nr, name))
+        raise m.TelegramError("not enough rights")       # darf den Rest nicht aufhalten
+    app = ty.SimpleNamespace(bot=ty.SimpleNamespace(edit_forum_topic=thema), bot_data={"scraper": ty.SimpleNamespace(session=sitzung)})
+
+    def raum(name, nr, status=2, ab=jetzt - 3600, **k):
+        tt["raum"][name] = dict(id=str(nr), konto=str(nr) + "5", status=status, ab=ab, **k)
+
+    async def pruefe(name):
+        """Eine Runde fuer diesen Namen, ohne den 15-s-Cache. -> (last_live, neue Meldungen)"""
+        aus.clear(), tt["gefragt"].clear(), ytdlp.clear()
+        m._LIVE_STATUS_CACHE.pop(m._nc_livecache.schluessel(name), None)
+        t = next(x for x in m.get_all_active_trackings() if x["username"] == name)
+        await m._handle_single_tracking(t, app)
+        await asyncio.sleep(0.05)
+        with db() as c:
+            return c.execute("SELECT last_live FROM trackings WHERE id=?", (t["id"],)).fetchone()["last_live"], [x[1] for x in aus]
+
+    def weg(teil):
+        return [u for u, _p in tt["gefragt"] if teil in u]
+
+    async def lauf():
+        ids = {}
+        for n in ("w29_mia", "w29_tom", "w29_nie"):
+            assert m.add_tracking(-2900, n, 7)
+            ids[n] = next(x["id"] for x in m.get_all_active_trackings() if x["username"] == n)
+        # Live: mit der Startzeit, die TikTok nennt.
+        raum("w29_mia", 7001)
+        raum("w29_tom", 7002)
+        an, text = await pruefe("w29_mia")
+        assert an == 1 and len(text) == 1 and "LIVE" in text[0], text
+        assert "Live seit: " + m._nc_ortszeit.text(jetzt - 3600, "%d.%m. %H:%M") in text[0], text
+        assert m._LIVE_SESSION_START["w29_mia"] == jetzt - 3600
+        assert (await pruefe("w29_tom"))[0] == 1
+        # Ein Name ohne Live-Raum ist offline, und niemand fragt deshalb HTML und yt-dlp.
+        assert await pruefe("w29_nie") == (0, []) and not ytdlp and not weg("/@w29_nie"), (ytdlp, tt["gefragt"])
+        assert m._LAST_CHECK_RESULT[ids["w29_nie"]] == "offline", "unbekannt statt offline"
+        # Alle Laufenden in einer Abfrage; wer zugeht, ist sofort wieder dran.
+        m._TRACKINGS_ZULETZT[:] = m.get_all_active_trackings()
+        tt["gefragt"].clear()
+        await m._live_sammeln()
+        assert [p["room_ids"].split(",") for u, p in tt["gefragt"]] == [["7001", "7002"]], tt["gefragt"]
+        # Die Aufnahme laeuft und der Raum lebt: keine einzelne Abfrage noetig.
+        with db() as c:
+            c.execute("UPDATE trackings SET recording=1 WHERE id=?", (ids["w29_mia"],))
+            c.commit()
+        assert await pruefe("w29_mia") == (1, []) and not tt["gefragt"], tt["gefragt"]
+        # Drossel: zweimal leer, dann der Raum. Kein HTML, kein yt-dlp, kein Ende.
+        L._STAND["w29_mia"].pop("lebt")
+        tt["leer"].add("w29_mia")
+        assert await pruefe("w29_mia") == (1, []) and len(weg("api-live")) == 2 and len(weg("check_alive")) == 1
+        assert m._LAST_CHECK_RESULT[ids["w29_mia"]] == "live"
+        tt["raum"]["w29_mia"]["id"], echt = "9999", tt["raum"]["w29_mia"]["id"]       # auch der Raum schweigt
+        L._STAND["w29_mia"].pop("lebt")
+        assert await pruefe("w29_mia") == (1, []) and not ytdlp and not weg("/live"), (ytdlp, tt["gefragt"])
+        assert m._LAST_CHECK_RESULT[ids["w29_mia"]] == "unknown" and m._ABFRAGE_TAKT.leer_n == 4
+        # Ab der dritten leeren Antwort duerfen die anderen Wege ran — yt-dlps „offline" beendet aber nichts.
+        await pruefe("w29_mia")
+        assert await pruefe("w29_mia") == (1, []) and ytdlp == ["w29_mia"], ytdlp
+        assert not await m._stream_vorbei("w29_mia", 0, None), "yt-dlps Vermutung gilt als Beleg"
+        tt["leer"].clear()
+        tt["raum"]["w29_mia"]["id"] = echt
+        assert (await pruefe("w29_mia"))[0] == 1
+        # Schluss: die Sammelabfrage sieht es, der naechste Durchgang wartet kurz auf einen Neustart ...
+        tt["raum"]["w29_mia"].update(status=4, bis=jetzt - 60)
+        m._NEXT_CHECK_AT[ids["w29_mia"]] = 9e9
+        await m._live_sammeln()
+        assert m._NEXT_CHECK_AT[ids["w29_mia"]] == 0 and L.stand("w29_mia")["ende"] == jetzt - 60
+        with db() as c:
+            c.execute("UPDATE trackings SET recording=0 WHERE id=?", (ids["w29_mia"],))
+            c.commit()
+        t0 = time.monotonic()
+        assert await pruefe("w29_mia") == (1, []) and time.monotonic() - t0 < 1.5, "fragt trotz Beleg noch einmal nach"
+        assert m._NEXT_CHECK_AT[ids["w29_mia"]] <= time.monotonic() + 16
+        # ... und meldet dann mit TikToks Uhrzeit.
+        m._PENDING_OFFLINE_SINCE[ids["w29_mia"]] -= 41
+        an, text = await pruefe("w29_mia")
+        soll = "Stream beendet um %s · lief 59m 00s" % m._nc_ortszeit.text(jetzt - 60, "%H:%M")
+        assert an == 0 and len(text) == 1 and soll in text[0], (soll, text)
+        # Offline gemeldet, aber der Raum lebt: bleibt live, ohne Meldung.
+        echt_auf = m._resolve_via_webcast_api_v2
+
+        async def luegt(name, s):
+            return "offline", None
+        m._resolve_via_webcast_api_v2 = luegt
+        assert await pruefe("w29_tom") == (1, []) and m._LAST_CHECK_RESULT[ids["w29_tom"]] == "live"
+        # Nicht belegt (Raumserver tot): dann gelten die alten Fristen.
+        L._STAND["w29_tom"].pop("lebt", None)
+        tt["raum"]["w29_tom"]["id"] = "8888"
+        schlaf, m.asyncio.sleep = m.asyncio.sleep, (lambda s, *a: schlaf(min(s, .01)))
+        try:
+            assert await pruefe("w29_tom") == (1, [])
+            m._PENDING_OFFLINE_SINCE[ids["w29_tom"]] -= 41
+            assert await pruefe("w29_tom") == (1, []), "ein einzelnes Offline beendet nach 40 s"
+        finally:
+            m.asyncio.sleep, m._resolve_via_webcast_api_v2 = schlaf, echt_auf
+        tt["raum"]["w29_tom"]["id"] = "7002"
+        assert (await pruefe("w29_tom"))[0] == 1
+
+        # Umbenannt: die Kennung findet den neuen Namen, das Tracking zieht mit.
+        await m._konten_pflegen(app)
+        with db() as c:
+            assert c.execute("SELECT tiktok_id FROM trackings WHERE id=?", (ids["w29_mia"],)).fetchone()["tiktok_id"] == "70015"
+        L._STAND.clear()
+        del tt["raum"]["w29_mia"]
+        tt["weg"]["70015"] = "https://www.tiktok.com/@w29_mia.neu?lang=de"
+        assert await pruefe("w29_mia") == (0, [])
+        m._TG_TOPICS[m._topic_key(-2900, "w29_mia")] = 55
+        m._nc_cfgstore.set_(m._nc_rsliste.AUSSCHLUSS_SCHLUESSEL, ["w29_mia", "wer"])
+        m._nc_cfgstore.set_(m._nc_fenster.SCHLUESSEL, [{"id": 1, "username": "W29_mia", "weekday": 1, "hour": 2, "duration_min": 3},
+                                                       {"id": 2, "username": "wer", "weekday": 1, "hour": 2, "duration_min": 3}])
+        with db() as c:
+            c.execute("INSERT INTO restreams (created_at, label, source_username, ingest_url, stream_key) VALUES ('x','w29_mia','w29_mia','','')")
+            c.commit()
+        # Ein Name, dessen Abfrage scheitert, haelt die anderen nicht auf.
+        L.merken("a_w29", L.deuten('{"statusCode":19881007,"message":"user_not_found"}'))
+        assert m.add_tracking(-2900, "a_w29", 7)
+        tt["bricht"] = "a_w29"
+        aus.clear()
+        await m._konten_pflegen(app)
+        namen = {x["id"]: x["username"] for x in m.get_all_active_trackings()}
+        assert namen[ids["w29_mia"]] == "w29_mia.neu", namen
+        assert themen == [(-2900, 55, "@w29_mia.neu")], themen
+        assert "kontolage" not in L.stand("a_w29") and L.zu_pruefen(["a_w29"], time.monotonic() + 601, m.KONTO_PRUEF_H * 3600, 3)
+        assert not L.zu_pruefen(["a_w29"], time.monotonic(), m.KONTO_PRUEF_H * 3600, 3), "fragt bei jedem Durchgang wieder"
+        # Restream, Sperre und geplante Fenster ziehen mit; die Sperre gilt fuer beide Namen.
+        assert m._nc_cfgstore.lesen(m._nc_rsliste.AUSSCHLUSS_SCHLUESSEL) == ["w29_mia", "wer", "w29_mia.neu"]
+        assert [z["username"] for z in m._nc_cfgstore.lesen(m._nc_fenster.SCHLUESSEL)] == ["w29_mia.neu", "wer"]
+        with db() as c:
+            assert [tuple(z) for z in c.execute("SELECT label, source_username FROM restreams WHERE created_at='x'").fetchall()] == [("w29_mia.neu",) * 2]
+        assert len(aus) == 1 and aus[0][0] == -2900 and "@w29_mia → @w29_mia.neu" in aus[0][1], aus
+        assert m._TG_TOPICS[m._topic_key(-2900, "w29_mia.neu")] == 55 and m._topic_key(-2900, "w29_mia") not in m._TG_TOPICS
+        # Der alte Name gehoert jemand anderem, das alte Konto ist weg: melden, nicht umbenennen.
+        assert (await pruefe("w29_tom"))[0] == 1
+        tt["raum"]["w29_tom"]["konto"] = "999"
+        await pruefe("w29_tom")
+        aus.clear()
+        await m._konten_pflegen(app)
+        assert "anderes Konto" in aus[0][1] and len(aus) == 1, aus
+        await m._konten_pflegen(app)
+        assert len(aus) == 1, "dieselbe Warnung bei jeder Runde"
+
+        # Befehle: was der Nutzer sieht.
+        async def befehl(handler, *args):
+            texte = []
+
+            class Msg:
+                async def reply_text(self, text, *a, **k):
+                    texte.append(text)
+                    return self
+
+                async def edit_text(self, text, *a, **k):
+                    texte.append(text)
+                    return self
+            nutzer = ty.SimpleNamespace(id=7, first_name="Chef", username="chef", language_code="de")
+            u = ty.SimpleNamespace(message=Msg(), effective_message=Msg(), effective_user=nutzer,
+                                   effective_chat=ty.SimpleNamespace(id=-2900, type="supergroup"))
+            await handler(u, ty.SimpleNamespace(args=args, bot=app.bot, bot_data=app.bot_data, application=app))
+            for x in texte:
+                assert not m._nc_tghtml.pruefen(x), (x, m._nc_tghtml.pruefen(x))
+            return texte
+        m._LIVE_STATUS_CACHE.clear()
+        t = await befehl(m.live, "w29_tom")
+        assert "Zuschauer: 42" in t[-1] and "Titel &lt;x&gt;" in t[-1] and "Live seit" in t[-1], t
+        tt["privat"].add("w29_zu")
+        assert "privat" in (await befehl(m.live, "w29_zu"))[-1]
+        assert "gibt es bei TikTok nicht" in (await befehl(m.live, "w29_weg"))[-1]
+        tt["leer"].add("w29_tom")
+        L._STAND["w29_tom"].pop("raum")
+        m._LIVE_STATUS_CACHE.clear()
+        t = (await befehl(m.live, "w29_tom"))[-1]
+        assert "UNBEKANNT" in t and "drosselt" in t, t
+        t = await befehl(m.track, "w29_tippfehler")
+        assert "TRACKING AKTIV" in t[0] and "gibt es bei TikTok nicht" in t[1], t
+        assert len(await befehl(m.track, "w29_tippfehler")) == 1, "beim zweiten Mal steht es schon da"
+        tt["privat"].add("w29_privat")
+        assert len(await befehl(m.track, "w29_privat")) == 1, "ein privates Konto gibt es"
+        tt["tot"] = True
+        assert len(await befehl(m.track, "w29_netz")) == 1, "ein Ausfall heisst nicht „gibt es nicht\""
+        tt["tot"] = False
+    try:
+        for k, v in ersatz.items():
+            setattr(m, k, v)
+        L._STAND.clear()
+        asyncio.run(lauf())
+    finally:
+        for k, v in alt.items():
+            setattr(m, k, v)
+        L._STAND.clear()
+        m._TRACKINGS_ZULETZT.clear()
+        for k in [k for k in m._TG_TOPICS if "-2900" in str(k)]:
+            m._TG_TOPICS.pop(k)
+        with db() as c:
+            c.execute("DELETE FROM trackings WHERE group_id=-2900")
+            c.execute("DELETE FROM restreams WHERE created_at='x'")
+            c.execute("DELETE FROM app_config WHERE k IN (?, ?)", (m._nc_rsliste.AUSSCHLUSS_SCHLUESSEL, m._nc_fenster.SCHLUESSEL))
+            c.commit()
+    ok("v5.41: Live, Drossel, Ende, Neustart, Umbenennung — der echte Pruefweg gegen ein nachgebautes TikTok")
+
+
 def _w28_userinfo(m):
     """v5.40 (nc/tgprofil.py): /userinfo am echten Handler — wer fragen darf, und wann der
     Knopf „Person auswaehlen" kommt. Telegram erlaubt ihn nur im privaten Chat."""
@@ -595,6 +877,11 @@ def _w28_userinfo(m):
         asyncio.run(handler(u, N(args=args, bot=Bot())))
         return list(aus)
     alt = m.ALLOWED_USER_IDS, m.ALLOWED_CHAT_IDS
+    echte_seite = m._nc_tgprofil.seite_laden
+
+    async def seite(name):
+        return {"name": name, "bio": "", "foto": None, "bot": False, "echt": True, "zahl": ""}
+    m._nc_tgprofil.seite_laden = seite                   # nie das echte t.me
     knopf = lambda a: type(a[0][1]).__name__   # noqa: E731
     try:
         m.ALLOWED_CHAT_IDS, m.ALLOWED_USER_IDS = set(), {7}
@@ -620,6 +907,7 @@ def _w28_userinfo(m):
         assert m._nc_tgprofil._GESEHEN["chef"].id == 7
     finally:
         m.ALLOWED_USER_IDS, m.ALLOWED_CHAT_IDS = alt
+        m._nc_tgprofil.seite_laden = echte_seite
         m._nc_tgprofil._GESEHEN.clear()
     print("  v5.40 /userinfo: Zugriff, Auswahlknopf und Merker am echten Handler — OK")
 
@@ -2311,6 +2599,7 @@ def main():
     _w25_fremdtext(m, client)
     _w27_staffel(m)
     _w28_userinfo(m)
+    _w29_tiktok(m)
     if _modus is None:
         os.environ.pop("AUFNAHME_CHAT", None)
     else:

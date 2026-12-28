@@ -66,8 +66,8 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 comandos"]:::ein --> BOT
     TT["🎥 TikTok<br/>detección en directo + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolito · 30.048 líneas"]:::core
-    BOT -->|configure| NC["nc/ — 185 módulos<br/>39 blueprints"]:::lib
+    BOT["bot.py<br/>monolito · 30.289 líneas"]:::core
+    BOT -->|configure| NC["nc/ — 272 módulos<br/>42 blueprints"]:::lib
     BOT --> BRAIN["brain/ — 19 agentes vigilantes"]:::brain
     BOT --> DB[("SQLite o MariaDB<br/>+ ajustes")]:::db
     BOT --> PROM["/metrics → Prometheus → Grafana"]:::lib
@@ -332,6 +332,18 @@ En Telegram, `/quelle ‹nombre›` mide cada vía hacia la dirección del strea
 Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
+
+## 🆕 Novedades en v5.41
+
+**“Claridad” (5.41.0)** — el estado de TikTok acierta, y `/userinfo` dice mucho más.
+
+- El final de un directo se nota tras unos 50 segundos en lugar de dos a tres minutos, y un
+  directo nuevo antes: con 40 seguimientos cada 40 segundos en lugar de cada 90.
+- Los nombres que nunca han emitido ya no quedan en «desconocido». Si un nombre no existe o la
+  cuenta es privada, lo dicen el panel, `/live` y `/track`.
+- Si alguien cambia de nombre en TikTok, el seguimiento lo acompaña con todo lo que cuelga de él.
+- `/userinfo` añade antigüedad aproximada de la cuenta, estado, regalos, horario, privacidad,
+  derechos en el grupo y lo que el propio bot sabe de la persona.
 
 ## 🆕 Novedades en v5.40
 
@@ -852,7 +864,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.40.0** — “Ficha” (2026.12) |
+| Versión actual | **5.41.0** — “Claridad” (2026.12) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |

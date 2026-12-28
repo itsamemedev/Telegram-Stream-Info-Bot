@@ -9,6 +9,51 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.41.0] — 2026-12-28 · „Klartext" (TikTok-Status genauer, `/userinfo` mit allen Einzelheiten)
+
+### TikTok: wer ist live?
+
+Gemessen gegen TikTok selbst, an 202 Namen und 281 laufenden Streams:
+
+| | vorher | jetzt |
+|---|---|---|
+| Name, der noch nie live war (107 der 202) | für immer „unbekannt" | „offline", mit Begründung |
+| Ende eines Streams | nach 2 bis 3 Minuten | nach rund 50 Sekunden |
+| Neuer Live bei 40 Trackings | alle 90 s geprüft | alle 40 s, bei wenigen alle 20 s |
+| TikTok drosselt (leere Antwort) | galt als Fehler, der Bot fragte noch mehr | der Bot wird von selbst langsamer |
+| Streamer ändert seinen Namen | Tracking findet nichts mehr | Tracking zieht mit |
+
+- **Ein Ende braucht zwei Belege.** Der Bot fragt alle 10 Sekunden alle laufenden Räume in einer
+  einzigen Abfrage und lässt sich ein Ende vom zweiten Weg bestätigen. Von 40 so beendeten Räumen
+  lebte keiner wieder auf. Drei Streamer machten aber binnen 42 Sekunden einen neuen auf; so lange
+  wartet der Bot, statt „offline" und gleich wieder „live" zu melden.
+- **Aus „keine Antwort" wird kein „offline" mehr.** `/tiktok` tat das, und yt-dlps „not currently
+  live" kam auch, wenn dessen eigene Abfrage gescheitert war.
+- **Umbenennung:** Restream, Sperrliste und geplante Aufnahmefenster ziehen mit. Gehört der alte Name
+  inzwischen jemand anderem, wird das gemeldet statt still die falsche Person verfolgt.
+- **Deck, `/live`, `/track`** zeigen „live seit" und „letzter Stream bis" und sagen, wenn es einen
+  Namen nicht gibt, das Konto privat ist oder TikTok gerade drosselt.
+- Neue Einstellungen: `LIVE_ABFRAGEN_JE_S` (Tempo, Vorgabe 2), `LIVE_SAMMEL_S` (10) und `KONTO_PRUEF_H`
+  (12). `/healthz`, Prometheus und Grafana zeigen, was TikTok antwortet und wie schnell gefragt wird.
+
+### `/userinfo`
+
+- **Konto:** ungefähr seit wann es besteht (aus der ID geschätzt, deshalb nur das Jahr),
+  Rechenzentrum, Häkchen für bestätigte Konten, bei Bots die Nutzer im Monat.
+- **Profil:** Geburtstag mit Alter, Status und bis wann, Abonnenten des eigenen Kanals, Profilmusik,
+  Zahl der Geschenke, Namensfarbe.
+- **Geschäftlich und Privatsphäre:** Öffnungszeiten, Adresse, Begrüßung; ob Weiterleitungen zum
+  Profil führen, Sprachnachrichten erlaubt sind, welche Geschenke angenommen werden.
+- **In der Gruppe:** Titel, einzelne Rechte, Sperren mit Ende, Boosts.
+- **Gruppen und Kanäle:** Administratoren und Inhaber, verknüpfter Kanal, Regeln, erlaubte
+  Reaktionen, Rechte der Mitglieder.
+- **Im privaten Chat** auch, was der Bot selbst über die Person weiß, etwa ihre Trackings.
+
+Was Telegram nicht liefert, fehlt in der Antwort. Telefonnummer, „zuletzt online" und gemeinsame
+Gruppen gibt Telegram einem Bot zu einem Profil nie.
+
+---
+
 ## [5.40.0] — 2026-12-28 · „Steckbrief" (`/userinfo`: das Telegram-Profil einer Person)
 
 ### Neu
