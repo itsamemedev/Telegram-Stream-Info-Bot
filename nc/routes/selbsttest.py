@@ -32,6 +32,7 @@ from nc import paketlage as _nc_paketlage
 from nc import restream_targets as _nc_rst
 from nc import restreamstate as _nc_rsstate
 from nc import schleifenlage as _nc_schleifenlage
+from nc import tiktokkonto as _nc_ttkonto
 from nc.routes import abwehr as _nc_routes_abwehr
 
 bp = Blueprint("selbsttest", __name__)
@@ -119,6 +120,13 @@ def api_selftest():
                            f"{name} war gestoert (letzter Fehler vor {alter / 3600:.1f} h, "
                            f"{anzahl} insgesamt) — seither ruhig",
                            f"journalctl -u tiktok-bot | grep 'Schleife {name}'")
+
+        # ── v5.42: der sessionid ist da, TikTok nimmt ihn aber nicht mehr ──
+        if _nc_ttkonto.auskunft()["lage"] == "abgelaufen":
+            _st_befund(b, "gelb", "TikTok-Konto",
+                       "die Anmeldung in der Cookie-Datei ist abgelaufen — private Lives, "
+                       "Abo-Lives und 18+ bleiben zu",
+                       "eingeloggt neu exportieren; /cookies in Telegram nennt die Wege")
 
         # ── v5.13.1: lokale KI — lehnt ein Stundendeckel Antworten ab? ──
         try:

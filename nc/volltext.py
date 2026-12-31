@@ -51,6 +51,7 @@ from datetime import datetime
 
 from nc import aufnahmesitzung as _sitzung
 from nc.dbwrap import db_conn
+from nc.raumsperre import privat_datei
 
 
 def _t(text):
@@ -460,7 +461,8 @@ def _namen_zuordnen(conn, frage):
     return begriffe, nutzer
 
 
-def suchen(frage, *, vor=None, k=10, nur=None, zeit_s=2.0, uhr=time.monotonic) -> dict:
+def suchen(frage, *, vor=None, k=10, nur=None, zeit_s=2.0, uhr=time.monotonic,
+           ohne_private=False) -> dict:
     """Aufnahmen, in denen `frage` (aus `zerlegen`) vorkommt — neueste zuerst.
 
     Alle Woerter muessen im selben Abschnitt stehen (rund eine Minute),
@@ -469,7 +471,8 @@ def suchen(frage, *, vor=None, k=10, nur=None, zeit_s=2.0, uhr=time.monotonic) -
     -> {"begriffe", "nutzer", "treffer": [...], "weiter": id|None, "bis": iso}
     `weiter` ist gesetzt, solange aeltere Aufnahmen noch nicht durchsucht sind
     (genug Treffer oder Zeit um); als `vor` uebergeben geht es dort weiter.
-    `nur` fragt eine einzige Aufnahme, dann mit allen Stellen.
+    `nur` fragt eine einzige Aufnahme, dann mit allen Stellen. `ohne_private`
+    laesst Aufnahmen privater Lives aus (fuer Discord, v5.42).
     Ein Datenbankfehler fliegt: „keine Treffer" waere dann eine Behauptung."""
     ende = uhr() + float(zeit_s)
     je = JE_AUFNAHME if nur is None else JE_EINZELN
@@ -487,6 +490,8 @@ def suchen(frage, *, vor=None, k=10, nur=None, zeit_s=2.0, uhr=time.monotonic) -
                 beigaben = {} if frage.art else _beigaben(conn, teil, begriffe)
                 for r in teil:
                     stand, geprueft = r["id"], r
+                    if ohne_private and privat_datei(r["filepath"]):
+                        continue
                     if r["id"] in stellen or r["id"] in beigaben:
                         treffer.append(_aufnahme(conn, r, stellen.get(r["id"], []),
                                                  beigaben.get(r["id"], []), begriffe, je))

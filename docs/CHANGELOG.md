@@ -9,6 +9,57 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.42.0] — 2026-12-31 · „Hinter der Tür" (private Lives werden gefunden)
+
+### Behoben: private Lives blieben unentdeckt
+
+TikTok gibt zu einem privaten Konto jedem, der ihm nicht folgt, eine leere Antwort: kein Raum, Status
+„beendet". Sie sieht gleich aus, ob gerade gesendet wird oder nicht, und der Bot las daraus „offline".
+
+- **Der Raum-Server kennt den Unterschied.** Gemessen an 207 Namen antwortet er mit einem eigenen Code,
+  wenn nichts läuft (Code 30003, bei 195 Namen), und mit anderen Codes, wenn ein Raum läuft, der nicht
+  für den Fragenden bestimmt ist. Danach richtet sich der Bot jetzt. Einen Code, den er nicht kennt,
+  hält er für „unbekannt", nie für „live".
+- **Lives nur für Freunde** fielen durch dasselbe Loch. Sagt TikTok bei einem öffentlichen Konto
+  „offline", fragt der Bot alle zwei Minuten auch den Raum-Server.
+- **Die Telegram-Meldung** nennt das Live privat und sagt, ob der Bot hineinkommt und was sonst fehlt.
+  Dasselbe steht in `/live`, `/track`, `/tracklist` und in der Beobachtungsliste im Deck.
+- Welche laufenden Lives privat sind, übersteht einen Neustart. Sonst stünde der Name bis zur ersten
+  Prüfung in der Live-Liste auf Discord.
+- Zu einem Raum, in den der Bot nicht hineinkommt, startet er keinen Aufnahmeversuch mehr und fragt
+  weder die Live-Seite noch yt-dlp.
+
+### Ist der Bot bei TikTok angemeldet?
+
+Ein `sessionid` in der Cookie-Datei heißt nicht, dass TikTok ihn noch annimmt. Der Bot fragt jetzt
+stündlich nach. Ist die Anmeldung abgelaufen, steht das im Log, im Selbsttest, in `/cookies`, im Deck
+und als `tiktok_konto` in `/healthz`.
+
+### Neu im Deck: „Eingeschränkte Lives"
+
+Aus dem Feld „Abo-Lives" ist eines für alle Lives geworden, die TikTok nicht jedem zeigt. Es nennt die
+privaten Konten in der Liste, wer gerade privat sendet und ob der Bot Zugang hat.
+
+- **Private Lives aufnehmen ist ein Schalter, und er ist aus.** Wer ein Live mitschneidet, das der
+  Streamer nur Zugelassenen zeigt, braucht dessen Erlaubnis (§ 201 StGB). Ohne den Schalter meldet
+  der Bot nur.
+- **Sie bleiben drinnen:** kein Restream, kein Discord, keine Website, kein YouTube, kein Twitch.
+  Aufnahmen und Clips tragen `_privat` im Dateinamen, und `/suche`, `/clips` und `/recstatus` lassen
+  sie in Discord aus. Telegram bekommt Meldung und Aufnahme wie gewohnt.
+
+### Was der Bot dafür braucht
+
+Die Cookies eines TikTok-Kontos, dem der Streamer das Folgen erlaubt hat: mit diesem Konto im Browser
+anmelden, Cookies exportieren, an den Bot schicken (`/cookies` erklärt es). Umgangen wird nichts.
+
+**`tools/zugang_mess.py`** zeigt am Server, welche Trackings privat sind, was TikTok dem Bot dort
+antwortet und ob die Anmeldung gilt: `venv/bin/python tools/zugang_mess.py --trackings`.
+
+Nicht gemessen ist ein laufendes privates Live: dafür braucht es ein zugelassenes Konto. Die Codes dafür
+stammen aus TikToks eigenem Web-Player, einer davon (30006) ist an einem privaten Konto bestätigt.
+
+---
+
 ## [5.41.0] — 2026-12-28 · „Klartext" (TikTok-Status genauer, `/userinfo` mit allen Einzelheiten)
 
 ### TikTok: wer ist live?

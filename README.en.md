@@ -121,7 +121,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 slash commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>live detection + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolith · 30,289 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
+    BOT["bot.py<br/>monolith · 30,524 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
     BOT -->|configure| NC["nc/ — 185 domain modules<br/>39 blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — own brain.db<br/>rules · memory · knowledge graph<br/>19 watchdog agents"]:::brain
@@ -567,7 +567,7 @@ python3 -m pytest -k w145          # one wave on its own
 python3 tools/ncpatch.py find "donations"      # where is something in bot.py?
 ```
 
-`bot.py` has 30,289 lines and is never read in full — the navigation map
+`bot.py` has 30,524 lines and is never read in full — the navigation map
 `.claude/INDEX.md` knows 397 routes and 710 functions with line numbers. Before
 every pull request the full verification chain from
 **[`docs/en/CONTRIBUTING.md`](docs/en/CONTRIBUTING.md)** runs: lint, templates,
@@ -585,6 +585,20 @@ deploy/      Prometheus, Grafana, alert rules      docs/      guides, changelog
 ```
 
 ---
+
+## 🆕 New in v5.42
+
+**“Behind the door” (5.42.0)** — the bot finds private lives.
+
+- For a private account, TikTok gives strangers the same answer whether it is live or not. The bot
+  now also asks the room server, which knows the difference, and reports the live on Telegram.
+  This includes lives for friends only.
+- It can only watch and record with the cookies of a TikTok account the streamer has approved.
+  `/cookies` and the dashboard say whether that login is valid.
+- Recording is off until you switch it on in the dashboard under “Restricted lives”: recording
+  without the streamer's permission can be a criminal offence (in Germany § 201 StGB).
+- Private lives never go to the restream, to Discord or to the website.
+- To check on the server: `venv/bin/python tools/zugang_mess.py --trackings`.
 
 ## 🆕 New in v5.41
 
@@ -1245,10 +1259,10 @@ Every wave on its own: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Current version | **5.41.0** — “Plain answers” (2026.12) |
-| Flask routes | 403 (34 in `bot.py` · 369 in `nc/routes/`) |
+| Current version | **5.42.0** — “Behind the door” (2026.12) |
+| Flask routes | 405 (34 in `bot.py` · 371 in `nc/routes/`) |
 | Discord slash commands | 67 |
-| Domain modules | 272 in `nc/` (+42 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
+| Domain modules | 273 in `nc/` (+42 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
 | Sentinel agents | 19 |
 | Configuration variables | ~659 |
 | Languages | German (source), English, Spanish |

@@ -66,8 +66,8 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 comandos"]:::ein --> BOT
     TT["🎥 TikTok<br/>detección en directo + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolito · 30.289 líneas"]:::core
-    BOT -->|configure| NC["nc/ — 272 módulos<br/>42 blueprints"]:::lib
+    BOT["bot.py<br/>monolito · 30.524 líneas"]:::core
+    BOT -->|configure| NC["nc/ — 273 módulos<br/>42 blueprints"]:::lib
     BOT --> BRAIN["brain/ — 19 agentes vigilantes"]:::brain
     BOT --> DB[("SQLite o MariaDB<br/>+ ajustes")]:::db
     BOT --> PROM["/metrics → Prometheus → Grafana"]:::lib
@@ -332,6 +332,20 @@ En Telegram, `/quelle ‹nombre›` mide cada vía hacia la dirección del strea
 Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
+
+## 🆕 Novedades en v5.42
+
+**“Tras la puerta” (5.42.0)** — el bot encuentra los directos privados.
+
+- Con una cuenta privada, TikTok responde a un desconocido siempre lo mismo, emita o no. El bot
+  pregunta ahora también al servidor de salas, que sí conoce la diferencia, y avisa en Telegram.
+  Vale también para los directos solo para amigos.
+- Verlos y grabarlos solo es posible con las cookies de una cuenta de TikTok aceptada por el
+  streamer. `/cookies` y el panel dicen si esa sesión es válida.
+- La grabación está desactivada hasta que la actives en el panel, en «Directos restringidos»:
+  grabar sin permiso del streamer puede ser delito (en Alemania, § 201 StGB).
+- Los directos privados nunca van a la retransmisión, a Discord ni a la web.
+- Para comprobarlo en el servidor: `venv/bin/python tools/zugang_mess.py --trackings`.
 
 ## 🆕 Novedades en v5.41
 
@@ -864,7 +878,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.41.0** — “Claridad” (2026.12) |
+| Versión actual | **5.42.0** — “Tras la puerta” (2026.12) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |

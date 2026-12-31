@@ -3105,27 +3105,27 @@ def test_v40_version():
        BUILD_STAMP und nc.version NICHT auseinanderlaufen (schon dreimal
        passiert: Modul auf neu, Footer blieb auf alt)."""
     from nc import version as v
-    # ANKER GEWANDERT (v5.41.0, nicht der Vertrag): 5.40.0 -> 5.41.0. Dieser Test
+    # ANKER GEWANDERT (v5.42.0, nicht der Vertrag): 5.41.0 -> 5.42.0. Dieser Test
     # wandert absichtlich mit jeder Fassung mit — er ist die Stelle, an der
     # ein halber Versionssprung auffliegt (Modul hochgezaehlt, Footer nicht).
-    assert v.VERSION == "5.41.0" and v.current()["version"] == "5.41.0"
-    assert v.summary_line().startswith("NIGHTCRAWLER v5.41.0")
+    assert v.VERSION == "5.42.0" and v.current()["version"] == "5.42.0"
+    assert v.summary_line().startswith("NIGHTCRAWLER v5.42.0")
     top = v.latest()
-    assert top["version"] == "5.41.0" and len(top["highlights"]) >= 3
-    assert [c["version"] for c in v.changelog()][:5] == ["5.41.0", "5.40.0", "5.39.0", "5.38.0", "5.37.1"]
+    assert top["version"] == "5.42.0" and len(top["highlights"]) >= 3
+    assert [c["version"] for c in v.changelog()][:5] == ["5.42.0", "5.41.0", "5.40.0", "5.39.0", "5.38.0"]
     assert v.changelog()[-1]["version"] == "3.7"   # Historie erhalten
     # Der Sprung darf die Vorgaengerfassung nicht ausraeumen. Beim
     # Umhaengen der Highlights ist genau das die Gefahr — man verschiebt
     # versehentlich ALLE statt der neuen, und 4.4 steht danach leer im
     # "Was ist neu"-Panel.
     vor = v.changelog()[1]
-    assert vor["version"] == "5.40.0" and len(vor["highlights"]) >= 4, \
-        f"5.40.0 hat nur noch {len(vor['highlights'])} Highlights — beim Sprung " \
-        f"auf 5.41.0 ist die Vorgaengerfassung ausgeraeumt worden"
+    assert vor["version"] == "5.41.0" and len(vor["highlights"]) >= 4, \
+        f"5.41.0 hat nur noch {len(vor['highlights'])} Highlights — beim Sprung " \
+        f"auf 5.42.0 ist die Vorgaengerfassung ausgeraeumt worden"
     # An der Version festgemacht, nicht an der Position: bis v5.38 stand hier
     # changelog()[n], und jede Fassung verschob alle Zeilen von Hand um eins.
     mindestens = {
-        "5.39.0": 6, "5.38.0": 6, "5.37.1": 4, "5.37.0": 6, "5.36.0": 6, "5.35.0": 6, "5.34.0": 6, "5.33.0": 6, "5.32.0": 6,
+        "5.40.0": 6, "5.39.0": 6, "5.38.0": 6, "5.37.1": 4, "5.37.0": 6, "5.36.0": 6, "5.35.0": 6, "5.34.0": 6, "5.33.0": 6, "5.32.0": 6,
         "5.31.0": 6, "5.30.0": 6, "5.29.0": 6, "5.28.0": 6, "5.27.0": 6, "5.26.0": 6, "5.25.0": 6,
         "5.24.1": 4, "5.24.0": 5, "5.23.0": 5, "5.22.0": 5, "5.21.0": 5, "5.20.0": 5, "5.19.0": 5,
         "5.18.0": 5, "5.17.0": 5, "5.16.0": 5, "5.15.0": 5, "5.14.0": 5, "5.13.1": 5, "5.13.0": 5,
@@ -3142,8 +3142,8 @@ def test_v40_version():
     assert not leer and len(mindestens) >= 79, "ausgeraeumt: %s" % leer
     # Und keine Zeile darf in ZWEI Fassungen stehen.
     doppelt = set(top["highlights"]) & set(vor["highlights"])
-    assert not doppelt, f"in 5.41.0 und 5.40.0 gleichzeitig: {list(doppelt)[:1]}"
-    ok("v5.41.0: nc.version — 5.41.0 + Changelog mit Historie, 5.40.0 bis 4.5 und 4.4 unversehrt")
+    assert not doppelt, f"in 5.42.0 und 5.41.0 gleichzeitig: {list(doppelt)[:1]}"
+    ok("v5.42.0: nc.version — 5.42.0 + Changelog mit Historie, 5.41.0 bis 4.5 und 4.4 unversehrt")
 
     src = open("bot.py").read()
     assert 'BOT_VERSION = _nc_version.VERSION' in src, "BOT_VERSION nicht zentralisiert"
@@ -3155,7 +3155,7 @@ def test_v40_version():
         "BUILD_STAMP haengt nicht an nc.version"
     # ANKER GEWANDERT (v4.3, nicht der Vertrag): der Stempel folgt RELEASE
     # und VERSION, beide aus nc/version.py.
-    assert v.build_stamp() == "2026.12 · v5.41.0", v.build_stamp()
+    assert v.build_stamp() == "2026.12 · v5.42.0", v.build_stamp()
     # v4.1-W26: Anker mitgewandert. Die Route liegt jetzt in
     # nc/routes/auskunft.py — der VERTRAG ist unveraendert (es gibt sie, und
     # sie meldet die Version), nur ihre Fundstelle nicht.

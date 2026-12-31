@@ -55,6 +55,24 @@ eine 404 rennt.
 
 ---
 
+## Ein privates Live wird gemeldet, aber nicht aufgenommen
+
+Der Bot erkennt private Lives auch ohne Zugang. Für Bild und Ton braucht er zwei Dinge:
+
+1. **Zugang.** Die Cookies eines TikTok-Kontos, dem der Streamer das Folgen erlaubt hat. `/cookies`
+   nennt die Wege und sagt, ob die Anmeldung noch gilt.
+2. **Den Schalter** „Private Lives aufnehmen" im Deck unter „Eingeschränkte Lives". Er ist aus, weil
+   Mitschneiden ohne Erlaubnis des Streamers strafbar sein kann (§ 201 StGB).
+
+```bash
+venv/bin/python tools/zugang_mess.py --trackings   # oder einzelne Namen
+```
+
+Das zeigt je Tracking, ob das Konto privat ist und was TikTok dem Bot antwortet. In den Restream und
+nach Discord gehen private Lives nie.
+
+---
+
 ## KI antwortet nicht / Antworten sind abgeschnitten
 
 ```bash

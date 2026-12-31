@@ -16,7 +16,7 @@ route.
 
 ## The one rule
 
-`bot.py` has **30,289 lines / 1.4 MB ≈ 290,000 tokens**. That file is **never**
+`bot.py` has **30,524 lines / 1.4 MB ≈ 290,000 tokens**. That file is **never**
 read in full and **never** searched blindly. First ask where something is, then
 fetch the excerpt:
 
@@ -353,6 +353,13 @@ stream needs two sources for the **same room**; and because three of 40 streamer
 within 42 s, the bot still waits 40 s. A TikTok name is not a key: whatever is stored under it moves
 along in `bot._konto_umgezogen`. **Whoever queries someone else's interface collects real answers
 first and writes the interpretation second.**
+
+**Two identical answers are a question, not information.** For a private account TikTok gives a stranger
+the same answer whether it is live or not (`status:4`, no room), and the bot read “offline”. Since v5.42
+`_wirklich_offline` also asks the room server, which has its own codes for it (`nc/raumsperre.py`); a code
+it does not know stays “unknown”. Private lives never go to the restream, Discord, the website, YouTube
+or Twitch, and are recorded only with the switch in the dashboard (off by default). Their files carry
+`_privat` in the name. **Whoever builds a new way out asks `privat()` or `privat_datei()`.**
 
 ## Money — do not mix it up
 

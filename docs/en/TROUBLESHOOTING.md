@@ -56,6 +56,24 @@ against a 404.
 
 ---
 
+## A private live is reported but not recorded
+
+The bot recognises private lives even without access. For picture and sound it needs two things:
+
+1. **Access.** The cookies of a TikTok account the streamer has approved as a follower. `/cookies`
+   lists the ways and says whether the login is still valid.
+2. **The switch** “Record private lives” in the dashboard under “Restricted lives”. It is off because
+   recording without the streamer's permission can be a criminal offence (in Germany § 201 StGB).
+
+```bash
+venv/bin/python tools/zugang_mess.py --trackings   # or individual names
+```
+
+This shows for each tracking whether the account is private and what TikTok answers the bot. Private
+lives never go to the restream or to Discord.
+
+---
+
 ## The AI does not answer / answers are cut off
 
 ```bash

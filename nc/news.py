@@ -52,6 +52,7 @@ import hashlib
 from datetime import datetime, timedelta, timezone
 
 from nc import ortszeit
+from nc import raumsperre
 from nc import creatoragg as _nc_creatoragg
 from nc import freeai as _nc_freeai
 from nc.cfgstore import get as _cfg_get, set_ as _cfg_set
@@ -604,6 +605,17 @@ def aktive_agenten(status) -> int:
     return sum(1 for a in liste if isinstance(a, dict) and a.get("enabled"))
 
 
+def _heute_live(c) -> list:
+    """Wer war in den letzten 24 Stunden live? v5.42-W30: wer nur fuer Zugelassene
+    sendet, steht nicht auf der oeffentlichen Seite."""
+    zeilen = c.execute(
+        "SELECT DISTINCT username, file_path FROM recording_attempts "
+        "WHERE started_at >= ? AND username IS NOT NULL ORDER BY username",
+        ((datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(),)).fetchall()
+    return list(dict.fromkeys(z["username"] for z in zeilen if (z["username"] or "").strip()
+                              and not raumsperre.privat_datei(z["file_path"])))
+
+
 def collect_facts() -> dict:
     """Sammelt ECHTE, AGGREGIERTE Fakten (keine Einzelpersonen) fuer die News."""
     facts = {"version": _conf["bot_version"]}
@@ -622,12 +634,7 @@ def collect_facts() -> dict:
             # der Live-Erkennungs-Log (recording_attempts.started_at) — intern
             # genutzt, in der OEFFENTLICHEN News NIE als "Aufnahme" formuliert,
             # sondern ausschliesslich als "war live".
-            _cut = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
-            _rows = c.execute(
-                "SELECT DISTINCT username FROM recording_attempts "
-                "WHERE started_at >= ? AND username IS NOT NULL "
-                "ORDER BY username", (_cut,)).fetchall()
-            _live = [r["username"] for r in _rows if (r["username"] or "").strip()]
+            _live = _heute_live(c)
             facts["live_today"] = _live
             facts["live_today_count"] = len(_live)
 
@@ -716,8 +723,9 @@ def creator_activity(days: int = 7) -> list:
         cut = (datetime.now(timezone.utc) - timedelta(days=max(1, days))).isoformat()
         with db_conn() as c:
             rows = c.execute(
-                "SELECT username, started_at, outcome FROM recording_attempts "
+                "SELECT username, started_at, outcome, file_path FROM recording_attempts "
                 "WHERE started_at >= ? AND username IS NOT NULL", (cut,)).fetchall()
+            rows = [r for r in rows if not raumsperre.privat_datei(r["file_path"])]
             tracked = [r["username"] for r in
                        c.execute("SELECT username FROM trackings").fetchall()
                        if (r["username"] or "").strip()]

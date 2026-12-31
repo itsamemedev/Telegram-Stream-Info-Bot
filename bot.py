@@ -588,6 +588,7 @@ from nc import cookies as _nc_cookies_datei  # v4.1-W32: cookies.txt lesen
 from nc import overlaytext as _nc_ovtext  # v4.2-W22: die kleinen Sendebild-Textbausteine
 from nc import cookieholen as _nc_cookieholen  # v4.2-W10: Cookies selbst beziehen
 from nc import raumsperre as _nc_raumsperre  # v5.4-W195: 18+ (4003110) statt Raten
+from nc import tiktokkonto as _nc_ttkonto  # v5.42-W30: ist der Bot bei TikTok angemeldet?
 from nc import cookiebezug as _nc_cookiebezug  # v4.2-W107: Zeitplan des Auto-Bezugs
 from nc import ytdlpurl as _nc_ytdlpurl      # v4.2-W102: Stream-URL aus der yt-dlp-Auskunft
 from nc import livecache as _nc_livecache    # v4.2-W103: Kurzzeit-Cache der Live-Erkennung
@@ -2796,7 +2797,9 @@ async def _resolve_via_html(username: str, session: "aiohttp.ClientSession",
             return r
 
     seite = _nc_abfrage.aus_seite(text)
-    if seite.art in ("live", "offline"):
+    if seite.art == "verdeckt":
+        _nc_abfrage.merken(username, seite)      # v5.42-W30: privat, sagt nichts ueber jetzt
+    elif seite.art in ("live", "offline"):
         _nc_abfrage.merken(username, seite)
         if befund is not None:
             befund["status"] = seite.art
@@ -3122,23 +3125,25 @@ async def _live_ohne_stream(username, data, live_room, session, cookies):
     Im Resolver haette das ihn ueber die 200er-Stufe gehoben."""
     _ohne_url_melden(username, "webcast", "webcast-api @%s: status=live ohne "
                      "Stream-URL → live (Recorder löst auf)", username)
-    await _raumsperre_fragen(username, data, live_room, session, cookies)
+    raum = str(_as_dict(_as_dict(data.get("data")).get("user")).get("roomId")
+               or live_room.get("roomId") or live_room.get("id_str") or "")
+    await _raumsperre_fragen(username, raum, session, cookies)
     _abo_probe_dump(username, data, reason="live-ohne-stream (gated?)")
     return "live", None
 
 
-async def _raumsperre_fragen(username, data, live_room, session, cookies):
+async def _raumsperre_fragen(username, raum, session, cookies, nur_sicht=False):
     """v5.4-W195: einmal je Raum (nc.raumsperre.RUHE_S) bei webcast/room/info
     nachfragen, warum ein Raum live ist, aber keine Adresse hergibt.
 
     Nur dieser Endpunkt nennt den Grund (4003110 = 18+); api-live/user/room
     sagt `status=2` und schweigt. Gemeldet wird beim Uebergang in eine neue
-    Lage, auf error, mit Abhilfe — und nur dann, sonst ist es Alltag."""
-    raum = str(_as_dict(_as_dict(data.get("data")).get("user")).get("roomId")
-               or live_room.get("roomId") or live_room.get("id_str") or "")
+    Lage, auf error, mit Abhilfe — und nur dann, sonst ist es Alltag.
+
+    v5.42-W30: dieselbe Antwort sagt, WER den Raum sehen darf. `nur_sicht` fragt
+    allein danach — die Adresse ist dann schon da."""
     if not _nc_raumsperre.faellig(raum):
         return
-    vorher = _nc_raumsperre.lage(username)
     try:
         async with session.get(_nc_raumsperre.URL, params={"aid": "1988", "room_id": raum},
                                headers=dict(_LIVE_RESOLVER_HEADERS), cookies=cookies,
@@ -3150,12 +3155,97 @@ async def _raumsperre_fragen(username, data, live_room, session, cookies):
                          "nicht erreichbar (%s) — der Grund bleibt offen.", username,
                          type(e).__name__)
         return
-    art, code = _nc_raumsperre.deuten(antwort)
+    _nc_raumsperre.sicht_merken(username, _nc_raumsperre.nur_zugelassene(antwort))
+    if not nur_sicht:
+        _sperre_merken(username, raum, *_nc_raumsperre.deuten(antwort))
+
+
+def _angemeldet() -> bool:
+    """Traegt die Cookie-Datei eine Anmeldung, die TikTok nicht schon abgelehnt hat?"""
+    return (_nc_cookies_datei.hat_login(_load_cookies_dict())
+            and _nc_ttkonto.auskunft()["lage"] != "abgelaufen")
+
+
+def _sperre_merken(username, raum, art, code):
+    """Den Grund eintragen und beim Wechsel einmal laut sagen, mit Abhilfe."""
+    vorher = _nc_raumsperre.lage(username)
     _nc_raumsperre.merken(username, raum, art, code)
-    satz = _nc_raumsperre.text(_nc_raumsperre.lage(username),
-                               _nc_cookies_datei.hat_login(_load_cookies_dict()))
+    if art == "abo":
+        _ABO_LIVE[_abo_key(username)] = True
+    satz = _nc_raumsperre.text(_nc_raumsperre.lage(username), _angemeldet())
     if satz and (vorher or {}).get("lage") != art:
         log.error("@%s ist live, aber verschlossen: %s", username, satz)
+
+
+async def _sicht_klaeren(username, antwort, session):
+    """v5.42-W30: wer darf dieses Live sehen, das wir gerade sehen? Fragen muss nur,
+    wer angemeldet ist und diesem Konto folgt: jeder andere sieht allein, was alle sehen."""
+    cookies = _load_cookies_dict()
+    if antwort.fremd or not _nc_cookies_datei.hat_login(cookies):
+        _nc_raumsperre.sicht_merken(username, False)
+        return
+    if _nc_raumsperre.sicht_offen(username):
+        _nc_raumsperre.noch_einmal(antwort.raum)
+    await _raumsperre_fragen(username, antwort.raum, session, cookies, nur_sicht=True)
+
+
+async def _konto_fragen(username):
+    """v5.42-W30: was der Raum-Server zu diesem Konto sagt. -> (sendet, lage, code,
+    raum, daten) wie nc.raumsperre.konto_deuten; ohne Antwort ist sendet None."""
+    try:
+        antwort = json.loads(await _tiktok_holen(_nc_raumsperre.URL_KONTO,
+                                                 {"aid": "1988", "unique_id": username}))
+    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
+        # Eigener Kanal: im Kanal „resolver" setzte das folgende „offline" die Drossel
+        # zurueck, und ein toter Raum-Server schriebe eine Zeile je Nutzer.
+        _nc_meldetakt.gestoert("raum-server", username)
+        laut, weg = _nc_meldetakt.melden("raum-server", type(e).__name__, _time_mod.monotonic())
+        if laut:
+            log.warning("TikToks Raum-Server antwortet nicht (@%s, %s): private Lives und solche "
+                        "nur fuer Freunde bleiben so lange unerkannt.%s", username,
+                        type(e).__name__, _nc_meldetakt.zusatz(weg))
+        return None, "", None, "", {}
+    _nc_meldetakt.erfolg("raum-server", username)
+    befund = _nc_raumsperre.konto_deuten(antwort)
+    if befund[0]:
+        _nc_raumsperre.sicht_merken(username, _nc_raumsperre.nur_zugelassene(antwort))
+    return (*befund, _as_dict(_as_dict(antwort).get("data")))
+
+
+async def _wirklich_offline(username, antwort):
+    """v5.42-W30: der Einzelweg sagt „offline" — oder bei einem privaten Konto gar
+    nichts. Beides kann ein Live verdecken, das nur Freunde oder zugelassene Follower
+    sehen. Der Raum-Server hat dafuer eigene Codes (nc/raumsperre.py).
+
+    Ein privates Konto fragt er jedes Mal, ein oeffentliches hoechstens alle
+    NACHSEHEN_S. -> (status, info) wie der Resolver."""
+    verdeckt = antwort.art == "verdeckt"
+    if not verdeckt and not _nc_raumsperre.konto_faellig(username):
+        return _offline_ergebnis(username)
+    sendet, lage, code, raum, daten = await _konto_fragen(username)
+    if sendet is None and antwort.sendet:
+        sendet = True                    # der Raum-Server schweigt, das Konto sagt live
+    if sendet is None and (verdeckt or _nc_raumsperre.nur_konto(username)):
+        _nc_abfrage.grund(username, "privat_stumm")
+        return "unknown", None
+    if not verdeckt and ((raum and raum == antwort.raum)
+                         or (code and lage not in _nc_raumsperre.ZU)):
+        sendet = False                   # ein eben geschlossener Raum, kein verstecktes Live
+    _nc_raumsperre.nur_konto_merken(username, sendet and not verdeckt)
+    if sendet or verdeckt:
+        _nc_abfrage.sendet_merken(username, sendet, raum, daten)
+    if not sendet:
+        return _offline_ergebnis(username)
+    _nc_meldetakt.erfolg("resolver", username)
+    info = _find_stream_urls(daten)
+    if verdeckt:
+        _nc_raumsperre.sicht_merken(username, True)
+        lage = lage if info or lage in _nc_raumsperre.ZU else _nc_raumsperre.NUR_ZUGELASSENE
+    if info:
+        info["via"] = "raum_server"
+        _ABO_LIVE[_abo_key(username)] = _room_is_abo(daten)
+    _sperre_merken(username, raum, lage, code)
+    return "live", info
 
 
 # v5.41-W29: hoechstens so viele Einzelabfragen je Sekunde, ueber alle Worker.
@@ -3281,8 +3371,10 @@ async def _resolve_via_webcast_api_v2(username, session):
     antwort = _nc_abfrage.deuten(text)
     _nc_abfrage.merken(username, antwort)
     data = antwort.daten
-    if antwort.art in ("offline", "kein_raum"):
-        return _offline_ergebnis(username)
+    if antwort.art in ("offline", "kein_raum", "verdeckt"):
+        return await _wirklich_offline(username, antwort)
+    if antwort.privat:
+        _nc_raumsperre.sicht_merken(username, True)
     if antwort.art in ("kein_json", "code", "raumstatus"):
         # Ein unbekannter Raumstatus (1 = Vorbereitung) ist kein Offline: sonst
         # loest er eine falsche Offline-Meldung aus.
@@ -3351,6 +3443,9 @@ async def _resolve_via_webcast_api_v2(username, session):
         _resolver_stumm(username, "keine_spielbare_url")
         return "unknown", None
 
+    _nc_raumsperre.offen(username)
+    if not antwort.privat:
+        await _sicht_klaeren(username, antwort, session)
     log.info(f"webcast-api resolved @{username} (hls={'yes' if hls else 'no'}, "
              f"flv={'yes' if flv else 'no'}, codec={vcodec or '?'}, q={quality or '?'})")
     # v4.2-W81: Erfolg loescht die Drossel. Ohne das bliebe ein Ausfall, der
@@ -3881,9 +3976,11 @@ async def _live_status_aufloesen(username: str, session, force_fresh: bool) -> t
         # tun hat, und meldet seine drei Ausgaenge gedrosselt.
         # v5.41-W29: nach einer LEEREN Antwort nicht noch zwei Abfragen beim
         # selben Server hinterher — die Drossel wird davon laenger.
-        if status == "unknown" and _nc_abfrage.gedrosselt(username):
+        # v5.42-W30: und nicht fuer einen Raum, den wir nicht sehen duerfen.
+        if status == "unknown" and _nc_abfrage.nachschlag_zwecklos(username):
             return "unknown", None
-        status, info = await _url_nachschlag(username, session, status, info)
+        if status != "live" or info or not _nc_raumsperre.verschlossen(username):
+            status, info = await _url_nachschlag(username, session, status, info)
 
         # 3. yt-dlp-Fallback: HTTP-Resolver lieferte 'unknown' (typisch bei 403
         #    von Datacenter-IP). yt-dlp signiert die Requests selbst → kommt oft
@@ -5698,7 +5795,8 @@ async def trigger_manual_recording(username: str, duration_secs: int = 300,
     start_dt = datetime.now(timezone.utc)
     ts = start_dt.strftime("%Y%m%d_%H%M%S")
     _wurzel = os.path.abspath(RECORDINGS_DIR)
-    output_file = os.path.abspath(os.path.join(_wurzel, f"manual_{username}_{ts}.mp4"))
+    output_file = os.path.abspath(os.path.join(
+        _wurzel, f"manual_{username}_{ts}{_nc_raumsperre.dateizusatz(username)}.mp4"))
     if not output_file.startswith(_wurzel + os.sep):
         return {"ok": False, "error": "ungültiger username"}
 
@@ -6220,6 +6318,9 @@ async def live(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await _kontolage_nachsehen(username)
         mehr = "".join("\n" + safe(z) for z in _nc_abfrage.zeilen(
             username, _nc_i18n.t, lambda w: _nc_ortszeit.text(w, "%d.%m. %H:%M"), fmt_duration))
+        zugang = _nc_raumsperre.kurz(username, _angemeldet())
+        if info["is_live"] and zugang:
+            mehr += "\n🔒 " + safe(_nc_i18n.t(zugang))
         if info["is_live"]:
             text = (f"🔴 <b>LIVE · @{safe(username)}</b>\n"
                     f"<i>streamt aktuell auf TikTok</i>{mehr}\n"
@@ -6381,6 +6482,12 @@ async def _track_name_pruefen(msg, username):
             f"🚫 <b>@{safe(username)}</b>\n" + _nc_i18n.t(
                 "Diesen Namen gibt es bei TikTok nicht. Bitte die Schreibweise prüfen — das "
                 "Tracking bleibt bestehen, findet so aber nichts."), parse_mode=ParseMode.HTML)
+    elif lage == "privat":
+        await msg.reply_text(
+            f"🔒 <b>@{safe(username)}</b>\n" + _nc_i18n.t(
+                "Dieses Konto ist privat. Der Bot meldet, wenn es live geht. Sehen und aufnehmen "
+                "kann er das Live nur mit den Cookies eines TikTok-Kontos, dem der Streamer das "
+                "Folgen erlaubt hat: /cookies"), parse_mode=ParseMode.HTML)
 
 async def untrack(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not _is_authorized(update): return
@@ -6454,6 +6561,7 @@ async def tracklist(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if t["recording"]: flags.append("•REC")
         if is_paused: flags.append("PAUSED")
         if konto == "weg": flags.append(_nc_i18n.t("gibt es nicht"))
+        if konto == "privat" or _nc_raumsperre.privat(t["username"]): flags.append(_nc_i18n.t("privat"))
         if pr["zustand"] == "unbekannt":
             unbekannt_n += 1
             flags.append("?")
@@ -7841,8 +7949,11 @@ async def suche_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
             + _nc_i18n.t("Wörter in Anführungszeichen müssen genau so hintereinander stehen."),
             parse_mode=ParseMode.HTML)
         return
+    # Discord fuehrt denselben Befehl aus, kann aber keine Knoepfe zeigen. Und was in
+    # einem privaten Live gesagt wurde, steht dort nicht im Kanal (v5.42).
+    discord = getattr(update, "nc_discord_admin", False)
     try:
-        erg = await asyncio.to_thread(_nc_volltext.suchen, frage, k=5, zeit_s=8.0)
+        erg = await asyncio.to_thread(_nc_volltext.suchen, frage, k=5, zeit_s=8.0, ohne_private=discord)
     except Exception as e:
         log.exception("/suche fehlgeschlagen")
         await update.message.reply_text(
@@ -7850,8 +7961,6 @@ async def suche_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
             + f"\n<i>{safe(str(e))[:300]}</i>", parse_mode=ParseMode.HTML)
         return
     text, gezeigt = _nc_volltext.telegram_antwort(erg, frage, _nc_i18n.t)
-    # Discord fuehrt denselben Befehl aus, kann aber keine Knoepfe zeigen.
-    discord = getattr(update, "nc_discord_admin", False)
     tasten = [InlineKeyboardButton(b, callback_data=d)
               for b, d in ([] if discord else _nc_fundclip.knoepfe(gezeigt))]
     if tasten:
@@ -8041,6 +8150,8 @@ async def cookies_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(_nc_i18n.t(txt), parse_mode=ParseMode.HTML)
         return
 
+    await _anmeldung_pruefen(sofort=True)
+    konto = _nc_ttkonto.auskunft()
     h = get_cookie_health()
     icon = {"ok": "✅", "warning": "⚠️", "critical": "🚨",
             "missing": "❌", "parse_error": "❌"}.get(h["status"], "❓")
@@ -8069,6 +8180,8 @@ async def cookies_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
             lines.append(("Bald weg",
                           ", ".join(f"{c['name']}({c['days_left']}d)" for c in soon)))
     body = pre_table(lines, align='left')
+    body += "\n<b>TikTok:</b> " + safe(_nc_i18n.t(konto["text"])) + (
+        f" (@{safe(konto['name'])})" if konto["name"] else "")
 
     extra = ""
     if h["status"] in ("critical", "missing"):
@@ -8078,7 +8191,8 @@ async def cookies_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
                  "Header String) und die Datei hier mit der Beschriftung "
                  "<code>/cookies</code> senden — oder im Deck einfügen.\n"
                  "Android: Chrome kann nicht exportieren; Firefox für Android mit "
-                 "Cookie-Editor schon. 18+-Lives brauchen ein altersbestätigtes Konto.</i>")
+                 "Cookie-Editor schon. 18+-Lives brauchen ein altersbestätigtes Konto, "
+                 "private Lives eines, dem der Streamer das Folgen erlaubt hat.</i>")
     elif h["status"] == "warning":
         extra = ("\n<i>→ Cookies bald erneuern um Probleme zu vermeiden.</i>")
     extra += "\n<i>→ <code>/cookies holen</code> holt die Anti-Bot-Tokens selbst " \
@@ -9415,6 +9529,7 @@ async def _live_sammel_loop(bot_app):
             await _live_sammeln()
             if _time_mod.monotonic() >= pflege:
                 pflege = _time_mod.monotonic() + 120
+                await _anmeldung_pruefen()
                 await _konten_pflegen(bot_app)
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
             _resolver_stumm("alle Live-Nutzer", "raum_netz")
@@ -9435,6 +9550,27 @@ async def _live_sammeln():
             log.info("@%s: TikTok hat den Raum geschlossen — Pruefung vorgezogen", t["username"])
             _LIVE_STATUS_CACHE.pop(_nc_livecache.schluessel(t["username"]), None)
             _NEXT_CHECK_AT[t["id"]] = 0
+
+
+async def _anmeldung_pruefen(sofort=False):
+    """v5.42-W30: ist der Bot bei TikTok angemeldet? Ein sessionid in der Datei heisst
+    das nicht — TikTok widerruft Sitzungen, und dann blieb der Grund unbekannt, warum
+    private Lives, Abo-Lives und 18+ zu sind."""
+    jar = _load_cookies_dict()
+    if not _nc_ttkonto.faellig(jar) and not (sofort and _nc_cookies_datei.hat_login(jar)):
+        return
+    try:
+        lage, name = _nc_ttkonto.deuten(await _tiktok_holen(_nc_ttkonto.URL, {"aid": "1988"}))
+    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
+        log.debug("TikTok-Anmeldung nicht pruefbar: %s", type(e).__name__)
+        lage, name = None, ""
+    if _nc_ttkonto.merken(jar, lage, name):
+        if lage == "abgelaufen":
+            log.error("TikTok-Anmeldung abgelaufen: der sessionid in der Cookie-Datei gilt nicht "
+                      "mehr. Private Lives, Abo-Lives und 18+ bleiben zu. Abhilfe: eingeloggt "
+                      "neu exportieren, /cookies in Telegram nennt die Wege.")
+        elif lage == "da":
+            log.info("TikTok-Anmeldung gueltig.")
 
 
 async def _konten_pflegen(bot_app):
@@ -9483,6 +9619,7 @@ async def _konto_umgezogen(bot_app, alt, neu, fremd):
     if neu and is_valid_tiktok_username(neu) and neu.lower() != alt.lower():
         # Zuerst: wer nicht gesendet werden soll, darf es auch unter dem neuen Namen nicht.
         await asyncio.to_thread(_nc_rsliste.ausschluss_mitnehmen, alt, neu)
+        _nc_raumsperre.umbenennen(alt, neu)
         zeilen = await db_async(lambda c: _nc_trackingdb.umbenennen(c, alt, neu))
         if zeilen:
             await asyncio.to_thread(_nc_fenster.umbenennen, alt, neu)
@@ -9540,6 +9677,57 @@ def _live_seit(username) -> str:
     return "Live seit: %s\n" % _nc_ortszeit.text(beginn, "%d.%m. %H:%M") if beginn else ""
 
 
+def _privat_aufnehmen() -> bool:
+    """Darf der Bot private Lives von selbst aufnehmen? Vorgabe: nein. Der Schalter
+    steht im Deck unter „Eingeschränkte Lives"."""
+    return bool(_as_dict(_cfg_get(_nc_raumsperre.SCHALTER, None)).get("aufnehmen"))
+
+
+_PRIVAT_GESICHERT = {"namen": []}
+
+
+async def _private_sichern():
+    """v5.42-W30: welche laufenden Lives privat sind, ueberlebt einen Neustart
+    (nc.raumsperre.private). Geschrieben wird nur, wenn sich etwas geaendert hat."""
+    namen = _nc_raumsperre.private()
+    if namen == _PRIVAT_GESICHERT["namen"]:
+        return
+    try:
+        await asyncio.to_thread(_cfg_set, _nc_raumsperre.LAUFENDE, namen)
+    except Exception as e:
+        _loop_fehler("private-lives-sichern", e)
+        return
+    _PRIVAT_GESICHERT["namen"] = namen
+
+
+def _private_laden():
+    try:
+        namen = _nc_cfgstore.lesen(_nc_raumsperre.LAUFENDE, [])
+    except Exception as e:
+        log.error("Welche Lives privat sind, ist nicht lesbar (%s: %s) — bis zur ersten Pruefung "
+                  "koennen sie in der Live-Liste auf Discord stehen.", type(e).__name__, e)
+        return
+    _nc_raumsperre.laden(namen)
+    _PRIVAT_GESICHERT["namen"] = namen
+
+
+async def _nur_melden(username) -> bool:
+    """v5.42-W30: Lives, die der Bot meldet, aber nicht aufnimmt — weil es ohne
+    Berechtigung keine Adresse gibt, oder weil private Aufnahmen aus sind."""
+    if _nc_raumsperre.verschlossen(username):
+        return True
+    return _nc_raumsperre.privat(username) and not await asyncio.to_thread(_privat_aufnehmen)
+
+
+async def _privat_text(username):
+    """Die LIVE-Meldung fuer ein Live, das nur Zugelassene sehen."""
+    folge = _nc_raumsperre.folge(username, await asyncio.to_thread(_privat_aufnehmen))
+    zugang = _nc_raumsperre.kurz(username, _angemeldet())
+    return (f"🔒 <b>{_nc_i18n.t('Privates Live')} · @{safe(username)}</b>\n"
+            f"<i>{safe(_nc_i18n.t(zugang))}</i>\n{safe(_nc_i18n.t(folge))}\n\n"
+            f"<code>{_live_seit(username)}{_nc_i18n.t('Erkannt')}: {_nc_ortszeit.uhr()}</code>")
+
+
 def _offline_text(username, zusatz=""):
     """Die OFFLINE-Meldung beider Wege — mit der Uhrzeit, die TikTok nennt."""
     e = _nc_abfrage.stand(username)
@@ -9571,14 +9759,17 @@ async def _live_ende_global(username):
         _sess_start = _LIVE_SESSION_START.pop(_k, None) or _sess_start
     _ACTIVE_TIER.pop(username, None)   # v37 W3: Tier-Sichtbarkeit aufräumen
     _nc_geschuetzt.zuruecksetzen(username, laut=False)   # v4.2-W161: neues Live, neuer Raum
+    _privat = _nc_raumsperre.art(username) in ("privat", "bezahlt")   # v5.42: war nie in Discord
     _nc_raumsperre.vergessen(username)                   # v5.4-W195: dito
     # F84: Session-Bilanz (Dauer/Aufnahmen/Größe) fürs Offline-Embed.
     _sess = await asyncio.to_thread(_collect_session_stats, username, _sess_start)
-    _spawn(_discord_post_user(username, f"⏹ **@{username}** ist offline — Stream beendet.",
-                              kind="offline", stats=_sess), name="disc-off")
+    if not _privat:
+        _spawn(_discord_post_user(username, f"⏹ **@{username}** ist offline — Stream beendet.",
+                                  kind="offline", stats=_sess), name="disc-off")
     _spawn(_oracle_memorize(username), name="oracle-mem")   # F86: Gedächtnis destillieren
     _spawn(_director_finalize(username), name="director-final")  # F87: Momente betiteln
-    _spawn(_discord_live_thread(username, opening=False), name="disc-thread-off")
+    if not _privat:
+        _spawn(_discord_live_thread(username, opening=False), name="disc-thread-off")
 
 
 async def _live_sitzung_fortsetzen(username):
@@ -9643,6 +9834,7 @@ async def _handle_single_tracking(t, bot_app):
     session = scraper.session if scraper else None
 
     info_resp = await _get_live_info(username, session=session)
+    await _private_sichern()
     is_live   = info_resp["is_live"]
     if is_live is False and old_last_live and not info_resp.get("sicher", True):
         is_live = None           # v5.41: nur yt-dlp sagt es — kein Beleg fuer ein Ende
@@ -9747,7 +9939,12 @@ async def _handle_single_tracking(t, bot_app):
             stream_url = None
             if detected_info and ENABLE_LIVE_STREAM_LINK:
                 stream_url = detected_info.get("hls_url") or detected_info.get("flv_url")
-            if _erst:
+            # v5.42-W30: ein privates Live erfaehrt nur Telegram: Discord ist die Community,
+            # und der Streamer hat sie nicht eingeladen. Steht nicht fest, wer zusehen darf,
+            # schweigt Discord ebenso.
+            _verbot = _erst and await _sendeverbot(username)
+            _privat = _nc_raumsperre.art(username) in ("privat", "bezahlt")
+            if _erst and not _privat and not _verbot:
                 _spawn(_discord_post_user(username,
                        ((f"🔑 **@{username}** — ABO-LIVE (Sub-only)! Restream gesperrt.\n"
                          if _is_abo else f"🔴 **@{username}** ist LIVE — Aufnahme läuft!\n")
@@ -9770,7 +9967,9 @@ async def _handle_single_tracking(t, bot_app):
                 ]])
                 # F83→F84: Kick-Restream-Promo bewusst NUR in Discord (Community).
                 # Telegram ist der private Operator-Kanal — kein Kick-Link hier.
-                if _is_abo and ABO_NOTIFY:
+                if _privat:
+                    _tg_chat, text = chat_id, await _privat_text(username)
+                elif _is_abo and ABO_NOTIFY:
                     _tg_chat = ABO_NOTIFY_CHAT_ID or chat_id
                     text = ("<pre>┏━━━━━━━━━━━━━━━┓\n"
                             "┃  🔑 ABO-LIVE 🔑  ┃\n"
@@ -9837,7 +10036,7 @@ async def _handle_single_tracking(t, bot_app):
         await _live_sitzung_fortsetzen(username)
 
     # Aufnahme starten
-    if is_live and not currently_recording:
+    if is_live and not currently_recording and not await _nur_melden(username):
         # B45: Stream-Pause-Backoff — wenn der Streamer pausiert hat, NICHT
         # alle 30s ein neues ffmpeg starten das sofort wieder stirbt. Backoff
         # wird beim Recording-Finished gesetzt (siehe B45-Block dort). Live-
@@ -10246,6 +10445,7 @@ def _pruef_runde(trackings, now, _pflege_runde):
             stale = [u for u in list(m.keys()) if u not in valid_users]
             for u in stale: m.pop(u, None)
         _nc_abfrage.vergessen(valid_users)
+        _nc_raumsperre.behalten(valid_users)
     # v4.2-W120: unbedingt, alle 10 Minuten — der Riegel oben greift nur
     # nach vielen Untracks, nie fuer /check- oder Restream-Namen.
     if _pflege_runde % 120 == 0:
@@ -11234,7 +11434,8 @@ async def _aufnahme_stall_waechter(proc, username, output_file, stall_killed):
 def _aufnahme_datei(chat_id, username):
     ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     safe_chat = re.sub(r'[^A-Za-z0-9_-]', '_', str(chat_id))
-    return os.path.join(RECORDINGS_DIR, f"tiktok_live_{safe_chat}_{username}_{ts}.mp4")
+    return os.path.join(RECORDINGS_DIR, f"tiktok_live_{safe_chat}_{username}_{ts}"
+                                        f"{_nc_raumsperre.dateizusatz(username)}.mp4")
 
 
 def _ablauf_aus_cmd(cmd):
@@ -13851,6 +14052,23 @@ def _run_async_from_flask(coro, timeout: float = 70.0):
     return fut.result(timeout=timeout)
 
 
+async def _sendeverbot(username) -> str:
+    """v5.42-W30: ein Live, das der Streamer nur Zugelassenen zeigt, geht nie in den
+    Restream. "" = darf. Mit einer Anmeldung sieht der Bot auch solche Raeume; bis
+    feststeht, wer dieses Live sehen darf, wird deshalb nicht gesendet."""
+    if _nc_raumsperre.sicht_offen(username) and _nc_cookies_datei.hat_login(_load_cookies_dict()):
+        await _konto_fragen(username)
+        if _nc_raumsperre.sicht_offen(username):
+            laut, weg = _nc_meldetakt.melden("sicht-offen", username, _time_mod.monotonic())
+            if laut:
+                log.warning("Restream und Discord lassen @%s aus: TikTok sagt gerade nicht, wer "
+                            "dieses Live sehen darf, und ein privates bleibt hier.%s", username,
+                            _nc_meldetakt.zusatz(weg))
+            return "unknown"
+    return "Privates Live — kein Restream (nur für Zugelassene)" \
+        if _nc_raumsperre.privat(username) else ""
+
+
 def _scraper_session():
     """Best-effort aiohttp-Session vom globalen Scraper. None wenn nicht da."""
     try:
@@ -16331,6 +16549,9 @@ class RestreamManager:
             # (Aufnahme/VLC läuft davon unabhängig weiter). Der Auto-Picker
             # behandelt das wie eine nicht verfügbare Quelle → nächster Kandidat.
             return None, "Abo-Stream — nur Aufnahme/VLC, kein Restream (Vorgabe)"
+        _nein = await _sendeverbot(username)
+        if _nein:
+            return None, _nein
         info = r.get("info") or {}
         # WHY: für Restream FLV bevorzugen — HLS triggert bei manchen TikTok-Streams
         # 'mime type is not rfc8216 compliant' + ist segmentiert (Relay-Abbrüche, rc=187).
@@ -22154,7 +22375,10 @@ def _live_users():
             # beobachteter Zustand mehr (Altbestand vor dem Fix trug dort 1).
             rows = conn.execute("SELECT DISTINCT username FROM trackings "
                                 "WHERE last_live=1 AND COALESCE(paused, 0) = 0").fetchall()
-        return [r["username"] for r in rows if r and r["username"]]
+        # v5.42-W30: private Lives nicht — AZRAELs Kommentare und Clips daraus gehen
+        # an Leute, die der Streamer nicht zugelassen hat.
+        return [r["username"] for r in rows
+                if r and r["username"] and not _nc_raumsperre.privat(r["username"])]
     except Exception as e:
         log.debug("live_users query: %s", e); return []
 
@@ -22720,6 +22944,7 @@ def healthz():
                    # v5.41-W29: wie oft TikTok leer antwortet (= drosselt) und
                    # welches Tempo der Bot sich gerade erlaubt.
                    live_abfragen=_ABFRAGE_TAKT.lage(),
+                   tiktok_konto=_nc_ttkonto.auskunft()["lage"],   # v5.42: da/abgelaufen/keine
                    schema=_SCHEMA_STAND,                 # v4.2-W85
                    schema_erwartet=_nc_schemastand.ERWARTET,
                    uptime_s=_uptime_s(),                 # v4.0-W88
@@ -24909,6 +25134,10 @@ async def _aufnahme_nach_discord(username, path, started_at=None, ergebnis=None,
     if not _nc_dcaufnahme.an():
         ergebnis.update(aus=True, grund="%s=0" % _nc_dcaufnahme.SCHALTER)
         return ergebnis
+    if _nc_raumsperre.privat_datei(path):
+        log.info("@%s: Aufnahme eines privaten Lives — sie geht nicht nach Discord.", username)
+        ergebnis.update(aus=True, grund="privates Live")
+        return ergebnis
     if not os.getenv("DISCORD_BOT_TOKEN", "").strip():
         # Kein Discord eingerichtet ist der Normalfall vieler Installationen,
         # kein Fehler — eine Meldung je Aufnahme erzoege zum Wegsehen (W85).
@@ -25368,7 +25597,9 @@ async def _clip_schneiden(username, reason, caption, recfile):
     # v5.13.1: im Thread — makedirs stand unter Plattenlast Sekunden auf dem Loop.
     await asyncio.to_thread(os.makedirs, CLIP_DIR, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    out = os.path.join(CLIP_DIR, f"clip_{_nc_eingabe.clip_stamm(username)}_{ts}.mp4")
+    _privat = _nc_raumsperre.privat_datei(recfile)       # v5.42: steht auch am Clip
+    out = os.path.join(CLIP_DIR, f"clip_{_nc_eingabe.clip_stamm(username)}_{ts}"
+                                 f"{_nc_raumsperre.DATEI_ZUSATZ if _privat else ''}.mp4")
     cap = _clip_caption_escape(caption or reason or f"@{username} LIVE")
     vf = []
     if CLIP_VERTICAL:
@@ -25404,6 +25635,9 @@ async def _clip_schneiden(username, reason, caption, recfile):
             # Quelle ohne Tonspur hinaus, und als erster Clip nahm er dem ganzen
             # Zusammenschnitt den Ton (gemessen, nc/aufnahmechat.clip_cmd).
             _ton = await _nc_tonspur.sichern(out, wer=f"Clip @{username}", timeout=120)
+            if _privat:
+                _clip_prune()        # v5.42-W30: ein Clip aus einem privaten Live bleibt hier —
+                return out           # kein Discord, YouTube oder Twitch, kein Zusammenschnitt
             # v5.13.1 (Review #236): nur vormerken, wenn ein Zusammenschnitt
             # kommt — ein vorgemerkter Clip ist vor der Retention geschuetzt.
             if _ton.get("lage") != "fehlgeschlagen" and _meme_reel_an():
@@ -28780,6 +29014,7 @@ def _init_db_oder_abbruch():
         _abbruch_datenbank_unlesbar(e)
     _nc_overlayeinst.laden()                   # v5.28: Stimme aus dem Deck vor der .env
     _mod_schalter_laden()
+    _private_laden()                           # v5.42: vor dem Discord-Teil
 
 
 def _mod_schalter_laden():
