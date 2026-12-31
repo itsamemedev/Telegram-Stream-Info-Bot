@@ -3980,6 +3980,7 @@ document.addEventListener("DOMContentLoaded",function(){
           Zusammenfügen kopiert nur, es kodiert nicht neu.
         </div>
         <div id="sz_body" class="skel" aria-busy="true"><i></i><i></i></div>
+        <div id="sz_dateien"></div>
       </div>
     </div>
 
@@ -4134,6 +4135,7 @@ document.addEventListener("DOMContentLoaded",function(){
           <div><div class="kc-sub">SPEICHER-PROGNOSE</div><div id="ops6_forecast" class="skel" aria-busy="true"><i></i></div></div>
           <div><div class="kc-sub">UPLOAD-FENSTER</div><div id="ops6_upwin" class="skel" aria-busy="true"><i></i></div></div>
         </div>
+        <div id="ops6_warte" style="margin-top:16px"></div>
       </div>
     </div>
 
@@ -6896,6 +6898,7 @@ window._openRecording = async function(id, um, marke){
       <span class="btn sm cyan" onclick="loadWave(${id})">∿ WAVEFORM</span>
       <span class="btn sm cyan" onclick="loadInspect(${id})">⊙ FFPROBE</span>
       <a class="btn sm" href="/download/${id}" target="_blank">↓ DOWNLOAD</a>
+      ${x.exists_on_disk?`<button type="button" class="btn sm" title="${T('Schickt die ganze Aufnahme noch einmal an alle Gruppen und Discord-Server')}" onclick="versandLos(this,'/api/recordings/${id}/senden')">✈ ${T('Senden')}</button>`:''}
       <span class="btn sm danger" onclick="trashRec(${id})">🗑 TRASH</span>
     </div>
     <div id="rd_wave"></div>
@@ -12785,7 +12788,37 @@ async function loadOps6UpWin(){
   const inw=d.in_window;
   box.innerHTML='<div class="kc-row"><div><div class="kc-t">'+
     (!active?'kein Fenster (immer offen)':(inw?'<span style="color:var(--ok)">offen</span>':'<span style="color:var(--amber)">geschlossen</span>'))+
-    '</div>'+((!inw&&d.mins_until)?'<div class="kc-d">öffnet in ~'+d.mins_until+' min</div>':'')+'</div></div>';
+    '</div>'+((!inw&&d.mins_until_open)?'<div class="kc-d">'+T('öffnet in')+' ~'+d.mins_until_open+' min</div>':'')+'</div></div>';
+  uploadWarteliste(d.warteliste, inw||!active);
+}
+/* v5.43: was noch nicht (ganz) angekommen ist. Bis hier stand nur die Zahl in
+   der Antwort, und das Deck zeigte sie nirgends. */
+function uploadWarteliste(liste, offen){
+  const box=$('#ops6_warte'); if(!box) return;
+  if(liste===null){ box.innerHTML='<div class="empty">'+T('Die Upload-Warteschlange ist nicht lesbar — Grund im Log.')+'</div>'; return; }
+  if(!liste||!liste.length){ box.innerHTML=''; return; }
+  box.innerHTML='<div class="kc-sub">'+T('WARTENDE UPLOADS')+' <span class="faint" data-i18n-skip>'+liste.length+'</span> '
+    +'<button type="button" class="btn sm" onclick="uploadJetzt(this)">'+T('Jetzt versuchen')+'</button></div>'
+    +liste.map(e=>{
+      const teile=e.teile?e.da+' '+T('von')+' '+e.teile+' '+T('Teilen sind da'):T('noch nicht begonnen');
+      const wann2=!offen&&!e.sofort?T('sobald das Fenster offen ist'):e.naechster?T('nächster Versuch')+' '+wann(e.naechster,'kurz'):T('ist gleich dran');
+      return '<div class="kc-row"><div style="min-width:0;overflow-wrap:anywhere"><div class="kc-t" data-i18n-skip>@'+esc(e.name)+' → '+esc(e.ziel)
+        +(e.ziel==='Telegram'?' '+esc(String(e.chat)):'')+'</div><div class="kc-d" data-i18n-skip>'+esc(teile+' · '+wann2)
+        +(e.grund?'<br>'+esc(e.grund):'')+'</div></div></div>';
+    }).join('');
+}
+async function uploadJetzt(b){
+  b.disabled=true;
+  const r=await apiPost('/api/versand/jetzt');
+  toast(r&&r.ok?T('Der Bot versucht es jetzt'):((r&&r.error)||T('Das hat nicht geklappt')), r&&r.ok?'':'err');
+  setTimeout(loadOps6UpWin, 4000);
+}
+/* v5.43: eine Aufnahme (noch einmal) an alle Ziele. Der Upload laeuft im Bot. */
+async function versandLos(b, url){
+  const alt=b.textContent; b.disabled=true;
+  const r=await apiPost(url);
+  if(r&&r.ok){ toast(T('Unterwegs. Ziele:')+' '+r.ziele); b.textContent='✓ '+T('Unterwegs'); return; }
+  toast((r&&r.error)||T('Das hat nicht geklappt'),'err'); b.textContent=alt; b.disabled=false;
 }
 async function loadOps6Tags(){
   const box=$('#ops6_tags');
@@ -13373,9 +13406,33 @@ function _szDauer(sek){
   return h ? h+' h '+String(m).padStart(2,'0')+' min' : m+' min';
 }
 function _szZeit(iso){ return wann(iso,'kurz')||'—'; }
+/* v5.43: die zusammengefuegten Dateien. Sie haben keine Zeile in der Datenbank,
+   also standen sie nirgends: weder herunterladen noch loeschen ging. */
+async function sitzungsdateienLoad(){
+  const box=$('#sz_dateien'); if(!box) return;
+  const d=await apiGet('/api/sitzungsdateien');
+  if(!d||!d.ok){ box.innerHTML='<div class="empty">'+T('Zusammengefügte Dateien nicht abrufbar')+'</div>'; return; }
+  if(!d.dateien.length){ box.innerHTML=''; return; }
+  box.innerHTML='<div class="kc-sub" style="margin-top:16px">'+T('Zusammengefügte Dateien')+' <span class="faint" data-i18n-skip>'+d.dateien.length+' · '+d.mb+' MB</span></div>'
+    +d.dateien.map(x=>{
+      const url='/api/sitzungsdateien/'+encodeURIComponent(x.datei);
+      return '<div class="kc-row" style="flex-wrap:wrap;gap:8px"><div style="min-width:0;overflow-wrap:anywhere"><div class="kc-t" data-i18n-skip>@'+esc(x.username||'?')+' · '+_szZeit(x.beginn)
+        +'</div><div class="kc-d" data-i18n-skip>'+x.mb+' MB'+(x.privat?' · '+T('privates Live'):'')+(x.wartet?' · '+T('wird verschickt'):'')+'</div></div>'
+        +'<div class="btnrow"><a class="btn sm" href="'+esc(url)+'" target="_blank" rel="noopener">↓ '+T('Herunterladen')+'</a>'
+        +'<button type="button" class="btn sm"'+(x.wartet?' disabled':'')+' onclick="versandLos(this,\''+escJs(url)+'/senden\')">✈ '+T('Senden')+'</button>'
+        +'<button type="button" class="btn sm danger"'+(x.wartet?' disabled':'')+' onclick="sitzungsdateiWeg(\''+escJs(url)+'\')">'+T('Löschen')+'</button></div></div>';
+    }).join('');
+}
+async function sitzungsdateiWeg(url){
+  if(!confirm(T('Die zusammengefügte Datei löschen? Die einzelnen Aufnahmen bleiben.'))) return;
+  const r=await apiDel(url);
+  toast(r&&r.ok?T('Datei gelöscht'):((r&&r.error)||T('Das hat nicht geklappt')), r&&r.ok?'':'err');
+  sitzungenLoad();
+}
 async function sitzungenLoad(){
   const box=$('#sz_body'), tag=$('#sz_tag');
   if(!box) return;
+  sitzungsdateienLoad();
   const d=await apiGet('/api/recordings/sessions?limit=25');
   box.className='';
   if(!d || !d.ok){

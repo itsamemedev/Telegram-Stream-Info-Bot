@@ -47,6 +47,7 @@ from nc import fehlertext as _nc_fehlertext
 from nc import ffbuild as _nc_ffbuild
 from nc import meldetakt as _takt            # v4.2-W91: laut werden, ohne zu fluten
 from nc import naht as _naht
+from nc import raumsperre as _raumsperre      # v5.43: der Vermerk im Dateinamen
 from nc import aufnahmesitzung as _sitzung   # v4.2-W44: die Sitzungs-Rechnung, bot-frei
 from nc.dbwrap import db_conn
 from nc import retention as _nc_retention   # v5.21: EINE Loeschschleife fuer beide Retentionen
@@ -1292,10 +1293,30 @@ def _sitzung_zeilen(conn, sid):
     deshalb geloescht worden.
     """
     return conn.execute(
-        "SELECT id, username, filepath, file_size, duration_secs, "
+        "SELECT id, username, session_id, filepath, file_size, duration_secs, "
         "       started_at, ended_at, created_at FROM recordings "
         "WHERE session_id=? AND deleted_at IS NULL ORDER BY id ASC",
         (sid,)).fetchall()
+
+
+def _join_ziel(rows):
+    """Wohin die Sitzung zusammengefuegt wird. Der Pfad kommt aus der DATENBANK,
+    nie aus der Kennung in der Adresse (s. api_recording_session_join).
+
+    v5.43: aus der gespeicherten Kennung, nicht aus der ersten Zeile neu
+    gerechnet. Loeschte die Aufbewahrung das erste Segment, hiess die Datei
+    sonst ploetzlich anders, und die fertige galt als nicht vorhanden."""
+    return _sitzung.zieldatei(_c().recordings_dir, rows[0]["session_id"],
+                              privat=any(_raumsperre.privat_datei(r["filepath"]) for r in rows))
+
+
+def _join_stand(sid, rows):
+    """"laeuft", "fehler", "fertig" oder None. Ob es fertig ist, sagt die Datei:
+    der Merker im Speicher vergass es mit jedem Neustart (v5.43)."""
+    lage = _JOIN_LAGE.get(sid, {}).get("status")
+    if lage in ("laeuft", "fehler"):
+        return lage
+    return "fertig" if os.path.exists(_join_ziel(rows)) else None
 
 
 def _sitzung_bericht(rows):
@@ -1352,7 +1373,7 @@ def api_recording_sessions():
                     "start":      rows[0]["started_at"] or rows[0]["created_at"],
                     "end":        rows[-1]["ended_at"] or rows[-1]["created_at"],
                     "size_mb":    round(sum((r["file_size"] or 0) for r in rows) / 1048576.0, 1),
-                    "joined":     _JOIN_LAGE.get(sid, {}).get("status"),
+                    "joined":     _join_stand(sid, rows),
                 })
                 out.append(b)
         return jsonify(ok=True, count=len(out), sessions=out)
@@ -1499,7 +1520,7 @@ def _tonformat_angleichen(sid, pfade, angleich_dir, threads, nice):
     Segment nicht pruefen, bricht der Lauf ab: eine Sitzung, deren Ton
     vielleicht kaputt ist, ist kein Ergebnis.
     """
-    formate = []
+    formate, takte = [], []
     for p in pfade:
         r = subprocess.run(_sitzung.probe_cmd(p), capture_output=True, text=True, timeout=60)
         if r.returncode != 0:
@@ -1507,26 +1528,42 @@ def _tonformat_angleichen(sid, pfade, angleich_dir, threads, nice):
                                (r.stderr or "").strip()[-200:] or "rc=%s" % r.returncode))
         try:
             formate.append(_sitzung.tonformat(r.stdout))
+            takte.append(_sitzung.zeitbasis(r.stdout))
         except ValueError as e:
             raise RuntimeError("%s: %s" % (os.path.basename(p), e)) from e
-    if not _sitzung.braucht_angleich(formate):
+    ton = _sitzung.braucht_angleich(formate)
+    if not ton and len(set(takte)) < 2:
         return pfade
+    if not ton:
+        log.info("Sitzung %s: Zeitbasis unterschiedlich (%s) — die Segmente werden vor dem "
+                 "Zusammenfuegen umgepackt, Bild und Ton bleiben unangetastet.",
+                 sid, ", ".join(sorted(set(takte))))
+        return _segmente_wandeln(pfade, angleich_dir, "Zeitbasis angleichen",
+                                 lambda i, aus: _sitzung.takt_cmd(pfade[i], aus, threads=threads,
+                                                                  nice=nice))
     unterschiedlich = sorted({"ohne Ton" if f == _sitzung.OHNE_TON else "%s %s %d Hz %dch" % f
                               for f in formate})
     log.info("Sitzung %s: Tonformate unterschiedlich (%s) — %d Segmente werden vor dem "
              "Zusammenfuegen auf AAC 44,1 kHz stereo gebracht, das Bild bleibt unangetastet.",
              sid, ", ".join(unterschiedlich), len(pfade))
+    return _segmente_wandeln(pfade, angleich_dir, "Tonformat angleichen",
+                             lambda i, aus: _sitzung.angleich_cmd(
+                                 pfade[i], aus, formate[i] != _sitzung.OHNE_TON,
+                                 threads=threads, nice=nice))
+
+
+def _segmente_wandeln(pfade, angleich_dir, was, befehl):
+    """Jedes Segment mit `befehl(i, ziel)` nach `angleich_dir`. -> die neuen Pfade"""
     os.makedirs(angleich_dir, exist_ok=True)
-    neu = list(pfade)
-    for i in range(len(pfade)):
+    neu = []
+    for i, pfad in enumerate(pfade):
         aus = os.path.join(angleich_dir, "%03d.mp4" % i)
-        cmd = _sitzung.angleich_cmd(pfade[i], aus, formate[i] != _sitzung.OHNE_TON,
-                                    threads=threads, nice=nice)
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=3600)
+        r = subprocess.run(befehl(i, aus), capture_output=True, text=True, timeout=3600)
         if r.returncode != 0 or not os.path.isfile(aus) or os.path.getsize(aus) == 0:
-            raise RuntimeError("Tonformat angleichen %s: %s" % (
-                os.path.basename(pfade[i]), (r.stderr or "").strip()[-300:] or "rc=%s" % r.returncode))
-        neu[i] = aus
+            raise RuntimeError("%s %s: %s" % (
+                was, os.path.basename(pfad),
+                (r.stderr or "").strip()[-300:] or "rc=%s" % r.returncode))
+        neu.append(aus)
     return neu
 
 
@@ -1560,9 +1597,7 @@ def api_recording_session_join(sid):
         # Die Barriere blind zu erweitern hiesse, eine Abfrage zu entschaerfen,
         # die sich hier nicht nachpruefen laesst. Den Pfad gar nicht erst aus
         # Fremdeingabe zu bauen ist die kleinere und ehrlichere Aenderung.
-        sid_db = _sitzung.sitzung_id(rows[0]["username"],
-                                     rows[0]["started_at"] or rows[0]["created_at"])
-        ziel = _sitzung.zieldatei(c.recordings_dir, sid_db)
+        ziel = _join_ziel(rows)
         _join_reste_weg(c.recordings_dir)
         if os.path.exists(ziel) and not (request.get_json(silent=True) or {}).get("force"):
             return jsonify(ok=False, error=_t("Datei existiert bereits — force=true zum Überschreiben"),

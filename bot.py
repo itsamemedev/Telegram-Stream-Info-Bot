@@ -650,6 +650,7 @@ from nc import tgprofil as _nc_tgprofil  # v5.40-W28: /userinfo, das Telegram-Pr
 from nc import discordziele as _nc_discordziele  # v4.2-W168: ein Clip-Kanal
 from nc import discordaufnahme as _nc_dcaufnahme  # v4.2-W175: ganze Aufnahme nach Discord
 from nc import uploadschlange as _nc_uschlange  # v4.2-W175: Warteschlange wiederholt Fehlschlaege
+from nc import videosteckbrief as _nc_steckbrief  # v5.43: Masse und Vorschaubild fuer Telegram
 from nc import pausenbild as _nc_pausenbild  # v5.13: Pausenbild der 24/7-Sendung
 from nc import schleifenlage as _nc_schleifenlage  # v5.13.1: gestoert ist, was gerade klemmt
 from nc import kiabsage as _nc_kiabsage  # v5.13.1: eine Absage des Modells ist keine Antwort
@@ -706,6 +707,7 @@ from nc.routes import streamer as _nc_routes_streamer        # v4.1-W5: Streamer
 from nc.routes import i18n as _nc_routes_i18n                # v4.1-W6: Sprachwahl
 from nc.routes import schriften as _nc_routes_schriften      # v4.2-W111: Schriften lokal statt Google
 from nc.routes import suche as _nc_routes_suche              # v5.31-W19: finden, nachlesen, ansehen
+from nc.routes import versand as _nc_routes_versand          # v5.43-W31: von Hand verschicken
 from nc.routes import lagebild as _nc_routes_lagebild        # v4.2-W112: lebende Übersicht
 from nc.routes import leitstand as _nc_routes_leitstand      # v5.10-W207: jeder Tab als Tafel
 from nc import leitstand as _nc_leitstand                     # v5.10-W207: Ton/Moment je Ereignis
@@ -1557,14 +1559,18 @@ def _upload_queue_save(items: list):
     os.replace(tmp, _upload_queue_path())        # atomar
 
 def _upload_queue_add(chat_id, filepath, username, started_at, ended_at,
-                      ziel=None, grund=None, nachbereiten=False):
+                      ziel=None, grund=None, nachbereiten=False, stand=None):
     """Legt eine fertige Aufnahme zum späteren Upload in die Queue (thread-safe).
        v4.2-W175: `ziel="discord"` reiht den Discord-Versand der ganzen
        Aufnahme ein (chat_id None); `grund` ersetzt den Fenster-Text, wenn der
        Eintrag aus einem anderen Grund entsteht (Neustart mitten im Upload).
        v5.34-W22: `nachbereiten` — die Aufnahme wurde vom Neustart beendet und
-       ging nie durch _aufnahme_fertigmachen; die Tonspur prueft die Schlange."""
+       ging nie durch _aufnahme_fertigmachen; die Tonspur prueft die Schlange.
+       v5.43-W31: `stand` traegt, was ein gescheiterter oder abgebrochener
+       Versand schon weiss (nc.uploadschlange): fehlende Teile, Versuche,
+       naechster Versuch."""
     entry = {
+        **(stand or {}),
         "chat_id": chat_id, "file": filepath, "username": username,
         "started_at": started_at.isoformat() if started_at else None,
         "ended_at": ended_at.isoformat() if ended_at else None,
@@ -1582,7 +1588,124 @@ def _upload_queue_add(chat_id, filepath, username, started_at, ended_at,
         f"außerhalb Fenster {UPLOAD_WINDOW_START:02d}–{UPLOAD_WINDOW_END:02d} Uhr"),
         username, "Discord" if ziel == "discord" else f"chat {chat_id}")
 
-def _upload_nach_neustart(username, datei, beginn, ende, grund, nachbereiten=True, ziele=None):
+def _upload_nachreihen(ziel, datei, username, beginn, ende, ergebnis):
+    """v5.43-W31: der Normalweg ist an `ziel` gescheitert — Rest einreihen. -> Eintrag
+
+    Bis hier sah niemand das Ergebnis an. War Telegram eine halbe Minute weg,
+    fehlte Teil 2 von 4 fuer immer; bremste es laenger als zwei Minuten, der
+    ganze Rest. Gemessen am nachgebauten Telegram, nicht vermutet."""
+    dc = ziel == "discord"
+    _lage, stand = _nc_uschlange.nach_versuch({}, ergebnis, _time_mod.time())
+    _upload_queue_add(None if dc else ziel, datei, username, beginn, ende,
+                      ziel="discord" if dc else None, grund="Rest folgt", stand=stand)
+    log.error("Upload @%s → %s unvollstaendig (%s) — %s, naechster Versuch in %.0f min.",
+              username, ziel, stand["letzter_fehler"], _upload_rest_text(stand),
+              (stand["naechster_versuch"] - _time_mod.time()) / 60)
+    return stand
+
+
+def _upload_rest_text(eintrag) -> str:
+    """„3 von 4 Teilen sind da" fuers Log."""
+    stand = eintrag.get("fortschritt") or {}
+    if not stand.get("teile"):
+        return "der Rest wird nachgeholt" if stand else "noch nichts ist da"
+    return "%d von %d Teilen sind da" % (stand["teile"] - len(stand["fehlend"]), stand["teile"])
+
+
+async def _upload_der_gruppe_sagen(bot_app, chat_id, username, lage, vorher, neu, ergebnis):
+    """v5.43-W31: was die Gruppe von einem gescheiterten Upload erfaehrt.
+
+    Einmal, dass der Rest von selbst kommt, und einmal, dass er aufgegeben wurde.
+    Bis hier bekam sie je Teil „PART 2/4 FEHLGESCHLAGEN" mit dem rohen Fehlertext
+    — und beim Nachholen dasselbe noch einmal. Ohne Leitung kommt ohnehin nichts an."""
+    if chat_id == "discord" or lage == "fertig":
+        return
+    stand, t = neu.get("fortschritt") or {}, _nc_i18n.t
+    fehlt, teile = len(stand.get("fehlend") or ()), int(stand.get("teile") or 0)
+    if lage == "aufgeben":
+        text = t("⚠ Aufnahme @{name}: der Upload ist endgültig gescheitert, {n} Teil(e) fehlen. "
+                 "Sie liegt auf dem Server; im Deck unter Aufnahmen lässt sie sich noch einmal "
+                 "senden.").format(name=username, n=fehlt or t("alle"))
+    elif vorher.get("versuche") or vorher.get("netz") or (
+            not ergebnis.get("gesendet") and ergebnis.get("art") in ("netz", "drossel", "chat")):
+        return
+    elif fehlt and teile:
+        text = t("⏳ Aufnahme @{name}: {da} von {teile} Teilen sind da, der Rest kommt von selbst "
+                 "nach.").format(name=username, da=teile - fehlt, teile=teile)
+    else:
+        text = t("⏳ Aufnahme @{name}: der Upload hat noch nicht geklappt, der Bot versucht es "
+                 "von selbst wieder.").format(name=username)
+    await _safe_send(bot_app.bot, chat_id, text, disable_notification=True)
+
+
+# v5.43-W31: Aufnahmen, die gerade verschickt werden — Pfad -> wie oft.
+_UPLOAD_LAEUFT = {}
+
+
+def _upload_halten(pfad):
+    _UPLOAD_LAEUFT[pfad] = _UPLOAD_LAEUFT.get(pfad, 0) + 1
+
+
+def _upload_loslassen(pfad):
+    """Fertig verschickt oder eingereiht. Weckt das Chat-Einarbeiten, das auf
+    genau diese Aufnahme gewartet haben kann (_upload_unterwegs)."""
+    n = _UPLOAD_LAEUFT.pop(pfad, 1) - 1
+    if n > 0:
+        _UPLOAD_LAEUFT[pfad] = n
+    else:
+        _aufnahme_chat_wecken()
+
+
+def _upload_unterwegs(pfad) -> bool:
+    """Wird die Aufnahme gerade verschickt, oder ist sie erst halb angekommen?
+
+    Dann darf der Chat sie nicht ersetzen: die neue Datei zerfaellt in andere
+    Teile, und statt des einen fehlenden gingen alle noch einmal raus. Eine
+    Aufnahme, die nur auf das Upload-Fenster wartet, ist nicht unterwegs."""
+    if pfad in _UPLOAD_LAEUFT:
+        return True
+    with _UPLOAD_QUEUE_LOCK:
+        return any(e.get("file") == pfad and e.get("fortschritt") for e in _upload_queue_load())
+
+
+def _upload_vorgemerkt(pfad) -> bool:
+    """Haengt an der Datei noch ein Upload, laufend oder wartend?"""
+    if pfad in _UPLOAD_LAEUFT:
+        return True
+    with _UPLOAD_QUEUE_LOCK:
+        return any(e.get("file") == pfad for e in _upload_queue_load())
+
+
+def _aufnahme_senden(rec) -> dict:
+    """v5.43-W31: eine Aufnahme von Hand (noch einmal) verschicken, an alle Ziele
+    wie nach der Aufnahme. -> {"ziele": n} oder {"grund": Text}
+
+    Bis hier sagte der Bot nach einem endgueltigen Fehlschlag „von Hand
+    nachholen", und es gab keinen Weg dafuer."""
+    pfad = rec["filepath"]
+    if _upload_vorgemerkt(pfad):
+        return {"grund": _nc_i18n.t("Diese Aufnahme wird schon verschickt oder wartet darauf")}
+    n = _upload_nach_neustart(rec["username"], pfad, _parse_iso(rec["started_at"]),
+                              _parse_iso(rec["ended_at"]), "von Hand", nachbereiten=False,
+                              stand={"sofort": True})
+    if n:
+        _upload_schlange_wecken()
+        return {"ziele": n}
+    return {"grund": _nc_i18n.t("Keine Gruppe verfolgt diesen Streamer, und Discord ist aus")}
+
+
+def _upload_warteliste_oder_grund() -> dict:
+    """Was auf den Upload wartet, fuers Deck. „Nicht lesbar" ist nicht „leer"."""
+    try:
+        with _UPLOAD_QUEUE_LOCK:
+            return {"warteliste": [_nc_uschlange.zeile(e) for e in _upload_queue_load()]}
+    except _nc_uschlange.SchlangeUnlesbar as e:
+        _loop_fehler("upload-schlange-lesen", e)
+        return {"warteliste": None}
+
+
+def _upload_nach_neustart(username, datei, beginn, ende, grund, nachbereiten=True, ziele=None,
+                          stand=None):
     """v5.34-W22: eine Aufnahme, die ein Neustart beendet hat, fuer alle Ziele
     einreihen — dieselben wie im Normalweg. -> Zahl der Ziele (synchron).
 
@@ -1599,7 +1722,8 @@ def _upload_nach_neustart(username, datei, beginn, ende, grund, nachbereiten=Tru
     for ziel in ziele:
         dc = ziel == "discord"
         _upload_queue_add(None if dc else ziel, datei, username, beginn, ende,
-                          ziel="discord" if dc else None, grund=grund, nachbereiten=nachbereiten)
+                          ziel="discord" if dc else None, grund=grund, nachbereiten=nachbereiten,
+                          stand=stand)
     return len(ziele)
 
 
@@ -1737,26 +1861,59 @@ async def _upload_window_loop(bot_app):
     if UPLOAD_WINDOW_START != UPLOAD_WINDOW_END:
         log.info(f"Upload-Fenster-Loop aktiv: Uploads {UPLOAD_WINDOW_START:02d}:00–"
                  f"{UPLOAD_WINDOW_END:02d}:00 Uhr, sonst aufgeschoben.")
+    _UPLOAD_WECKER["ev"] = ev = asyncio.Event()
     await asyncio.sleep(20)                     # nach Boot kurz atmen lassen
     while True:
         try:
-            if _is_upload_window(datetime.now()):
-                await _upload_queue_abarbeiten(bot_app)
+            await _upload_queue_abarbeiten(bot_app)
         except Exception as e:
             # log.warning erscheint in einem ERROR-Log NIE. Dieser Dauerlaeufer
             # haelt die aufgeschobenen Uploads — faellt er aus, bleiben die
             # Aufnahmen fuer immer in der Warteschlange liegen.
             _loop_fehler("_upload_window_loop", e)
-        await asyncio.sleep(60)
+        try:
+            await asyncio.wait_for(ev.wait(), timeout=60)
+        except asyncio.TimeoutError:
+            pass                                # die Minute ist um, kein Fehler
+        ev.clear()
+
+
+_UPLOAD_WECKER = {"ev": None}
+
+
+def _upload_schlange_wecken():
+    """v5.43: nicht erst nach der vollen Minute nachsehen. Gerufen aus dem
+    Flask-Thread; steht die Schleife noch nicht, laeuft sie ohnehin gleich."""
+    ev = _UPLOAD_WECKER["ev"]
+    if ev is not None and _MAIN_LOOP is not None and _MAIN_LOOP.is_running():
+        _MAIN_LOOP.call_soon_threadsafe(ev.set)
+
+
+def _upload_jetzt() -> int:
+    """Alles Wartende sofort faellig stellen, auch bei geschlossenem Fenster (Knopf
+    im Deck). -> Zahl der Eintraege"""
+    with _UPLOAD_QUEUE_LOCK:
+        items = _upload_queue_schreibbar()
+        for e in items:
+            e.pop("naechster_versuch", None)
+            e["sofort"] = True
+        _upload_queue_save(items)
+    _upload_schlange_wecken()
+    return len(items)
 
 
 async def _upload_queue_abarbeiten(bot_app):
-    """Ein Durchgang ueber die faelligen Eintraege (siehe nc/uploadschlange)."""
+    """Ein Durchgang ueber die faelligen Eintraege (siehe nc/uploadschlange).
+
+    v5.43: `sofort` heisst, jemand hat im Deck gedrueckt. Das Upload-Fenster soll
+    grosse Videos ohne Zutun aus dem Tag halten, nicht den Betreiber."""
+    def darf(e):
+        return e.get("sofort") or _is_upload_window(datetime.now())
     with _UPLOAD_QUEUE_LOCK:
         # ARC-5: schreibbar statt load — kaputter Inhalt wird hier spaetestens
         # nach einer Minute beiseitegelegt, statt die Schleife dauerhaft zu stoppen.
         items = _upload_queue_schreibbar()
-    faellig = [e for e in items if _nc_uschlange.faellig(e, _time_mod.time())]
+    faellig = [e for e in items if _nc_uschlange.faellig(e, _time_mod.time()) and darf(e)]
     if faellig:
         log.info(f"Upload-Warteschlange: {len(faellig)} aufgeschobene "
                  f"Upload(s) werden jetzt gesendet.")
@@ -1767,11 +1924,15 @@ async def _upload_queue_abarbeiten(bot_app):
     for entry in faellig:
         nach_datei.setdefault(entry.get("file"), []).append(entry)
     for eintraege in nach_datei.values():
-        if not _is_upload_window(datetime.now()):
-            break                   # Fenster zu → Rest beim nächsten Lauf
+        if not any(darf(e) for e in eintraege):
+            continue                # Fenster zu → Rest beim nächsten Lauf
         if any(e.get("nachbereiten") for e in eintraege):
             await _aufnahme_nachbereiten(eintraege[0])
-        await asyncio.gather(*(_upload_queue_eintrag(bot_app, e) for e in eintraege))
+        _upload_halten(eintraege[0].get("file"))
+        try:
+            await asyncio.gather(*(_upload_queue_eintrag(bot_app, e) for e in eintraege))
+        finally:
+            _upload_loslassen(eintraege[0].get("file"))
         await asyncio.sleep(3)        # sanft zu Telegram, zwischen den Aufnahmen
 
 
@@ -1836,50 +1997,63 @@ async def _upload_queue_eintrag(bot_app, entry):
                      "(entfernt oder pausiert) — Eintrag verworfen.", username, chat_id)
             return
     beginn, ende = _parse_iso(entry.get("started_at")), _parse_iso(entry.get("ended_at"))
-    if chat_id == "discord":
-        await _aufnahme_nach_discord(username, fpath, beginn, ergebnis=ergebnis,
-                                     gilden=entry.get("gilden"),
-                                     fortschritt=entry.get("fortschritt"))
-    else:
-        await split_and_send_video(chat_id, fpath, bot_app, username, started_at=beginn,
-                                   ended_at=ende, ergebnis=ergebnis)
-    _upload_queue_nachher(entry, ergebnis, username, chat_id)
+    try:
+        if chat_id == "discord":
+            await _aufnahme_nach_discord(username, fpath, beginn, ergebnis=ergebnis,
+                                         gilden=entry.get("gilden"),
+                                         fortschritt=entry.get("fortschritt"))
+        else:
+            await split_and_send_video(chat_id, fpath, bot_app, username, started_at=beginn,
+                                       ended_at=ende, ergebnis=ergebnis,
+                                       fortschritt=entry.get("fortschritt"), melden=False)
+    except asyncio.CancelledError:
+        # v5.43: Neustart mitten im Nachholen. Was diesmal durchkam, wuerde sonst
+        # nach dem Start noch einmal verschickt. Ohne await: der Abbruch gilt.
+        if _nc_uschlange.angekommen(ergebnis):
+            _upload_queue_remove(entry)     # der Abbruch traf erst das Aufraeumen
+        else:
+            _upload_queue_update(entry, _nc_uschlange.unterbrochen(entry, ergebnis))
+        raise
+    lage, neu = _upload_queue_nachher(entry, ergebnis, username, chat_id)
+    await _upload_der_gruppe_sagen(bot_app, chat_id, username, lage, entry, neu, ergebnis)
 
 
 def _upload_queue_nachher(entry, ergebnis, username, chat_id):
-    """v4.2-W175: entfernen NUR bei Erfolg. split_and_send_video wirft nie —
-    der bisherige `except`-Zweig („NICHT entfernen") lief deshalb nie, und
-    jeder gescheiterte Upload verschwand nach dem ersten Versuch still."""
+    """-> (lage, Eintrag danach). v4.2-W175: entfernen NUR bei Erfolg.
+    split_and_send_video wirft nie — der bisherige `except`-Zweig („NICHT
+    entfernen") lief deshalb nie, und jeder gescheiterte Upload verschwand nach
+    dem ersten Versuch still."""
     if ergebnis.get("aus"):
         _upload_queue_remove(entry)
         log.info("Upload-Warteschlange @%s: Discord-Versand ist abgeschaltet (%s) — "
                  "Eintrag verworfen.", username, ergebnis.get("grund") or "?")
-        return
+        return "fertig", entry
     lage, neu = _nc_uschlange.nach_versuch(entry, ergebnis, _time_mod.time())
     if lage == "fertig":
         _upload_queue_remove(entry)
     elif lage == "wieder":
-        if ergebnis.get("fehl_gilden"):
-            # v5.12: nur die Server wiederholen, auf denen es scheiterte — die
-            # anderen haben die Aufnahme schon (sonst stuende sie dort doppelt).
-            neu["gilden"] = list(ergebnis["fehl_gilden"])
-            # v5.12.1: und dort nur die Teile, die fehlen. Der alte Stand bleibt
-            # fuer einen Server stehen, auf dem diesmal gar nicht gesendet wurde
-            # (Teilung gescheitert) — sonst ginge sein Wissen verloren.
-            stand = dict(entry.get("fortschritt") or {})
-            stand.update(ergebnis.get("fortschritt") or {})
-            neu["fortschritt"] = {k: v for k, v in stand.items()
-                                  if str(k) in {str(g) for g in neu["gilden"]}}
         _upload_queue_update(entry, neu)
-        log.error("Aufgeschobener Upload @%s → %s gescheitert (Versuch %d von %d: %s) — "
-                  "naechster Versuch in %.0f min.", username, chat_id, neu["versuche"],
-                  _nc_uschlange.MAX_VERSUCHE, neu["letzter_fehler"],
-                  _nc_uschlange.pause_s(neu["versuche"]) / 60)
+        # v5.43: ein Netzausfall trifft alles, was wartet, und das jede Stunde. Eine
+        # Zeile dazu genuegt; den Stand je Aufnahme zeigt das Deck.
+        netz = ergebnis.get("art") in _nc_uschlange.NETZ
+        laut, weg = (_nc_meldetakt.melden("upload-netz", str(chat_id), _time_mod.monotonic())
+                     if netz else (True, 0))
+        if laut:
+            log.error("Aufgeschobener Upload @%s → %s gescheitert (%s: %s) — "
+                      "naechster Versuch in %.0f min.%s", username, chat_id,
+                      "Netz" if netz else "Versuch %d von %d" % (
+                          neu["versuche"], _nc_uschlange.MAX_VERSUCHE), neu["letzter_fehler"],
+                      (neu["naechster_versuch"] - _time_mod.time()) / 60,
+                      _nc_meldetakt.zusatz(weg))
     else:
         _upload_queue_remove(entry)
-        log.error("Aufgeschobener Upload @%s → %s nach %d Versuchen AUFGEGEBEN (%s). "
-                  "Die Aufnahme bleibt auf dem Server: %s", username, chat_id,
-                  neu["versuche"], neu["letzter_fehler"], entry.get("file"))
+        log.error("Aufgeschobener Upload @%s → %s AUFGEGEBEN (%s, zuletzt: %s). "
+                  "Die Aufnahme bleibt auf dem Server und laesst sich im Deck noch einmal "
+                  "senden: %s", username, chat_id,
+                  "%d h ohne Verbindung" % (_nc_uschlange.NETZ_MAX_S / 3600)
+                  if neu.get("netz_seit") else "%d Versuche" % neu["versuche"],
+                  neu["letzter_fehler"], entry.get("file"))
+    return lage, neu
 
 DB_PATH        = "tiktok_bot.db"
 
@@ -8614,6 +8788,7 @@ async def on_link_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def _link_video_senden(msg, url, bot):
     """Ein Link: laden, als Antwort senden, aufraeumen — und bei einem
     Fehlschlag mit Grund antworten, statt still nichts zu tun."""
+    import telegramversand as _tv
     erg = {}
     try:
         async with _nc_linkvideo.sperre():
@@ -8623,9 +8798,11 @@ async def _link_video_senden(msg, url, bot):
             if erg["pfad"]:
                 fh = await asyncio.to_thread(open, erg["pfad"], "rb")
                 try:
-                    await msg.reply_video(fh, caption=_nc_linkvideo.bildunterschrift(erg["titel"], url),
+                    await msg.reply_video(_tv.strom(fh),
+                                          caption=_nc_linkvideo.bildunterschrift(erg["titel"], url),
                                           supports_streaming=True, read_timeout=120,
-                                          write_timeout=600, connect_timeout=30)
+                                          write_timeout=600, connect_timeout=30,
+                                          **await _nc_steckbrief.lesen(erg["pfad"]))
                 finally:
                     fh.close()
                 log.info("Link-Video → Telegram chat %s: %s", msg.chat_id, url)
@@ -11176,7 +11353,7 @@ async def _rec_auto_abschalten(data_dead, tid, username, bot_app, chat_id):
 
 
 async def _aufnahme_verteilen(bot_app, offen, output_file, username, started_at,
-                              ended_at, defer, merken=None):
+                              ended_at, defer, merken=None, stand=None):
     """Upload an alle Fan-Out-Ziele: Telegram-Chats und "discord".
 
     `offen` gehoert dem Aufrufer: ein Ziel verlaesst die Liste erst, wenn es
@@ -11193,7 +11370,12 @@ async def _aufnahme_verteilen(bot_app, offen, output_file, username, started_at,
     trotzdem nur einmal (telegramversand._teile_holen).
 
     v5.34-W22: `merken(offen)` haelt nach jedem Ziel fest, was noch fehlt —
-    auf der Platte, denn ein Absturz nimmt `offen` mit."""
+    auf der Platte, denn ein Absturz nimmt `offen` mit.
+
+    v5.43-W31: was nicht (ganz) ankam, geht in die Warteschlange; `stand`
+    ({Ziel: ergebnis}) gehoert dem Aufrufer und traegt beim Abbruch, welche
+    Teile schon da sind."""
+    stand = {} if stand is None else stand
     if merken:
         await merken(offen)
     if defer:
@@ -11210,11 +11392,16 @@ async def _aufnahme_verteilen(bot_app, offen, output_file, username, started_at,
         return
 
     async def _ein_ziel(ziel):
+        erg = stand[ziel] = {}
         if ziel == "discord":
-            await _aufnahme_nach_discord(username, output_file, started_at)
+            await _aufnahme_nach_discord(username, output_file, started_at, ergebnis=erg)
         else:
-            await split_and_send_video(ziel, output_file, bot_app, username,
-                                       started_at=started_at, ended_at=ended_at)
+            await split_and_send_video(ziel, output_file, bot_app, username, started_at=started_at,
+                                       ended_at=ended_at, ergebnis=erg, melden=False)
+        if not erg.get("aus") and not _nc_uschlange.angekommen(erg):
+            neu = await asyncio.to_thread(_upload_nachreihen, ziel, output_file, username,
+                                          started_at, ended_at, erg)
+            await _upload_der_gruppe_sagen(bot_app, ziel, username, "wieder", {}, neu, erg)
         offen.remove(ziel)      # erst nach dem Versand: ein Abbruch laesst es stehen
         if merken:
             await merken(offen)
@@ -11252,14 +11439,17 @@ async def _upload_rest_sichern(nachlauf, output_file, username, started_at):
             log.error("Upload @%s beim Stopp NICHT eingereiht (%s) — von Hand nachholen: %s",
                       username, e, output_file)
         return
-    offen = list(nachlauf["offen"])
+    stand = nachlauf.get("stand") or {}
+    offen = [z for z in nachlauf["offen"] if not _nc_uschlange.angekommen(stand.get(z))]
     for ziel in offen:
         dc = ziel == "discord"
         try:
             await asyncio.to_thread(
                 _upload_queue_add, None if dc else ziel, output_file, username, started_at,
                 nachlauf.get("ende"), ziel="discord" if dc else None,
-                grund="Neustart mitten im Upload")
+                grund="Neustart mitten im Upload",
+                # v5.43: nur die Teile, die noch fehlen. Der laufende zaehlt als fehlend.
+                stand=_nc_uschlange.unterbrochen({}, stand.get(ziel)))
         except Exception as e:
             log.error("Upload @%s → %s beim Stopp NICHT eingereiht (%s) — die Aufnahme "
                       "liegt auf dem Server, der Upload muss von Hand nachgeholt werden: %s",
@@ -11587,6 +11777,7 @@ async def handle_recording_finished(proc, tid, chat_id, username, output_file,
         proc, tid, chat_id, username, bot_app, started_at, hoechstens_s, stream_expiry,
         url_refreshed, uebergabe))
     nachlauf = {"eingetragen": False, "offen": None, "ende": None}   # W175, s. _upload_rest_sichern
+    _upload_halten(output_file)                                      # v5.43, s. _upload_unterwegs
     try:
         try:
             stdout_bytes, stderr_bytes = await asyncio.wait_for(
@@ -11763,7 +11954,8 @@ async def handle_recording_finished(proc, tid, chat_id, username, output_file,
             await _aufnahme_verteilen(
                 bot_app, nachlauf["offen"], output_file, username, started_at, ended_at, _defer,
                 merken=lambda offen: _nachlauf_vermerk(
-                    _nc_neustart.nachlauf_merken, output_file, ziele=list(offen)))
+                    _nc_neustart.nachlauf_merken, output_file, ziele=list(offen)),
+                stand=nachlauf.setdefault("stand", {}))
         else:
             # Kein File oder leer
             if file_exists:
@@ -11892,6 +12084,7 @@ async def handle_recording_finished(proc, tid, chat_id, username, output_file,
         if not platz_frei[0]:      # sonst naehme es der Folgeaufnahme die Sperre
             clear_recording(tid, proc.pid)
         _aufnahme_chat_ausklang(username)      # v4.2-W161
+        _upload_loslassen(output_file)
         await _nachlauf_vermerk(_nc_neustart.nachlauf_fertig, output_file)
 
 # -----------------------------
@@ -21557,6 +21750,12 @@ async def _aufnahme_chat_nachtrag(warte_s=120):
             await db_async(_nc_chatnachtrag.eingearbeitet, e["id"], pfad,
                            await asyncio.to_thread(os.path.getsize, pfad))
             continue
+        # v5.43-W31: nicht unter einem Upload weg, dem noch Teile fehlen. Er weckt
+        # diesen Dienst, sobald er durch ist (_upload_loslassen).
+        if await asyncio.to_thread(_upload_unterwegs, pfad):
+            log.info("Aufnahme-Chat @%s: %s wird noch verschickt — der Chat kommt danach "
+                     "hinein.", wer, os.path.basename(pfad))
+            continue
         # v4.2-W161: ein Clip kurz vor dem Ende liest die Aufnahme erst nach
         # CLIP_POST_SECS — vorher ersetzt, braennte er einen zweiten Chat ein.
         await _clips_abwarten(pfad)
@@ -24006,6 +24205,7 @@ def api_upload_window():
         mins_until_open=mins_until if not in_window else 0,
         current_hour=now.hour,
         pending=_upload_queue_count(),
+        **_upload_warteliste_oder_grund(),
     )
 
 
@@ -25153,6 +25353,8 @@ async def _aufnahme_nach_discord(username, path, started_at=None, ergebnis=None,
             ergebnis.update(fehler=ergebnis.get("fehler", 0) + 1,
                             grund="Discord nicht verbunden oder in keiner Guild" if client
                             else "Discord-Client nicht verbunden")
+            if not alle:            # v5.43: noch nicht verbunden. Warten, nicht aufgeben.
+                ergebnis["art"] = "netz"
         else:
             await _aufnahme_an_server(server, username, path, started_at, ergebnis,
                                       fortschritt)
@@ -25218,14 +25420,29 @@ async def _aufnahme_an_server(server, username, path, started_at, ergebnis, fort
         _lim = _nc_dclimits.effective_upload_mb(getattr(ch.guild, "filesize_limit", 0),
                                                 _DISCORD_UPLOAD_OVERRIDE)
         kanaele.append(ch.name)
+        # v5.43: vor dem Kodieren fragen. Ein Ausfall ueber Nacht liess die Box
+        # sonst dieselbe Aufnahme jede Stunde neu in 16 Teile kodieren.
+        grund, art = await _nc_dcaufnahme.vorab(ch)
+        if grund:
+            erg.update(fehler=1, grund=grund, art=art)
+            continue
 
         def _senden_an(kanal):
             async def _senden(teil, text):
                 await kanal.send(content=text[:1900], file=discord.File(teil))
             return _senden
         ziele.append((_nc_dclimits.gate_mb(_lim), _senden_an(ch), erg))
-    if ziele:
-        await _nc_dcaufnahme.an_alle(path, ziele, username, started_at)
+    try:
+        if ziele:
+            await _nc_dcaufnahme.an_alle(path, ziele, username, started_at)
+    finally:
+        # v5.43: auch beim Abbruch. Ein Neustart mitten im Versand warf den Stand
+        # weg, und nach dem Start gingen alle Teile noch einmal raus.
+        _discord_summe(ergebnis, je_server, kanaele)
+
+
+def _discord_summe(ergebnis, je_server, kanaele):
+    """Was ueber alle Server herauskam, in `ergebnis` (siehe _aufnahme_an_server)."""
     ergebnis["kanal"] = ", ".join(dict.fromkeys(kanaele))
     ergebnis["gesendet"] = ergebnis.get("gesendet", 0) + sum(e["gesendet"] for _g, e in je_server)
     ergebnis["fehler"] = ergebnis.get("fehler", 0) + sum(e["fehler"] for _g, e in je_server)
@@ -30495,6 +30712,9 @@ dashboard_app.register_blueprint(_nc_routes_streamer.bp)   # v4.1-W5
 dashboard_app.register_blueprint(_nc_routes_i18n.bp)       # v4.1-W6
 dashboard_app.register_blueprint(_nc_routes_schriften.bp)  # v4.2-W111
 dashboard_app.register_blueprint(_nc_routes_suche.bp)  # v5.31-W19
+_nc_routes_versand.configure(senden=_aufnahme_senden, jetzt=_upload_jetzt,
+                             vorgemerkt=_upload_vorgemerkt)
+dashboard_app.register_blueprint(_nc_routes_versand.bp)  # v5.43-W31
 dashboard_app.register_blueprint(_nc_routes_lagebild.bp)  # v4.2-W112
 dashboard_app.register_blueprint(_nc_routes_leitstand.bp)  # v5.10-W207
 dashboard_app.register_blueprint(_nc_routes_twitch.bp)     # v4.1-W8

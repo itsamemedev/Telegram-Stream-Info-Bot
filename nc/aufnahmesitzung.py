@@ -28,6 +28,7 @@ import re
 
 from nc import ffbuild as _ffbuild
 from nc import tonspur as _tonspur
+from nc.raumsperre import DATEI_ZUSATZ as _DATEI_ZUSATZ
 
 # Ab dieser Pause zwischen Segment-Ende und naechstem Segment-Start gilt der
 # Stream als beendet und es beginnt eine neue Sitzung. Grosszuegig gewaehlt:
@@ -243,9 +244,36 @@ def braucht_angleich(formate) -> bool:
     return bool(formate) and (OHNE_TON in formate or len(set(formate)) != 1)
 
 
+# v5.43-W31: dieselbe Falle beim BILD. Der concat-Demuxer nimmt auch die
+# Zeitbasis des ersten Segments fuer alle. Eine Aufnahme, in die der Bot den Chat
+# eingebrannt hat, traegt 1/15360, eine frische 1/90000. Stand die eingebrannte
+# vorn, lief das Bild der uebrigen Stuecke sechsmal zu langsam: 352 s statt 60 s,
+# rc 0, keine Zeile. Kopieren mit fester Zeitbasis behebt das ohne Neukodieren.
+BILDTAKT = 90000
+
+
+def zeitbasis(ffprobe_json) -> str:
+    """Die Zeitbasis der Videospur ("1/90000"), "" ohne Bild."""
+    daten = _json.loads(ffprobe_json) if isinstance(ffprobe_json, (str, bytes)) \
+        else ffprobe_json
+    for st in (daten or {}).get("streams") or []:
+        if isinstance(st, dict) and st.get("codec_type") == "video":
+            return str(st.get("time_base") or "")
+    return ""
+
+
+def takt_cmd(eingabe: str, ausgabe: str, *, threads=None, nice=None):
+    """Ein Segment unveraendert auf die gemeinsame Zeitbasis kopieren."""
+    return _ffbuild.ff_cmd(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", eingabe,
+         "-map", "0:v:0?", "-map", "0:a:0?", "-c", "copy",
+         "-video_track_timescale", str(BILDTAKT), ausgabe], threads=threads, nice=nice)
+
+
 def probe_cmd(pfad):
     return ["ffprobe", "-v", "error",
-            "-show_entries", "stream=codec_type,codec_name,profile,sample_rate,channels",
+            "-show_entries",
+            "stream=codec_type,codec_name,profile,sample_rate,channels,time_base",
             "-of", "json", pfad]
 
 
@@ -260,12 +288,17 @@ def angleich_cmd(eingabe: str, ausgabe: str, hat_ton: bool, *, threads=None, nic
         cmd += ["-map", "0:v:0?", "-map", "0:a:0"]
     else:
         cmd += [*_tonspur.stille_eingabe(), "-map", "0:v:0", "-map", "1:a:0", "-shortest"]
-    cmd += ["-c:v", "copy", *_tonspur.AAC_ARGS, "-movflags", "+faststart", ausgabe]
+    cmd += ["-c:v", "copy", *_tonspur.AAC_ARGS, "-video_track_timescale", str(BILDTAKT),
+            "-movflags", "+faststart", ausgabe]
     return _ffbuild.ff_cmd(cmd, threads=threads, nice=nice)
 
 
-def zieldatei(verzeichnis: str, sid: str) -> str:
+def zieldatei(verzeichnis: str, sid: str, privat: bool = False) -> str:
     """Name der zusammengefuegten Datei, garantiert unterhalb `verzeichnis`.
+
+    v5.43: `privat` haengt den Vermerk aus nc/raumsperre an. Der Riegel davor
+    liest den Dateinamen, und ohne ihn galt eine zusammengefuegte Sitzung aus
+    privaten Aufnahmen als oeffentlich.
 
     Praefix 'sitzung_', damit sie sich von den Segmenten unterscheidet und
     beim naechsten Lauf nicht selbst wieder eingesammelt wird.
@@ -277,13 +310,32 @@ def zieldatei(verzeichnis: str, sid: str) -> str:
     Befunde meldete, die keiner mehr pruefen konnte.
     """
     from nc.sicherpfad import sicher_join
-    flach = _dateisicher(sid, "unbenannt")
+    flach = _dateisicher(sid, "unbenannt") + (_DATEI_ZUSATZ if privat else "")
     return sicher_join(verzeichnis, f"sitzung_{flach}.mp4",
                        "sitzung_unbenannt.mp4")
 
 
 # Genau die Form, die zieldatei() baut: Praefix, nur Zeichen aus _dateisicher.
 _ZIEL = re.compile(r"^sitzung_[A-Za-z0-9_.@-]+\.mp4$")
+
+
+# Das @ der Kennung fehlt im Dateinamen: nc.sicherpfad nimmt es heraus.
+_ANGABEN = re.compile(r"^sitzung_@?(?P<name>.+)_(?P<zeit>[0-9]{8}T[0-9]{4})(?:"
+                      + _DATEI_ZUSATZ + r")?\.mp4$")
+
+
+def aus_zieldatei(name: str) -> dict:
+    """Was der Name einer Sitzungsdatei verraet: {"sid", "name", "beginn"}.
+
+    Fuer Dateien, deren Segmente laengst geloescht sind — die Datenbank kennt sie
+    dann nicht mehr. `beginn` ist UTC (sitzung_id nimmt den gespeicherten
+    Stempel), None wenn der Name keinen traegt."""
+    m = _ANGABEN.match(name or "")
+    if not m:
+        return {"sid": None, "name": "", "beginn": None}
+    z = m["zeit"]
+    return {"sid": "@%s_%s" % (m["name"], z), "name": m["name"],
+            "beginn": "%s-%s-%sT%s:%s:00+00:00" % (z[:4], z[4:6], z[6:8], z[9:11], z[11:13])}
 
 
 def teildatei(ziel: str) -> str:

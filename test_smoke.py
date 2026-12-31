@@ -99,6 +99,10 @@ def _install_stubs():
               "KeyboardButtonRequestUsers", "ReplyKeyboardRemove"]:
         setattr(sys.modules["telegram"], c,
                 type(c, (), {"__init__": lambda self, *a, **k: None}))
+    # v5.43-W31: als Strom kommt genau die offene Datei an (nc-Vertraege ebenso)
+    sys.modules["telegram"].InputFile = (
+        lambda obj, filename=None, attach=False, read_file_handle=True:
+        obj if not read_file_handle else obj.read())
     for c in ["Application", "ApplicationBuilder", "CommandHandler",
               "MessageHandler", "filters", "ContextTypes", "CallbackQueryHandler",
               "ConversationHandler", "JobQueue", "AIORateLimiter",
@@ -1441,6 +1445,62 @@ def _w27_staffel(m):
                 c.execute("DELETE FROM %s WHERE username LIKE 'w27%%'" % t)
             c.commit()
     ok("W27: die Nachfolgerin schreibt, bevor die alte endet — Deck, Zeitplan und Tracking, auch beim Stopp mittendrin")
+
+
+def _w31_versand(m, client):
+    """v5.43-W31: am echten Bot, was die Vertraege mit Attrappen pruefen — Aufnahme von
+    Hand verschicken, Warteliste im Deck, zusammengefuegte Datei loeschen."""
+    import json
+    schlange, name = m._upload_queue_path(), "sitzung_w31anna_20261231T2015.mp4"
+    datei = os.path.join(m.RECORDINGS_DIR, "tiktok_live_-31_w31anna_20261231_201500.mp4")
+    fertig = os.path.join(m.RECORDINGS_DIR, name)
+    os.makedirs(m.RECORDINGS_DIR, exist_ok=True)
+    alt = os.environ.get("DISCORD_AUFNAHME_UPLOAD")
+    os.environ["DISCORD_AUFNAHME_UPLOAD"] = "0"
+    try:
+        for p in (datei, fertig):
+            _ph.attrappe(p, 2048)
+        with m.db_conn() as c:
+            for t in ("trackings", "recordings"):
+                c.execute("DELETE FROM %s WHERE username='w31anna'" % t)
+            rid = c.execute("INSERT INTO recordings (username, filepath, created_at, started_at) VALUES (?,?,?,?)",
+                            ("w31anna", datei, "2026-12-31T20:15:00+00:00", "2026-12-31T20:15:00+00:00")).lastrowid
+            c.commit()
+        # Niemand verfolgt den Streamer: das steht da, statt „unterwegs".
+        r = client.post("/api/recordings/%d/senden" % rid)
+        assert r.status_code == 409 and "Keine Gruppe" in r.json["error"], (r.status_code, r.json)
+        m.add_tracking(-31, "w31anna", 1)
+        r = client.post("/api/recordings/%d/senden" % rid)
+        assert r.status_code == 200 and r.json["ziele"] == 1, (r.status_code, r.json)
+        assert client.post("/api/recordings/%d/senden" % rid).status_code == 409, "der zweite Druck schickt sie doppelt"
+        r = client.get("/api/upload_window").json
+        assert [(z["name"], z["chat"], z["sofort"]) for z in r["warteliste"]] == [("w31anna", -31, True)], r
+        assert client.post("/api/versand/jetzt").json["wartend"] == 1
+        with open(schlange, encoding="utf-8") as f:
+            assert json.load(f)[0]["file"] == datei
+        # Kaputte Schlange: das Deck sagt es, statt eine leere zu zeigen.
+        with open(schlange, "w", encoding="utf-8") as f:
+            f.write("{")
+        assert client.get("/api/upload_window").json["warteliste"] is None
+        # …und ob an einer Datei noch ein Upload haengt, laesst sich dann nicht sagen.
+        assert client.delete("/api/sitzungsdateien/" + name).status_code == 503 and os.path.exists(fertig)
+        os.remove(schlange)
+        r = client.get("/api/sitzungsdateien").json
+        assert [d["username"] for d in r["dateien"] if d["datei"] == name] == ["w31anna"], r
+        assert client.delete("/api/sitzungsdateien/" + name).json["ok"] and not os.path.exists(fertig)
+    finally:
+        if alt is None:
+            os.environ.pop("DISCORD_AUFNAHME_UPLOAD")
+        else:
+            os.environ["DISCORD_AUFNAHME_UPLOAD"] = alt
+        for p in (schlange, datei, fertig):
+            if os.path.exists(p):
+                os.remove(p)
+        with m.db_conn() as c:
+            for t in ("trackings", "recordings"):
+                c.execute("DELETE FROM %s WHERE username='w31anna'" % t)
+            c.commit()
+    ok("W31: Aufnahme von Hand verschickt, Warteliste und zusammengefuegte Dateien im Deck")
 
 
 def main():
@@ -2947,6 +3007,7 @@ def main():
     _w28_userinfo(m)
     _w29_tiktok(m)
     _w30_private_lives(m)
+    _w31_versand(m, client)
     if _modus is None:
         os.environ.pop("AUFNAHME_CHAT", None)
     else:

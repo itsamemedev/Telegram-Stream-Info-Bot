@@ -24,6 +24,7 @@ import os
 
 from nc import ortszeit
 from nc import i18n as _i18n
+from nc import uploadschlange as _uschlange
 from nc import videoteil as _videoteil
 
 log = logging.getLogger("TikTokBot")
@@ -164,8 +165,10 @@ _ABHILFE = {
                "Discord wurde fuer diesen Teil nicht gefragt.",
     "rechte": "Fehlt dem Bot das Recht, in #{kanal} Dateien zu posten (Dateien anhaengen, "
               "Nachrichten senden)?",
-    "senden": "Discord hat den Upload abgelehnt (Grund oben) — Netz oder Discord-Stoerung; "
+    "senden": "Discord hat den Upload abgelehnt (Grund oben); "
               "die Warteschlange versucht es erneut.",
+    "netz": "Discord war nicht erreichbar — die fehlenden Teile gehen von selbst nach, sobald "
+            "es wieder antwortet.",
     "kanal": "Fuer den Nutzer gibt es keinen Aufnahme-Kanal, und der Bot konnte keinen "
              "anlegen — Recht „Kanaele verwalten\" pruefen.",
 }
@@ -216,34 +219,41 @@ async def _gruppe(pfad, grenze_mb, empfaenger, nutzer, beginn, pause_s):
             await asyncio.to_thread(_videoteil.wegwerfen, teile)
 
 
-def nur_fehlende(vorher, n, grenze_mb, groesse=None):
-    """Welche Teile ein Wiederholungsversuch noch senden muss. -> set oder None
+nur_fehlende = _uschlange.nur_fehlende      # v5.43: dieselbe Regel wie fuer Telegram
 
-    v5.12.1: die Warteschlange schickte bei jedem Versuch ALLE Teile — am
-    26./27.11. kamen 71 von 86 an, und Versuch 2, 3 und 4 schickten diese 71
-    jedesmal noch einmal in denselben Kanal. Jetzt merkt sich der Eintrag je
-    Server, welche Teile fehlen (`fortschritt`), und nur die gehen noch raus.
 
-    Nur wenn die Teilung GLEICH ausfaellt: dieselbe Teilezahl bei derselben
-    Grenze. Die Zerlegung ist bei gleicher Datei und Grenze dieselbe (die
-    Segmentlaenge folgt aus Groesse und Laufzeit, x264 ist deterministisch);
-    hat der Server seine Boost-Stufe gewechselt oder faellt die Zahl anders
-    aus, waeren „Teil 5" vorher und jetzt verschiedene Stuecke — dann None,
-    also alle Teile, wie bisher. Lieber doppelt als eine Luecke. Dazu die
-    Dateigroesse: das Chat-Einarbeiten ersetzt eine Aufnahme nachtraeglich,
-    und dieselbe Teilezahl hiesse dann nicht dieselben Teile."""
-    # Kein Stand (erster Versuch) ist ein leerer Stand: Teilezahl 0 passt nie.
-    vorher = vorher if isinstance(vorher, dict) else {}
+def _netzfehler(e) -> bool:
+    """Lag es an der Leitung oder an Discord selbst (5xx)? Dann hilft Warten.
+
+    Am Modulnamen erkannt, nicht an der Klasse: dieses Modul kennt weder
+    aiohttp noch discord.py. Ein fehlender Teil (FileNotFoundError) zaehlt nicht:
+    darauf zu warten bringt ihn nicht zurueck."""
+    return isinstance(e, (ConnectionError, TimeoutError, asyncio.TimeoutError)) \
+        or type(e).__module__.split(".")[0] == "aiohttp" \
+        or int(getattr(e, "status", 0) or 0) >= 500
+
+
+def _art(e) -> str:
+    """Woran ein Sendefehler lag — daran haengen Rat und Wiederholung."""
+    text = ("%s %s" % (type(e).__name__, e)).lower()
+    return ("netz" if _netzfehler(e) else
+            "rechte" if any(w in text for w in _RECHTE) else "senden")
+
+
+async def vorab(kanal):
+    """Nimmt Discord in diesem Kanal gerade etwas an? -> (Grund, Art), ("", "") heisst ja.
+
+    „schreibt …" im Kanal braucht dasselbe Recht wie eine Nachricht und kostet
+    einen Aufruf. Was hier nicht eindeutig scheitert, klaert der Versand."""
     try:
-        gleich = int(vorher.get("teile") or 0) == int(n) and \
-            int(vorher.get("grenze") or 0) == int(grenze_mb) and \
-            int(vorher.get("bytes") or -1) == int(groesse if groesse is not None else -2)
-        fehlend = {int(i) for i in vorher.get("fehlend") or () if 1 <= int(i) <= int(n)}
-    except (TypeError, ValueError) as e:
-        log.warning("Discord-Aufnahme: Fortschritt unlesbar (%s: %s) — alle Teile neu.",
-                    type(e).__name__, e)
-        return None
-    return fehlend if gleich and fehlend else None
+        await kanal.typing()
+    except Exception as e:
+        art = _art(e)
+        if art != "senden":
+            return "%s: %s" % (type(e).__name__, e), art
+        log.info("Discord: Vorabfrage in #%s unklar (%s: %s)", getattr(kanal, "name", "?"),
+                 type(e).__name__, e)
+    return "", ""
 
 
 async def _senden_alle(teile, grenze_mb, senden, ergebnis, nutzer, beginn, pause_s):
@@ -251,11 +261,12 @@ async def _senden_alle(teile, grenze_mb, senden, ergebnis, nutzer, beginn, pause
 
     v5.12.1: `ergebnis["vorher"]` (aus der Warteschlange) beschraenkt auf die
     Teile, die beim letzten Versuch fehlten; `ergebnis["fehlend"]` nennt die,
-    die diesmal fehlen — die Warteschlange merkt sie sich fuer den naechsten."""
+    die noch fehlen — die Warteschlange merkt sie sich fuer den naechsten.
+    v5.43: die Liste beginnt voll und schrumpft, statt mit jedem Fehler zu
+    wachsen. Bricht ein Neustart mitten hinein, stimmt sie trotzdem."""
     n = len(teile)
     ergebnis["teile"] = n
     ergebnis["grenze"] = int(grenze_mb)
-    fehlend = ergebnis["fehlend"] = []
     nur = nur_fehlende(ergebnis.get("vorher"), n, grenze_mb, ergebnis.get("bytes"))
     if nur is not None:
         log.info("Discord-Aufnahme @%s: Wiederholung — %d von %d Teilen kamen beim letzten "
@@ -266,7 +277,8 @@ async def _senden_alle(teile, grenze_mb, senden, ergebnis, nutzer, beginn, pause
                  "Teile bei %s MB) — alle Teile gehen neu raus.", nutzer, n,
                  ergebnis["vorher"].get("teile"), grenze_mb)
     in_folge = 0
-    letzter = max(nur) if nur else n
+    fehlend = ergebnis["fehlend"] = sorted(nur) if nur else list(range(1, n + 1))
+    letzter = fehlend[-1]
     for i, teil in enumerate(teile, 1):
         if nur is not None and i not in nur:
             continue            # kam beim letzten Versuch schon an
@@ -277,11 +289,11 @@ async def _senden_alle(teile, grenze_mb, senden, ergebnis, nutzer, beginn, pause
             ergebnis["fehler"] += 1
             ergebnis["grund"] = "Teil %d/%d bleibt %.1f MB > %d MB" % (i, n, mb, grenze_mb)
             ergebnis["art"] = "groesse"
-            fehlend.append(i)
             continue
         try:
             await senden(teil, beschriftung(nutzer, i, n, mb, beginn))
             ergebnis["gesendet"] += 1
+            fehlend.remove(i)
             in_folge = 0
         except asyncio.CancelledError:
             raise
@@ -291,17 +303,14 @@ async def _senden_alle(teile, grenze_mb, senden, ergebnis, nutzer, beginn, pause
             log.warning("Discord-Aufnahme @%s Teil %d/%d gescheitert: %s", nutzer, i, n, e)
             ergebnis["fehler"] += 1
             ergebnis["grund"] = "Teil %d/%d: %s: %s" % (i, n, type(e).__name__, e)
-            text = ("%s %s" % (type(e).__name__, e)).lower()
-            ergebnis["art"] = "rechte" if any(w in text for w in _RECHTE) else "senden"
-            fehlend.append(i)
+            ergebnis["art"] = _art(e)
             in_folge += 1
             if in_folge >= ABBRUCH_IN_FOLGE:
                 # Fehlendes Recht oder geloeschter Kanal: jeder weitere Teil
                 # scheitert genauso, und bei 100 Teilen waeren das 100 Fehler.
-                rest = [j for j in range(i + 1, n + 1) if nur is None or j in nur]
+                rest = [j for j in fehlend if j > i]
                 ergebnis["fehler"] += len(rest)
                 ergebnis["grund"] += " — Rest (%d Teile) nicht versucht" % len(rest)
-                fehlend.extend(rest)
                 break
         if i < letzter:
             await asyncio.sleep(pause_s)

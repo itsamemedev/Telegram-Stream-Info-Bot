@@ -28,7 +28,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **30.524 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **30.744 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -43,8 +43,8 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py check                          # Templates: doppelte IDs, CSS-Bilanz
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
-`find` antwortet aus `.claude/INDEX.md` — 405 Routen (34 in `bot.py`, 371 in
-`nc/routes/`), 68 Slash-Commands, 798 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`find` antwortet aus `.claude/INDEX.md` — 411 Routen (34 in `bot.py`, 377 in
+`nc/routes/`), 68 Slash-Commands, 814 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -73,9 +73,9 @@ Auf diesem Windows-Rechner heißt der Interpreter **`python`** (3.13.12);
     brain_bridge.py      Adapter Bot ↔ brain/ (M2)
     brain/               KI-Kern: state, rules, router, agents, memory,
                          semantic, knowledge, scheduler, llm, report
-    nc/                  273 Fachmodule: db, scraping, restream, oauth, ledger,
+    nc/                  274 Fachmodule: db, scraping, restream, oauth, ledger,
                          i18n, …
-    nc/routes/           42 Flask-Blueprints mit 371 weiteren API-Routen
+    nc/routes/           43 Flask-Blueprints mit 377 weiteren API-Routen
     locales/             de.json, en.json, es.json — der Übersetzungskatalog
     templates/           dashboard.html, brain.html, overlay.html, PWA
     website/             lafap_index.html (öffentliche Seite)
@@ -279,13 +279,13 @@ es gibt keinen stillen `except`, sondern ein **stilles `return`**.
 und drei ganz ohne Zeile; `_whisper_transcribe` verschluckte jeden Fehler auf
 `debug`. Ein `log.debug` erscheint in einem INFO- oder ERROR-Log **nie** —
 für den Betreiber ist ein Fehlerpfad auf `debug` dasselbe wie `pass`.
-`tools/blindstellen.py` misst diese Klasse, Bestand **555** (v5.6-W197: drei
+`tools/blindstellen.py` misst diese Klasse, Bestand **560** (v5.6-W197: drei
 verschwanden mit totem Code; v5.8-W200: sechs begründet dazu; v5.9-W202: vier;
 v5.11-W209: eine, s. u.; v5.11.4: eine weniger — die Upload-Schlange liest
 streng statt still `[]` zu liefern; v5.12.1: zwei, s. u.; v5.14: zwölf, s. u.;
 v5.17: zehn, s. u.; v5.20: vier, s. u.; v5.23: zwei, s. u.; v5.24: eine
 weniger — der orjson-Provider mit seinem `return False` ist weg; v5.27:
-eine, s. u.; v5.28: sechs weniger, s. u.; v5.33: sieben, s. u.; v5.35: zwei, s. u.; v5.36: drei, s. u.; v5.39: vier, s. u.; v5.40: zwei, s. u.; v5.41: acht, s. u.; v5.42: vier, s. u.), und wie bei
+eine, s. u.; v5.28: sechs weniger, s. u.; v5.33: sieben, s. u.; v5.35: zwei, s. u.; v5.36: drei, s. u.; v5.39: vier, s. u.; v5.40: zwei, s. u.; v5.41: acht, s. u.; v5.42: vier, s. u.; v5.43: fünf, s. u.), und wie bei
 W65/W66 wird nur das Wachstum gesperrt. Die zehn aus v4.2-W130 sind keine
 Fehlerpfade, sondern der TS-Paketleser der Sendebrücke: `None` heißt dort
 „dieses Paket trägt keinen Zeitstempel", rund 4000-mal je Sekunde. Eine
@@ -441,6 +441,10 @@ Und die vier aus v5.42: `nc.raumsperre.nur_zugelassene()` → `None` heißt „w
 in der Antwort" und `False` „ein Abo-Live, das ist nicht privat"; `_resolve_via_html` → `unknown` heißt
 „privates Konto, die Seite sagt nichts über jetzt", und in `_wirklich_offline` hat `_konto_fragen` den
 Ausfall des Raum-Servers schon gemeldet, gedrosselt und mit Folge.
+Und die fünf aus v5.43: `aufnahmesitzung.zeitbasis()` → `""` heißt „kein Bild", `discordaufnahme.vorab()`
+→ `("", "")` und `telegramversand._Versand.erreichbar()` → `""` „nichts spricht gegen den Versand",
+`uploadschlange._fehlt()` → `None` „noch kein Stand je Teil" und `telegramversand._wartezeit()` → `None`
+„diese Ablehnung ist keine Drossel". `stillecheck` fiel auf 960.
 
 **ffprobe öffnet jeden Decoder — und gibt auf, wenn einer nicht aufgeht.**
 Am 26./27.11. scheiterten Discord- und Telegram-Uploads in Serie: „Alle Teile
@@ -1174,8 +1178,8 @@ Die größte Funktion steht ohnehin nicht in `bot.py`:
 `discordbot.py` wurde in v4.2-W15 aus `bot.py` herausgelöst, genau gegen dieses
 Problem. Die Masse zog um, statt zu schrumpfen. `tools/monolith.py` misst deshalb den **ganzen**
 Produktionscode und zählt, wie viele Funktionen über einer Stufe liegen —
-seit v5.41 sind das 50 über 100, 15 über 200, 8 über 300 und 1 über 500
-Zeilen, dazu 15 über 50 und keine über 100 Verzweigungen (v5.22:
+seit v5.43 sind das 49 über 100, 14 über 200, 7 über 300 und 1 über 500
+Zeilen, dazu 14 über 50 und keine über 100 Verzweigungen (v5.22:
 `nc/evolution.write_build` fiel von 52 auf 50, als das Schreiben nach
 `json_atomar` zog). Gezählt
 wird die Anzahl, nicht die Länge: eine Sperre, die jede zusätzliche
@@ -2157,6 +2161,30 @@ Warteschlange. Die Ausgänge standen nicht dort, wo man sie sucht — `/recstatu
 Dateinamen, `/suche` Transkripte. Und nach einem Neustart wusste der Bot nichts mehr davon, während die
 Datenbank „live" sagte: `private_lives_laufend` hält die Namen fest. **Wer einen neuen Ausgang baut, fragt
 `privat()` oder `privat_datei()`.**
+
+**Wer ein Ergebnis liefert, braucht jemanden, der es liest.** `split_and_send_video` schrieb seit W175
+genau auf, was scheiterte. Gelesen hat das nur die Warteschlange; nach einer Aufnahme rief der Bot
+denselben Versand auf und sah das Ergebnis nicht an. Ein Netzhänger von einer halben Minute kostete Teil 2
+von 4 für immer. Seit v5.43 geht alles, was nicht ankam, mit dem Stand je Teil in die Schlange. **Wer eine
+Absicherung baut, prüft, ob der Normalweg sie benutzt.**
+
+**„2 gesendet, 0 Fehler" ist nicht fertig.** So sieht ein Upload auch mittendrin aus, und genau dort trifft
+ihn der Neustart. `nc.uploadschlange.angekommen()` verlangt seither, dass nichts fehlt, und der Stand
+beginnt **voll** und schrumpft: eine Liste, die mit jedem Fehler wächst, ist beim Abbruch leer. **Ein
+Zustand, der einen Abbruch überleben soll, muss in jedem Augenblick stimmen, nicht erst am Ende.**
+
+**Ein Netzausfall ist kein Versuch.** Gezählt wird, was an der Sache scheitert. Woran die Leitung schuld
+ist, bekommt Zeit (48 h), und verlangt Telegram eine Pause, gilt dessen Frist. Vor dem Zerlegen fragt der
+Bot, ob die Gegenseite überhaupt annimmt: sonst kodiert die Box nachts jede Stunde dieselbe Aufnahme.
+
+**Gleicher Codec heißt nicht gleiche Datei.** Der concat-Demuxer nimmt Tonformat **und Zeitbasis** des ersten
+Stücks für alle. W125 hatte den Ton behoben; beim Bild lief alles nach einem eingebrannten Chat (1/15360
+statt 1/90000) sechsmal zu langsam, mit rc 0. **Ist eine Eigenschaft geprüft, sind es die daneben noch
+nicht.** Und wer eine Datei ersetzt (`_aufnahme_chat_nachtrag`), fragt vorher `_upload_unterwegs()`.
+
+**python-telegram-bot liest eine Datei ganz ein, bevor es sendet**, auf dem Event-Loop. Jeder Versand geht
+durch `telegramversand.strom()`, und mehrere Gruppen bekommen die `file_id` des ersten Uploads. Über rund
+10 MB sieht sich Telegram ein Video nicht an: ohne `nc/videosteckbrief.py` ist es eine leere Kachel.
 
 **Ein Text fürs Log ist kein Text fürs Deck.** Die Abhilfen in `nc/resolvergrund.py` sind lang und
 deutsch; in der Beobachtungsliste zogen sie die Spalte am Handy auf 1176 px. Dort steht `kurz()`.

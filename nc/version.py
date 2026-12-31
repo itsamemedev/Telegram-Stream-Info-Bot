@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.42.0"
-CODENAME = "Hinter der Tür"
+VERSION = "5.43.0"
+CODENAME = "Angekommen"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,20 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.43.0",
+        "date": "2026-12",
+        "title": "Angekommen",
+        "highlights": [
+            "Behoben: scheiterte nach der Aufnahme ein Teil des Uploads, war er fuer immer weg; jetzt schickt der Bot von selbst nach, was fehlt, und nur das",
+            "Ein Netzausfall kostet keine Aufnahme mehr: der Bot versucht es bis zu zwei Tage weiter, vorher war nach fuenf Versuchen Schluss; verlangt Telegram eine Pause, haelt er sie ein",
+            "Ein Neustart mitten im Upload schickt nichts mehr doppelt, weder in Telegram noch in Discord",
+            "Bekommen mehrere Gruppen dieselbe Aufnahme, laedt der Bot sie nur noch einmal hoch; bei drei Gruppen sind das 0,5 statt 1,5 GB, und der Arbeitsspeicher bleibt bei 90 MB statt bis zu 1 GB",
+            "Videos kommen in Telegram mit Vorschaubild, Laenge und richtigem Seitenverhaeltnis an statt als leere Kachel mit 0:00",
+            "Behoben: war in das erste Stueck einer Sitzung schon der Chat eingebrannt, lief der Rest der zusammengefuegten Datei sechsmal zu langsam",
+            "Neu im Deck: wartende Uploads mit Stand und Grund, Aufnahmen noch einmal senden, zusammengefuegte Dateien herunterladen, senden und loeschen",
+        ],
+    },
     {
         "version": "5.42.0",
         "date": "2026-12",

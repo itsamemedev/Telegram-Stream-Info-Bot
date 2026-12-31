@@ -9,6 +9,63 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.43.0] — 2026-12-31 · „Angekommen" (jede fertige Aufnahme kommt an)
+
+Gemessen mit einem nachgebauten Telegram und Discord, die ablehnen wie die echten, und mit echten
+Dateien.
+
+### Behoben: Teile einer Aufnahme gingen verloren
+
+Nach der Aufnahme sah niemand nach, was aus dem Upload geworden war. War Telegram eine halbe Minute weg,
+fehlte Teil 2 von 4 für immer. Verlangte Telegram fünf Minuten Pause, war der ganze Rest weg. Und was
+doch wiederholt wurde, ging komplett noch einmal hinaus.
+
+- **Was nicht ankam, schickt der Bot nach, und zwar nur das.** Er merkt sich je Gruppe und je
+  Discord-Server, welche Teile fehlen.
+- **Ein Netzausfall zählt nicht als Fehlversuch.** Der Bot versucht es bis zu 48 Stunden weiter, bisher
+  war nach fünf Versuchen Schluss (gut zweieinhalb Stunden).
+- **Verlangt Telegram eine Pause, hält er sie ein** und macht danach dort weiter, wo er war.
+- **Ein Neustart mitten im Upload schickt nichts mehr doppelt.** Bei Discord ging dabei der Stand
+  verloren, und alle Teile kamen ein zweites Mal.
+- **Erst fragen, dann zerlegen.** Nimmt eine Gruppe oder ein Kanal gerade nichts an, teilt und kodiert
+  der Bot die Aufnahme nicht mehr umsonst.
+- Die Gruppe bekommt dazu eine Nachricht („3 von 4 Teilen sind da, der Rest kommt von selbst nach")
+  statt je Teil den rohen Fehlertext. Eine zweite kommt nur, wenn der Bot aufgibt.
+- Der Chat wird erst in die Aufnahme eingearbeitet, wenn sie ganz verschickt ist. Vorher ersetzte er
+  die Datei, während noch Teile fehlten, und alle gingen noch einmal hinaus.
+
+### Weniger Last beim Hochladen
+
+Jede Gruppe lud dieselben Teile selbst hoch, und jeder Teil lag dabei ganz im Arbeitsspeicher. Jetzt
+geht er einmal hinauf, als Strom von der Platte, und die anderen Gruppen bekommen Telegrams Kennung.
+
+| Drei Gruppen, eine Aufnahme mit 0,5 GB | vorher | jetzt |
+|---|---:|---:|
+| hochgeladen | 1,5 GB | 0,5 GB |
+| Arbeitsspeicher in der Spitze | 1019 MB | 87 MB |
+| längster Stillstand des Bots | 175 ms | 2 ms |
+
+### Videos in Telegram
+
+Über rund 10 MB sieht sich Telegram ein Video nicht selbst an. Ohne Angaben stand es als leere Kachel
+mit 0:00 im Chat. Der Bot schickt jetzt Maße, Länge und ein Vorschaubild mit.
+
+### Zusammengefügte Sitzungen
+
+- **Behoben: falsche Geschwindigkeit.** War in das erste Stück schon der Chat eingebrannt, lief das
+  Bild aller übrigen sechsmal zu langsam: 352 statt 60 Sekunden, ohne Fehlermeldung.
+- Das Deck vergaß mit jedem Neustart, dass eine Sitzung schon zusammengefügt war.
+- Eine Sitzung aus privaten Lives trägt jetzt wie ihre Aufnahmen `_privat` im Namen und geht damit
+  weder nach Discord noch auf die Website.
+
+### Neu im Deck, Tab 06 Betrieb
+
+- **Wartende Uploads:** was noch nicht ganz angekommen ist, wie viele Teile da sind, woran es lag und
+  wann der nächste Versuch kommt. „Jetzt versuchen" gilt auch bei geschlossenem Upload-Fenster.
+- **Aufnahme noch einmal senden**, an alle Ziele. Das Log riet bisher zu „von Hand nachholen", und es gab keinen Weg dafür.
+- **Zusammengefügte Dateien** lassen sich herunterladen, senden und löschen. Bisher lagen sie nur auf
+  der Platte.
+
 ## [5.42.0] — 2026-12-31 · „Hinter der Tür" (private Lives werden gefunden)
 
 ### Behoben: private Lives blieben unentdeckt

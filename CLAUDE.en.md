@@ -16,7 +16,7 @@ route.
 
 ## The one rule
 
-`bot.py` has **30,524 lines / 1.4 MB ≈ 290,000 tokens**. That file is **never**
+`bot.py` has **30,744 lines / 1.4 MB ≈ 290,000 tokens**. That file is **never**
 read in full and **never** searched blindly. First ask where something is, then
 fetch the excerpt:
 
@@ -360,6 +360,20 @@ the same answer whether it is live or not (`status:4`, no room), and the bot rea
 it does not know stays “unknown”. Private lives never go to the restream, Discord, the website, YouTube
 or Twitch, and are recorded only with the switch in the dashboard (off by default). Their files carry
 `_privat` in the name. **Whoever builds a new way out asks `privat()` or `privat_datei()`.**
+
+**Whoever produces a result needs someone who reads it.** `split_and_send_video` had recorded exactly what
+failed since W175, but after a recording nobody looked: half a minute without a network cost part 2 of 4 for
+good. Since v5.43 whatever did not arrive goes into the queue with its state per part
+(`nc/uploadschlange.py`). “2 sent, 0 errors” is not finished: an upload looks like that halfway through as
+well, which is where a restart hits it. The list of missing parts therefore starts **full** and shrinks. A
+network outage does not count as a try, and before splitting the bot asks whether the other side accepts
+anything at all. **A state meant to survive an abort has to be right at every moment, not only at the end.**
+
+**The same codec is not the same file.** The concat demuxer applies the first piece's audio format **and time
+base** to all of them. After a piece with burned-in chat, everything ran six times too slow, with rc 0.
+
+**python-telegram-bot reads a file completely before sending it**, on the event loop. Everything goes through
+`telegramversand.strom()`, and further groups get the `file_id` of the first upload.
 
 ## Money — do not mix it up
 
