@@ -29,12 +29,16 @@ import asyncio
 import logging
 import os
 import re
+import time
 
 from telegram.constants import ParseMode
 from telegram.error import (
     BadRequest, ChatMigrated, Forbidden, NetworkError, RetryAfter, TelegramError,
 )
 
+from nc import meldetakt as _nc_meldetakt
+from nc import uploadschlange as _nc_uschlange
+from nc import videosteckbrief as _nc_steckbrief
 from nc import videoteil as _nc_videoteil
 from nc.textmore import _video_caption
 from nc.textutil import safe
@@ -74,325 +78,375 @@ def konfiguriere(**kw):
         g["_" + k] = v
 
 
+# Laenger wartet ein Teil nicht auf Telegrams Drossel. Bis v5.42 wurden daraus
+# hoechstens 120 s und EIN Versuch: verlangte Telegram 300 s, war der Teil weg.
+# Jetzt merkt sich der Eintrag den Zeitpunkt, und die Warteschlange kommt danach.
+DROSSEL_MAX_S = 120
+NETZ_ABBRUCH = 2          # so viele Teile in Folge am Netz gescheitert -> Rest spaeter
+
+
+def strom(fh):
+    """Die offene Datei als Strom an Telegram, statt sie vorher ganz zu lesen.
+
+    v5.43-W31: python-telegram-bot liest eine Datei sonst schon beim Aufruf
+    komplett ein, auf dem Event-Loop. Gemessen mit Teilen zu 43 MB: drei Gruppen
+    gleichzeitig 870 MB Arbeitsspeicher und 175 ms Stillstand, als Strom 1 MB
+    und 1 ms. Den Schalter gibt es seit python-telegram-bot 21.5."""
+    from telegram import InputFile
+    try:
+        return InputFile(fh, read_file_handle=False)
+    except TypeError:
+        laut, weg = _nc_meldetakt.melden("tg-strom", "alt", time.monotonic(), abstand_s=6 * 3600)
+        if laut:
+            log.warning("python-telegram-bot ist aelter als 21.5 — jeder Upload liegt ganz im "
+                        "Arbeitsspeicher. Abhilfe: pip install -U python-telegram-bot%s",
+                        _nc_meldetakt.zusatz(weg))
+        return fh
+
+
+class _Quelle:
+    """Ein Teil, den mehrere Gruppen bekommen. Hochgeladen wird er EINMAL.
+
+    v5.43: bis hier lud jede Gruppe dieselben Teile selbst hoch. Die Leitung
+    teilt sich die Box mit der Sendung; drei Gruppen brauchten dreimal so lange
+    und dreimal so viel davon. Telegram gibt nach dem ersten Upload eine
+    Kennung (`file_id`) zurueck, und damit geht der Teil sofort in jede weitere."""
+
+    def __init__(self, pfad):
+        self.pfad = pfad
+        self.sperre = asyncio.Lock()
+        self.file_id = None
+        self._angaben = None
+
+    async def angaben(self):
+        if self._angaben is None:
+            self._angaben = await _nc_steckbrief.lesen(self.pfad)
+        return self._angaben
+
+
+def _wartezeit(e):
+    """Telegrams „warte n Sekunden" aus einer Ablehnung — None, wenn es keine ist.
+
+    B46, aus dem Live-Log: „BadRequest: Too many requests: retry after 8" — die
+    429 kommt nicht immer als RetryAfter an."""
+    if isinstance(e, RetryAfter):
+        s = getattr(e, "retry_after", 30)
+        return float(s.total_seconds() if hasattr(s, "total_seconds") else s)
+    text = str(e).lower()
+    if "too many requests" not in text and "retry after" not in text:
+        return None
+    m = re.search(r"retry after (\d+)", text)
+    return float(m.group(1)) if m else 15.0
+
+
+def _zu_gross(text):
+    return any(w in text for w in ("file is too big", "too large", "413"))
+
+
+class _Versand:
+    """Eine Gruppe und was beim Senden dorthin gilt.
+
+    `art` sagt, woran der letzte Fehlschlag lag (nc.uploadschlange.NETZ),
+    `fruehestens`, ab wann Telegram wieder etwas annimmt."""
+
+    def __init__(self, chat_id, bot, username, thema, fremdes_thema):
+        self.chat_id = chat_id        # v4.2-W175: aendert sich, wenn die Gruppe umzieht
+        self.bot = bot
+        self.username = username
+        self.fremd = fremdes_thema    # v5.32-W20: nicht das Thema des Streamers
+        self.art = None
+        self.fruehestens = 0.0
+        # F28: write_timeout ist bei python-telegram-bot 20 s — zu kurz fuer 50 MB
+        # auf einem normalen Anschluss. Mit Reserve.
+        self.optionen = dict(read_timeout=120, write_timeout=600, connect_timeout=30,
+                             pool_timeout=10)
+        # Forum-Thema je Nutzer: steckt in JEDEM Versand, auch in Wiederholungen.
+        if thema:
+            self.optionen["message_thread_id"] = thema
+
+    async def _abschicken(self, quelle, text):
+        """Ein Aufruf an Telegram: beim ersten Mal die Datei, danach ihre Kennung."""
+        optionen = dict(self.optionen, caption=text, parse_mode=ParseMode.HTML,
+                        supports_streaming=True)
+        async with quelle.sperre:
+            if quelle.file_id is None:
+                angaben = await quelle.angaben()
+                with open(quelle.pfad, "rb") as fh:                          # C5
+                    antwort = await self.bot.send_video(self.chat_id, strom(fh),
+                                                        **angaben, **optionen)
+                quelle.file_id = getattr(getattr(antwort, "video", None), "file_id", None)
+                return
+        await self.bot.send_video(self.chat_id, quelle.file_id, **optionen)
+
+    async def teil(self, quelle, text):
+        """Einen Teil senden, mit Telegrams eigenen Regeln. -> (ok, Grund)"""
+        netz = gewartet = 0
+        umgezogen = False
+        self.art = None
+        while True:
+            # V37-B97: die Sperre lesen, bevor gesendet wird — im Log standen
+            # 176 gleiche Fehler in einer Nacht.
+            if _is_dead(self.chat_id):
+                self.art = "chat"
+                return False, ("Chat-ID gesperrt (zuvor 'chat not found') — "
+                               "Upload übersprungen. TELEGRAM_CHAT_ID prüfen: der Bot "
+                               "muss Mitglied des Chats sein und ihn einmal gesehen haben.")
+            try:
+                await self._abschicken(quelle, text)
+                return True, None
+            except Forbidden as e:
+                # User hat den Bot blockiert oder Chat ist nicht erreichbar
+                _mark_dead(self.chat_id)
+                self.art = "chat"
+                return False, f"Chat verloren (Forbidden): {e}"
+            except (RetryAfter, BadRequest) as e:
+                warte = _wartezeit(e)
+                if warte is None:
+                    grund = self._abgelehnt(e, quelle)
+                    if grund:
+                        return False, grund
+                elif warte > DROSSEL_MAX_S or gewartet >= 3:
+                    self.art, self.fruehestens = "drossel", time.time() + warte + 1
+                    return False, f"Telegram bremst: {e}"
+                else:
+                    gewartet += 1
+                    log.warning(f"Telegram bremst, {warte:.0f}s — warte und versuche erneut")
+                    await asyncio.sleep(warte + 1)
+            except (NetworkError, asyncio.TimeoutError) as e:
+                if _zu_gross(str(e).lower()):
+                    self.art = "groesse"
+                    return False, f"Datei zu groß für Telegram (limit 50 MB für Bots): {e}"
+                self.art = "netz"
+                if netz:
+                    return False, f"Netzwerk/Timeout (auch nach Retry): {e}"
+                netz = 1
+                # Ein Timeout kann auch heissen: angekommen, nur die Antwort
+                # nicht. Nachsehen kann ein Bot das nicht. Lieber doppelt als keins.
+                log.warning(f"Upload Netzwerk/Timeout ({e}) — Retry in 8s")
+                await asyncio.sleep(8)
+            except ChatMigrated as e:
+                # v4.2-W175: bisher „Telegram: …" je Teil, und das fuer jede
+                # Aufnahme — die alte Gruppen-ID nimmt nie wieder etwas an.
+                alt, neu = self.chat_id, getattr(e, "new_chat_id", None)
+                if not neu or umgezogen:
+                    return False, f"Chat migriert, neue ID unbekannt: {e}"
+                umgezogen = True
+                await _chat_migriert(alt, neu)
+                self.chat_id = neu
+                self.optionen.pop("message_thread_id", None)   # Thema der alten Gruppe
+            except TelegramError as e:
+                self.art = "telegram"
+                return False, f"Telegram: {e}"
+
+    def _abgelehnt(self, e, quelle):
+        """BadRequest: endgueltig (-> Grund) oder behebbar (-> "", noch einmal)?"""
+        msg = str(e).lower()
+        if quelle.file_id is not None and "file" in msg and "identifier" in msg:
+            log.warning("Telegram nimmt die Kennung eines Teils nicht an (%s) — er wird neu "
+                        "hochgeladen.", e)
+            quelle.file_id = None
+            return ""
+        if _zu_gross(msg):
+            self.art = "groesse"
+            return f"Datei zu groß für Telegram (limit 50 MB für Bots): {e}"
+        if "chat not found" in msg or "peer_id_invalid" in msg:
+            _mark_dead(self.chat_id)
+            self.art = "chat"
+            return f"Chat-ID ungültig: {e}"
+        if self.optionen.get("message_thread_id") and any(w in msg for w in (
+                "thread not found", "message thread", "topic_deleted", "topic was deleted",
+                "topic_closed", "topic is closed")):
+            # Topic geloescht/geschlossen → Mapping verwerfen und OHNE Thread in
+            # den Haupt-Chat senden, statt den Upload zu verlieren.
+            if not self.fremd:
+                _topic_forget(self.chat_id, self.username)
+            self.optionen.pop("message_thread_id", None)
+            log.info(f"Topic für @{self.username} weg → Upload geht in den Haupt-Chat")
+            return ""
+        self.art = "telegram"
+        return f"BadRequest: {e}"
+
+    async def erreichbar(self):
+        """Vor dem Zerlegen: antwortet Telegram, und gibt es die Gruppe noch? -> Grund oder ""
+
+        v5.43: ohne Netz zerlegte der Bot jede Aufnahme (noch einmal ihre Groesse
+        auf der Platte) und scheiterte dann an jedem Teil. „sendet ein Video …"
+        in der Gruppe kostet einen Aufruf und sagt dasselbe vorher."""
+        for versuch in (1, 2):
+            try:
+                await self.bot.send_chat_action(self.chat_id, "upload_video")
+                break
+            except (Forbidden, BadRequest) as e:
+                if isinstance(e, Forbidden) or "chat not found" in str(e).lower():
+                    _mark_dead(self.chat_id)
+                    self.art = "chat"
+                    return f"Chat verloren: {e}"
+                break
+            except (NetworkError, asyncio.TimeoutError) as e:
+                if versuch == 2:
+                    self.art = "netz"
+                    return f"Telegram nicht erreichbar: {e}"
+                await asyncio.sleep(8)
+            except TelegramError as e:
+                log.info("Upload @%s: Vorabfrage an %s unklar (%s)", self.username, self.chat_id, e)
+                break
+        return ""                   # alles andere klaert der Versand selbst
+
+
 async def split_and_send_video(chat_id, filepath, bot_app, username,
                                started_at=None, ended_at=None, ergebnis=None,
-                               unterschrift=None, thema=None):
-    """F28: Upload mit großzügigen Timeouts + Telegram-spezifischer Error-Behandlung.
-       PTB v21 default write_timeout=20s ist zu kurz für 50 MB Files auf
-       normalen DSL-Uplinks (würde TimedOut werfen). Wir setzen ausreichend
-       Reserve und melden Probleme zurück damit der User nicht stillschweigend
-       auf Uploads wartet die nie kommen.
+                               unterschrift=None, thema=None, fortschritt=None, melden=True):
+    """Eine Aufnahme nach Telegram, notfalls in Teilen. Wirft nicht (bis auf
+    CancelledError) — was herauskam, steht in `ergebnis`: `gesendet`, `fehler`,
+    `grund`, `art` und, solange etwas fehlt, `fortschritt` (der Stand je Teil).
 
-       v5.32-W20: `unterschrift` (fertiges HTML) ersetzt die der Aufnahme — der
-       Aufrufer schickt dann etwas Eigenes und meldet einen Fehlschlag selbst
-       (`ergebnis`). `thema` None: das Forum-Thema des Streamers; sonst genau
-       dieses, 0 heisst keines."""
-    # v4.2-W132: die Sperre VOR dem Zerlegen fragen. Bisher las erst
-    # _send_one() sie — nach einem vollstaendigen ffmpeg-Durchgang ueber die
-    # Aufnahme. Am 30.10. zerlegte die Box so Aufnahmen bis 1,5 GB, nur um
-    # beim ersten Teil "abgebrochen" zu melden, und das bei Load 7,9 neben
-    # einem laufenden Restream. Die Datei bleibt liegen; nichts geht verloren.
+    v5.32-W20: `unterschrift` (fertiges HTML) ersetzt die der Aufnahme — der
+    Aufrufer schickt dann etwas Eigenes und meldet einen Fehlschlag selbst.
+    `thema` None: das Forum-Thema des Streamers; sonst genau dieses, 0 heisst
+    keines. v5.43-W31: `fortschritt` aus der Warteschlange beschraenkt auf die
+    Teile, die noch fehlen; `melden=False` heisst, der Aufrufer sagt der Gruppe
+    selbst, was fehlt und ob es nachkommt."""
+    erg = {} if ergebnis is None else ergebnis
+    melden = melden and not unterschrift
+
+    async def _sagen(titel, *zeilen):
+        # _safe_send kennt die Sperre selbst und wirft nie (Vertrag von bot._safe_send).
+        if melden:
+            await _safe_send(bot_app.bot, versand.chat_id if versand else chat_id,
+                             "\n".join((f"⚠ <b>{titel} · @{safe(username)}</b>",) + zeilen),
+                             parse_mode=ParseMode.HTML, disable_notification=True)
+
+    versand = None
+    # v4.2-W132: die Sperre VOR dem Zerlegen fragen. Am 30.10. zerlegte die Box
+    # Aufnahmen bis 1,5 GB, nur um beim ersten Teil "abgebrochen" zu melden, und
+    # das bei Load 7,9 neben einem laufenden Restream.
     if _is_dead(chat_id):
         _grund = ("Chat-ID gesperrt (zuvor 'chat not found' oder keine "
                   "Telegram-ID) — Upload übersprungen. TELEGRAM_CHAT_ID bzw. "
                   "das Tracking prüfen.")
         log.error("Upload @%s fehlgeschlagen: %s Die Aufnahme bleibt auf dem "
                   "Server: %s", username, _grund, filepath)
-        if ergebnis is not None:
-            ergebnis["grund"] = _grund
-        # Derselbe Meldeweg wie bisher nach dem Zerlegen: _safe_send kennt
-        # die Sperre selbst und verwirft die Zeile, wenn der Chat tot ist —
-        # und wirft nie (Vertrag von bot._safe_send).
-        await _safe_send(
-            bot_app.bot, chat_id,
-            f"⚠ <b>UPLOAD FEHLGESCHLAGEN · @{safe(username)}</b>\n"
-            f"<code>{safe(_grund)}</code>",
-            parse_mode=ParseMode.HTML, disable_notification=True)
+        erg.update(grund=_grund, art="chat")
+        await _sagen("UPLOAD FEHLGESCHLAGEN", f"<code>{safe(_grund)}</code>")
         return
-    # Timeouts: writes können bei 50 MB auf 8 Mbit/s = ~50s dauern. Mit Reserve.
-    UPLOAD_TIMEOUTS = dict(
-        read_timeout=120,       # Antwort von Telegram
-        write_timeout=600,      # File-Upload selbst (10 min für lahmen Upload OK)
-        connect_timeout=30,
-        pool_timeout=10,
-    )
-    # Forum-Topic (Sub-Channel) pro User: Uploads in ein nach @username benanntes
-    # Topic legen → je User sortiert. Kein Forum / keine Rechte → None, dann ganz
-    # normal in den Chat. message_thread_id steckt mit in UPLOAD_TIMEOUTS und wird
-    # so in JEDEN send_video-Aufruf (inkl. aller Retry-Pfade) gespreadet.
-    _topic_tid = (await _ensure_topic(chat_id, username, bot_app.bot)
-                  if thema is None else thema)
-    if _topic_tid:
-        UPLOAD_TIMEOUTS["message_thread_id"] = _topic_tid
-
-    # v4.2-W168: `ergebnis` (dict) zaehlt gesendete und gescheiterte Teile.
-    # Der Topic-Umzug loescht ein altes Topic nur, wenn das Neu-Hochladen
-    # nachweislich durchging — und diese Funktion sagte das bisher niemandem.
-    # Gezaehlt wird an der EINEN Stelle, durch die jeder Teil geht.
-    if ergebnis is not None:
-        ergebnis.setdefault("gesendet", 0)
-        ergebnis.setdefault("fehler", 0)
-
-    async def _send_one(fh_or_path, caption):
-        ok, err = await _send_one_roh(fh_or_path, caption)
-        if ergebnis is not None:
-            ergebnis["gesendet" if ok else "fehler"] += 1
-            if not ok:
-                ergebnis["grund"] = err
-        return ok, err
-
-    def _fehlschlag(grund):
-        # v4.2-W175: Fehler, die nicht durch _send_one gehen (Teil zu gross,
-        # Split gescheitert, Absturz), zaehlten nicht. Ein uebersprungener
-        # Teil neben gesendeten sah damit aus wie ein voller Erfolg, und die
-        # Warteschlange (nc/uploadschlange) haette den Eintrag entfernt.
-        if ergebnis is not None:
-            ergebnis["fehler"] += 1
-            ergebnis["grund"] = grund
-
-    async def _send_one_roh(fh_or_path, caption):
-        # v4.2-W175: wird die Gruppe zur Supergruppe, gilt ab dem naechsten
-        # Teil die neue ID — fuer den Versand UND die Fehlermeldungen unten.
-        nonlocal chat_id
-        # V37-B97: _mark_dead() setzt bei 'chat not found' längst eine Sperre,
-        # aber nur _safe_send() (Textnachrichten) hat sie je gelesen. Der
-        # Video-Upload rannte für JEDEN Part jeder Aufnahme erneut hinein —
-        # im Log: 176× dieselbe Fehlermeldung in einer Nacht.
-        if _is_dead(chat_id):
-            return False, ("Chat-ID gesperrt (zuvor 'chat not found') — "
-                           "Upload übersprungen. TELEGRAM_CHAT_ID prüfen: der Bot "
-                           "muss Mitglied des Chats sein und ihn einmal gesehen haben.")
-        """Wrapper mit Telegram-spezifischer Error-Behandlung."""
-        try:
-            await bot_app.bot.send_video(
-                chat_id, fh_or_path,
-                caption=caption,
-                parse_mode=ParseMode.HTML,
-                supports_streaming=True,
-                **UPLOAD_TIMEOUTS)
-            return True, None
-        except RetryAfter as e:
-            wait = getattr(e, 'retry_after', 30)
-            log.warning(f"Telegram RetryAfter {wait}s — warte und versuche erneut")
-            await asyncio.sleep(min(wait + 1, 120))
-            # einmaliger Retry
-            try:
-                if hasattr(fh_or_path, 'seek'):
-                    fh_or_path.seek(0)
-                await bot_app.bot.send_video(
-                    chat_id, fh_or_path,
-                    caption=caption,
-                    parse_mode=ParseMode.HTML,
-                    supports_streaming=True,
-                    **UPLOAD_TIMEOUTS)
-                return True, None
-            except Exception as e2:
-                return False, f"nach RetryAfter erneut gescheitert: {e2}"
-        except Forbidden as e:
-            # User hat den Bot blockiert oder Chat ist nicht erreichbar
-            _mark_dead(chat_id)
-            return False, f"Chat verloren (Forbidden): {e}"
-        except BadRequest as e:
-            msg = str(e).lower()
-            # B46: Aus dem Live-Log: "BadRequest: Too many requests: retry after 8"
-            # PTB wickelt manche 429-Antworten als BadRequest statt RetryAfter →
-            # wir kriegen den RetryAfter-Pfad nie zu sehen. Hier explizit
-            # erkennen + wie RetryAfter behandeln (sleep + einmaliger Retry).
-            if 'too many requests' in msg or 'retry after' in msg:
-                # Versuch retry-after-Wert zu extrahieren
-                m = re.search(r'retry after (\d+)', msg)
-                wait = int(m.group(1)) if m else 15
-                log.warning(f"Telegram Rate-Limit als BadRequest gemeldet — "
-                            f"warte {wait}s und versuche erneut")
-                await asyncio.sleep(min(wait + 1, 120))
-                try:
-                    if hasattr(fh_or_path, 'seek'):
-                        fh_or_path.seek(0)
-                    await bot_app.bot.send_video(
-                        chat_id, fh_or_path,
-                        caption=caption,
-                        parse_mode=ParseMode.HTML,
-                        supports_streaming=True,
-                        **UPLOAD_TIMEOUTS)
-                    return True, None
-                except Exception as e2:
-                    return False, f"nach Rate-Limit-Wait erneut gescheitert: {e2}"
-            if 'file is too big' in msg or 'too large' in msg or 'request entity too large' in msg:
-                return False, f"Datei zu groß für Telegram (limit 50 MB für Bots): {e}"
-            if 'chat not found' in msg or 'peer_id_invalid' in msg:
-                _mark_dead(chat_id)
-                return False, f"Chat-ID ungültig: {e}"
-            if (UPLOAD_TIMEOUTS.get("message_thread_id") and
-                ('thread not found' in msg or 'message thread' in msg or
-                 'topic_deleted' in msg or 'topic was deleted' in msg or
-                 'topic_closed' in msg or 'topic is closed' in msg)):
-                # Topic wurde gelöscht/geschlossen → Mapping verwerfen und OHNE
-                # Thread in den Haupt-Chat senden, statt den Upload zu verlieren.
-                # v5.32-W20: ein fremdes Thema ist nicht das des Streamers.
-                if thema is None:
-                    _topic_forget(chat_id, username)
-                UPLOAD_TIMEOUTS.pop("message_thread_id", None)
-                log.info(f"Topic für @{username} weg → Upload geht in den Haupt-Chat")
-                try:
-                    if hasattr(fh_or_path, 'seek'): fh_or_path.seek(0)
-                    await bot_app.bot.send_video(
-                        chat_id, fh_or_path, caption=caption,
-                        parse_mode=ParseMode.HTML, supports_streaming=True,
-                        **UPLOAD_TIMEOUTS)
-                    return True, None
-                except Exception as e2:
-                    return False, f"Topic weg, Fallback-Send fehlgeschlagen: {e2}"
-            return False, f"BadRequest: {e}"
-        except (NetworkError, asyncio.TimeoutError) as e:
-            msg = str(e).lower()
-            if 'too large' in msg or 'entity too large' in msg or '413' in msg:
-                return False, f"Datei zu groß für Telegram (limit 50 MB für Bots): {e}"
-            # VERBESSERUNG: Transiente Netzwerkfehler (httpx.ReadError) einmal
-            # automatisch retried statt sofort aufgeben.
-            log.warning(f"Upload Netzwerk/Timeout ({e}) — Retry in 8s")
-            await asyncio.sleep(8)
-            try:
-                if hasattr(fh_or_path, 'seek'):
-                    fh_or_path.seek(0)
-                await bot_app.bot.send_video(
-                    chat_id, fh_or_path,
-                    caption=caption,
-                    parse_mode=ParseMode.HTML,
-                    supports_streaming=True,
-                    **UPLOAD_TIMEOUTS)
-                return True, None
-            except Exception as e2:
-                return False, f"Netzwerk/Timeout (auch nach Retry): {e2}"
-        except ChatMigrated as e:
-            # v4.2-W175: bisher „Telegram: …" je Teil, und das fuer jede
-            # Aufnahme — die alte Gruppen-ID nimmt nie wieder etwas an.
-            alt, neu = chat_id, getattr(e, "new_chat_id", None)
-            if not neu:
-                return False, f"Chat migriert, neue ID unbekannt: {e}"
-            await _chat_migriert(alt, neu)
-            chat_id = neu
-            UPLOAD_TIMEOUTS.pop("message_thread_id", None)   # Thema der alten Gruppe
-            try:
-                if hasattr(fh_or_path, 'seek'):
-                    fh_or_path.seek(0)
-                await bot_app.bot.send_video(
-                    chat_id, fh_or_path, caption=caption,
-                    parse_mode=ParseMode.HTML, supports_streaming=True,
-                    **UPLOAD_TIMEOUTS)
-                return True, None
-            except Exception as e2:
-                log.error("Upload @%s: Versand nach Umwandlung %s → %s gescheitert: %s",
-                          username, alt, neu, e2)
-                return False, f"Chat migriert ({alt} → {neu}), erneuter Versand gescheitert: {e2}"
-        except TelegramError as e:
-            return False, f"Telegram: {e}"
-
-    # v4.2-W11: das ffmpeg-Handwerk liegt in nc/videoteil.py — messen,
-    # teilen, notfalls neu kodieren, kaputte Container reparieren. Hier bleibt
-    # nur, was Telegram kennt: Versand, Bildunterschrift, Fehlermeldung.
-    # v5.12: das Teilen selbst steht in _teile_bereiten (unten) und laeuft je
-    # Aufnahme EINMAL, auch wenn mehrere Chats gleichzeitig hochladen.
-    _geholt = False
+    # Forum-Topic (Sub-Channel) pro User: je User sortiert. Kein Forum / keine
+    # Rechte → None, dann ganz normal in den Chat.
+    versand = _Versand(chat_id, bot_app.bot, username,
+                       await _ensure_topic(chat_id, username, bot_app.bot)
+                       if thema is None else thema, thema is not None)
+    # v4.2-W168/W175: gezaehlt wird JEDER Fehlschlag, auch einer vor dem ersten
+    # Teil — sonst haelt die Warteschlange ihn fuer einen vollen Erfolg.
+    erg.setdefault("gesendet", 0)
+    erg.setdefault("fehler", 0)
+    geholt = False
     try:
-        size_mb = os.path.getsize(filepath) / 1024 / 1024
+        groesse = os.path.getsize(filepath)
+        size_mb = groesse / 1024 / 1024
         log.info(f"Upload @{username}: {filepath} ({size_mb:.1f} MB) → chat {chat_id}")
-
-        # Single-File-Pfad nur wenn die Datei selbst unter Telegram-Hard-Limit liegt
-        if size_mb <= _nc_videoteil.ZIEL_TEIL_MB:
-            with open(filepath, "rb") as fh:                          # C5
-                ok, err = await _send_one(
-                    fh, unterschrift or _video_caption(username, started_at, ended_at, size_mb))
-            if ok:
-                log.info(f"Upload @{username} OK ({size_mb:.1f} MB)")
-            elif not unterschrift:
-                log.error(f"Upload @{username} fehlgeschlagen: {err}")
-                try:
-                    await _safe_send(
-                        bot_app.bot, chat_id,
-                        f"⚠ <b>UPLOAD FEHLGESCHLAGEN · @{safe(username)}</b>\n"
-                        f"<i>Aufnahme liegt auf Server ({size_mb:.0f} MB)</i>\n"
-                        f"<code>{safe((err or '')[:200])}</code>",
-                        parse_mode=ParseMode.HTML, disable_notification=True)
-                except Exception: pass
-            return
-
-        # Multi-Part-Pfad: die Teile kommen aus der gemeinsamen Vorbereitung.
-        _geholt = True
+        if size_mb > _nc_videoteil.ZIEL_TEIL_MB:
+            grund = await versand.erreichbar()
+            if grund:
+                log.error(f"Upload @{username} → {chat_id} nicht begonnen: {grund}")
+                erg.update(fehler=erg["fehler"] + 1, grund=grund, art=versand.art)
+                await _sagen("UPLOAD FEHLGESCHLAGEN", f"<code>{safe(grund[:200])}</code>")
+                return
+        # Die Teile kommen aus der gemeinsamen Vorbereitung aller Chats.
+        geholt = True
         vorbereitet = await _teile_holen(filepath, username)
         if vorbereitet.get("fehler"):
-            _fehlschlag(vorbereitet["fehler"])
-            try:
-                await _safe_send(bot_app.bot, chat_id, vorbereitet["meldung"],
-                                 parse_mode=ParseMode.HTML, disable_notification=True)
-            except Exception: pass
+            erg.update(fehler=erg["fehler"] + 1, grund=vorbereitet["fehler"], art="teilen")
+            await _sagen(*vorbereitet["meldung"])
             return
-        part_files = vorbereitet["teile"]
+        quellen = vorbereitet["quellen"]
 
-        total = len(part_files)
-        sent_count = 0
-        pause = teil_pause_s()
-        for i, part in enumerate(part_files, 1):
-            part_size_mb = os.path.getsize(part) / 1024 / 1024
-            # Letzter Safety-Check vor Upload: wenn Part immer noch > Hard-Limit,
-            # gar nicht erst versuchen (würde 413 zurückkommen)
-            if part_size_mb > _nc_videoteil.TELEGRAM_HARD_MB:
-                log.error(f"part {i}/{total} bleibt {part_size_mb:.1f} MB > "
-                          f"{_nc_videoteil.TELEGRAM_HARD_MB} MB hard limit — skip")
-                _fehlschlag(f"Teil {i}/{total} bleibt {part_size_mb:.0f} MB")
-                try:
-                    await _safe_send(
-                        bot_app.bot, chat_id,
-                        f"⚠ <b>PART {i}/{total} ÜBERSPRUNGEN · @{safe(username)}</b>\n"
-                        f"<i>Part wäre {part_size_mb:.0f} MB — überschreitet Telegram-Bot-Limit (50 MB)</i>",
-                        parse_mode=ParseMode.HTML, disable_notification=True)
-                except Exception: pass
-                continue
-
-            # v5.12: kein os.remove je Teil mehr — andere Chats lesen dieselben
-            # Teile gleichzeitig. Weg kommen sie, wenn der LETZTE fertig ist
-            # (_teile_freigeben im finally unten).
-            with open(part, "rb") as fh:                          # C5
-                ok, err = await _send_one(
-                    fh, _video_caption(username, started_at, ended_at,
-                                       part_size_mb, part=i, total_parts=total))
-            if ok:
-                sent_count += 1
-            else:
-                # V37-B97: tote Chat-ID → EINMAL melden und abbrechen. Vorher
-                # scheiterte jeder Part einzeln und schickte die Fehlermeldung
-                # auch noch an genau den Chat, den es nicht gibt.
-                if _is_dead(chat_id):
-                    log.error("Upload @%s abgebrochen: Chat-ID %s ungültig "
-                              "('chat not found'). Kein Retry für die restlichen "
-                              "%d Parts. TELEGRAM_CHAT_ID prüfen.",
-                              username, chat_id, total - i + 1)
-                    break
-                log.error(f"Upload part {i}/{total} fehlgeschlagen: {err}")
-                try:
-                    await _safe_send(
-                        bot_app.bot, chat_id,
-                        f"⚠ <b>PART {i}/{total} FEHLGESCHLAGEN · @{safe(username)}</b>\n"
-                        f"<code>{safe((err or '')[:200])}</code>",
-                        parse_mode=ParseMode.HTML, disable_notification=True)
-                except Exception: pass
-
-            # F34: Pause zwischen Parts. Schützt vor Telegram-Rate-Limiting
-            # (FloodWait) bei großen Aufnahmen mit vielen Parts. v5.12: 3 statt
-            # 5 s, einstellbar (teil_pause_s) — sie gilt je Chat; verschiedene
-            # Chats laden gleichzeitig.
-            if i < total:
-                await asyncio.sleep(pause)
-
-        log.info(f"Upload @{username} → {chat_id}: {sent_count}/{total} parts erfolgreich")
+        def _text(i, mb):
+            return unterschrift or (
+                _video_caption(username, started_at, ended_at, mb) if len(quellen) == 1 else
+                _video_caption(username, started_at, ended_at, mb, part=i,
+                               total_parts=len(quellen)))
+        await _teile_senden(versand, quellen, erg, groesse, fortschritt, _text, _sagen)
+        log.info(f"Upload @{username} → {versand.chat_id}: {erg['gesendet']}/{len(quellen)} "
+                 f"parts erfolgreich")
     except Exception as e:
         # Letzter Auffang — z.B. wenn os.path.getsize crasht
         log.error(f"Video-Splitting/-Upload crash: {e}", exc_info=True)
-        _fehlschlag(f"Absturz: {e}")
+        erg.update(fehler=erg["fehler"] + 1, grund=f"Absturz: {e}", art="absturz")
     finally:
         # AUF-5: die Teile gehen auf JEDEM Ausstieg weg — seit v5.12, sobald der
         # letzte Chat dieser Aufnahme fertig (oder abgebrochen) ist.
-        if _geholt:
+        if geholt:
             _teile_freigeben(filepath)
+
+
+async def _teile_senden(versand, quellen, erg, groesse, fortschritt, beschriften, sagen):
+    """Die Teile nacheinander an EINE Gruppe.
+
+    v5.43: `erg["fortschritt"]` traegt von Anfang an alles, was fehlt, und
+    schrumpft mit jedem Teil. Er stimmt damit auch, wenn ein Neustart mitten
+    hinein faellt, und ist weg, sobald nichts mehr fehlt."""
+    total = len(quellen)
+    nur = _nc_uschlange.nur_fehlende(fortschritt, total, _nc_videoteil.ZIEL_TEIL_MB, groesse)
+    fehlend = sorted(nur) if nur else list(range(1, total + 1))
+    if nur:
+        log.info("Upload @%s → %s: %d von %d Teilen sind schon da, es gehen nur die %d "
+                 "fehlenden raus.", versand.username, versand.chat_id, total - len(nur), total,
+                 len(nur))
+    erg["fortschritt"] = {"teile": total, "grenze": _nc_videoteil.ZIEL_TEIL_MB,
+                          "bytes": groesse, "fehlend": fehlend}
+    pause = teil_pause_s()
+    in_folge = 0
+    for i in list(fehlend):
+        quelle = quellen[i - 1]
+        mb = os.path.getsize(quelle.pfad) / 1024 / 1024
+        # Letzter Safety-Check: über dem Hard-Limit käme nur 413 zurück.
+        if mb > _nc_videoteil.TELEGRAM_HARD_MB:
+            log.error(f"part {i}/{total} bleibt {mb:.1f} MB > "
+                      f"{_nc_videoteil.TELEGRAM_HARD_MB} MB hard limit — skip")
+            erg.update(fehler=erg["fehler"] + 1, art="groesse",
+                       grund=f"Teil {i}/{total} bleibt {mb:.0f} MB")
+            await sagen(f"PART {i}/{total} ÜBERSPRUNGEN",
+                        f"<i>Part wäre {mb:.0f} MB — überschreitet Telegram-Bot-Limit "
+                        f"(50 MB)</i>")
+            continue
+        ok, err = await versand.teil(quelle, beschriften(i, mb))
+        if ok:
+            erg["gesendet"] += 1
+            fehlend.remove(i)
+            in_folge = 0
+        else:
+            in_folge += 1
+            erg.update(fehler=erg["fehler"] + 1, grund=err, art=versand.art)
+            if versand.fruehestens:
+                erg["fruehestens"] = versand.fruehestens
+            # V37-B97: tote Chat-ID → EINMAL melden und abbrechen. Vorher
+            # scheiterte jeder Part einzeln und schickte die Fehlermeldung
+            # auch noch an genau den Chat, den es nicht gibt.
+            if _is_dead(versand.chat_id):
+                log.error("Upload @%s abgebrochen: %s nimmt nichts mehr an (%s). Kein Retry "
+                          "für die restlichen %d Parts. Ist der Bot noch in der Gruppe, und "
+                          "stimmt TELEGRAM_CHAT_ID?",
+                          versand.username, versand.chat_id, err, total - i + 1)
+                break
+            log.error(f"Upload part {i}/{total} fehlgeschlagen: {err}")
+            await sagen(f"PART {i}/{total} FEHLGESCHLAGEN" if total > 1 else
+                        "UPLOAD FEHLGESCHLAGEN",
+                        *(() if total > 1 else (
+                            f"<i>Aufnahme liegt auf Server ({mb:.0f} MB)</i>",)),
+                        f"<code>{safe((err or '')[:200])}</code>")
+            # Bremst Telegram oder ist die Leitung weg, scheitert der naechste
+            # Teil genauso; die Warteschlange holt den Rest nach.
+            if versand.art == "drossel" or (versand.art == "netz" and in_folge >= NETZ_ABBRUCH):
+                rest = [j for j in fehlend if j > i]
+                erg["fehler"] += len(rest)
+                if rest:
+                    erg["grund"] += f" — Rest ({len(rest)} Teile) nicht versucht"
+                break
+        # F34: Pause zwischen Parts gegen FloodWait. v5.12: 3 statt 5 s,
+        # einstellbar (teil_pause_s) — sie gilt je Chat.
+        if any(j > i for j in fehlend):
+            await asyncio.sleep(pause)
+    if not fehlend:
+        del erg["fortschritt"]
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -421,7 +475,10 @@ async def _teile_holen(filepath, username):
                    "halter": 0}
         _GEMEINSAM[filepath] = eintrag
     eintrag["halter"] += 1
-    return await asyncio.shield(eintrag["aufgabe"])
+    fertig = await asyncio.shield(eintrag["aufgabe"])
+    if fertig.get("teile") and "quellen" not in fertig:
+        fertig["quellen"] = [_Quelle(t) for t in fertig["teile"]]
+    return fertig
 
 
 def _teile_freigeben(filepath):
@@ -441,7 +498,9 @@ def _teile_freigeben(filepath):
         return
     if aufgabe.cancelled() or aufgabe.exception() is not None:
         return                          # ebenfalls dort schon geraeumt
-    praefix = aufgabe.result().get("praefix") or f"{filepath}_part"
+    praefix = aufgabe.result().get("praefix")
+    if not praefix:
+        return                          # die Aufnahme ging ungeteilt raus
     # v5.13.1: im Thread. Synchron hielt das Loeschen von 86 Teilen auf voller
     # Platte den Event-Loop 5 s an (Log 02.12. 23:05). Abgegeben statt
     # abgewartet: wir stehen im finally des Versands, und ein await hier
@@ -472,16 +531,16 @@ def teil_pause_s(env=None) -> float:
     return wert
 
 
-def _fehler_meldung(grund, titel, text, username):
+def _fehler_meldung(grund, titel, text):
     """Ergebnis einer gescheiterten Vorbereitung: der Grund fuer die Zaehlung
     (W175) und die Zeile, die JEDER wartende Chat bekommt."""
-    return {"fehler": grund,
-            "meldung": f"⚠ <b>{titel} · @{safe(username)}</b>\n{text}"}
+    return {"fehler": grund, "meldung": (titel, text)}
 
 
 async def _teile_bereiten(filepath, username):
     """Teilen, notfalls reparieren und neu kodieren. -> {"teile", "praefix"}
     oder {"fehler", "meldung"}. Laeuft je Aufnahme einmal (_teile_holen).
+    Passt die Aufnahme in EINE Nachricht, ist sie selbst der einzige Teil.
 
     Der Rumpf ist der bisherige Mittelteil von split_and_send_video, nur ohne
     Chat: die Fehlermeldung geht an jeden wartenden Chat. Die Teile bleiben
@@ -492,6 +551,9 @@ async def _teile_bereiten(filepath, username):
     gelungen = False
     try:
         size_mb = os.path.getsize(filepath) / 1024 / 1024
+        if size_mb <= _nc_videoteil.ZIEL_TEIL_MB:
+            gelungen = True
+            return {"teile": [filepath], "praefix": None}
         # B53: Pre-flight Disk-Check — sonst crasht ffmpeg mitten im Split mit
         # "No space left on device" und wir haben verstreute Half-Parts.
         disk_ok, disk_info = _nc_videoteil.platz_reicht(filepath)
@@ -500,7 +562,7 @@ async def _teile_bereiten(filepath, username):
             return _fehler_meldung(
                 f"zu wenig Platz: {disk_info}", "SPLIT ABGEBROCHEN",
                 f"<i>Nicht genug Disk-Space: {disk_info}.</i>\n"
-                f"<i>Originaldatei bleibt auf Server.</i>", username)
+                f"<i>Originaldatei bleibt auf Server.</i>")
         part_files, split_err, repariert = await _teilen_oder_reparieren(
             filepath, prefix, username, size_mb)
         if repariert:
@@ -510,7 +572,7 @@ async def _teile_bereiten(filepath, username):
             log.error(f"ffmpeg split failed: {split_err}")
             return _fehler_meldung(
                 "Split gescheitert", "SPLIT FEHLGESCHLAGEN",
-                "<i>ffmpeg-Split crashte — Datei liegt komplett auf Server.</i>", username)
+                "<i>ffmpeg-Split crashte — Datei liegt komplett auf Server.</i>")
         part_files, attempt = await _nachteilen(filepath, prefix, part_files)
         if part_files is None:
             # F42-Bug-Hunt-Fix B3: User-Notif beim Re-Split-Fail. Vorher
@@ -519,7 +581,7 @@ async def _teile_bereiten(filepath, username):
             return _fehler_meldung(
                 "Re-Split gescheitert", "RE-SPLIT FEHLGESCHLAGEN",
                 f"<i>ffmpeg-Re-Split (#{attempt}) crashte — "
-                f"Datei liegt komplett auf Server ({size_mb:.0f} MB).</i>", username)
+                f"Datei liegt komplett auf Server ({size_mb:.0f} MB).</i>")
         if _nc_videoteil.zu_gross(part_files):
             part_files, re_err = await _neu_kodiert(filepath, prefix, part_files, zwischen)
             if not part_files:
@@ -530,7 +592,7 @@ async def _teile_bereiten(filepath, username):
                     "Neu-Kodieren gescheitert", "UPLOAD NICHT MÖGLICH",
                     f"<i>Copy-Split und Re-Encode-Fallback beide fehlgeschlagen.\n"
                     f"Datei ({size_mb:.0f} MB) liegt komplett auf dem Server.</i>\n"
-                    f"<code>{safe((re_err or '')[:200])}</code>", username)
+                    f"<code>{safe((re_err or '')[:200])}</code>")
         gelungen = True
         return {"teile": part_files, "praefix": prefix}
     finally:

@@ -4813,8 +4813,9 @@ def _test_v42_w11_videoteil_aus_dem_monolithen():
     for weg in ("_ffprobe_duration", "_split_to_parts", "_reencode_segment",
                 "_check_disk_space_for_split"):
         assert weg not in verschachtelt, "%s steht wieder im Monolithen" % weg
-    assert "_send_one" in verschachtelt, \
-        "_send_one gehoert NICHT nach nc/ — es kennt Telegram"
+    # ANKER GEWANDERT (v5.43-W31): _send_one ist jetzt _Versand.teil.
+    assert any(getattr(n, "name", "") == "_Versand" for n in baum.body), \
+        "der Versand je Teil gehoert NICHT nach nc/ — er kennt Telegram"
 
     # ── (2) SYNC UND ASYNC SIND ZWEI WERKZEUGE, KEINE DUBLETTE.
     # nc.ffdiag.ffprobe_duration ist synchron und richtig so fuer Aufrufer
@@ -6192,24 +6193,11 @@ def _test_v42_w19_versandweg():
     """
     import asyncio as _aio
     import os as _os
-    import sys as _sys
     import tempfile as _tf
     import types as _ty
 
-    # --- telegram stubben, VOR dem Import des Moduls -------------------
-    if "telegram" not in _sys.modules:
-        _tg = _ty.ModuleType("telegram")
-        _err = _ty.ModuleType("telegram.error")
-        _con = _ty.ModuleType("telegram.constants")
-        for _n in ("TelegramError",):
-            setattr(_err, _n, type(_n, (Exception,), {}))
-        # ANKER GEWANDERT (v4.2-W175): telegramversand faengt ChatMigrated.
-        for _n in ("BadRequest", "ChatMigrated", "Forbidden", "NetworkError", "RetryAfter"):
-            setattr(_err, _n, type(_n, (_err.TelegramError,), {}))
-        _con.ParseMode = _ty.SimpleNamespace(HTML="HTML")
-        _sys.modules.update({"telegram": _tg, "telegram.error": _err,
-                             "telegram.constants": _con})
-    import telegramversand as _tv
+    # telegram wird VOR dem Import des Moduls gestubbt.
+    _tv = _w175_telegram_stub()
 
     # Kein echtes Warten: die Retry-Pfade schlafen bis zu 120 Sekunden.
     _echt_sleep = _tv.asyncio.sleep
@@ -7695,8 +7683,9 @@ def _test_v42_w44_aufnahmesitzung():
     # Barriere in .github/codeql deckt nur py/stack-trace-exposure ab) und
     # meldete zu Recht py/path-injection. Wer das rueckgaengig macht, holt
     # den Befund zurueck.
-    assert "_sitzung.zieldatei(c.recordings_dir, sid_db)" in fr, \
-        "der Join-Zielpfad muss aus DB-Werten kommen"
+    # ANKER GEWANDERT (v5.43-W31): _join_ziel(rows) — die Kennung steht in den Zeilen.
+    assert fr.count("_sitzung.zieldatei(") == 1 and "_sitzung.zieldatei(_c().recordings_dir, rows[0][" \
+        in fr[fr.index("def _join_ziel(rows"):][:900], "der Join-Zielpfad muss aus DB-Werten kommen"
     assert "_sitzung.zieldatei(c.recordings_dir, sid)" not in fr, \
         "die URL-Kennung darf nicht in den Dateipfad — py/path-injection"
     ok("W44: Spalten, Index, drei Routen — und der Zielpfad ohne Fremdeingabe")
@@ -25396,20 +25385,7 @@ def _test_v42_w132_versandziel_und_doppelstart():
     # ── (2) Ein gesperrter Chat kostet kein Zerlegen. Die Attrappe fuer
     # videoteil wirft bei JEDEM Zugriff — auch dem auf die Groessengrenze.
     # telegram gestubbt wie in _test_v42_w19_versandweg (Begruendung dort).
-    import sys as _sys
-    if "telegram" not in _sys.modules:
-        _tg = _ty.ModuleType("telegram")
-        _err = _ty.ModuleType("telegram.error")
-        _con = _ty.ModuleType("telegram.constants")
-        for _n in ("TelegramError",):
-            setattr(_err, _n, type(_n, (Exception,), {}))
-        # ANKER GEWANDERT (v4.2-W175): telegramversand faengt ChatMigrated.
-        for _n in ("BadRequest", "ChatMigrated", "Forbidden", "NetworkError", "RetryAfter"):
-            setattr(_err, _n, type(_n, (_err.TelegramError,), {}))
-        _con.ParseMode = _ty.SimpleNamespace(HTML="HTML")
-        _sys.modules.update({"telegram": _tg, "telegram.error": _err,
-                             "telegram.constants": _con})
-    import telegramversand as _tv
+    _tv = _w175_telegram_stub()
 
     class _Verboten:
         def __getattr__(self, name):
@@ -30159,6 +30135,7 @@ def _test_v42_w163_chat_nachtrag_statt_beilage():
           "_aufnahme_chat_modus": lambda: modus[0],
           "_chat_einarbeiten_async": _einarbeiten_async, "_clips_abwarten": _kein_clip,
           "_alte_beilagen_einsammeln": lambda: (0, 0),     # W164, eigener Vertrag
+          "_upload_unterwegs": lambda pfad: False,         # v5.43, eigener Vertrag
           "asyncio": type("A", (), {"sleep": staticmethod(_schlaf),
                                     "to_thread": staticmethod(_thread)})}
     exec(compile(_ast.Module(body=teile, type_ignores=[]), "bot.py", "exec"), ns)
@@ -30785,7 +30762,9 @@ def _test_v42_w168_ein_thema_ein_kanal():
     # in _test_v42_w175_telegram_discord. Uebrig bleibt der Zaehler, an dem
     # seit W175 die Upload-Warteschlange haengt.
     tv = open("telegramversand.py", encoding="utf-8").read()
-    assert 'ergebnis["gesendet" if ok else "fehler"] += 1' in tv
+    # ANKER GEWANDERT (v5.43-W31): gezaehlt wird in _teile_senden.
+    tv = rumpf_ab(tv, tv.index("async def _teile_senden("))
+    assert 'erg["gesendet"] += 1' in tv and 'fehler=erg["fehler"] + 1' in tv
 
     # (5) Dashboard: die Standardgruppe ist Telegram, nie eine Guild.
     assert T.standardgruppe(0, 0, [gilde, -100], 0, ()) == -100
@@ -31037,6 +31016,11 @@ def _test_v42_w169_link_video():
               "_nc_i18n": _ty.SimpleNamespace(t=lambda s: s), "_nc_meldetakt": M,
               "_time_mod": __import__("time"), "asyncio": _aio, "open": open}
         exec(compile(_ast.Module(body=[fn], type_ignores=[]), "bot.py", "exec"), ns)
+        _w175_telegram_stub()       # v5.43: die Datei geht als Strom hinaus (telegramversand)
+
+        async def _steckbrief(pfad):
+            return {"width": 720}
+        ns["_nc_steckbrief"] = _ty.SimpleNamespace(lesen=_steckbrief)
         ergebnisse += [{"pfad": vid, "titel": "T", "grund": ""},
                        {"pfad": "", "titel": "", "grund": "das Video ist privat"}]
         _aio.run(ns["_link_video_senden"](_Msg(), "https://youtu.be/x", _Bot()))
@@ -33609,6 +33593,7 @@ def _w175_hilfen():
 def _w175_telegram_stub():
     """telegram.error wie in W19 stubben, falls kein echtes Paket da ist —
     pytest faehrt diesen Vertrag auch allein."""
+    import io as _io
     import sys as _sys
     import types as _ty
     if "telegram" not in _sys.modules:
@@ -33616,9 +33601,19 @@ def _w175_telegram_stub():
         _err = _ty.ModuleType("telegram.error")
         _con = _ty.ModuleType("telegram.constants")
         _err.TelegramError = type("TelegramError", (Exception,), {})
-        for _n in ("BadRequest", "ChatMigrated", "Forbidden", "NetworkError", "RetryAfter"):
+        # Wie python-telegram-bot: BadRequest ERBT von NetworkError. Als Geschwister
+        # gebaut, faellt nicht auf, wer beide in der falschen Reihenfolge faengt.
+        _err.NetworkError = type("NetworkError", (_err.TelegramError,), {})
+        _err.BadRequest = type("BadRequest", (_err.NetworkError,), {})
+        for _n in ("ChatMigrated", "Forbidden", "RetryAfter"):
             setattr(_err, _n, type(_n, (_err.TelegramError,), {}))
         _con.ParseMode = _ty.SimpleNamespace(HTML="HTML")
+
+        # v5.43-W31: nur mit read_file_handle=False geht die Datei als Strom
+        # hinaus; sonst liest das Paket sie beim Aufruf ganz ein.
+        def _eingabe(obj, filename=None, attach=False, read_file_handle=True):
+            return obj if not read_file_handle else _io.BytesIO(obj.read())
+        _tg.InputFile = _eingabe
         _sys.modules.update({"telegram": _tg, "telegram.error": _err,
                              "telegram.constants": _con})
     import telegramversand as _tv
@@ -33829,6 +33824,9 @@ def _test_v42_w175_discord_ganze_aufnahme():
             self.guild = _ty.SimpleNamespace(filesize_limit=limit_mb * MB)
             self.kaputt, self.posts = kaputt, []
 
+        def typing(self):                # v5.43: die Vorabfrage vor dem Teilen
+            return _aio.sleep(0)
+
         async def send(self, content=None, file=None):
             if self.kaputt:
                 raise RuntimeError("Missing Access")
@@ -33862,13 +33860,14 @@ def _test_v42_w175_discord_ganze_aufnahme():
         async def _keine_trackings(fn):
             return []
         ns = _exec(baum, ["_aufnahme_nach_discord", "_aufnahme_an_server",
-                          "_discord_aufnahme_gilden"], {   # v5.12: Hauptserver + getrackte
+                          "_discord_aufnahme_gilden", "_discord_summe"], {   # v5.12/43
             "db_async": _keine_trackings,
             "_nc_trackingdb": _ty.SimpleNamespace(empfaenger=lambda c, u: []),
             # ANKER GEWANDERT (v5.12.1): der Rat kommt aus nc.discordaufnahme.
             "_nc_raumsperre": __import__("nc.raumsperre", fromlist=["x"]),
             "_nc_dcaufnahme": _ty.SimpleNamespace(an=lambda: True, SCHALTER=DA.SCHALTER,
-                                                  an_alle=_hoch, abhilfe=DA.abhilfe),
+                                                  an_alle=_hoch, abhilfe=DA.abhilfe,
+                                                  vorab=DA.vorab),   # v5.43
             "os": _ty.SimpleNamespace(getenv=lambda k, v="": "tok", path=_os.path),
             "_nc_discordstate": _ty.SimpleNamespace(CLIENT={"obj": client}),
             "_nc_discordziele": _ty.SimpleNamespace(clip_kanal_holen=_holen, ziel_kanal=_ziel,
@@ -33911,8 +33910,9 @@ def _test_v42_w175_discord_ganze_aufnahme():
     async def _split(chat, datei, app, nutzer, started_at=None, ended_at=None):
         tg.append(chat)
 
-    async def _nach_dc(nutzer, datei, beginn=None):
+    async def _nach_dc(nutzer, datei, beginn=None, ergebnis=None):   # v5.43: Ergebnis zaehlt
         dc.append(datei)
+        ergebnis.update(gesendet=1, fehler=0)
 
     async def _schlaf(_s):
         return None
@@ -33920,6 +33920,7 @@ def _test_v42_w175_discord_ganze_aufnahme():
         "asyncio": _ty.SimpleNamespace(sleep=_schlaf, to_thread=_aio.to_thread,
                                        gather=_aio.gather),   # v5.12: gleichzeitig
         "split_and_send_video": _split, "_aufnahme_nach_discord": _nach_dc,
+        "_nc_uschlange": U,
         "_upload_queue_add": lambda *a, **k: schlange.append((a, k))})
     offen = ["discord"]
     _aio.run(nsv["_aufnahme_verteilen"](None, offen, "/r/a.mp4", "anna", None, None, False))
@@ -33973,13 +33974,15 @@ def _test_v42_w175_upload_schlange():
     # MAX_VERSUCHE laut aufgegeben; Discord-Eintraege gehen nach Discord.
     d = P.verzeichnis()
     try:
+        app = _ty.SimpleNamespace(bot=None)
         qpfad = _os.path.join(d, "pending.json")
         datei = _os.path.join(d, "a.mp4")
         P.attrappe(datei, 10)
         jetzt = [1000.0]
         ergebnisse, gesendet = [], []
 
-        async def _split(chat, f, app, nutzer, started_at=None, ended_at=None, ergebnis=None):
+        async def _split(chat, f, app, nutzer, started_at=None, ended_at=None, ergebnis=None,
+                         fortschritt=None, melden=True):   # v5.43
             gesendet.append(("tg", chat))
             ergebnis.update(ergebnisse.pop(0) if ergebnisse else {"gesendet": 1, "fehler": 0})
 
@@ -33990,6 +33993,9 @@ def _test_v42_w175_upload_schlange():
 
         async def _schlaf(_s):
             return None
+
+        async def _still(*_a, **_k):
+            return True
 
         async def _db_trackt(fn):
             return [{"id": 1, "group_id": g, "paused": False} for g in (-100, -2, -3)]
@@ -34002,7 +34008,8 @@ def _test_v42_w175_upload_schlange():
               "asyncio": _ty.SimpleNamespace(sleep=_schlaf, to_thread=_aio.to_thread,
                                        gather=_aio.gather),   # v5.12: gleichzeitig
               "_nc_tgfehler": T, "_nc_meldetakt": M, "_nc_discordziele": Z,
-              "_nc_dcaufnahme": DA,
+              "_nc_dcaufnahme": DA, "_UPLOAD_LAEUFT": {}, "_aufnahme_chat_wecken": lambda: None,
+              "_nc_i18n": _ty.SimpleNamespace(t=lambda t: t), "_safe_send": _still,
               # v5.12: die Schlange prueft beim Senden, ob die Gruppe noch trackt.
               "db_async": _db_trackt,
               "_nc_trackingdb": _ty.SimpleNamespace(empfaenger=lambda c, u: [])}
@@ -34010,6 +34017,7 @@ def _test_v42_w175_upload_schlange():
                      "_upload_queue_schreibbar",   # ARC-5: neuer Helfer, Anker gewandert
                      "_upload_queue_update", "_upload_queue_abarbeiten", "_upload_queue_nachher",
                      "_upload_queue_eintrag",   # v5.12: ein Eintrag je Ziel, gleichzeitig
+                     "_upload_halten", "_upload_loslassen", "_upload_der_gruppe_sagen",   # v5.43
                      "_telegram_ziele"], ns)
 
         def _stand():
@@ -34020,7 +34028,7 @@ def _test_v42_w175_upload_schlange():
                                    "username": "anna", "queued_at": "q1"}])
         ergebnisse[:] = [{"gesendet": 0, "fehler": 1, "grund": "Timeout"},
                          {"gesendet": 3, "fehler": 0}]
-        _aio.run(ns["_upload_queue_abarbeiten"](None))
+        _aio.run(ns["_upload_queue_abarbeiten"](app))
         assert gesendet == [("tg", -100), ("dc", datei)], gesendet
         st = _stand()
         assert len(st) == 1 and st[0]["versuche"] == 1 and st[0]["chat_id"] == -100, \
@@ -34028,30 +34036,30 @@ def _test_v42_w175_upload_schlange():
         assert any(l >= _lg.ERROR and "Versuch 1 von 5" in z and "Timeout" in z
                    for l, z in zeilen), zeilen
         del gesendet[:]
-        _aio.run(ns["_upload_queue_abarbeiten"](None))
+        _aio.run(ns["_upload_queue_abarbeiten"](app))
         assert gesendet == [], "die Pause nach dem Fehlschlag wird nicht eingehalten"
         for _i in range(4):
             jetzt[0] += 7 * 3600
             ergebnisse[:] = [{}]                       # nichts gesendet (toter Chat)
-            _aio.run(ns["_upload_queue_abarbeiten"](None))
+            _aio.run(ns["_upload_queue_abarbeiten"](app))
         assert _stand() == [], "nach MAX_VERSUCHE bleibt der Eintrag fuer immer liegen"
         assert any(l >= _lg.ERROR and "AUFGEGEBEN" in z and datei in z for l, z in zeilen)
         # Erfolg beim zweiten Versuch: weg.
         ns["_upload_queue_save"]([{"chat_id": -100, "file": datei, "username": "b",
                                    "queued_at": "q2", "versuche": 1}])
-        _aio.run(ns["_upload_queue_abarbeiten"](None))
+        _aio.run(ns["_upload_queue_abarbeiten"](app))
         assert _stand() == []
         # Datei weg: verworfen, aber laut.
         ns["_upload_queue_save"]([{"chat_id": -100, "file": datei + "x", "username": "c",
                                    "queued_at": "q3"}])
-        _aio.run(ns["_upload_queue_abarbeiten"](None))
+        _aio.run(ns["_upload_queue_abarbeiten"](app))
         assert _stand() == [] and any(l >= _lg.ERROR and "nicht mehr auf der Platte" in z
                                       for l, z in zeilen)
         # Discord abgeschaltet: verworfen statt fuenfmal versucht.
         ns["_upload_queue_save"]([{"chat_id": None, "ziel": "discord", "file": datei,
                                    "username": "d", "queued_at": "q4"}])
         ergebnisse[:] = [{"aus": True, "grund": "DISCORD_AUFNAHME_UPLOAD=0"}]
-        _aio.run(ns["_upload_queue_abarbeiten"](None))
+        _aio.run(ns["_upload_queue_abarbeiten"](app))
         assert _stand() == []
 
         # (3) Neustart mitten im Upload: der Rest landet in der Schlange.
@@ -34060,18 +34068,21 @@ def _test_v42_w175_upload_schlange():
         # danach genau die, die nicht fertig wurden. -1 ist schon durch.
         schlange = []
 
-        async def _split_haengt(chat, f, app, nutzer, started_at=None, ended_at=None):
+        async def _split_haengt(chat, f, app, nutzer, started_at=None, ended_at=None,
+                                ergebnis=None, melden=True):
             if chat == -1:
                 gesendet.append(("tg", chat))
+                ergebnis.update(gesendet=1, fehler=0)
                 return
             await _aio.sleep(3600)          # laeuft noch, als der Neustart kommt
 
-        async def _dc_haengt(nutzer, f, beginn=None):
+        async def _dc_haengt(nutzer, f, beginn=None, ergebnis=None):
             await _aio.sleep(3600)
         nsv = _exec(baum, ["_aufnahme_verteilen", "_upload_rest_sichern"], {
             "asyncio": _ty.SimpleNamespace(sleep=_schlaf, to_thread=_aio.to_thread,
                                        gather=_aio.gather),   # v5.12: gleichzeitig
             "split_and_send_video": _split_haengt, "_aufnahme_nach_discord": _dc_haengt,
+            "_nc_uschlange": U,
             "_upload_queue_add": lambda *a, **k: schlange.append((a, k)), "log": lg})
         nachlauf = {"eingetragen": True, "offen": [-1, -2, -3, "discord"], "ende": "E"}
 
@@ -34125,16 +34136,23 @@ def _test_v42_w175_upload_schlange():
         pass
 
     async def _schlaf2(_s):
+        return None
+
+    async def _warte(warten, timeout):       # v5.43: weckbar statt fester Minute
+        warten.close()
+        assert timeout == 60
         if len(laeufe) >= 2:
             raise _Stopp()
+        raise _aio.TimeoutError()
 
     async def _durchgang(_app):
         laeufe.append(1)
     nsl = _exec(baum, ["_upload_window_loop"], {
         "UPLOAD_WINDOW_START": 0, "UPLOAD_WINDOW_END": 0, "log": lg, "datetime": _dt,
         "_is_upload_window": lambda _d: True, "_upload_queue_abarbeiten": _durchgang,
-        "_loop_fehler": lambda *a: None,
-        "asyncio": _ty.SimpleNamespace(sleep=_schlaf2)})
+        "_loop_fehler": lambda *a: None, "_UPLOAD_WECKER": {},
+        "asyncio": _ty.SimpleNamespace(sleep=_schlaf2, wait_for=_warte, Event=_aio.Event,
+                                       TimeoutError=_aio.TimeoutError)})
     try:
         _aio.run(nsl["_upload_window_loop"](None))
     except _Stopp:
@@ -34412,6 +34430,9 @@ def _test_v42_w175_kleinbefunde():
     class _VBot:
         def __init__(self, fehler=None):
             self.fehler = fehler
+
+        async def send_chat_action(self, *a, **k):       # v5.43: fragt vor dem Zerlegen
+            return True
 
         async def send_video(self, chat_id, datei, **kw):
             sends.append(chat_id)
@@ -43236,6 +43257,9 @@ def _test_v5112_auf5_teile_eines_laufs():
         def __init__(self, fehler):
             self.fehler = fehler
 
+        async def send_chat_action(self, *a, **k):       # v5.43: fragt vor dem Zerlegen
+            return True
+
         async def send_video(self, *a, **k):
             raise self.fehler
 
@@ -47803,6 +47827,7 @@ def _test_v534_upload_nach_dem_neustart():
             _telegram_ziele=lambda roh, user="": [z for z in roh if z < 0],
             _nc_dcaufnahme=_ty.SimpleNamespace(an=lambda: stand["dc"]),
             _nc_kind=_ty.SimpleNamespace(beenden=_beenden),
+            _nc_uschlange=__import__("nc.uploadschlange", fromlist=["x"]),
             _aufnahme_chat_vormerken=lambda *a: False,
             finish_recording_attempt=lambda *a, **k: None)
         beginn = _dt.now(_tz.utc)
@@ -47856,6 +47881,7 @@ def _test_v534_upload_nach_dem_neustart():
             return None
         nb, zb, _b = _v534_bot(
             ["_aufnahme_nachbereiten", "_upload_queue_abarbeiten"], _nc_chatnachtrag=C,
+            _upload_halten=lambda p: None, _upload_loslassen=lambda p: None,   # v5.43
             _nc_tonspur=_ty.SimpleNamespace(sichern=_sichern), _upload_queue_eintrag=_eintrag,
             _is_upload_window=lambda _d: True, _upload_queue_schreibbar=lambda: posten,
             _UPLOAD_QUEUE_LOCK=_th.Lock(), _time_mod=__import__("time"),
@@ -48096,10 +48122,12 @@ def _test_v534_nachlauf_ueberlebt_absturz():
         W.configure_db(db_path=alt[0], backend=alt[1])
 
     # Nach jedem Ziel steht auf der Platte, was noch fehlt — in beiden Wegen.
-    async def _sende(*_a, **_k):
+    async def _sende(*_a, ergebnis=None, **_k):
         await _aio.sleep(0)
+        ergebnis.update(gesendet=1, fehler=0)
     ns, _z, baum = _v534_bot(["_aufnahme_verteilen"], split_and_send_video=_sende,
-                             _aufnahme_nach_discord=_sende, _upload_queue_add=lambda *a, **k: None)
+                             _aufnahme_nach_discord=_sende, _upload_queue_add=lambda *a, **k: None,
+                             _nc_uschlange=US)
     for spaeter in (False, True):
         staende = []
 
@@ -51501,16 +51529,19 @@ def _test_v512_upload_ueberall_gleichzeitig():
         while len(gestartet) < 3:
             await _aio.sleep(0)
 
-    async def _split(chat, f, app, nutzer, started_at=None, ended_at=None):
+    async def _split(chat, f, app, nutzer, started_at=None, ended_at=None, ergebnis=None,
+                     melden=True):
         gestartet.append(chat)
+        ergebnis.update(gesendet=1, fehler=0)
         await _alle_da()       # nacheinander kaeme das zweite Ziel nie hierher
 
-    async def _nach_dc(nutzer, f, beginn=None):
+    async def _nach_dc(nutzer, f, beginn=None, ergebnis=None):
         gestartet.append("discord")
+        ergebnis.update(gesendet=1, fehler=0)
         await _alle_da()
     nsv = _exec(baum, ["_aufnahme_verteilen"], {
         "asyncio": _aio, "split_and_send_video": _split, "_aufnahme_nach_discord": _nach_dc,
-        "_upload_queue_add": None, "log": lg})
+        "_upload_queue_add": None, "log": lg, "_nc_uschlange": U})
     offen = [-1, -2, "discord"]
     _aio.run(_aio.wait_for(nsv["_aufnahme_verteilen"](None, offen, "/r/a.mp4", "anna",
                                                       None, None, False), 5))
@@ -51547,6 +51578,9 @@ def _test_v512_upload_ueberall_gleichzeitig():
         return aus, None
 
     class _Bot:
+        async def send_chat_action(self, *a, **k):       # v5.43: fragt vor dem Zerlegen
+            return True
+
         async def send_video(self, chat, fh, **k):
             sends.append((chat, _os.path.basename(fh.name)))
             await _echt_schlaf(0)       # andere Chats kommen dazwischen
@@ -51631,6 +51665,9 @@ def _test_v512_upload_ueberall_gleichzeitig():
             self.guild = _ty.SimpleNamespace(id=gid, filesize_limit=mb * MB)
             self.kaputt = kaputt
 
+        def typing(self):                # v5.43: die Vorabfrage vor dem Teilen
+            return _aio.sleep(0)
+
         async def send(self, content=None, file=None):
             if self.kaputt:
                 raise RuntimeError("Missing Access")
@@ -51662,11 +51699,13 @@ def _test_v512_upload_ueberall_gleichzeitig():
         await DA.an_alle(pfad, ziele, nutzer, beginn, pause_s=0)
     try:
         ns = _exec(baum, ["_aufnahme_nach_discord", "_aufnahme_an_server",
-                          "_discord_aufnahme_gilden", "_upload_queue_nachher"], {
+                          "_discord_aufnahme_gilden", "_discord_summe",
+                          "_upload_queue_nachher"], {
             # ANKER GEWANDERT (v5.12.1): der Rat kommt aus nc.discordaufnahme.
             "_nc_raumsperre": __import__("nc.raumsperre", fromlist=["x"]),
             "_nc_dcaufnahme": _ty.SimpleNamespace(an=lambda: True, SCHALTER=DA.SCHALTER,
-                                                  an_alle=_alle, abhilfe=DA.abhilfe),
+                                                  an_alle=_alle, abhilfe=DA.abhilfe,
+                                                  vorab=DA.vorab),   # v5.43
             "os": _ty.SimpleNamespace(getenv=lambda k, v="": "tok", path=_os.path),
             "_nc_discordstate": _ty.SimpleNamespace(CLIENT={"obj": _ty.SimpleNamespace(
                 guilds=[_ty.SimpleNamespace(id=i, name="g%d" % i) for i in (1, 2, 3, 4)])}),
@@ -51735,14 +51774,16 @@ def _test_v512_upload_ueberall_gleichzeitig():
     # Nutzer inzwischen nicht mehr (aktiv) trackt.
     entfernt, gesendet_q = [], []
 
-    async def _split_q(chat, f, app, nutzer, started_at=None, ended_at=None, ergebnis=None):
+    async def _split_q(chat, f, app, nutzer, started_at=None, ended_at=None, ergebnis=None,
+                       fortschritt=None, melden=True):
         gesendet_q.append(chat)
         ergebnis.update(gesendet=1, fehler=0)
     nsq = _exec(baum, ["_upload_queue_eintrag", "_telegram_ziele"], {
         "os": _os, "log": lg, "db_async": _db,
         "_nc_trackingdb": _ty.SimpleNamespace(empfaenger=lambda c, u: TD.empfaenger(con, u)),
         "_upload_queue_remove": entfernt.append,
-        "_upload_queue_nachher": lambda *a: None, "_parse_iso": lambda s: None,
+        "_upload_queue_nachher": lambda *a: ("fertig", {}), "_upload_der_gruppe_sagen": _safe,
+        "_upload_queue_update": lambda *a: None, "_parse_iso": lambda s: None,
         "split_and_send_video": _split_q, "_nc_tgfehler": __import__(
             "nc.telegramfehler", fromlist=["x"]), "_nc_meldetakt": M,
         "_time_mod": __import__("time"), "_nc_discordziele": Z, "_nc_dcaufnahme": DA})
@@ -52173,7 +52214,8 @@ def _test_v5121_wiederholung_nur_fehlende_teile():
     baum = _ast.parse(src)
     fn = next(n for n in baum.body if getattr(n, "name", "") == "_upload_queue_nachher")
     neu_eintraege = []
-    ns = {"_nc_uschlange": U, "_time_mod": __import__("time"), "log": _lg.getLogger("v5121w2"),
+    ns = {"_nc_uschlange": U, "_nc_meldetakt": __import__("nc.meldetakt", fromlist=["x"]),
+          "_time_mod": __import__("time"), "log": _lg.getLogger("v5121w2"),
           "_upload_queue_remove": lambda e: None,
           "_upload_queue_update": lambda alt, neu: neu_eintraege.append(neu)}
     exec(compile(_ast.Module(body=[fn], type_ignores=[]), "bot.py", "exec"), ns)
@@ -63183,6 +63225,864 @@ def _test_v536_extraktor_sieht_attribute():
     ok("v5.36: title und placeholder in Vorlagen stehen im Katalog")
 
 
+# ── v5.43-W31: der Weg einer fertigen Aufnahme ──────────────────────────────
+def _v543_telegram(d, app_bot, *, teile=(5, 5, 5), tot=()):
+    """telegramversand mit nachgebauter Teilung und Uhr. -> (los, prot, zurueck)
+
+    `los(chat, **k)` schickt die Aufnahme und liefert das Ergebnis."""
+    import types as _ty
+    from nc import videoteil as V
+    tv = _w175_telegram_stub()
+    MB = 1024 * 1024
+    quelle = _ph.attrappe(os.path.join(d, "a.mp4"), 120 * MB)
+    prot = {"geteilt": 0, "geschlafen": [], "texte": [], "tot": set(tot), "gelesen": []}
+    echt = (V.kopier_teilen, V.platz_reicht, tv.asyncio.sleep, tv._nc_steckbrief.lesen)
+
+    async def _kopier(pfad, praefix, ziel):
+        prot["geteilt"] += 1
+        return [_ph.attrappe("%s_%03d.mp4" % (praefix, i), mb * MB + i)
+                for i, mb in enumerate(teile, 1)], None
+
+    async def _schlaf(s):
+        if s > 0:                    # dieselbe Funktion wie im nachgebauten Telegram
+            prot["geschlafen"].append(s)
+        await echt[2](0)
+
+    async def _steckbrief(pfad):
+        prot["gelesen"].append(os.path.basename(pfad))
+        return {"width": 720, "height": 1280, "duration": 60, "thumbnail": b"\xff\xd8"}
+
+    async def _safe(_bot, chat, text, **_k):
+        prot["texte"].append((chat, text))
+        return True
+
+    async def _thema(_c, _u, _b):
+        return None
+
+    async def _mig(_a, _n):
+        return None
+    V.kopier_teilen, V.platz_reicht = _kopier, lambda p, faktor=1.2: (True, "")
+    tv.asyncio.sleep, tv._nc_steckbrief.lesen = _schlaf, _steckbrief
+    tv.konfiguriere(chat_migriert=_mig, ensure_topic=_thema, safe_send=_safe,
+                    is_dead=lambda c: c in prot["tot"], mark_dead=prot["tot"].add,
+                    topic_forget=lambda c, u: None)
+
+    async def los(chat, erg=None, **k):
+        erg = {} if erg is None else erg
+        await tv.split_and_send_video(chat, quelle, _ty.SimpleNamespace(bot=app_bot), "anna",
+                                      ergebnis=erg, **k)
+        return erg
+
+    def zurueck():
+        V.kopier_teilen, V.platz_reicht, tv.asyncio.sleep, tv._nc_steckbrief.lesen = echt
+    return los, prot, zurueck
+
+
+class _V543Bot:
+    """Ein Telegram, das ablehnt wie das echte: hoechstens 50 MB, eine Kennung nur,
+    wenn es sie selbst vergeben hat. `regeln`: {Nummer des Aufrufs: Ausnahme}."""
+
+    def __init__(self, regeln=None, aktion=()):
+        self.regeln, self.aktion = dict(regeln or {}), list(aktion)
+        self.aufrufe, self.kennungen, self.angekommen = [], {}, []
+
+    async def send_chat_action(self, chat, was, **_k):
+        if self.aktion:
+            e = self.aktion.pop(0)
+            if e:
+                raise e
+        return True
+
+    async def send_video(self, chat, video, **k):
+        import asyncio as _aio
+        import io as _io
+        import types as _ty
+        import telegramversand as tv
+        await _aio.sleep(0)
+        nr = len(self.aufrufe) + 1
+        per_kennung = isinstance(video, str)
+        self.aufrufe.append((chat, "kennung" if per_kennung else "datei", k))
+        if nr in self.regeln:
+            raise self.regeln[nr]
+        if per_kennung:
+            if video not in self.kennungen:
+                raise tv.BadRequest("Wrong file identifier/HTTP URL specified")
+            n = self.kennungen[video]
+        else:
+            assert not isinstance(video, _io.BytesIO), \
+                "die Datei wurde ganz in den Arbeitsspeicher gelesen statt als Strom gesendet"
+            n = os.fstat(video.fileno()).st_size
+            self.kennungen["F%d" % n] = n
+        self.angekommen.append((chat, n % 1024))        # Teilnummer steckt in der Groesse
+        return _ty.SimpleNamespace(video=_ty.SimpleNamespace(file_id="F%d" % n))
+
+
+def _test_v543_telegram_nur_was_fehlt():
+    """v5.43-W31, gemessen am nachgebauten Telegram: war es eine halbe Minute weg,
+    fehlte Teil 2 von 4 fuer immer; verlangte es 300 s Pause, war der ganze Rest
+    weg; und eine Wiederholung schickte alles doppelt."""
+    import asyncio as _aio
+    tv = _w175_telegram_stub()
+    d = _ph.verzeichnis("nc-pruef-v543-")
+    netz, alt_env = tv.NetworkError, os.environ.pop("UPLOAD_TEIL_PAUSE_S", None)
+
+    def fall(regeln=None, aktion=(), chat=-1, erg=None, **k):
+        bot = _V543Bot(regeln, aktion)
+        los, prot, zurueck = _v543_telegram(d, bot)
+        try:
+            return _aio.run(los(chat, erg, **k)), bot, prot
+        finally:
+            zurueck()
+    try:
+        # Ein Teil scheitert zweimal am Netz: die anderen gehen durch, und der
+        # Stand nennt genau ihn. Beim naechsten Mal geht nur der.
+        e, bot, prot = fall({2: netz("ReadError"), 3: netz("ReadError")}, melden=False)
+        assert bot.angekommen == [(-1, 1), (-1, 3)] and e["fehler"] == 1 and e["art"] == "netz", e
+        stand = e["fortschritt"]
+        assert (stand["teile"], stand["fehlend"]) == (3, [2]) and prot["texte"] == [], (stand, prot)
+        e, bot, _p = fall(fortschritt=stand, melden=False)
+        assert bot.angekommen == [(-1, 2)] and "fortschritt" not in e and e["fehler"] == 0, (bot.angekommen, e)
+        # Anders geteilt (Datei ersetzt): die Nummern sagen nichts mehr, alles geht.
+        _e, bot, _p = fall(fortschritt=dict(stand, bytes=1), melden=False)
+        assert [t for _c, t in bot.angekommen] == [1, 2, 3], bot.angekommen
+        # Zwei in Folge weg: der Rest wird nicht mehr versucht.
+        e, bot, _p = fall({i: netz("weg") for i in range(1, 9)}, melden=False)
+        assert len(bot.aufrufe) == 4 and e["fehler"] == 3 and e["fortschritt"]["fehlend"] == [1, 2, 3], (bot.aufrufe, e)
+
+        # Lange Drossel: nicht warten, sondern merken, ab wann es wieder geht.
+        zu = tv.RetryAfter("Flood control exceeded. Retry in 300 seconds")
+        zu.retry_after = 300
+        import time as _t
+        e, bot, prot = fall({2: zu}, melden=False)
+        assert e["art"] == "drossel" and e["fortschritt"]["fehlend"] == [2, 3] and e["fehler"] == 2, e
+        assert max(prot["geschlafen"]) < 60 and 295 < e["fruehestens"] - _t.time() < 305, (prot, e)
+        # Kurze Drossel (auch als BadRequest): warten und denselben Teil noch einmal.
+        kurz = tv.BadRequest("Too Many Requests: retry after 8")
+        e, bot, prot = fall({1: kurz}, melden=False)
+        assert e == {"gesendet": 3, "fehler": 0} and prot["geschlafen"][0] == 9, (e, prot)
+
+        # Ein Schluckauf mitten im Senden: derselbe Teil noch einmal, vermessen wird er einmal.
+        e, bot, prot = fall({1: netz("x")}, melden=False)
+        assert e == {"gesendet": 3, "fehler": 0} and len(bot.aufrufe) == 4 and len(prot["gelesen"]) == 3, (e, prot)
+
+        # Ohne Verbindung wird gar nicht erst zerlegt.
+        e, bot, prot = fall(aktion=[netz("x"), netz("x")], melden=False)
+        assert prot["geteilt"] == 0 and not bot.aufrufe and e["art"] == "netz" and e["fehler"] == 1, (e, prot)
+        e, bot, prot = fall(aktion=[tv.Forbidden("bot was kicked")], melden=False)
+        assert prot["geteilt"] == 0 and prot["tot"] == {-1} and e["art"] == "chat", (e, prot)
+        # Ein Schluckauf ist keiner, und was die Vorabfrage nicht klaert, klaert der Versand.
+        assert fall(aktion=[netz("x"), None], melden=False)[0]["gesendet"] == 3
+        assert fall(aktion=[tv.BadRequest("Not enough rights")], melden=False)[0]["gesendet"] == 3
+
+        # Der Neustart mitten im Senden: was da ist, steht nicht mehr aus.
+        e = {}
+        try:
+            fall({2: _aio.CancelledError()}, erg=e, melden=False)
+            raise AssertionError("der Abbruch kam nicht durch")
+        except _aio.CancelledError:
+            pass
+        assert e["gesendet"] == 1 and e["fortschritt"]["fehlend"] == [2, 3], e
+        # Wer selbst meldet (Meme-Reel), bekommt den Text weiter.
+        assert fall({1: tv.TelegramError("nein")})[2]["texte"], "ein Fehlschlag bleibt still"
+    finally:
+        if alt_env is not None:
+            os.environ["UPLOAD_TEIL_PAUSE_S"] = alt_env
+    ok("v5.43: Telegram — nur die fehlenden Teile, lange Drossel und Netzausfall verlieren nichts")
+
+
+def _test_v543_ein_upload_fuer_alle_gruppen():
+    """v5.43-W31: drei Gruppen, 1,5 GB hochgeladen, 870 MB Arbeitsspeicher. Jetzt
+    laedt der Bot jeden Teil einmal und schickt den anderen Telegrams Kennung."""
+    import asyncio as _aio
+    d = _ph.verzeichnis("nc-pruef-v543-")
+
+    def fall(regeln=None):
+        bot = _V543Bot(regeln)
+        los, prot, zurueck = _v543_telegram(d, bot, teile=(5, 5))
+
+        async def _drei():
+            return await _aio.gather(*(los(c, melden=False) for c in (-1, -2, -3)))
+        try:
+            return _aio.run(_drei()), bot, prot
+        finally:
+            zurueck()
+    ergs, bot, prot = fall()
+    assert all(e == {"gesendet": 2, "fehler": 0} for e in ergs) and prot["geteilt"] == 1, ergs
+    arten = [a for _c, a, _k in bot.aufrufe]
+    assert arten.count("datei") == 2 and arten.count("kennung") == 4, arten
+    assert sorted(bot.angekommen) == [(c, t) for c in (-3, -2, -1) for t in (1, 2)], bot.angekommen
+    # Masse und Vorschau gehoeren zum Hochladen, einmal je Teil.
+    assert len(prot["gelesen"]) == 2, prot["gelesen"]
+    for _c, art, k in bot.aufrufe:
+        assert ("thumbnail" in k and k["width"] == 720 and k["duration"] == 60) == (art == "datei"), (art, k)
+        assert k["supports_streaming"] is True and k["write_timeout"] >= 300, k
+    # Nimmt Telegram eine Kennung nicht an, wird neu hochgeladen statt aufgegeben.
+    tv = _w175_telegram_stub()
+    ergs, bot, _p = fall({2: tv.BadRequest("Wrong file identifier/HTTP URL specified")})
+    assert all(e == {"gesendet": 2, "fehler": 0} for e in ergs), ergs
+    assert [a for _c, a, _k in bot.aufrufe].count("datei") == 3, bot.aufrufe
+    ok("v5.43: jeder Teil geht einmal hinauf, die anderen Gruppen bekommen die Kennung")
+
+
+def _test_v543_warteschlange_zaehlt_richtig():
+    """v5.43-W31: ein Netzausfall ist kein Fehlversuch. Mit fuenf Versuchen war nach
+    zweieinhalb Stunden Schluss, und eine Stoerung ueber Nacht kostete jede Aufnahme."""
+    from nc import uploadschlange as U
+    H = 3600.0
+    # Angekommen heisst: nichts fehlt. „2 gesendet, 0 Fehler" steht auch mitten im Senden.
+    assert U.angekommen({"gesendet": 4, "fehler": 0})
+    for e in (None, {}, {"gesendet": 0, "fehler": 0}, {"gesendet": 2, "fehler": 1},
+              {"gesendet": 2, "fehler": 0, "fehlend": [3]},
+              {"gesendet": 2, "fehler": 0, "fortschritt": {"teile": 4, "fehlend": [3, 4]}},
+              {"gesendet": 2, "fehler": 0, "fortschritt": {"7": {"teile": 4, "fehlend": [3]}}},
+              {"gesendet": 2, "fehler": 0, "fehl_gilden": [7]}):
+        assert not U.angekommen(e), e
+    netz = {"gesendet": 0, "fehler": 1, "grund": "ReadError", "art": "netz"}
+    e, t, n = {"file": "a"}, 1000.0, 0
+    while True:
+        lage, e = U.nach_versuch(e, netz, t)
+        n += 1
+        if lage == "aufgeben":
+            break
+        assert lage == "wieder" and "versuche" not in e and t < e["naechster_versuch"] <= t + H, e
+        assert n < 200, "ein Netzausfall ohne Ende wird ohne Ende versucht"
+        t = e["naechster_versuch"]
+    assert 47 * H < t - 1000 < 50 * H and n > 30, (n, (t - 1000) / H)
+    # Kommt etwas durch, faengt die Frist neu an.
+    stand = {"teile": 4, "grenze": 45, "bytes": 9, "fehlend": [3, 4]}
+    e = {"netz": 30, "netz_seit": 1.0, "fortschritt": dict(stand, fehlend=[2, 3, 4])}
+    lage, neu = U.nach_versuch(e, dict(netz, gesendet=1, fortschritt=stand), 47.9 * H)
+    assert lage == "wieder" and neu["netz_seit"] == 47.9 * H and neu["netz"] == 1, neu
+    # …aber nicht, wenn jedesmal alles neu hinausgeht und gleich viel fehlt.
+    lage, neu = U.nach_versuch({"versuche": 4, "fortschritt": stand},
+                               {"gesendet": 2, "fehler": 2, "art": "senden", "fortschritt": stand}, 0)
+    assert lage == "aufgeben" and neu["versuche"] == 5, neu
+    lage, neu = U.nach_versuch({"versuche": 4, "fortschritt": stand},
+                               {"gesendet": 1, "fehler": 1, "art": "senden",
+                                "fortschritt": dict(stand, fehlend=[4])}, 0)
+    assert lage == "wieder" and neu["versuche"] == 1 and neu["fortschritt"]["fehlend"] == [4], neu
+    # Ein anderer Fehler beendet die Netzfrist; Telegrams Frist gilt.
+    _l, neu = U.nach_versuch({"netz": 3, "netz_seit": 1.0}, {"fehler": 1, "art": "telegram"}, 5.0)
+    assert "netz" not in neu and "netz_seit" not in neu and neu["versuche"] == 1
+    _l, neu = U.nach_versuch({}, dict(netz, art="drossel", fruehestens=99999.0), 5.0)
+    assert neu["naechster_versuch"] == 99999.0
+    # Ein Neustart ist kein Versuch und nimmt den Stand mit.
+    neu = U.unterbrochen({"versuche": 2}, {"gesendet": 2, "fortschritt": stand})
+    assert neu == {"versuche": 2, "fortschritt": stand} and U.unterbrochen({}, None) == {}
+    # Was das Deck zeigt.
+    z = U.zeile({"username": "anna", "file": "/r/a.mp4", "chat_id": -5, "naechster_versuch": 0,
+                 "letzter_fehler": "x", "netz_seit": 1.0, "fortschritt": stand})
+    assert (z["name"], z["datei"], z["ziel"], z["chat"], z["teile"], z["da"], z["netz"]) == \
+        ("anna", "a.mp4", "Telegram", -5, 4, 2, True) and z["naechster"] == "1970-01-01T00:00:00+00:00", z
+    z = U.zeile({"ziel": "discord", "sofort": True, "fortschritt": {
+        "7": {"teile": 9, "fehlend": [1]}, "8": {"teile": 16, "fehlend": [1, 2, 3]}}})
+    assert (z["ziel"], z["teile"], z["da"], z["sofort"], z["naechster"], z["name"]) == \
+        ("Discord", 16, 13, True, None, "?"), z
+    ok("v5.43: Netzausfall zaehlt nicht als Versuch, Fortschritt setzt zurueck, ein Rest ist kein Erfolg")
+
+
+def _v543_bot(namen, tmp, **ns):
+    """Der Weg durch bot.py mit echter Schlangendatei. -> (ns, zeilen, gesagt)"""
+    import asyncio as _aio
+    import json as _json
+    import threading as _th
+    import time as _t
+    import types as _ty
+    from nc import discordziele as Z, meldetakt as M, telegramfehler as TF
+    from nc import uploadschlange as U
+    from nc import discordaufnahme as DA
+    gesagt = []
+
+    async def _safe(_bot, chat, text, **_k):
+        gesagt.append((chat, text))
+        return True
+
+    async def _schlaf(_s):
+        await _echt(0)
+    _echt = _aio.sleep
+    M.zuruecksetzen()
+    basis = dict(
+        json=_json, _UPLOAD_QUEUE_LOCK=_th.Lock(), _nc_uschlange=U, _time_mod=_t,
+        _upload_queue_path=lambda: os.path.join(tmp, "pending.json"), _nc_meldetakt=M,
+        UPLOAD_WINDOW_START=0, UPLOAD_WINDOW_END=0, _is_upload_window=lambda _d: True,
+        _nc_i18n=_ty.SimpleNamespace(t=lambda s: s), _safe_send=_safe, _parse_iso=lambda s: None,
+        _UPLOAD_LAEUFT={}, _aufnahme_chat_wecken=lambda: gesagt.append(("chat", "wecken")),
+        _nc_tgfehler=TF, _nc_discordziele=Z, _nc_dcaufnahme=DA, _TG_MIGRIERT={},
+        asyncio=_ty.SimpleNamespace(sleep=_schlaf, to_thread=_aio.to_thread, gather=_aio.gather,
+                                    CancelledError=_aio.CancelledError))
+    basis.update(ns)
+    alle = ["_upload_queue_load", "_upload_queue_save", "_upload_queue_schreibbar",
+            "_upload_queue_add", "_upload_queue_remove", "_upload_queue_update"]
+    n, zeilen, _b = _v534_bot(alle + namen, **basis)
+    return n, zeilen, gesagt
+
+
+def _test_v543_direkter_weg_vergisst_nichts():
+    """v5.43-W31: bis hier sah nach der Aufnahme niemand das Ergebnis des Uploads an.
+    Was scheiterte, war weg; nur ein AUFGESCHOBENER Upload wurde wiederholt."""
+    import asyncio as _aio
+    import types as _ty
+    tmp = _ph.verzeichnis("nc-pruef-v543-")
+    datei = _ph.attrappe(os.path.join(tmp, "a.mp4"), 1000)
+    stand = {"teile": 4, "grenze": 45, "bytes": 1000, "fehlend": [2, 4]}
+    antwort, aufrufe = {}, []
+
+    async def _split(chat, f, app, nutzer, ergebnis=None, fortschritt=None, melden=True, **_k):
+        aufrufe.append((chat, fortschritt, melden))
+        ergebnis.update(antwort[chat])
+        if antwort[chat].get("_haengt"):
+            await _aio.sleep(3600)
+
+    async def _dc(nutzer, f, beginn=None, ergebnis=None, gilden=None, fortschritt=None):
+        await _split("discord", f, None, nutzer, ergebnis=ergebnis, fortschritt=fortschritt,
+                     melden=gilden)
+    ns, zeilen, gesagt = _v543_bot(
+        ["_aufnahme_verteilen", "_upload_nachreihen", "_upload_rest_text", "_upload_rest_sichern",
+         "_upload_der_gruppe_sagen", "_upload_queue_abarbeiten", "_upload_queue_eintrag",
+         "_upload_queue_nachher", "_upload_halten", "_upload_loslassen", "_telegram_ziele"], tmp,
+        split_and_send_video=_split, _aufnahme_nach_discord=_dc,
+        _nc_trackingdb=_ty.SimpleNamespace(empfaenger=lambda c, u: [
+            {"group_id": g, "paused": 0} for g in (-1, -2, -3)]))
+    app = _ty.SimpleNamespace(bot=None)
+    lade = ns["_upload_queue_load"]
+    voll = {"gesendet": 4, "fehler": 0}
+    teilweise = {"gesendet": 2, "fehler": 2, "grund": "ReadError", "art": "netz", "fortschritt": stand}
+
+    def verteilen(**a):
+        antwort.clear()
+        antwort.update({-1: voll, -2: voll, "discord": voll})
+        antwort.update(a.pop("a", {}))
+        del aufrufe[:], gesagt[:], zeilen[:]
+        ns["_upload_queue_save"]([])
+        offen = [-1, -2, "discord"]
+        _aio.run(ns["_aufnahme_verteilen"](app, offen, datei, "anna", None, None, False, **a))
+        assert offen == [], offen
+        return lade()
+    assert verteilen() == [] and gesagt == [], "der Erfolgsfall reiht ein oder redet"
+    assert all(m is False for c, _f, m in aufrufe if c != "discord"), \
+        "die Gruppe bekaeme den rohen Fehlertext UND die Nachricht von hier"
+    # Ein Teil fehlt: eingereiht mit Stand, laut im Log, einmal in der Gruppe.
+    q = verteilen(a={-2: teilweise})
+    assert len(q) == 1 and (q[0]["chat_id"], q[0]["fortschritt"]) == (-2, stand), q
+    assert [c for c, _t in gesagt] == [-2] and "2 von 4" in gesagt[0][1] and "⏳" in gesagt[0][1], gesagt
+    assert [z for lvl, z in zeilen if lvl >= 40 and "2 von 4 Teilen sind da" in z], zeilen
+    # Ganz ohne Leitung kommt auch keine Nachricht an: nicht versuchen.
+    q = verteilen(a={-2: {"gesendet": 0, "fehler": 1, "grund": "x", "art": "netz"}})
+    assert len(q) == 1 and gesagt == [], gesagt
+    # Discord scheitert: eingereiht als Discord-Ziel, abgeschaltet: nicht.
+    q = verteilen(a={"discord": {"gesendet": 1, "fehler": 1, "fehl_gilden": [7], "grund": "x",
+                                 "fortschritt": {"7": stand}}})
+    assert (q[0]["ziel"], q[0]["chat_id"], q[0]["gilden"]) == ("discord", None, [7]) and gesagt == [], (q, gesagt)
+    assert verteilen(a={"discord": {"aus": True, "grund": "privates Live"}}) == []
+
+    # Der Durchgang danach: nur, was fehlt; nichts wird der Gruppe wiederholt.
+    def durchgang(e, **mehr):
+        antwort.update({-1: e, -2: e})
+        del aufrufe[:], gesagt[:]
+        items = lade()
+        for x in items:
+            x.update(mehr, naechster_versuch=0)
+        ns["_upload_queue_save"](items)
+        _aio.run(ns["_upload_queue_abarbeiten"](app))
+        return lade()
+    verteilen(a={-2: teilweise})
+    q = durchgang(teilweise)
+    assert aufrufe == [(-2, stand, False)] and [x for x in gesagt if x[0] != "chat"] == [], (aufrufe, gesagt)
+    assert gesagt == [("chat", "wecken")] and len(q) == 1, "der Chat wartet weiter auf diesen Upload"
+    assert durchgang(voll) == []
+    # Aufgegeben: das erfaehrt die Gruppe, mit dem Weg, es nachzuholen.
+    verteilen(a={-2: teilweise})
+    assert durchgang(dict(teilweise, gesendet=0, art="telegram"), versuche=4) == []
+    assert len(gesagt) == 2 and "⚠" in gesagt[0][1] and "Aufnahmen" in gesagt[0][1], gesagt
+
+    # Neustart mitten hinein, im direkten Weg und im Nachholen.
+    haengt = {-1: voll, -2: dict(teilweise, fehler=0, _haengt=True), "discord": dict(voll, _haengt=True)}
+
+    async def _abbruch(co):
+        t = _aio.ensure_future(co)
+        for _ in range(20):
+            await _aio.sleep(0)
+        t.cancel()
+        try:
+            await t
+        except _aio.CancelledError:
+            return
+        raise AssertionError("der Abbruch kam nicht durch")
+    antwort.update(haengt)
+    ns["_upload_queue_save"]([])
+    nachlauf = {"offen": [-1, -2, "discord"], "ende": None, "stand": {}}
+    _aio.run(_abbruch(ns["_aufnahme_verteilen"](app, nachlauf["offen"], datei, "anna", None, None, False,
+                                                stand=nachlauf["stand"])))
+    assert nachlauf["offen"] == [-2, "discord"], nachlauf["offen"]
+    _aio.run(ns["_upload_rest_sichern"](nachlauf, datei, "anna", None))
+    q = lade()
+    # Discord war durch, nur das Aufraeumen lief noch: es geht nicht noch einmal hinaus.
+    assert [(e["chat_id"], e.get("fortschritt")) for e in q] == [(-2, stand)], q
+    noch = dict(stand, fehlend=[4])
+    antwort[-2] = dict(teilweise, fehler=0, fortschritt=noch, _haengt=True)
+    _aio.run(_abbruch(ns["_upload_queue_abarbeiten"](app)))
+    assert lade()[0]["fortschritt"] == noch, ("der Abbruch im Nachholen wirft den Stand weg", lade())
+    antwort[-2] = dict(voll, _haengt=True)
+    _aio.run(_abbruch(ns["_upload_queue_abarbeiten"](app)))
+    assert lade() == [], "vollstaendig gesendet und trotzdem noch in der Schlange"
+    assert ns["_UPLOAD_LAEUFT"] == {}, "die Aufnahme gilt fuer immer als unterwegs"
+    ok("v5.43: was nach der Aufnahme nicht ankam, wartet mit Stand je Teil, auch ueber den Neustart")
+
+
+def _test_v543_discord_merkt_sich_jeden_teil():
+    """v5.43-W31: ein Neustart mitten im Discord-Upload warf den Stand weg, danach
+    kamen alle Teile noch einmal. Und ein Ausfall ueber Nacht liess die Box dieselbe
+    Aufnahme jede Stunde neu kodieren, bevor sie merkte, dass niemand annimmt."""
+    import asyncio as _aio
+    import sys as _sys
+    import types as _ty
+    from nc import discordaufnahme as DA, discordlimits as DL, discordziele as Z
+    from nc import uploadschlange as U, videoteil as V
+    MB = 1024 * 1024
+    d = _ph.verzeichnis("nc-pruef-v543-")
+    gross = _ph.attrappe(os.path.join(d, "g.mp4"), 100 * MB)
+    geteilt, gesendet, regeln, versuche = [], [], {}, []
+
+    async def _kopier(_p, praefix, ziel):
+        geteilt.append(ziel)
+        return [_ph.attrappe("%s_%03d.mp4" % (praefix, i), 8 * MB) for i in range(4)], None
+
+    async def _senden(_teil, text):
+        versuche.append(text)
+        if len(versuche) in regeln:
+            raise regeln[len(versuche)]
+        gesendet.append(text.split("Teil ")[1][:3])
+    alt = V.kopier_teilen, V.platz_reicht
+    V.kopier_teilen, V.platz_reicht = _kopier, lambda p, faktor=1.2: (True, "")
+    netz = ConnectionResetError(104, "Connection reset by peer")
+
+    def lauf(regel, vorher=None):
+        del gesendet[:], versuche[:]
+        regeln.clear()
+        regeln.update(regel)
+        erg = {"gesendet": 0, "fehler": 0}
+        if vorher:
+            erg["vorher"] = vorher
+        _aio.run(DA.an_alle(gross, [(9, _senden, erg)], "anna", None, pause_s=0))
+        return erg
+    try:
+        e = lauf({2: netz})
+        assert (e["fehlend"], e["art"], e["fehler"]) == ([2], "netz", 1) and not U.angekommen(e), e
+        e = lauf({}, dict(e))
+        assert gesendet == ["2/4"] and U.angekommen(e), (gesendet, e)
+        e = lauf({i: netz for i in range(1, 9)})
+        assert e["fehlend"] == [1, 2, 3, 4] and e["fehler"] == 4 and len(versuche) == 3, e
+
+        # Der Abbruch laeuft durch, und die Liste stimmt: 1 und 2 sind da.
+        erg = {"gesendet": 0, "fehler": 0}
+        regeln.clear()
+        regeln[3] = _aio.CancelledError()
+        del versuche[:]
+        try:
+            _aio.run(DA.an_alle(gross, [(9, _senden, erg)], "anna", None, pause_s=0))
+            raise AssertionError("der Abbruch kam nicht durch")
+        except _aio.CancelledError:
+            pass
+        assert erg["fehlend"] == [3, 4] and erg["gesendet"] == 2 and not U.angekommen(erg), erg
+        # …und ueberlebt den Weg durch bot.py, der ihn bis v5.42 verwarf.
+        ns, _z, _g = _v543_bot(["_aufnahme_an_server", "_discord_summe"], d, _nc_dclimits=DL,
+                               _DISCORD_UPLOAD_OVERRIDE=None)
+
+        class _Kanal:
+            name, tippt = "anna-aufnahmen", None
+            guild = _ty.SimpleNamespace(filesize_limit=10 * MB)
+
+            async def typing(self):
+                if self.tippt:
+                    raise self.tippt
+
+            async def send(self, content=None, file=None):
+                await _senden(file, content)
+        kanal, server = _Kanal(), [_ty.SimpleNamespace(id=7, name="G1")]
+
+        async def _ziel(*_a):
+            return kanal, False
+        alt_ziel, alt_dc = Z.ziel_kanal, _sys.modules.get("discord")
+        Z.ziel_kanal = _ziel
+        _sys.modules["discord"] = _ty.SimpleNamespace(File=lambda p: p)
+        try:
+            erg = {}
+            del versuche[:]
+            try:
+                _aio.run(ns["_aufnahme_an_server"](server, "anna", gross, None, erg))
+                raise AssertionError("der Abbruch kam nicht durch")
+            except _aio.CancelledError:
+                pass
+            assert erg["fortschritt"]["7"]["fehlend"] == [3, 4] and erg["fehl_gilden"] == [7], erg
+            # Nimmt Discord nichts an, wird nichts kodiert.
+            del geteilt[:]
+            for fehler, art in ((netz, "netz"), (RuntimeError("403 Forbidden (error code: 50013): "
+                                                               "Missing Permissions"), "rechte")):
+                erg, kanal.tippt = {}, fehler
+                _aio.run(ns["_aufnahme_an_server"](server, "anna", gross, None, erg))
+                assert erg["art"] == art and geteilt == [] and "fortschritt" in erg and \
+                    not U.angekommen(erg) and erg["fehl_gilden"] == [7], (erg, geteilt)
+                assert DA.abhilfe(erg, "anna-aufnahmen"), erg
+            # Was die Vorabfrage nicht klaert, klaert der Versand.
+            kanal.tippt = RuntimeError("irgendwas")
+            assert _aio.run(DA.vorab(kanal)) == ("", "")
+        finally:
+            Z.ziel_kanal = alt_ziel
+            if alt_dc is None:
+                _sys.modules.pop("discord", None)
+            else:
+                _sys.modules["discord"] = alt_dc
+    finally:
+        V.kopier_teilen, V.platz_reicht = alt
+    ok("v5.43: Discord — Stand je Teil auch beim Abbruch, und erst fragen, dann kodieren")
+
+
+def _test_v543_chat_wartet_auf_den_upload():
+    """v5.43-W31: das Chat-Einarbeiten ersetzte die Datei, waehrend ihr noch ein Teil
+    fehlte. Die neue zerfaellt anders, also gingen alle Teile noch einmal hinaus."""
+    import ast as _ast
+    import asyncio as _aio
+    import types as _ty
+    from nc import uploadschlange as U
+    d = _ph.verzeichnis("nc-pruef-v543-")
+    datei = _ph.attrappe(os.path.join(d, "a.mp4"), 1000)
+    eingearbeitet, weckt = [], []
+
+    async def _db(f, *a):
+        return [{"id": 1, "pfad": datei, "nutzer": "anna", "chat_roh": "x"}] if f == "offene" else None
+
+    async def _ja(*a):
+        eingearbeitet.append(a)
+        return 5
+
+    async def _nichts(*_a):
+        return None
+    ns, _z, _g = _v543_bot(
+        ["_upload_halten", "_upload_loslassen", "_upload_unterwegs", "_upload_vorgemerkt",
+         "_aufnahme_chat_nachtrag"], d, db_async=_db, _aufnahme_chat_modus=lambda: "voll",
+        _alte_beilagen_einsammeln=lambda: None, _clips_abwarten=_nichts,
+        _chat_einarbeiten_async=_ja, _aufnahme_chat_wecken=lambda: weckt.append(1),
+        _nc_chatnachtrag=_ty.SimpleNamespace(
+            offene="offene", lesen=lambda r: [r], unveraendert=lambda e: True, MAX_VERSUCHE=3,
+            eingearbeitet="e", erledigt="x", fehlversuch="f"))
+
+    def lauf():
+        del eingearbeitet[:]
+        _aio.run(ns["_aufnahme_chat_nachtrag"](0))
+        return len(eingearbeitet)
+    assert lauf() == 1
+    ns["_upload_halten"](datei)
+    ns["_upload_halten"](datei)
+    assert lauf() == 0 and ns["_upload_vorgemerkt"](datei)
+    ns["_upload_loslassen"](datei)
+    assert lauf() == 0 and weckt == [], "der erste von zwei Uploads gibt die Datei frei"
+    ns["_upload_loslassen"](datei)
+    assert lauf() == 1 and weckt == [1]
+    # Halb angekommen haelt sie auch, bloss aufgeschoben nicht (sonst kaeme der Chat
+    # bei einem Fenster nie in die Aufnahme).
+    ns["_upload_queue_add"](-1, datei, "anna", None, None)
+    assert lauf() == 1 and ns["_upload_vorgemerkt"](datei) and not ns["_upload_unterwegs"](datei)
+    ns["_upload_queue_save"]([])
+    ns["_upload_queue_add"](-1, datei, "anna", None, None,
+                            stand={"fortschritt": {"teile": 4, "fehlend": [2]}})
+    assert lauf() == 0 and not ns["_upload_unterwegs"](datei + "x")
+
+    # Beide Wege halten die Datei, und beide lassen sie im finally los.
+    baum = _ast.parse(open("bot.py", encoding="utf-8").read())
+    for name in ("handle_recording_finished", "_upload_queue_abarbeiten"):
+        f = next(n for n in baum.body if getattr(n, "name", "") == name)
+        rufe = [c.func.id for c in _ast.walk(f) if isinstance(c, _ast.Call) and isinstance(c.func, _ast.Name)]
+        frei = [c for t in _ast.walk(f) if isinstance(t, _ast.Try) for s in t.finalbody
+                for c in _ast.walk(s) if isinstance(c, _ast.Name) and c.id == "_upload_loslassen"]
+        assert "_upload_halten" in rufe and frei, name
+    assert U.zeile({"file": datei})["datei"] == "a.mp4"
+    ok("v5.43: der Chat kommt erst in die Aufnahme, wenn sie ganz verschickt ist")
+
+
+def _test_v543_von_hand_und_sofort():
+    """v5.43-W31: „von Hand nachholen" stand im Log, und es gab keinen Weg dafuer.
+    Ein Druck im Deck gilt auch bei geschlossenem Upload-Fenster."""
+    import asyncio as _aio
+    import types as _ty
+    from nc import uploadschlange as U
+    d = _ph.verzeichnis("nc-pruef-v543-")
+    datei = _ph.attrappe(os.path.join(d, "a.mp4"), 1000)
+    offen, verfolgt, dran = [False], [[{"group_id": -1, "paused": 0}, {"group_id": -2, "paused": 1}]], []
+
+    async def _eintrag(_app, e):
+        dran.append((e["chat_id"], e.get("ziel")))
+        ns["_upload_queue_remove"](e)
+    ns, _z, _g = _v543_bot(
+        ["_aufnahme_senden", "_upload_vorgemerkt", "_upload_nach_neustart", "_telegram_ziele",
+         "_upload_jetzt", "_upload_schlange_wecken", "_upload_queue_abarbeiten", "_upload_halten",
+         "_upload_loslassen", "_upload_warteliste_oder_grund", "_upload_window_loop"], d,
+        _is_upload_window=lambda _d: offen[0], _upload_queue_eintrag=_eintrag, _MAIN_LOOP=None,
+        _UPLOAD_WECKER={"ev": None}, UPLOAD_WINDOW_START=2, UPLOAD_WINDOW_END=6,
+        db_conn=__import__("contextlib").nullcontext,
+        _nc_trackingdb=_ty.SimpleNamespace(empfaenger=lambda c, u: verfolgt[0]))
+    rec = {"filepath": datei, "username": "anna", "started_at": None, "ended_at": None}
+    alt = os.environ.get("DISCORD_AUFNAHME_UPLOAD")
+    os.environ["DISCORD_AUFNAHME_UPLOAD"] = "1"
+    try:
+        assert ns["_aufnahme_senden"](rec) == {"ziele": 2}
+        q = ns["_upload_queue_load"]()
+        assert [(e["chat_id"], e.get("ziel")) for e in q] == [(-1, None), (None, "discord")], q
+        assert all(e["sofort"] and not e.get("nachbereiten") for e in q), q
+        # Ein zweiter Druck stellt nichts doppelt ein.
+        assert "grund" in ns["_aufnahme_senden"](rec) and len(ns["_upload_queue_load"]()) == 2
+        _aio.run(ns["_upload_queue_abarbeiten"](None))
+        assert sorted(dran, key=str) == [(-1, None), (None, "discord")], ("das Fenster haelt den Knopf auf", dran)
+        # Ohne Knopf wartet die Schlange auf das Fenster.
+        ns["_upload_queue_add"](-1, datei, "anna", None, None)
+        ns["_upload_queue_save"]([dict(ns["_upload_queue_load"]()[0], naechster_versuch=9e9)])
+        del dran[:]
+        _aio.run(ns["_upload_queue_abarbeiten"](None))
+        assert dran == []
+        assert ns["_upload_jetzt"]() == 1
+        assert [z["sofort"] for z in ns["_upload_warteliste_oder_grund"]()["warteliste"]] == [True]
+        _aio.run(ns["_upload_queue_abarbeiten"](None))
+        assert dran == [(-1, None)]
+        # Der Knopf weckt die Schleife: nicht erst nach der vollen Minute.
+        gerufen = []
+
+        async def _wecken():
+            ns["_MAIN_LOOP"] = _aio.get_running_loop()
+            ns["asyncio"] = _aio
+            echt, _aio.sleep = _aio.sleep, lambda s: echt(0)
+
+            async def _durch(_app):
+                gerufen.append(1)
+            ns["_upload_queue_abarbeiten"] = _durch
+            t = _aio.ensure_future(ns["_upload_window_loop"](None))
+            try:
+                for _ in range(20):
+                    await echt(0)
+                assert len(gerufen) == 1, gerufen
+                ns["_upload_schlange_wecken"]()
+                for _ in range(20):
+                    await echt(0)
+            finally:
+                _aio.sleep = echt
+                t.cancel()
+        _aio.run(_wecken())
+        assert len(gerufen) == 2, "der Knopf wartet bis zu eine Minute"
+        # Niemand will sie: ein Grund, keine Erfolgsmeldung.
+        verfolgt[0], os.environ["DISCORD_AUFNAHME_UPLOAD"] = [], "0"
+        assert "Keine Gruppe" in ns["_aufnahme_senden"](rec)["grund"] and ns["_upload_queue_load"]() == []
+        # Nicht lesbar ist nicht leer.
+        def _kaputt():
+            raise U.SchlangeUnlesbar("x", inhalt=False)
+        ns["_upload_queue_load"] = _kaputt
+        assert ns["_upload_warteliste_oder_grund"]() == {"warteliste": None}
+    finally:
+        if alt is None:
+            os.environ.pop("DISCORD_AUFNAHME_UPLOAD")
+        else:
+            os.environ["DISCORD_AUFNAHME_UPLOAD"] = alt
+    ok("v5.43: senden von Hand, sofort trotz Fenster, nichts doppelt")
+
+
+def _test_v543_steckbrief():
+    """v5.43-W31: ueber 10 MB sieht Telegram sich ein Video nicht an. Ohne Masse, Dauer
+    und Vorschau steht es als leere Kachel mit 0:00 im Chat."""
+    import asyncio as _aio
+    import shutil as _sh
+    import subprocess as _sp
+    from nc import videosteckbrief as S
+    d = _ph.verzeichnis("nc-pruef-v543-")
+    if not (_sh.which("ffmpeg") and _sh.which("ffprobe")):
+        ok("v5.43: Steckbrief (ohne ffmpeg uebersprungen)")
+        return
+    gut, kaputt = os.path.join(d, "g.mp4"), os.path.join(d, "k.mp4")
+    _sp.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=360x640:r=25:d=6", "-f", "lavfi",
+             "-i", "sine=d=6", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", gut], check=True)
+    s = _aio.run(S.lesen(gut))
+    assert (s["width"], s["height"], s["duration"]) == (360, 640, 6), s
+    assert s["thumbnail"][:3] == b"\xff\xd8\xff" and len(s["thumbnail"]) < 200 * 1024, "kein JPEG unter 200 KB"
+    r = _sp.run(["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0", "-"],
+                input=s["thumbnail"], capture_output=True)
+    assert r.stdout.strip() == b"180,320", "Telegram verwirft eine Vorschau ueber 320 px: %r" % r.stdout
+    # Der Fall aus v5.12.1: ffprobe gibt auf, die Angaben stehen trotzdem in der Datei.
+    _v5121_kaputter_ton(kaputt, gut)
+    s = _aio.run(S.lesen(kaputt))
+    assert (s.get("width"), s.get("height"), s.get("duration")) == (360, 640, 6) and "thumbnail" in s, s
+    # Unlesbar: leer, nicht geworfen. Ein Video ohne Vorschau ist besser als keines.
+    with open(kaputt, "wb") as f:
+        f.write(b"kein video")
+    assert _aio.run(S.lesen(kaputt)) == {}
+    ok("v5.43: Masse, Dauer und Vorschaubild aus der Datei, auch mit kaputter Tonspur")
+
+
+def _test_v543_zusammenfuegen_mit_eingebranntem_chat():
+    """v5.43-W31, gemessen: stand ein Stueck mit eingebranntem Chat vorn (Zeitbasis
+    1/15360), liefen die uebrigen sechsmal zu langsam. 352 s statt 60, rc 0."""
+    import json as _json
+    import shutil as _sh
+    import subprocess as _sp
+    from nc import aufnahmesitzung as A, ctx as _ncctx, raumsperre as R
+    from nc.routes import recordings as rt
+    v = {"codec_type": "video", "time_base": "1/15360"}
+    assert A.zeitbasis(_json.dumps({"streams": [{"codec_type": "audio", "time_base": "1/48000"}, v]})) == "1/15360"
+    assert A.zeitbasis("{}") == "" and "time_base" in " ".join(A.probe_cmd("a"))
+    # Der Vermerk „privat" ueberlebt das Zusammenfuegen, und der Name sagt, wer und wann.
+    d = _ph.verzeichnis("nc-pruef-v543-")
+    for privat in (False, True):
+        ziel = A.zieldatei(d, "@max_privat_20261231T2015", privat=privat)
+        assert R.privat_datei(ziel) is privat and A.ist_zieldatei(ziel), ziel
+        assert A.aus_zieldatei(os.path.basename(ziel)) == {
+            "sid": "@max_privat_20261231T2015", "name": "max_privat", "beginn": "2026-12-31T20:15:00+00:00"}, ziel
+    assert A.aus_zieldatei("sitzung_unbenannt.mp4")["sid"] is None and A.aus_zieldatei("../x")["name"] == ""
+
+    alt_ctx = _ncctx._CTX
+    _ncctx.configure(recordings_dir=d, log=_ArcLog(), log_event=lambda *a, **k: None, arg_int=lambda *a, **k: 0,
+                     ffmpeg_threads_bg=1, ffmpeg_nice_bg=10)
+    try:
+        # Das Ziel haengt an der gespeicherten Kennung, nicht am ersten Stueck: das
+        # kann die Aufbewahrung geloescht haben. Und „fertig" sagt die Datei.
+        zeilen = [{"session_id": "@anna_20261231T2015", "username": "anna_neu", "filepath": "/r/x_20261231_214500.mp4",
+                   "started_at": "2026-12-31T21:45:00+00:00", "created_at": None}]
+        ziel = rt._join_ziel(zeilen)
+        assert os.path.basename(ziel) == "sitzung_anna_20261231T2015.mp4", ziel
+        assert rt._join_stand("@anna_20261231T2015", zeilen) is None
+        _ph.attrappe(ziel, 10)
+        assert rt._join_stand("@anna_20261231T2015", zeilen) == "fertig", "nach dem Neustart vergisst das Deck die fertige Datei"
+        rt._JOIN_LAGE["@anna_20261231T2015"] = {"status": "laeuft"}
+        assert rt._join_stand("@anna_20261231T2015", zeilen) == "laeuft"
+        rt._JOIN_LAGE.pop("@anna_20261231T2015")
+        assert R.privat_datei(rt._join_ziel(zeilen + [dict(zeilen[0], filepath="/r/x_20261231_220000_privat.mp4")]))
+        if not (_sh.which("ffmpeg") and _sh.which("ffprobe")):
+            ok("v5.43: Zusammenfuegen (ohne ffmpeg nur gerechnet)")
+            return
+
+        def stueck(name, takt):
+            p = os.path.join(d, name)
+            _sp.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=160x120:r=25:d=4", "-f", "lavfi", "-i",
+                     "sine=d=4", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-ar", "44100", "-ac", "2",
+                     "-video_track_timescale", str(takt), "-shortest", p], check=True)
+            return p
+        chat, frisch = stueck("chat.mp4", 15360), stueck("frisch.mp4", 90000)
+        for reihe in ([chat, frisch, frisch], [frisch, chat]):
+            ziel = os.path.join(d, "sitzung_x.mp4")
+            rt._join_lauf("v543", reihe, ziel, None, None)
+            lage = rt._JOIN_LAGE.pop("v543")
+            assert lage["status"] == "fertig", lage
+            r = _sp.run(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries",
+                         "stream=nb_read_frames,duration", "-of", "json", ziel], capture_output=True, text=True)
+            s = _json.loads(r.stdout)["streams"][0]
+            assert abs(float(s["duration"]) - 4 * len(reihe)) < 0.4 and int(s["nb_read_frames"]) == 100 * len(reihe), (reihe, s)
+            assert not os.path.exists(ziel + ".angleich")
+    finally:
+        _ncctx._CTX = alt_ctx
+        for k in ("v543", "@anna_20261231T2015"):
+            rt._JOIN_LAGE.pop(k, None)
+    ok("v5.43: Stuecke mit und ohne eingebrannten Chat laufen gleich schnell, privat bleibt privat")
+
+
+def _test_v543_routen_versand():
+    """v5.43-W31: die sechs Wege von Hand. Aus der Adresse entsteht nie ein Pfad."""
+    from flask import Flask
+    from nc import ctx as _ncctx, dbwrap as W
+    from nc.routes import versand as R
+    d = _ph.verzeichnis("nc-pruef-v543-")
+    auf = os.path.join(d, "auf")
+    os.makedirs(auf)
+    draussen = _ph.attrappe(os.path.join(d, "sitzung_geheim_20261231T2015.mp4"), 10)
+    teil = _ph.attrappe(os.path.join(auf, "tiktok_live_-1_anna_20261231_201500.mp4"), 100)
+    name, privat = "sitzung_anna_20261231T2015.mp4", "sitzung_ben_20261230T1000_privat.mp4"
+    for n in (name, privat):
+        _ph.attrappe(os.path.join(auf, n), 3 * 1024 * 1024)
+    alt_db, alt_ctx, alt_bot = _v531_db(), _ncctx._CTX, dict(R._BOT)
+    gesendet, wartet, antwort = [], set(), [{"ziele": 2}]
+
+    def _senden(rec):
+        gesendet.append(rec)
+        return antwort[0]
+    _ncctx.configure(recordings_dir=auf, log=_ArcLog(), log_event=lambda *a, **k: None, arg_int=lambda *a, **k: 0)
+    R.configure(senden=_senden, jetzt=lambda: 3, vorgemerkt=lambda p: os.path.basename(p) in wartet)
+    app = Flask(__name__)
+    app.register_blueprint(R.bp)
+    k = app.test_client()
+    try:
+        with W.db_conn() as c:
+            da = _v531_aufnahme(c, "anna_neu", pfad=teil)
+            weg = _v531_aufnahme(c, "x", pfad=teil, weg="2026-12-31T00:00:00+00:00")
+            fort = _v531_aufnahme(c, "x", pfad=os.path.join(auf, "nicht_da.mp4"))
+            c.execute("UPDATE recordings SET session_id='@anna_20261231T2015' WHERE id=?", (da,))
+            c.commit()
+        r = k.post("/api/recordings/%d/senden" % da)
+        assert (r.status_code, r.json["ziele"], gesendet[-1]["filepath"]) == (200, 2, teil), r.json
+        assert [k.post("/api/recordings/%d/senden" % i).status_code for i in (weg, 99999, fort)] == [404, 404, 410]
+        antwort[0] = {"grund": "schon unterwegs"}
+        r = k.post("/api/recordings/%d/senden" % da)
+        assert r.status_code == 409 and r.json == {"ok": False, "error": "schon unterwegs"}, r.json
+        antwort[0] = {"ziele": 1}
+        assert k.post("/api/versand/jetzt").json == {"ok": True, "wartend": 3}
+
+        # Die Liste: Name aus der Datenbank (umbenanntes Konto), sonst aus der Datei.
+        r = k.get("/api/sitzungsdateien").json
+        nach = {x["datei"]: x for x in r["dateien"]}
+        assert set(nach) == {name, privat} and r["mb"] == 6.0, r
+        assert (nach[name]["username"], nach[name]["privat"], nach[privat]["username"], nach[privat]["privat"],
+                nach[privat]["beginn"]) == ("anna_neu", False, "ben", True, "2026-12-30T10:00:00+00:00"), nach
+        r = k.get("/api/sitzungsdateien/" + name)
+        assert r.status_code == 200 and "attachment" in r.headers["Content-Disposition"] and len(r.data) == 3 * 1024 * 1024
+        r.close()
+        r = k.post("/api/sitzungsdateien/%s/senden" % name)
+        assert r.status_code == 200 and gesendet[-1]["filepath"] == os.path.join(auf, name) and \
+            gesendet[-1]["username"] == "anna_neu", gesendet[-1]
+        # Fremde Namen: die Datei daneben, eine Aufnahme, ein Ausbruch.
+        for boese in (os.path.basename(draussen), os.path.basename(teil), "..%2F" + os.path.basename(draussen), "x"):
+            for tat, ende in ((k.get, ""), (k.delete, ""), (k.post, "/senden")):
+                assert tat("/api/sitzungsdateien/%s%s" % (boese, ende)).status_code == 404, (boese, tat)
+        assert os.path.exists(draussen) and os.path.exists(teil)
+        # Was noch verschickt wird, laesst sich nicht unter dem Upload wegloeschen.
+        wartet.add(name)
+        assert k.delete("/api/sitzungsdateien/" + name).status_code == 409 and os.path.exists(os.path.join(auf, name))
+        wartet.clear()
+        assert k.delete("/api/sitzungsdateien/" + name).json == {"ok": True} and not os.path.exists(os.path.join(auf, name))
+        # Eine Datenbank, die nicht antwortet, ist kein leeres Archiv.
+        alt = R.db_conn
+        R.db_conn = lambda: (_ for _ in ()).throw(RuntimeError("database is locked"))
+        try:
+            assert k.get("/api/sitzungsdateien").status_code == 503
+        finally:
+            R.db_conn = alt
+    finally:
+        W.DB_PATH, W.DB_BACKEND = alt_db
+        _ncctx._CTX = alt_ctx
+        R._BOT.clear()
+        R._BOT.update(alt_bot)
+    ok("v5.43: Aufnahmen und zusammengefuegte Dateien von Hand senden, laden, loeschen")
+
+
+def _test_v543_deck_warteliste():
+    """v5.43-W31: das Deck zeigte von der Warteschlange nichts, nicht einmal die Zahl."""
+    import json as _json
+    import shutil as _sh
+    import subprocess as _sp
+    html = open("templates/dashboard.html", encoding="utf-8").read()
+    for stueck in ('id="ops6_warte"', 'id="sz_dateien"', "/senden\\')"):
+        assert stueck in html, stueck
+    if not _sh.which("node"):
+        ok("v5.43: Warteliste im Deck (ohne node nur Verdrahtung)")
+        return
+    ab = html.index("function uploadWarteliste(")
+    fn = html[ab:html.index("\n}\n", ab) + 3]
+    basis = {"name": "an<b>", "ziel": "Telegram", "chat": -5, "teile": 4, "da": 3, "grund": "Read<Error>", "naechster": None, "sofort": False}
+    faelle = [(None, True), ([], True), ([basis], True), ([basis], False), ([dict(basis, sofort=True)], False),
+              ([dict(basis, naechster="N", ziel="Discord", teile=None, grund="")], True)]
+    prog = ("const box={}, $=()=>box, T=s=>s, esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;'), wann=t=>'Z'+t;\n" + fn
+            + "console.log(JSON.stringify(%s.map(([l,o])=>{uploadWarteliste(l,o);return box.innerHTML})));" % _json.dumps(faelle))
+    r = _sp.run(["node", "-e", prog], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr[-600:]
+    kaputt, leer, dran, zu, sofort, spaeter = _json.loads(r.stdout)
+    assert "nicht lesbar" in kaputt and leer == "", (kaputt, leer)
+    assert "@an&lt;b> → Telegram -5" in dran and "3 von 4 Teilen sind da" in dran and "ist gleich dran" in dran and "Read&lt;Error>" in dran, dran
+    assert "sobald das Fenster offen ist" in zu and "sobald" not in sofort and "gleich dran" in sofort, (zu, sofort)
+    assert "→ Discord</div>" in spaeter and "noch nicht begonnen" in spaeter and "nächster Versuch ZN" in spaeter, spaeter
+    ok("v5.43: das Deck zeigt, was noch nicht angekommen ist, und warum")
+
+
 def main():
     if _ph.UMLENKUNG["an"]:
         raise SystemExit("Gegen MariaDB laufen die Vertraege ueber pytest: "
@@ -63804,6 +64704,17 @@ def main():
     _test_v537_log_laesst_sich_nicht_faelschen()
     _test_v537_meldedienst_liest_die_antwort()
     _test_v537_deck_text_nie_als_code()
+    _test_v543_telegram_nur_was_fehlt()
+    _test_v543_ein_upload_fuer_alle_gruppen()
+    _test_v543_warteschlange_zaehlt_richtig()
+    _test_v543_direkter_weg_vergisst_nichts()
+    _test_v543_discord_merkt_sich_jeden_teil()
+    _test_v543_chat_wartet_auf_den_upload()
+    _test_v543_von_hand_und_sofort()
+    _test_v543_steckbrief()
+    _test_v543_zusammenfuegen_mit_eingebranntem_chat()
+    _test_v543_routen_versand()
+    _test_v543_deck_warteliste()
 
     print("test_nc_modules OK \u2014 %d Vertraege gruen" % PASS)
 

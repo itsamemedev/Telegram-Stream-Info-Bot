@@ -326,7 +326,9 @@ def snapshot() -> dict:
 # die Warteschlange ueberleben, und ein Nutzer darf „max_privat" heissen.
 
 DATEI_ZUSATZ = "_privat"
-_PRIVATE_DATEI = re.compile(r"_[0-9]{8}_[0-9]{6}" + DATEI_ZUSATZ + r"(?![A-Za-z0-9])")
+# …_20261231_201500_privat (Aufnahme) und …_20261231T2015_privat (Sitzung, v5.43)
+_PRIVATE_DATEI = re.compile(r"_[0-9]{8}(?:_[0-9]{6}|T[0-9]{4})" + DATEI_ZUSATZ
+                            + r"(?![A-Za-z0-9])")
 
 
 def dateizusatz(name) -> str:

@@ -66,8 +66,8 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 comandos"]:::ein --> BOT
     TT["🎥 TikTok<br/>detección en directo + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolito · 30.524 líneas"]:::core
-    BOT -->|configure| NC["nc/ — 273 módulos<br/>42 blueprints"]:::lib
+    BOT["bot.py<br/>monolito · 30.744 líneas"]:::core
+    BOT -->|configure| NC["nc/ — 274 módulos<br/>43 blueprints"]:::lib
     BOT --> BRAIN["brain/ — 19 agentes vigilantes"]:::brain
     BOT --> DB[("SQLite o MariaDB<br/>+ ajustes")]:::db
     BOT --> PROM["/metrics → Prometheus → Grafana"]:::lib
@@ -332,6 +332,20 @@ En Telegram, `/quelle ‹nombre›` mide cada vía hacia la dirección del strea
 Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
+
+## 🆕 Novedades en v5.43
+
+**“Entregado” (5.43.0)** — cada grabación terminada llega completa y una sola vez.
+
+- Si falla una parte de la subida, el bot vuelve a enviar justo esa parte. Hasta ahora se perdía. Un
+  corte de red puede durar hasta dos días, y un reinicio a medias no envía nada dos veces.
+- Si varios grupos reciben la misma grabación, el bot la sube una sola vez. Con tres grupos son
+  0,5 GB en lugar de 1,5 GB, con una décima parte de la memoria.
+- Los vídeos aparecen en Telegram con vista previa y duración, no como un recuadro vacío con 0:00.
+- Las sesiones unidas se reproducen a la velocidad correcta, aunque una parte ya lleve el chat
+  incrustado.
+- Nuevo en el panel, en «Operación»: subidas en espera con su motivo, enviar otra vez una grabación
+  y descargar, enviar o borrar los archivos unidos.
 
 ## 🆕 Novedades en v5.42
 
@@ -878,7 +892,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.42.0** — “Tras la puerta” (2026.12) |
+| Versión actual | **5.43.0** — “Entregado” (2026.12) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |

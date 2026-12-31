@@ -150,7 +150,7 @@
     "nc/youtube_api.py": 1,
     "nc/ytchatstrom.py": 2,
     "nc/ytoauth.py": 4,
-    "telegramversand.py": 11
+    "telegramversand.py": 5
   },
-  "summe": 966
+  "summe": 960
 }
