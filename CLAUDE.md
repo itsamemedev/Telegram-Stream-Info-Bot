@@ -28,7 +28,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **30.491 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **30.524 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -44,7 +44,7 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
 `find` antwortet aus `.claude/INDEX.md` — 405 Routen (34 in `bot.py`, 371 in
-`nc/routes/`), 68 Slash-Commands, 796 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`nc/routes/`), 68 Slash-Commands, 798 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -2154,8 +2154,9 @@ TikToks Web-Player abgelesen, und ein laufendes privates Live hat hier noch niem
 nach Discord, auf die Website, zu YouTube oder Twitch, und aufgenommen wird nur mit dem Schalter im
 Deck (Vorgabe aus, § 201 StGB). Der Vermerk `_privat` steht im **Dateinamen**: er überlebt Neustart und
 Warteschlange. Die Ausgänge standen nicht dort, wo man sie sucht — `/recstatus` und `/clips` zeigen
-Dateinamen, `/suche` Transkripte. **Wer einen neuen Ausgang baut, fragt `privat()` oder
-`privat_datei()`.**
+Dateinamen, `/suche` Transkripte. Und nach einem Neustart wusste der Bot nichts mehr davon, während die
+Datenbank „live" sagte: `private_lives_laufend` hält die Namen fest. **Wer einen neuen Ausgang baut, fragt
+`privat()` oder `privat_datei()`.**
 
 **Ein Text fürs Log ist kein Text fürs Deck.** Die Abhilfen in `nc/resolvergrund.py` sind lang und
 deutsch; in der Beobachtungsliste zogen sie die Spalte am Handy auf 1176 px. Dort steht `kurz()`.

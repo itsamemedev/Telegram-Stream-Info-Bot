@@ -59,6 +59,7 @@ NUR_ZUGELASSENE = "privat"
 ZU = ("privat", "abo", "bezahlt")                   # ohne Berechtigung gibt es keine Adresse
 
 SCHALTER = "private_lives"                          # app_config: {"aufnehmen": bool}
+LAUFENDE = "private_lives_laufend"                  # app_config: Liste der Namen, s. private()
 
 _STAND = {}             # name -> {"raum": str, "lage": str, "code": int|None, "zeit": float}
 _SICHT = {}             # name -> True (nur fuer Zugelassene) | False (fuer alle)
@@ -175,6 +176,25 @@ def sicht_merken(name, nur_zugelassene_):
 def privat(name) -> bool:
     """Ist das laufende Live nur fuer Zugelassene?"""
     return _SICHT.get(_name(name)) is True
+
+
+def private() -> list:
+    """Die Namen, deren laufendes Live nur Zugelassene sehen. Der Bot speichert sie:
+    nach einem Neustart steht in der Datenbank „live", und bis zur ersten Pruefung
+    stuende der Name sonst in der Live-Liste auf Discord."""
+    return sorted(n for n, zu in list(_SICHT.items()) if zu)
+
+
+def laden(namen):
+    """Die gespeicherten Namen nach dem Start. Was die erste Pruefung sagt, gilt mehr."""
+    for n in namen if isinstance(namen, list) else ():
+        if isinstance(n, str):
+            _SICHT.setdefault(_name(n), True)
+
+
+def umbenennen(alt, neu):
+    if privat(alt):
+        sicht_merken(neu, True)
 
 
 def sicht_offen(name) -> bool:

@@ -9619,6 +9619,7 @@ async def _konto_umgezogen(bot_app, alt, neu, fremd):
     if neu and is_valid_tiktok_username(neu) and neu.lower() != alt.lower():
         # Zuerst: wer nicht gesendet werden soll, darf es auch unter dem neuen Namen nicht.
         await asyncio.to_thread(_nc_rsliste.ausschluss_mitnehmen, alt, neu)
+        _nc_raumsperre.umbenennen(alt, neu)
         zeilen = await db_async(lambda c: _nc_trackingdb.umbenennen(c, alt, neu))
         if zeilen:
             await asyncio.to_thread(_nc_fenster.umbenennen, alt, neu)
@@ -9680,6 +9681,34 @@ def _privat_aufnehmen() -> bool:
     """Darf der Bot private Lives von selbst aufnehmen? Vorgabe: nein. Der Schalter
     steht im Deck unter „Eingeschränkte Lives"."""
     return bool(_as_dict(_cfg_get(_nc_raumsperre.SCHALTER, None)).get("aufnehmen"))
+
+
+_PRIVAT_GESICHERT = {"namen": []}
+
+
+async def _private_sichern():
+    """v5.42-W30: welche laufenden Lives privat sind, ueberlebt einen Neustart
+    (nc.raumsperre.private). Geschrieben wird nur, wenn sich etwas geaendert hat."""
+    namen = _nc_raumsperre.private()
+    if namen == _PRIVAT_GESICHERT["namen"]:
+        return
+    try:
+        await asyncio.to_thread(_cfg_set, _nc_raumsperre.LAUFENDE, namen)
+    except Exception as e:
+        _loop_fehler("private-lives-sichern", e)
+        return
+    _PRIVAT_GESICHERT["namen"] = namen
+
+
+def _private_laden():
+    try:
+        namen = _nc_cfgstore.lesen(_nc_raumsperre.LAUFENDE, [])
+    except Exception as e:
+        log.error("Welche Lives privat sind, ist nicht lesbar (%s: %s) — bis zur ersten Pruefung "
+                  "koennen sie in der Live-Liste auf Discord stehen.", type(e).__name__, e)
+        return
+    _nc_raumsperre.laden(namen)
+    _PRIVAT_GESICHERT["namen"] = namen
 
 
 async def _nur_melden(username) -> bool:
@@ -9805,6 +9834,7 @@ async def _handle_single_tracking(t, bot_app):
     session = scraper.session if scraper else None
 
     info_resp = await _get_live_info(username, session=session)
+    await _private_sichern()
     is_live   = info_resp["is_live"]
     if is_live is False and old_last_live and not info_resp.get("sicher", True):
         is_live = None           # v5.41: nur yt-dlp sagt es — kein Beleg fuer ein Ende
@@ -9909,10 +9939,12 @@ async def _handle_single_tracking(t, bot_app):
             stream_url = None
             if detected_info and ENABLE_LIVE_STREAM_LINK:
                 stream_url = detected_info.get("hls_url") or detected_info.get("flv_url")
-            _privat = _nc_raumsperre.art(username) in ("privat", "bezahlt")   # v5.42-W30
-            # Ein privates Live erfaehrt nur Telegram: Discord ist die Community, und
-            # der Streamer hat sie nicht eingeladen.
-            if _erst and not _privat:
+            # v5.42-W30: ein privates Live erfaehrt nur Telegram: Discord ist die Community,
+            # und der Streamer hat sie nicht eingeladen. Steht nicht fest, wer zusehen darf,
+            # schweigt Discord ebenso.
+            _verbot = _erst and await _sendeverbot(username)
+            _privat = _nc_raumsperre.art(username) in ("privat", "bezahlt")
+            if _erst and not _privat and not _verbot:
                 _spawn(_discord_post_user(username,
                        ((f"🔑 **@{username}** — ABO-LIVE (Sub-only)! Restream gesperrt.\n"
                          if _is_abo else f"🔴 **@{username}** ist LIVE — Aufnahme läuft!\n")
@@ -14029,8 +14061,8 @@ async def _sendeverbot(username) -> str:
         if _nc_raumsperre.sicht_offen(username):
             laut, weg = _nc_meldetakt.melden("sicht-offen", username, _time_mod.monotonic())
             if laut:
-                log.warning("Restream @%s wartet: TikTok sagt gerade nicht, wer dieses Live sehen "
-                            "darf, und ein privates geht nie auf Sendung.%s", username,
+                log.warning("Restream und Discord lassen @%s aus: TikTok sagt gerade nicht, wer "
+                            "dieses Live sehen darf, und ein privates bleibt hier.%s", username,
                             _nc_meldetakt.zusatz(weg))
             return "unknown"
     return "Privates Live — kein Restream (nur für Zugelassene)" \
@@ -28982,6 +29014,7 @@ def _init_db_oder_abbruch():
         _abbruch_datenbank_unlesbar(e)
     _nc_overlayeinst.laden()                   # v5.28: Stimme aus dem Deck vor der .env
     _mod_schalter_laden()
+    _private_laden()                           # v5.42: vor dem Discord-Teil
 
 
 def _mod_schalter_laden():

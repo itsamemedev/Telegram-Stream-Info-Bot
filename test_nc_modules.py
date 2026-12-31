@@ -29271,7 +29271,10 @@ def _test_v42_w157_cluster_status_meldung():
     fn = next(n for n in baum.body if getattr(n, "name", "") == "_resolve_via_webcast_api_v2")
     rueck = [_ast.unparse(r.value) for r in _ast.walk(fn)
              if isinstance(r, _ast.Return) and r.value is not None]
-    assert "_offline_ergebnis(username)" in rueck and \
+    # v5.42: „offline" geht erst durch _wirklich_offline (privates Konto? nur fuer Freunde?).
+    wo = next(n for n in baum.body if getattr(n, "name", "") == "_wirklich_offline")
+    rueck += [_ast.unparse(r.value) for r in _ast.walk(wo) if isinstance(r, _ast.Return)]
+    assert "await _wirklich_offline(username, antwort)" in rueck and "_offline_ergebnis(username)" in rueck and \
         not any("'offline'" in r and "_offline_ergebnis" not in r for r in rueck), rueck
     oe = next(n for n in baum.body if getattr(n, "name", "") == "_offline_ergebnis")
     assert "_nc_meldetakt.erfolg('resolver', username)" in _ast.unparse(oe)
@@ -32396,7 +32399,11 @@ def _test_v42_w176_live_einmal_je_nutzer():
     def _bedingt(knoten):
         while knoten in eltern:
             knoten = eltern[knoten]
-            if knoten is ende or isinstance(knoten, _ast.If) and _ast.unparse(knoten.test) == "_erst":
+            if knoten is ende:
+                return True
+            if isinstance(knoten, _ast.If) and "_erst" in [_ast.unparse(x) for x in (
+                    knoten.test.values if isinstance(knoten.test, _ast.BoolOp)
+                    and isinstance(knoten.test.op, _ast.And) else [knoten.test])]:
                 return True
         return False
 
@@ -33859,6 +33866,7 @@ def _test_v42_w175_discord_ganze_aufnahme():
             "db_async": _keine_trackings,
             "_nc_trackingdb": _ty.SimpleNamespace(empfaenger=lambda c, u: []),
             # ANKER GEWANDERT (v5.12.1): der Rat kommt aus nc.discordaufnahme.
+            "_nc_raumsperre": __import__("nc.raumsperre", fromlist=["x"]),
             "_nc_dcaufnahme": _ty.SimpleNamespace(an=lambda: True, SCHALTER=DA.SCHALTER,
                                                   an_alle=_hoch, abhilfe=DA.abhilfe),
             "os": _ty.SimpleNamespace(getenv=lambda k, v="": "tok", path=_os.path),
@@ -34354,6 +34362,7 @@ def _test_v42_w175_kleinbefunde():
         "pre_nachrichten": pre_nachrichten, "_nc_ortszeit": __import__("nc.ortszeit", fromlist=["x"]),
         "_nc_i18n": _ty.SimpleNamespace(t=lambda t: t),
         "_nc_abfrage": _ty.SimpleNamespace(auskunft=lambda n: {"kontolage": "weg" if n.endswith("_149") else None}),
+        "_nc_raumsperre": __import__("nc.raumsperre", fromlist=["x"]),
         "ParseMode": _ty.SimpleNamespace(HTML="HTML")})
     _aio.run(nst["tracklist"](_ty.SimpleNamespace(
         message=_Msg(), effective_chat=_ty.SimpleNamespace(id=-5)), None))
@@ -44723,7 +44732,7 @@ def _web_stats_datenbank(arten):
     pfad = _os.path.join(_ph.verzeichnis(), "web.db")
     c = _sq.connect(pfad)
     c.execute("CREATE TABLE trackings (id INTEGER)")
-    c.execute("CREATE TABLE recording_attempts (username TEXT, started_at TEXT)")
+    c.execute("CREATE TABLE recording_attempts (username TEXT, started_at TEXT, file_path TEXT)")
     c.execute("CREATE TABLE kick_mod_log (ts TEXT, kind TEXT)")
     jetzt = _dt.now(_tz.utc).isoformat()
     c.executemany("INSERT INTO kick_mod_log VALUES (?,?)", [(jetzt, a) for a in arten])
@@ -50062,7 +50071,7 @@ def _test_live3_pause_beendet_live():
         with W.db_conn() as c:
             r = c.execute("SELECT last_live, paused FROM trackings WHERE id=1").fetchone()
         assert tuple(r) == (0, 1), "Pause liess last_live stehen: %r" % (tuple(r),)
-        live = _bot_funktion("_live_users", {"db_conn": W.db_conn, "log": _GeldLog()})()
+        live = _bot_funktion("_live_users", {"db_conn": W.db_conn, "log": _GeldLog(), "_nc_raumsperre": __import__("nc.raumsperre", fromlist=["x"])})()
         assert sorted(live) == ["livehier"], "pausierte zaehlen als live: %r" % live
     finally:
         W.configure_db(db_path=alt[0], backend=alt[1])
@@ -51655,6 +51664,7 @@ def _test_v512_upload_ueberall_gleichzeitig():
         ns = _exec(baum, ["_aufnahme_nach_discord", "_aufnahme_an_server",
                           "_discord_aufnahme_gilden", "_upload_queue_nachher"], {
             # ANKER GEWANDERT (v5.12.1): der Rat kommt aus nc.discordaufnahme.
+            "_nc_raumsperre": __import__("nc.raumsperre", fromlist=["x"]),
             "_nc_dcaufnahme": _ty.SimpleNamespace(an=lambda: True, SCHALTER=DA.SCHALTER,
                                                   an_alle=_alle, abhilfe=DA.abhilfe),
             "os": _ty.SimpleNamespace(getenv=lambda k, v="": "tok", path=_os.path),
@@ -57160,7 +57170,7 @@ def _test_v523_discordeingabe():
     assert not E.clip_gehoert("clip_max_%s.mp4" % ts, ""), "leerer Name traf alles"
     # Der Bot benennt die Datei ueber dieselbe Funktion — eine Regel, zwei Leser.
     bot_src = open("bot.py", encoding="utf-8").read()
-    assert 'f"clip_{_nc_eingabe.clip_stamm(username)}_{ts}.mp4"' in bot_src
+    assert 'f"clip_{_nc_eingabe.clip_stamm(username)}_{ts}"' in bot_src
     assert 'f"memes_{_nc_eingabe.clip_stamm(username)}_{ts}.mp4"' in bot_src
     assert "re.sub(r'[^A-Za-z0-9_]', '_', username)" not in bot_src, "zweite Namensregel"
 
@@ -60785,6 +60795,23 @@ def _test_v542_private_lives_stand():
     assert set(R._STAND) == {"tom"} == set(R._SICHT) and not R._NUR_KONTO, "Untrackte bleiben im Speicher"
     R.vergessen("tom")
     assert not R.privat("tom") and R.sicht_offen("tom"), "das naechste Live erbt die Sperre"
+
+    # Ein Neustart: die gespeicherten Namen gelten, bis TikTok es besser weiss. Unbrauchbares bleibt draussen.
+    R.sicht_merken("Zoe", True)
+    R.sicht_merken("bob", False)
+    assert R.private() == ["zoe"]
+    R._SICHT.clear()
+    R.sicht_merken("anna", False)
+    R.laden(["@Zoe", "anna", 7, None])
+    assert R.private() == ["zoe"], "ein alter Stand ueberschreibt, was TikTok eben gesagt hat: %r" % R.private()
+    for unsinn in (None, {"zoe": 1}, "abc", 3):
+        R._SICHT.clear()
+        R.laden(unsinn)
+        assert not R._SICHT, unsinn
+    R.sicht_merken("alt", True)
+    R.umbenennen("alt", "neu")
+    R.umbenennen("fremd", "auch_neu")
+    assert R.privat("neu") and R.sicht_offen("auch_neu")
 
     # Der Vermerk im Dateinamen: ein Nutzer darf „max_privat" heissen.
     R.sicht_merken("mia", True)

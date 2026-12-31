@@ -672,7 +672,7 @@ def _w30_private_lives(m):
               "_scraper_session": lambda: sitzung, "_send_live_notice": senden, "build_recording_cmd": bauen,
               "_resolve_via_ytdlp": yt, "_discord_post_user": discord, "_discord_live_thread": discord,
               "_is_quiet_hours": lambda: False, "_ABFRAGE_TAKT": L.Takt(0.0), "_is_authorized": lambda u: True,
-              "_load_cookies_dict": lambda: dict(kekse)}
+              "ALLOWED_USER_IDS": {7}, "_load_cookies_dict": lambda: dict(kekse)}
     alt = {k: getattr(m, k) for k in ersatz}
     app = ty.SimpleNamespace(bot=ty.SimpleNamespace(), bot_data={"scraper": ty.SimpleNamespace(session=sitzung)})
     deck = m.dashboard_app.test_client()
@@ -847,8 +847,19 @@ def _w30_private_lives(m):
         R.vergessen("w30_frei")
         tt["webcast_tot"] = True
         assert await m._sendeverbot("w30_frei") == "unknown"
+        # Discord ebenso, und Telegram behauptet nichts, was nicht feststeht.
+        rundum_aus("w30_frei")
+        an, text, disc, _a = await pruefe("w30_frei")
+        assert an == 1 and not disc and "Privat" not in text[0], (text, disc)
         tt["webcast_tot"] = False
         assert (await m._sendeverbot("w30_frei")).startswith("Privates Live")
+        # Ein Neustart vergisst das nicht: vor der ersten Pruefung ist @w30_mia weiter privat.
+        await pruefe("w30_mia")
+        assert R.privat("w30_mia") and "w30_mia" in m._cfg_get(R.LAUFENDE, None)
+        R._SICHT.clear()
+        assert not R.privat("w30_mia")
+        m._private_laden()
+        assert R.privat("w30_mia") and "w30_mia" not in m._live_users()
         # Abgelaufen: laut, und im Selbsttest.
         kekse["sessionid"] = "h" * 32
         tt["login"] = "gast"
@@ -882,10 +893,11 @@ def _w30_private_lives(m):
         for x in (R._STAND, R._SICHT, R._GEFRAGT, R._NUR_KONTO):
             x.clear()
         m._nc_ttkonto._STAND.update(lage=None, name="", am=m._nc_meldetakt.NIE, marke=None)
+        m._PRIVAT_GESICHERT["namen"] = []
         with db() as c:
             c.execute("DELETE FROM trackings WHERE group_id=-3000")
             c.execute("DELETE FROM recording_attempts WHERE username LIKE 'w30!_%' ESCAPE '!'")
-            c.execute("DELETE FROM app_config WHERE k=?", (R.SCHALTER,))
+            c.execute("DELETE FROM app_config WHERE k IN (?, ?)", (R.SCHALTER, R.LAUFENDE))
             c.commit()
     ok("v5.42: private Lives — erkannt, gemeldet, nie in Discord oder im Restream, aufgenommen nur mit Schalter")
 

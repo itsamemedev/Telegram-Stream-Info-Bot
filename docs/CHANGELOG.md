@@ -24,6 +24,8 @@ TikTok gibt zu einem privaten Konto jedem, der ihm nicht folgt, eine leere Antwo
   „offline", fragt der Bot alle zwei Minuten auch den Raum-Server.
 - **Die Telegram-Meldung** nennt das Live privat und sagt, ob der Bot hineinkommt und was sonst fehlt.
   Dasselbe steht in `/live`, `/track`, `/tracklist` und in der Beobachtungsliste im Deck.
+- Welche laufenden Lives privat sind, übersteht einen Neustart. Sonst stünde der Name bis zur ersten
+  Prüfung in der Live-Liste auf Discord.
 - Zu einem Raum, in den der Bot nicht hineinkommt, startet er keinen Aufnahmeversuch mehr und fragt
   weder die Live-Seite noch yt-dlp.
 
