@@ -57,6 +57,7 @@ from nc import spendeninfo as _nc_spendeninfo  # v4.2-W172: /spenden
 from nc import discordstate as _nc_discordstate
 from nc import ffbuild as _nc_ffbuild       # v5.11.4 (DC-8): Thread-Deckel fuer ffmpeg
 from nc import kindprozess as _nc_kind     # v5.11.4 (DC-8): ffmpeg/ffprobe mit Zeitlimit
+from nc import raumsperre as _nc_raumsperre  # v5.42-W30: private Lives nie in Discord
 from nc import restreamstate as _nc_rsstate  # v5.11.4 (DC-8): Live-Vorrang vor Sprachnachrichten
 from nc import i18n as _nc_i18n
 from nc import tgmarkdown as _nc_tgmd   # v4.2-W138: HTML -> Discord-Markdown
@@ -1317,7 +1318,8 @@ def _reg_info(tree):
             if not rows:
                 await inter.response.send_message(_nc_i18n.t("Keine Trackings auf diesem Server. `/track <user>`"), ephemeral=True)
                 return
-            lines = [("🔴 " if r["last_live"] else "⚪ ") + "@" + r["username"] for r in rows]
+            lines = [("🔴 " if r["last_live"] and not _nc_raumsperre.privat(r["username"]) else "⚪ ")
+                     + "@" + r["username"] for r in rows]
             await inter.response.send_message(_nc_i18n.t("**Trackings**\n" + "\n".join(lines[:50])))
         except Exception as e:
             await inter.response.send_message(_nc_i18n.t(f"Fehler: {e}"), ephemeral=True)
@@ -1829,7 +1831,8 @@ def _reg_frage(tree):
             try:
                 with db_conn() as conn:
                     live = [r["username"] for r in conn.execute(
-                        "SELECT username FROM trackings WHERE last_live=1 LIMIT 5").fetchall()]
+                        "SELECT username FROM trackings WHERE last_live=1 LIMIT 20").fetchall()
+                            if not _nc_raumsperre.privat(r["username"])][:5]
                 if live:
                     ctx = "Gerade live: " + ", ".join("@" + u for u in live) + ". "
             except Exception:
@@ -1949,6 +1952,7 @@ def _reg_betrieb(tree):
             with db_conn() as conn:
                 rows = conn.execute("SELECT username, output_file FROM trackings WHERE recording=1 "
                                     "ORDER BY username").fetchall()
+            rows = [r for r in rows if not _nc_raumsperre.privat_datei(r["output_file"])]
             if not rows:
                 await inter.response.send_message(_nc_i18n.t("⚫ Keine aktiven Aufnahmen."), ephemeral=True); return
             lines = [f"🔴 @{r['username']}" + (f" — `{os.path.basename(r['output_file'])}`" if r["output_file"] else "") for r in rows]
@@ -1961,6 +1965,7 @@ def _reg_betrieb(tree):
             with db_conn() as conn:
                 rows = conn.execute("SELECT username, recording FROM trackings WHERE last_live=1 "
                                     "ORDER BY username").fetchall()
+            rows = [r for r in rows if not _nc_raumsperre.privat(r["username"])]
             if not rows:
                 await inter.response.send_message(_nc_i18n.t("⚫ Gerade niemand live."), ephemeral=True); return
             lines = [("🔴 REC " if r["recording"] else "🟢 LIVE ") + f"@{r['username']}" for r in rows]
@@ -2092,6 +2097,8 @@ def _reg_streamer(tree):
                 snap = conn.execute("SELECT follower_count, heart_count, video_count FROM profile_snapshots "
                                     "WHERE username=? ORDER BY captured_at DESC LIMIT 1", (u,)).fetchone()
                 live = conn.execute("SELECT last_live, recording FROM trackings WHERE username=? LIMIT 1", (u,)).fetchone()
+            if _nc_raumsperre.privat(u):
+                live = None
             n = rc["n"] if rc else 0
             last = _nc_ortszeit.tag(rc["last"]) if rc and rc["last"] else "—"
             status = "🔴 REC" if (live and live["recording"]) else ("🟢 LIVE" if (live and live["last_live"]) else "⚫ offline")
@@ -2230,7 +2237,7 @@ def _reg_system(tree):
                                      "WHERE username=? AND captured_at >= ? ORDER BY captured_at",
                                      (u, month_ago)).fetchall()
                 is_live = conn.execute("SELECT COUNT(*) AS c FROM trackings WHERE username=? AND last_live=1",
-                                       (u,)).fetchone()["c"] > 0
+                                       (u,)).fetchone()["c"] > 0 and not _nc_raumsperre.privat(u)
             emb = discord.Embed(title=f"📊 @{u}",
                                 url=f"https://www.tiktok.com/@{u}",
                                 colour=discord.Colour(0xFF2E88 if is_live else 0x00E5FF))
@@ -2471,6 +2478,7 @@ async def _update_liveboard():
     # blockierter Loop verpasst hier den Discord-Heartbeat.
     rows = await db_async(lambda c: c.execute(
         "SELECT username, recording FROM trackings WHERE last_live=1 ORDER BY username").fetchall())
+    rows = [r for r in rows if not _nc_raumsperre.privat(r["username"])]
     desc = "\n".join((("🔴 " if r["recording"] else "🟢 ") + f"@{r['username']}") for r in rows) if rows else "Gerade niemand live."
     # F84: Restream-Status direkt im Board — Community sieht sofort ob Kick läuft
     _ra = _restream_active()
@@ -2864,7 +2872,7 @@ async def _discord_run_once():
                 with db_conn() as conn:
                     rows = conn.execute("SELECT username FROM trackings WHERE last_live=1 AND recording=1 "
                                         "GROUP BY username").fetchall()
-                names = [r["username"] for r in rows]
+                names = [r["username"] for r in rows if not _nc_raumsperre.privat(r["username"])]
                 if not names:
                     await inter.response.send_message(_nc_i18n.t("Gerade läuft keine Aufnahme."), ephemeral=True); return
                 if len(names) > 1:
@@ -2875,7 +2883,8 @@ async def _discord_run_once():
             await inter.response.defer()
             _disc_clip_last[inter.user.id] = now
             wer = _nc_ausspruch.anzeigename(inter.user.display_name)    # v5.37: freier Text
-            out = await clip_moment(u, reason=f"/clip von {wer}", caption=f"Clip by {wer}")
+            out = None if _nc_raumsperre.privat(u) else await clip_moment(
+                u, reason=f"/clip von {wer}", caption=f"Clip by {wer}")
             if out:
                 await inter.followup.send(_nc_i18n.t("✂ Clip von **@{u}** erstellt — landet gleich in **#{kanal}**. ⭐ nicht vergessen!").format(u=u, kanal=_nc_ziele.clip_kanal()))
             else:

@@ -46161,6 +46161,18 @@ def _test_v531_suche_sagt_wie_weit():
         assert [x["t"] for x in e["treffer"][0]["stellen"]] == [5, 100, 200, 300, 400, 500], e
         assert len(e["treffer"]) == 1 and e["weiter"] is None
 
+        # v5.42: nach Discord ohne die Aufnahmen privater Lives — sie kosten auch keinen Platz in der Antwort.
+        def weg(pfad):
+            with db_conn() as c:
+                c.execute("UPDATE recordings SET filepath=? WHERE id=?", (pfad, ids[69]))
+                c.commit()
+        with db_conn() as c:
+            war = c.execute("SELECT filepath FROM recordings WHERE id=?", (ids[69],)).fetchone()["filepath"]
+        weg("recordings/tiktok_live_1_x_20261231_200000_privat.mp4")
+        assert [t["id"] for t in V.suchen(nadel, k=2, ohne_private=True)["treffer"]] == soll[1:3]
+        assert [t["id"] for t in V.suchen(nadel, k=2)["treffer"]] == soll[:2]
+        weg(war)
+
         # Eine Datenbank, die nicht antwortet, ist kein leeres Ergebnis.
         def kaputt():
             raise RuntimeError("database is locked")
@@ -48185,7 +48197,7 @@ def _test_v534_offline_nur_am_ende():
         safe=str, ParseMode=_ty.SimpleNamespace(HTML="HTML"), _nc_livemeldung=M,
         _LIVE_SESSION_START=starts, _ACTIVE_TIER={},
         _nc_geschuetzt=_ty.SimpleNamespace(zuruecksetzen=lambda *a, **k: None),
-        _nc_raumsperre=_ty.SimpleNamespace(vergessen=lambda *a: None),
+        _nc_raumsperre=_ty.SimpleNamespace(vergessen=lambda *a: None, art=lambda u: ""),
         _collect_session_stats=lambda u, s: s, _discord_post_user=_notiz, _oracle_memorize=_notiz,
         _director_finalize=_notiz, _discord_live_thread=_notiz, _time_mod=__import__("time"),
         _spawn=lambda c, name=None: _aio.ensure_future(c))
@@ -60662,6 +60674,202 @@ def _test_v541_userinfo_alter_und_zentrum():
     ok("v5.41: Kontoalter als Jahr mit „etwa\", Rechenzentrum aus der file_id — sonst nichts")
 
 
+def _test_v542_private_lives_deutung():
+    """v5.42-W30: was TikTok zu einem privaten Live sagt. Die Antworten sind am 31.12. gemessen (207 Namen,
+    drei Codes, 30006 an einem privaten Konto); die uebrigen Codes stehen in TikToks eigenem Web-Player."""
+    import json as _js
+    from nc import liveabfrage as L
+    from nc import raumsperre as R
+
+    # Einem privaten Konto, dem man nicht folgt, gibt api-live nur eine leere Huelle — status 4 wie bei offline.
+    def huelle(**nutzer):
+        return _js.dumps({"statusCode": 0, "data": {
+            "user": {"id": "77", "roomId": "", "status": 4, "secret": True, "followStatus": 0, **nutzer},
+            "liveRoom": {"status": 4, "startTime": 0, "title": "", "liveRoomStats": {"enterCount": 0, "userCount": 0}}}})
+    a = L.deuten(huelle())
+    assert (a.art, a.privat, a.sendet, a.konto) == ("verdeckt", True, False, "77"), a
+    assert L.deuten(huelle(status=2)).sendet is True and L.deuten(huelle(status=1)).sendet is False
+    assert L.deuten('{"statusCode":10222,"message":"private"}')[:1] == ("verdeckt",)
+    assert a.fremd and not L.deuten(huelle(followStatus=1)).fremd and not L.deuten(huelle(followStatus=None)).fremd
+    for folgt in (1, 2):
+        a = L.deuten(huelle(followStatus=folgt))
+        assert a.privat and a.art != "verdeckt", "wer zugelassen ist, bekommt die echte Auskunft: %r" % (a,)
+    oeffentlich = L.deuten(huelle(secret=False))
+    assert not oeffentlich.privat and oeffentlich.art != "verdeckt", oeffentlich
+    offen = L.deuten(_js.dumps({"statusCode": 0, "data": {
+        "user": {"id": "77", "roomId": "7001", "status": 2, "secret": True, "followStatus": 0},
+        "liveRoom": {"status": 2, "startTime": 1798225901}}}))
+    assert offen.art == "live" and offen.privat, "sichtbar ist sichtbar"
+
+    # Der Raum-Server: 30003 heisst „nichts laeuft", bestimmte Codes „laeuft, aber nicht fuer dich".
+    def ibu(code=0, **daten):
+        return {"status_code": code, "data": daten, "extra": {}}
+    assert R.konto_deuten(ibu(30003, message="room has finished")) == (False, "", 30003, "")
+    assert R.konto_deuten(ibu(0, id_str="7001", status=2, stream_url={"a": 1})) == (True, "offen", 0, "7001")
+    assert R.konto_deuten(ibu(0, id_str="7001", status=4))[0] is False
+    for code, lage in ((30006, "privat"), (4003043, "privat"), (4003135, "abo"), (4003072, "bezahlt"),
+                       (4003110, "ab18"), (4003157, "region"), (4003182, "fehler")):
+        assert R.konto_deuten(ibu(code, prompts="x")) == (True, lage, code, ""), code
+    # Sagt nichts: leere Daten (sechs von 207 Namen), fremde Codes, Unlesbares. Daraus wird kein LIVE.
+    for stumm in (ibu(0), ibu(10011), ibu(4003999), {}, None, [], {"status_code": "0"}, {"status_code": 0, "data": []}):
+        assert R.konto_deuten(stumm)[0] is None, stumm
+
+    # Wer darf hinein? Gemessen an 11 oeffentlichen Lives: alle Felder 0 oder False.
+    voll = dict(status=2, visible_scope_type=0, secret_room_access=False, is_gated_room=False,
+                live_sub_only=0, owner={"secret": 0}, paid_event={"event_id": 0, "paid_type": 0})
+    assert R.nur_zugelassene(ibu(0, **voll)) is False
+    for feld in ({"visible_scope_type": 1}, {"secret_room_access": True}, {"is_gated_room": True},
+                 {"owner": {"secret": 1}}, {"paid_event": {"paid_type": 2}}):
+        assert R.nur_zugelassene(ibu(0, **{**voll, **feld})) is True, feld
+        assert R.nur_zugelassene(ibu(0, **{**voll, **feld, "live_sub_only": 1})) is False, "ein Abo-Live ist kein privates"
+    assert R.nur_zugelassene(ibu(30006)) is True and R.nur_zugelassene(None) is None and R.nur_zugelassene({}) is None
+
+    # Was davon im Stand steht: ein privates Konto ist nicht „gibt es nicht" und nicht „offline um ...".
+    L._STAND.clear()
+    L.merken("mia", L.Antwort("live", "1", "77", 1798225901, 0, {}))
+    L.merken("mia", L.deuten(huelle()))
+    assert L.auskunft("mia")["kontolage"] == "privat" and L.nachschlag_zwecklos("mia"), L.auskunft("mia")
+    L.sendet_merken("mia", True, "", {})
+    e = L.stand("mia")
+    assert e["art"] == "live" and not e["beginn"] and not e.get("raum") and not L.nachschlag_zwecklos("mia"), e
+    L.sendet_merken("mia", True, "9", {"create_time": 1798225901, "title": "T", "user_count": 3})
+    e = L.stand("mia")
+    assert (e["raum"], e["beginn"], e["titel"], e["zuschauer"]) == ("9", 1798225901, "T", 3), e
+    L.sendet_merken("mia", False)
+    assert L.stand("mia")["art"] == "offline"
+    zeilen = L.zeilen("mia", str, str, str)
+    assert any("privat" in z for z in zeilen), zeilen
+    L._STAND.clear()
+    ok("v5.42: ein privates Live ist weder offline noch unbekannt, und ein fremder Code erfindet keins")
+
+
+def _test_v542_private_lives_stand():
+    """v5.42-W30: was der Bot sich je Nutzer merkt, was er dazu sagt und woran er die Dateien wiedererkennt."""
+    from nc import raumsperre as R
+    from nc import resolvergrund as G
+
+    def leeren():
+        for x in (R._STAND, R._SICHT, R._GEFRAGT, R._NUR_KONTO):
+            x.clear()
+    leeren()
+    # Ein oeffentliches Konto, das offline ist: alle zwei Minuten eine Frage — ausser der Raum-Server kennt das Live.
+    assert R.konto_faellig("Mia", 100.0) and not R.konto_faellig("@mia", 219.0) and R.konto_faellig("mia", 221.0)
+    R.nur_konto_merken("mia", True)
+    assert R.konto_faellig("MIA", 222.0) and R.konto_faellig("mia", 223.0), "zwischen zwei Fragen waere der Nutzer offline"
+    R.nur_konto_merken("mia", False)
+    assert not R.konto_faellig("mia", 224.0)
+    assert R.faellig("7001", 1.0) and not R.faellig("7001", 2.0)
+    R.noch_einmal("7001")
+    assert R.faellig("7001", 3.0), "eine Frage, die nicht durchkam, zaehlt nicht"
+
+    # Gesperrt: melden, was fehlt. Mit Zugang: das auch sagen.
+    assert R.sicht_offen("mia") and not R.privat("mia") and R.kurz("mia", False) == "" == R.art("mia")
+    R.merken("@Mia", "", "privat", 30006)
+    assert R.privat("mia") and R.verschlossen("mia") and R.art("mia") == "privat"
+    assert "nicht angemeldet" in R.kurz("mia", False) and "gehört nicht dazu" in R.kurz("mia", True)
+    assert "/cookies" in R.folge("mia", True) and "30006" in R.text(R.lage("mia"), False)
+    assert "sessionid" in R.text(R.lage("mia"), False) and "folgen" in R.text(R.lage("mia"), True)
+    R.offen("mia")
+    assert R.privat("mia") and not R.verschlossen("mia") and "hat Zugang" in R.kurz("mia", True)
+    assert "startet" in R.folge("mia", True) and "ausgeschaltet" in R.folge("mia", False)
+    R.merken("tom", "", "privat", None)
+    assert "None" not in R.text(R.lage("tom"), False)
+    for lage, wort in (("abo", "Abonnenten"), ("bezahlt", "Eintritt"), ("region", "Region"), ("ab18", "18")):
+        R.merken("eva", "1", lage, 4003000)
+        assert wort in R.text(R.lage("eva"), True) and wort in R.kurz("eva", True), lage
+        assert R.verschlossen("eva") == (lage in ("abo", "bezahlt")) and not R.privat("eva"), lage
+    R.merken("eva", "1", "bezahlt", 4003072)
+    assert "bezahlt hat" in R.folge("eva", True)
+    R.nur_konto_merken("eva", True)
+    R.behalten({"Tom"})
+    assert set(R._STAND) == {"tom"} == set(R._SICHT) and not R._NUR_KONTO, "Untrackte bleiben im Speicher"
+    R.vergessen("tom")
+    assert not R.privat("tom") and R.sicht_offen("tom"), "das naechste Live erbt die Sperre"
+
+    # Der Vermerk im Dateinamen: ein Nutzer darf „max_privat" heissen.
+    R.sicht_merken("mia", True)
+    name = "tiktok_live_-29_mia_20261231_200000%s.mp4" % R.dateizusatz("mia")
+    assert R.privat_datei("/rec/" + name) and R.privat_datei("/rec/" + name.replace(".mp4", "_teil1.mp4"))
+    assert R.dateizusatz("tom") == ""
+    for frei in ("tiktok_live_-29_max_privat_20261231_200000.mp4", "manual_mia_20261231_200000.mp4", "x_privat.mp4",
+                 "tiktok_live_-29_a_20261231_200000_privatier.mp4", "", None):
+        assert not R.privat_datei(frei), frei
+    assert not R.privat_datei("/rec/a_20261231_200000_privat/clip.mp4"), "der Ordner zaehlt nicht"
+    # Der Restream: eine Regel, kein Ausfall — wie das Abo-Live.
+    assert not G.quelle_laut(G.quelle_lage("Privates Live — kein Restream (nur für Zugelassene)"))
+    leeren()
+    ok("v5.42: privat, gesperrt, mit Zugang — je Nutzer, je Live und an der Datei")
+
+
+def _test_v542_tiktok_konto():
+    """v5.42-W30: ein sessionid in der Datei heisst nicht, dass TikTok ihn noch nimmt."""
+    from nc import tiktokkonto as T
+    alt = dict(T._STAND)
+    zu = '{"data":{"description":"session expired, please sign in again","error_code":13,"name":"session_expired"},"message":"error"}'
+    try:
+        assert T.deuten(zu) == ("abgelaufen", "")
+        assert T.deuten('{"data":{"username":"botkonto","user_id":7},"message":"success"}') == ("da", "botkonto")
+        for stumm in ("", None, "<html>", "[]", "{}", '{"data":{"error_code":7},"message":"error"}',
+                      '{"data":{"username":""},"message":"success"}', '{"data":{"username":"x"},"message":"error"}'):
+            assert T.deuten(stumm) == (None, ""), stumm
+        ohne, mit, neu = {"ttwid": "x"}, {"sessionid": "a"}, {"sessionid": "b"}
+        assert not T.faellig(ohne, 10.0) and T.auskunft()["lage"] == "keine" and "nicht angemeldet" in T.auskunft()["text"]
+        assert T.faellig(mit, 10.0) and T.merken(mit, "da", "botkonto", 10.0) and T.angemeldet()
+        assert not T.faellig(mit, 3000.0) and T.faellig(mit, 3611.0), "einmal je Stunde"
+        assert not T.merken(mit, "da", "botkonto", 3611.0), "dieselbe Lage ist keine Nachricht"
+        # Keine Auskunft (Netz) macht aus angemeldet nicht abgelaufen ...
+        assert not T.merken(mit, None, "", 3700.0) and T.angemeldet()
+        # ... aber neue Cookies werden sofort geprueft, und ein Ausfall dabei nach fuenf Minuten wieder.
+        assert T.faellig(neu, 3701.0)
+        T.merken(neu, None, "", 3701.0)
+        assert not T.angemeldet() and not T.faellig(neu, 3950.0) and T.faellig(neu, 4002.0)
+        assert T.merken(neu, "abgelaufen", "", 4002.0) and "abgelaufen" in T.auskunft()["text"]
+        assert "sessionid" not in str(T._STAND) and "'b'" not in str(T._STAND), "das Cookie steht im Stand"
+        assert set(T.TEXT) == {"da", "abgelaufen", "keine", None}
+    finally:
+        T._STAND.clear()
+        T._STAND.update(alt)
+    ok("v5.42: ist der Bot bei TikTok angemeldet — da, abgelaufen, keine oder keine Auskunft")
+
+
+def _test_v542_private_lives_bleiben_drinnen():
+    """v5.42-W30: Discord, Website und das Deck. Was der Streamer nur Zugelassenen zeigt, steht nicht oeffentlich."""
+    import ast as _ast
+    import datetime as _dt
+    import sqlite3 as _sq
+    from nc import news as N
+    c = _sq.connect(":memory:")
+    c.row_factory = _sq.Row
+    c.execute("CREATE TABLE recording_attempts (username TEXT, started_at TEXT, file_path TEXT)")
+    jetzt = _dt.datetime.now(_dt.timezone.utc).isoformat()
+    for name, datei in (("offen", "/r/tiktok_live_-1_offen_20261231_200000.mp4"), ("mia", "/r/tiktok_live_-1_mia_20261231_200000_privat.mp4"),
+                        ("beides", "/r/tiktok_live_-1_beides_20261231_200000_privat.mp4"), ("beides", "/r/tiktok_live_-1_beides_20261231_210000.mp4"),
+                        ("offen", None)):
+        c.execute("INSERT INTO recording_attempts VALUES (?,?,?)", (name, jetzt, datei))
+    assert N._heute_live(c) == ["beides", "offen"], N._heute_live(c)
+
+    # In Discord liest niemand last_live, ohne die Privaten auszunehmen — ausser fuer eine Zahl.
+    baum = _ast.parse(open("discordbot.py", encoding="utf-8").read())
+    eltern = {k: v for v in _ast.walk(baum) for k in _ast.iter_child_nodes(v)}
+    gesehen = 0
+    for n in _ast.walk(baum):
+        if not (isinstance(n, _ast.Constant) and isinstance(n.value, str) and "last_live" in n.value and "SELECT" in n.value
+                and not n.value.startswith("SELECT COUNT(*) FROM") and "COUNT(*) AS c FROM trackings WHERE last_live=1" not in n.value):
+            continue
+        while n in eltern and not isinstance(n, (_ast.AsyncFunctionDef, _ast.FunctionDef)):
+            n = eltern[n]
+        gesehen += 1
+        assert any(isinstance(x, _ast.Attribute) and x.attr == "privat" for x in _ast.walk(n)), "%s zeigt private Lives" % n.name
+    assert gesehen >= 7, gesehen
+    # Dateinamen ebenso: /recstatus zeigt sie, /clips sucht sie nach Namen.
+    for n in _ast.walk(baum):
+        if isinstance(n, _ast.AsyncFunctionDef) and n.name.startswith("_c_") and "output_file" in _ast.dump(n):
+            assert "privat_datei" in _ast.dump(n), "%s zeigt private Aufnahmen" % n.name
+    from nc.discordeingabe import clip_gehoert
+    assert clip_gehoert("clip_mia_20261231_200000.mp4", "mia") and not clip_gehoert("clip_mia_20261231_200000_privat.mp4", "mia")
+    ok("v5.42: private Lives stehen weder in Discord noch auf der Website")
+
+
 def _test_v541_ende_name_und_deck():
     """v5.41-W29: ein belegtes Ende wartet nur auf einen Neustart, ein umbenanntes Konto nimmt mit,
     was an seinem Namen haengt, und das Deck sagt nichts, was TikTok nicht gesagt hat."""
@@ -60712,7 +60920,7 @@ def _test_v541_ende_name_und_deck():
 
     # Die Zusage an das Deck: Zeiten mit Versatz, Klartext statt Kennung, sonst leer.
     L._STAND.clear()
-    leer = {"beginn": "", "ende": "", "kontolage": "", "kontotext": "", "grund": ""}
+    leer = {"beginn": "", "ende": "", "kontolage": "", "kontotext": "", "grund": "", "sperre": "", "zugang": ""}
     assert R._tiktok_auskunft("wer") == leer
     L.merken("wer", L.Antwort("live", "1", "2", 1798225901, 0, {}))
     a = R._tiktok_auskunft("wer")
@@ -63549,6 +63757,10 @@ def main():
     _test_v541_liveabfrage_takt()
     _test_v541_liveabfrage_stand()
     _test_v541_ende_name_und_deck()
+    _test_v542_private_lives_deutung()
+    _test_v542_private_lives_stand()
+    _test_v542_tiktok_konto()
+    _test_v542_private_lives_bleiben_drinnen()
     _test_v541_userinfo_einzelheiten()
     _test_v541_userinfo_alter_und_zentrum()
     _test_v540_userinfo_ziel()

@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.41.0"
-CODENAME = "Klartext"
+VERSION = "5.42.0"
+CODENAME = "Hinter der Tür"
 RELEASE = "2026.12"
 
 
@@ -23,6 +23,20 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.42.0",
+        "date": "2026-12",
+        "title": "Hinter der Tür",
+        "highlights": [
+            "Behoben: private Lives der getrackten Nutzer blieben unentdeckt, weil TikTok jedem Fremden dafuer dieselbe leere Antwort gibt wie bei offline; der Bot fragt jetzt den Raum-Server, der den Unterschied kennt",
+            "Auch Lives nur fuer Freunde werden erkannt; ein oeffentliches Konto fragt der Bot dafuer alle zwei Minuten ein zweites Mal",
+            "Die Telegram-Meldung sagt, dass das Live privat ist, ob der Bot hineinkommt und was dafuer fehlt",
+            "Der Bot prueft jede Stunde, ob seine TikTok-Anmeldung noch gilt, und sagt es in /cookies, im Deck, im Selbsttest und im Log, wenn sie abgelaufen ist",
+            "Neues Feld im Deck, Eingeschraenkte Lives: wer gerade privat sendet, ob der Bot Zugang hat, und der Schalter zum Aufnehmen (Vorgabe aus)",
+            "Private Lives gehen nie in den Restream und nie nach Discord, auf die Website, zu YouTube oder Twitch; auch /suche, /clips und /recstatus zeigen sie in Discord nicht",
+            "Neu: tools/zugang_mess.py zeigt am Server, welche Trackings privat sind und was TikTok dem Bot dort antwortet",
+        ],
+    },
     {
         "version": "5.41.0",
         "date": "2026-12",

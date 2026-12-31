@@ -450,7 +450,7 @@ def _w20_fundclip(m, client, tghtml, Nachricht, rid):
     class Frage(Nachricht):
         async def reply_text(self, text, *a, **k):
             await super().reply_text(text)
-            self.tasten = k.get("reply_markup")
+            self.text, self.tasten = text, k.get("reply_markup")
 
     class Druck:
         def __init__(self, daten, wirft=False, **msg):
@@ -493,6 +493,17 @@ def _w20_fundclip(m, client, tghtml, Nachricht, rid):
         discord = Frage()
         asyncio.run(m.suche_cmd(ty.SimpleNamespace(message=discord, nc_discord_admin=True), kontext))
         assert discord.tasten is None, "auf Discord gibt es keinen Knopf, der dort etwas taete"
+        # v5.42: was in einem privaten Live gesagt wurde, liest in Discord niemand — in Telegram der Betreiber.
+        with m.db_conn() as c:
+            war = c.execute("SELECT filepath FROM recordings WHERE id=?", (rid,)).fetchone()["filepath"]
+        for pfad, da in (("/r/tiktok_live_1_x_20261231_200000_privat.mp4", False), (war, True)):
+            with m.db_conn() as c:
+                c.execute("UPDATE recordings SET filepath=? WHERE id=?", (pfad, rid))
+                c.commit()
+            dc, tg = Frage(), Frage()
+            asyncio.run(m.suche_cmd(ty.SimpleNamespace(message=dc, nc_discord_admin=True), kontext))
+            asyncio.run(m.suche_cmd(ty.SimpleNamespace(message=tg), kontext))
+            assert ("Zugspitze" in dc.text) is da and "Zugspitze" in tg.text, (pfad, dc.text)
 
         # Ein Doppelklick ist EIN Video, im Thema der Frage, mit der Zeile, die gefunden wurde.
         thema = {"is_topic_message": True, "message_thread_id": 33}
@@ -563,6 +574,322 @@ def _w20_fundclip(m, client, tghtml, Nachricht, rid):
     ok("W20: Suchtreffer als Clip — vom Knopf in den Chat, aus dem Deck in die Gruppe")
 
 
+def _w30_private_lives(m):
+    """v5.42: private Lives am echten Pruefweg. Das nachgebaute TikTok gibt einem Fremden nur die leere Huelle
+    (status 4), einem Zugelassenen den Raum, und der Raum-Server nennt 30003, 30006 oder den Raum."""
+    import json as js
+    import types as ty
+    L, R, db = m._nc_abfrage, m._nc_raumsperre, m.db_conn
+    # je Name: secret, folgt (followStatus des Bot-Kontos), live, nur (visible_scope_type)
+    tt = {"konto": {}, "gefragt": [], "webcast_tot": False, "login": "gast"}
+    aus, dc, rec, kekse = [], [], [], {"ttwid": "x"}
+
+    def raumdaten(n, k):
+        return {"id_str": "7" + k["nr"], "status": 2, "title": "T", "user_count": 5, "create_time": 1798225901,
+                "visible_scope_type": k["nur"], "live_sub_only": 0, "is_gated_room": False,
+                "owner": {"secret": int(k["secret"])}, "paid_event": {"event_id": 0, "paid_type": 0},
+                "stream_url": {"flv_pull_url": {"SD1": "https://pull.example/%s.flv" % n}}}
+
+    class Antwort:
+        def __init__(self, url, params):
+            self.status, self.headers, self.cookies, self.url = 200, {}, {}, url
+            tt["gefragt"].append(url.split("?")[0].split(".com")[1])
+            self.t = self._text(url, params or {})
+
+        def _text(self, url, p):
+            if "webcast.tiktok.com" in url and tt["webcast_tot"]:
+                raise m.aiohttp.ClientError("Netz")
+            if "/passport/" in url:
+                return {"da": '{"data":{"username":"botkonto"},"message":"success"}',
+                        "gast": '{"data":{"error_code":13},"message":"error"}'}[tt["login"]]
+            n = p.get("uniqueId") or p.get("unique_id")
+            k = tt["konto"].get(n)
+            if "/api-live/user/room" in url:
+                if not k:
+                    return js.dumps({"statusCode": 19881007, "message": "user_not_found"})
+                sieht = k["live"] and (k["folgt"] == 2 if k["nur"] else k["folgt"] or not k["secret"])
+                user = {"id": k["nr"], "secret": k["secret"], "followStatus": k["folgt"], "status": 2 if sieht else 4,
+                        "roomId": "7" + k["nr"] if sieht else k.get("alt", "")}
+                strom = {"pull_data": {"stream_data": js.dumps({"data": {"sd": {"main": {
+                    "flv": "https://pull.example/%s.flv" % n, "hls": "", "sdk_params": js.dumps({"VCodec": "h264"})}}}})}}
+                return js.dumps({"statusCode": 0, "data": {"user": user, "liveRoom": {
+                    "status": 2 if sieht else 4, "startTime": 1798225901, "streamData": strom} if sieht else {
+                        "status": 4, "startTime": 0, "title": "", "liveRoomStats": {"enterCount": 0, "userCount": 0}}}})
+            if "/info_by_user/" in url:
+                if not k or not k["live"]:
+                    return js.dumps({"status_code": 30003, "data": {"message": "room has finished"}})
+                if (k["nur"] and k["folgt"] != 2) or (k["secret"] and not k["folgt"]):
+                    return js.dumps({"status_code": 4003043 if k["nur"] else 30006, "data": {"prompts": "x"}})
+                return js.dumps({"status_code": 0, "data": raumdaten(n, k)})
+            if "/room/info/" in url:
+                n, k = next((n, k) for n, k in tt["konto"].items() if "7" + k["nr"] == p["room_id"])
+                return js.dumps({"status_code": 0, "data": raumdaten(n, k)})
+            if "/@" in url:
+                k = tt["konto"].get(url.split("/@")[1].split("/")[0])
+                return '"webapp.user-detail":{"statusCode":%d}' % (10221 if not k else 10222 if k["secret"] else 0)
+            raise AssertionError("unerwartete Abfrage: " + url)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def json(self, **k):
+            return js.loads(self.t)
+
+        async def text(self):
+            return self.t
+
+    async def senden(bot, chat, text, bericht=None, **k):
+        aus.append((chat, text))
+        return True
+
+    async def discord(name, *a, **k):
+        dc.append((name, k.get("kind") or k.get("opening")))
+
+    async def bauen(name, datei, *a, **k):
+        rec.append((name, os.path.basename(datei)))
+        return None, None
+
+    async def yt(name):
+        raise AssertionError("yt-dlp fuer @%s" % name)
+
+    async def ffmpeg(cmd, frist, **k):
+        await asyncio.to_thread(lambda: open(cmd[-1], "wb").write(b"x" * 4096))
+        return 0, b"", b""
+
+    async def ton(*a, **k):
+        return {"lage": "da"}
+
+    async def clip_hinaus(*a):
+        clips.append(a)
+    clips = []
+    sitzung = ty.SimpleNamespace(closed=False, get=lambda url, params=None, **k: Antwort(url, params))
+    ersatz = {"_nc_kind": ty.SimpleNamespace(**{**vars(m._nc_kind), "ausfuehren": ffmpeg}),
+              "_nc_tonspur": ty.SimpleNamespace(**{**vars(m._nc_tonspur), "sichern": ton}),
+              "_ffprobe_duration": lambda f: 60.0, "CLIP_POST_SECS": 0, "_clip_to_discord": clip_hinaus, "CLIP_DISCORD_UPLOAD": True,
+              "_scraper_session": lambda: sitzung, "_send_live_notice": senden, "build_recording_cmd": bauen,
+              "_resolve_via_ytdlp": yt, "_discord_post_user": discord, "_discord_live_thread": discord,
+              "_is_quiet_hours": lambda: False, "_ABFRAGE_TAKT": L.Takt(0.0), "_is_authorized": lambda u: True,
+              "_load_cookies_dict": lambda: dict(kekse)}
+    alt = {k: getattr(m, k) for k in ersatz}
+    app = ty.SimpleNamespace(bot=ty.SimpleNamespace(), bot_data={"scraper": ty.SimpleNamespace(session=sitzung)})
+    deck = m.dashboard_app.test_client()
+
+    def konto(name, nr, secret=False, folgt=0, live=False, nur=0):
+        tt["konto"][name] = dict(nr=str(nr), secret=secret, folgt=folgt, live=live, nur=nur)
+
+    async def pruefe(name):
+        """Eine Runde. -> (last_live, Meldungen, Discord, Aufnahmeversuche)"""
+        for x in (aus, dc, rec, tt["gefragt"]):
+            x.clear()
+        m._LIVE_STATUS_CACHE.pop(m._nc_livecache.schluessel(name), None)
+        t = next(x for x in m.get_all_active_trackings() if x["username"] == name)
+        m._PENDING_OFFLINE_SINCE.pop(t["id"], None)
+        await m._handle_single_tracking(t, app)
+        await asyncio.sleep(0.05)
+        with db() as c:
+            an = c.execute("SELECT last_live FROM trackings WHERE id=?", (t["id"],)).fetchone()["last_live"]
+        return an, [x[1] for x in aus], list(dc), list(rec)
+
+    def rundum_aus(name):
+        """Den Nutzer auf „war offline" stellen, ohne die Gnadenfristen abzuwarten."""
+        with db() as c:
+            c.execute("UPDATE trackings SET last_live=0, recording=0 WHERE username=?", (name,))
+            c.commit()
+        m._nc_livemeldung.live_aus(name)
+        R.vergessen(name)
+
+    async def befehl(handler, *args):
+        texte = []
+
+        class Msg:
+            async def reply_text(self, text, *a, **k):
+                texte.append(text)
+                return self
+
+            async def edit_text(self, text, *a, **k):
+                texte.append(text)
+                return self
+        u = ty.SimpleNamespace(message=Msg(), effective_message=Msg(), effective_chat=ty.SimpleNamespace(id=-3000, type="supergroup"),
+                               effective_user=ty.SimpleNamespace(id=7, first_name="Chef", username="chef", language_code="de"))
+        await handler(u, ty.SimpleNamespace(args=args, bot=app.bot, bot_data=app.bot_data, application=app))
+        for x in texte:
+            assert not m._nc_tghtml.pruefen(x), (x, m._nc_tghtml.pruefen(x))
+        return texte
+
+    async def lauf():
+        for n in ("w30_mia", "w30_frei", "w30_eva"):
+            assert m.add_tracking(-3000, n, 7)
+        # ── Privat, der Bot ist nicht zugelassen ──
+        konto("w30_mia", 11, secret=True)
+        assert await pruefe("w30_mia") == (0, [], [], []) and not any("/@" in u for u in tt["gefragt"]), tt["gefragt"]
+        tt["konto"]["w30_mia"]["live"] = True
+        an, text, disc, auf = await pruefe("w30_mia")
+        assert an == 1 and len(text) == 1, "das private Live bleibt unentdeckt: %r" % text
+        assert "Privates Live" in text[0] and "nicht angemeldet" in text[0] and "/cookies" in text[0], text
+        assert not m._nc_tghtml.pruefen(text[0]) and "Aufnahme wird gestartet" not in text[0], text
+        assert disc == [] and auf == [], ("Discord oder Recorder fuer ein privates Live", disc, auf)
+        assert L.stand("w30_mia")["art"] == "live", "Deck und /live zeigen es nicht"
+        assert await pruefe("w30_mia") == (1, [], [], []), "jede Runde dieselbe Meldung"
+        assert not any("/@" in u for u in tt["gefragt"]), "Live-Seite fuer einen Raum, den wir nicht sehen duerfen"
+        assert "w30_mia" not in m._live_users(), "AZRAEL kommentiert ein privates Live"
+        # Der Restream nimmt es nicht, auch nicht als „unbekannt": es ist eine Regel, kein Ausfall.
+        assert (await m._sendeverbot("w30_mia")).startswith("Privates Live")
+        quelle, grund = await m.RestreamManager._resolve_source(None, "w30_mia")
+        assert quelle is None and grund.startswith("Privates Live") and not m._nc_rgrund.quelle_laut(m._nc_rgrund.quelle_lage(grund)), grund
+        # Der Raum-Server faellt aus: unbekannt, nicht offline — und eine Zeile fuer alle, nicht eine je Runde.
+        tt["webcast_tot"] = True
+        for _ in range(3):
+            assert (await pruefe("w30_mia"))[:2] == (1, []), "ein Netzfehler beendet das Live"
+        assert L.stand("w30_mia")["grund"] == "privat_stumm"
+        assert "w30_mia" in m._nc_meldetakt.STOERER["raum-server"], "der Erfolg eines anderen leert die Drossel"
+        tt["webcast_tot"] = False
+        # Zu Ende: 30003 ist das Ende, und Discord erfaehrt auch davon nichts.
+        tt["konto"]["w30_mia"]["live"] = False
+        assert (await m._resolve_via_webcast_api_v2("w30_mia", sitzung))[0] == "offline"
+        assert L.stand("w30_mia")["art"] == "offline" and "raum-server" not in m._nc_meldetakt.STOERER
+        R.merken("w30_mia", "", "privat", 30006)
+        dc.clear()
+        await m._live_ende_global("w30_mia")
+        await asyncio.sleep(0.05)
+        assert dc == [] and not R.privat("w30_mia"), dc
+        rundum_aus("w30_mia")
+
+        # ── Oeffentliches Konto: ein gewoehnliches Live geht nach Discord wie immer ──
+        konto("w30_frei", 12, live=True)
+        an, text, disc, auf = await pruefe("w30_frei")
+        assert an == 1 and "LIVE" in text[0] and "Privat" not in text[0] and ("w30_frei", "live") in disc, (text, disc)
+        assert len(auf) == 1 and not R.privat_datei(auf[0][1]) and "w30_frei" in m._live_users(), auf
+        assert not any("webcast" in u for u in tt["gefragt"]), "eine Frage mehr je Runde, die niemand braucht: %r" % tt["gefragt"]
+        assert await m._sendeverbot("w30_frei") == ""
+        rundum_aus("w30_frei")
+        tt["konto"]["w30_frei"].update(folgt=None)
+        assert (await pruefe("w30_frei"))[2] and not any("webcast" in u for u in tt["gefragt"]), "ohne Anmeldung sieht man, was alle sehen"
+        tt["konto"]["w30_frei"].update(folgt=0)
+        rundum_aus("w30_frei")
+
+        # ── Dasselbe Konto sendet nur fuer Freunde: api-live sagt „offline" ──
+        tt["konto"]["w30_frei"].update(nur=1)
+        R._GEFRAGT.clear()
+        an, text, disc, auf = await pruefe("w30_frei")
+        assert an == 1 and "Privates Live" in text[0] and not disc and not auf, (an, text, disc, auf)
+        assert (await m._resolve_via_webcast_api_v2("w30_frei", sitzung))[0] == "live", "zwischen zwei Fragen offline"
+        assert await pruefe("w30_frei") == (1, [], [], [])
+        tt["konto"]["w30_frei"].update(live=False)
+        assert (await m._resolve_via_webcast_api_v2("w30_frei", sitzung))[0] == "offline"
+        tt["gefragt"].clear()
+        assert (await m._resolve_via_webcast_api_v2("w30_frei", sitzung))[0] == "offline"
+        assert not any("info_by_user" in u for u in tt["gefragt"]), "ein Konto, das offline ist, zweimal in zwei Minuten"
+        rundum_aus("w30_frei")
+        # Beide Server duerfen sich kurz widersprechen: derselbe Raum ist dann eben zu, ein anderer ein neues Live.
+        tt["konto"]["w30_eva"] = dict(nr="13", secret=False, folgt=0, live=True, nur=0, alt="713")
+        echt = Antwort._text
+        Antwort._text = lambda s, url, p: echt(s, url, p) if "/api-live/" not in url else js.dumps({"statusCode": 0, "data": {
+            "user": {"id": "13", "status": 4, "followStatus": 0, "roomId": tt["konto"]["w30_eva"]["alt"]}, "liveRoom": {"status": 4}}})
+        for alt_raum, soll in (("713", "offline"), ("700", "live")):
+            tt["konto"]["w30_eva"]["alt"] = alt_raum
+            R._GEFRAGT.clear()
+            assert (await m._resolve_via_webcast_api_v2("w30_eva", sitzung))[0] == soll, alt_raum
+        Antwort._text = echt
+        assert not R.privat("w30_eva") and not R.verschlossen("w30_eva")
+
+        # ── Der Bot ist angemeldet und zugelassen ──
+        kekse["sessionid"] = "g" * 32
+        tt["login"] = "da"
+        await m._anmeldung_pruefen()
+        assert m._nc_ttkonto.auskunft()["name"] == "botkonto"
+        tt["gefragt"].clear()
+        await m._anmeldung_pruefen()
+        assert not tt["gefragt"], "die Anmeldung wird bei jedem Durchgang geprueft"
+        tt["konto"]["w30_mia"].update(live=True, folgt=1)
+        an, text, disc, auf = await pruefe("w30_mia")
+        assert an == 1 and "hat Zugang" in text[0] and "ausgeschaltet" in text[0], text
+        assert not disc and not auf, "Aufnahme eines privaten Lives ohne den Schalter"
+        # Der Schalter im Deck: genau dieser Wert, und er gilt beim naechsten Durchgang.
+        for krumm in ({}, {"aufnehmen": 1}, {"aufnehmen": "true"}, {"aufnehmen": None}):
+            assert deck.post("/api/private_lives", json=krumm).status_code == 400, krumm
+        d = deck.get("/api/private_lives").get_json()
+        assert d["ok"] and d["aufnehmen"] is False and d["anmeldung"]["name"] == "botkonto", d
+        assert [(x["user"], x["art"], x["zu"]) for x in d["live"]] == [("w30_mia", "privat", False)] and "w30_mia" in d["konten"], d
+        assert deck.post("/api/private_lives", json={"aufnehmen": True}).get_json()["aufnehmen"] is True
+        assert deck.get("/api/private_lives").get_json()["aufnehmen"] is True
+        an, text, disc, auf = await pruefe("w30_mia")
+        assert len(auf) == 1 and R.privat_datei(auf[0][1]) and not disc, auf
+        assert R.privat_datei(m._aufnahme_datei(-3000, "w30_mia")) and not R.privat_datei(m._aufnahme_datei(-3000, "w30_frei"))
+        # Der Schalter oeffnet keine Tuer: ohne Zugang gibt es nichts aufzunehmen.
+        rundum_aus("w30_mia")
+        tt["konto"]["w30_mia"].update(folgt=0)
+        assert (await pruefe("w30_mia"))[3] == [], "ein Aufnahmeversuch ohne Adresse, jede Runde"
+        tt["konto"]["w30_mia"].update(folgt=1)
+        # Diese Datei verlaesst den Server nur nach Telegram.
+        e = await m._aufnahme_nach_discord("w30_mia", "/r/tiktok_live_1_w30_mia_20261231_200000_privat.mp4")
+        assert e["aus"] is True and e["grund"] == "privates Live", e
+        rundum_aus("w30_mia")
+        an, text, _d, _a = await pruefe("w30_mia")
+        assert "startet" in text[0], text
+        # Angemeldet, oeffentliches Konto, dem das Bot-Konto folgt: wer darf zusehen? Einmal fragen, dann wissen.
+        tt["konto"]["w30_frei"].update(live=True, nur=0, folgt=2)
+        rundum_aus("w30_frei")
+        assert (await pruefe("w30_frei"))[2] and await m._sendeverbot("w30_frei") == ""
+        rundum_aus("w30_frei")
+        tt["konto"]["w30_frei"].update(nur=1)
+        an, text, disc, auf = await pruefe("w30_frei")
+        assert "Privates Live" in text[0] and not disc and R.privat_datei(auf[0][1]), (text, disc, auf)
+        assert await m._sendeverbot("w30_frei"), "ein Live nur fuer Freunde geht auf Sendung"
+        # Ein Clip daraus wird geschnitten und bleibt hier.
+        for datei, hinaus in (("/r/tiktok_live_1_w30_mia_20261231_200000_privat.mp4", 0), ("/r/tiktok_live_1_w30_mia_20261231_200000.mp4", 1)):
+            clips.clear()
+            clip = await m._clip_schneiden("w30_mia", "hype", "", datei)
+            assert clip and R.privat_datei(clip) is not bool(hinaus) and len(clips) == hinaus, (clip, clips)
+        # Steht nicht fest, wer zusehen darf, wartet der Restream.
+        R.vergessen("w30_frei")
+        tt["webcast_tot"] = True
+        assert await m._sendeverbot("w30_frei") == "unknown"
+        tt["webcast_tot"] = False
+        assert (await m._sendeverbot("w30_frei")).startswith("Privates Live")
+        # Abgelaufen: laut, und im Selbsttest.
+        kekse["sessionid"] = "h" * 32
+        tt["login"] = "gast"
+        await m._anmeldung_pruefen()
+        assert m._nc_ttkonto.auskunft()["lage"] == "abgelaufen"
+        d = deck.get("/api/selftest").get_json()
+        assert any("TikTok-Konto" in str(b) for b in d.get("befunde", d.values())), d
+        assert deck.get("/api/cookies/health").get_json()["anmeldung"]["lage"] == "abgelaufen"
+
+        # ── Befehle ──
+        m._LIVE_STATUS_CACHE.clear()
+        tt["konto"]["w30_mia"].update(folgt=0)
+        t = (await befehl(m.live, "w30_mia"))[-1]
+        assert "🔒" in t and "nicht angemeldet" in t, t
+        t = "".join(await befehl(m.tracklist))
+        assert all("privat" in z for z in t.splitlines() if "w30_mia" in z or "w30_frei" in z) and "w30_frei" in t, t
+        t = "".join(await befehl(m.cookies_cmd))
+        assert "abgelaufen" in t and "h" * 32 not in t, t
+        konto("w30_neu", 14, secret=True)
+        t = await befehl(m.track, "w30_neu")
+        assert len(t) == 2 and "Dieses Konto ist privat" in t[1], t
+    try:
+        for k, v in ersatz.items():
+            setattr(m, k, v)
+        L._STAND.clear()
+        asyncio.run(lauf())
+    finally:
+        for k, v in alt.items():
+            setattr(m, k, v)
+        L._STAND.clear()
+        for x in (R._STAND, R._SICHT, R._GEFRAGT, R._NUR_KONTO):
+            x.clear()
+        m._nc_ttkonto._STAND.update(lage=None, name="", am=m._nc_meldetakt.NIE, marke=None)
+        with db() as c:
+            c.execute("DELETE FROM trackings WHERE group_id=-3000")
+            c.execute("DELETE FROM recording_attempts WHERE username LIKE 'w30!_%' ESCAPE '!'")
+            c.execute("DELETE FROM app_config WHERE k=?", (R.SCHALTER,))
+            c.commit()
+    ok("v5.42: private Lives — erkannt, gemeldet, nie in Discord oder im Restream, aufgenommen nur mit Schalter")
+
+
 def _w29_tiktok(m):
     """v5.41 (nc/liveabfrage.py): der echte Pruefweg gegen ein nachgebautes TikTok, das drosselt
     (HTTP 200 ohne Inhalt), Namen nicht kennt, Raeume schliesst und Konten umbenennt."""
@@ -599,6 +926,8 @@ def _w29_tiktok(m):
             if "/check_alive/" in url:
                 return js.dumps({"status_code": 0, "data": [
                     {"room_id_str": i, "alive": alle[i]["status"] == 2} for i in p["room_ids"].split(",") if i in alle]})
+            if "/info_by_user/" in url:
+                return js.dumps({"status_code": 30003, "data": {"message": "room has finished"}})
             if "/room/info/" in url:
                 r = alle[p["room_id"]]
                 return js.dumps({"data": {"status": r["status"], "finish_time": r.get("bis", 0)}})
@@ -821,7 +1150,8 @@ def _w29_tiktok(m):
         assert "TRACKING AKTIV" in t[0] and "gibt es bei TikTok nicht" in t[1], t
         assert len(await befehl(m.track, "w29_tippfehler")) == 1, "beim zweiten Mal steht es schon da"
         tt["privat"].add("w29_privat")
-        assert len(await befehl(m.track, "w29_privat")) == 1, "ein privates Konto gibt es"
+        t = await befehl(m.track, "w29_privat")
+        assert len(t) == 2 and "privat" in t[1] and "gibt es" not in t[1], t
         tt["tot"] = True
         assert len(await befehl(m.track, "w29_netz")) == 1, "ein Ausfall heisst nicht „gibt es nicht\""
         tt["tot"] = False
@@ -2600,6 +2930,7 @@ def main():
     _w27_staffel(m)
     _w28_userinfo(m)
     _w29_tiktok(m)
+    _w30_private_lives(m)
     if _modus is None:
         os.environ.pop("AUFNAHME_CHAT", None)
     else:

@@ -36,11 +36,16 @@ URL_KONTO = "https://www.tiktok.com/share/user/"
 URL_PROFIL = "https://www.tiktok.com/@"
 RAEUME_JE_ABFRAGE = 50
 
-KEIN_RAUM = (19881007, 10202, 10222)
+KEIN_RAUM = (19881007, 10202)
+PRIVAT = 10222                            # „user private": die Abfrage selbst abgelehnt
 LIVE, AUS = 2, 4                          # liveRoom.status
+FOLGT = (1, 2)                            # user.followStatus: wir folgen, gegenseitig
 
-# art: live | offline | kein_raum | leer | kein_json | code | raumstatus | ohne_status
-Antwort = namedtuple("Antwort", "art raum konto beginn code daten")
+# art: live | offline | verdeckt | kein_raum | leer | kein_json | code | raumstatus | ohne_status
+# privat: user.secret. sendet: nur bei „verdeckt" — das Konto sagt live, der Raum schweigt.
+# fremd: wir folgen diesem Konto nicht. Was dann zu sehen ist, sieht jeder.
+Antwort = namedtuple("Antwort", "art raum konto beginn code daten privat sendet fremd",
+                     defaults=(False, False, False))
 
 
 def _kennung(wert):
@@ -58,7 +63,7 @@ def _objekt(x):
     return x if isinstance(x, dict) else {}
 
 
-def _lesen(text):
+def lesen(text):
     """JSON-Text -> Objekt; alles andere ist hier dasselbe wie „keine Auskunft"."""
     try:
         return _objekt(json.loads(text or ""))
@@ -69,8 +74,17 @@ def _lesen(text):
 def _aus_raum(raum, nutzer, code, daten):
     status = raum.get("status")
     art = {LIVE: "live", AUS: "offline", None: "ohne_status"}.get(status, "raumstatus")
+    privat, sendet = nutzer.get("secret") is True, False
+    if privat and status != LIVE and nutzer.get("followStatus") not in FOLGT:
+        # v5.42-W30: ein privates Konto, dem wir nicht folgen. TikTok fuellt den Raum
+        # mit Nullen und status 4, ob dort etwas laeuft oder nicht. Der Web-Player
+        # nimmt in dieser Lage den Status am KONTO: 4 heisst beendet, alles andere
+        # zeigt er als „This account is private. Follow the creator to watch".
+        art, konto = "verdeckt", nutzer.get("status")
+        sendet = type(konto) is int and (konto in (2, 3) or konto > 4)
     return Antwort(art, _kennung(nutzer.get("roomId") or raum.get("roomId") or raum.get("id_str")),
-                   _kennung(nutzer.get("id")), _zeitpunkt(raum.get("startTime")), code, daten)
+                   _kennung(nutzer.get("id")), _zeitpunkt(raum.get("startTime")), code, daten,
+                   privat, sendet, nutzer.get("followStatus") == 0)
 
 
 def deuten(text) -> Antwort:
@@ -85,6 +99,8 @@ def deuten(text) -> Antwort:
         return Antwort("kein_json", "", "", None, None, {})
     code = d.get("statusCode")
     if code != 0:
+        if code == PRIVAT:
+            return Antwort("verdeckt", "", "", None, code, d, True)
         wort = str(d.get("message") or "").lower().replace("_", " ")
         kein = code in KEIN_RAUM or "not found" in wort or "user not" in wort
         return Antwort("kein_raum" if kein else "code", "", "", None, code, d)
@@ -96,7 +112,7 @@ def aus_seite(quelle) -> Antwort:
     """Dasselbe aus der Live-Seite: SIGI_STATE traegt Raum und Status. Ohne
     LiveRoom darin sagt die Seite nichts."""
     m = re.search(r'<script id="SIGI_STATE"[^>]*>(.*?)</script>', quelle or "", re.S)
-    seite = _lesen(m.group(1)) if m else {}
+    seite = lesen(m.group(1)) if m else {}
     info = _objekt(_objekt(seite.get("LiveRoom")).get("liveRoomUserInfo"))
     return _aus_raum(_objekt(info.get("liveRoom")), _objekt(info.get("user")), None, {})
 
@@ -204,10 +220,28 @@ def merken(name, a: Antwort):
         e.update(titel=raum.get("title") if isinstance(raum.get("title"), str) else "",
                  zuschauer=zuschauer if isinstance(zuschauer, int) else None)
         e.pop("kontolage", None)
-    elif a.art == "kein_raum":
-        e["art"] = a.art
-    e["stumm"] = 0 if a.art in ("live", "offline", "kein_raum") else e.get("stumm", 0) + 1
+    elif a.art in ("kein_raum", "verdeckt"):
+        e.update(art=a.art, konto=a.konto or e.get("konto"))
+    if a.art in ("live", "offline", "verdeckt"):
+        e["privat"] = a.privat
+    e["stumm"] = 0 if a.art in ("live", "offline", "kein_raum", "verdeckt") else e.get("stumm", 0) + 1
     e["leer"] = a.art == "leer"
+
+
+def sendet_merken(name, sendet, raum="", daten=None):
+    """Was der Raum-Server zu einem Konto sagt, dessen eigene Antwort nichts hergab
+    (nc.raumsperre.konto_deuten). Ohne Berechtigung steht dort kein Raum — Beginn,
+    Titel und Zuschauer des vorigen fallen dann weg statt stehen zu bleiben."""
+    e = _eintrag(name)
+    if not sendet:
+        e["art"] = "offline"
+        return
+    d = _objekt(daten)
+    for alt in ("lebt", "lebt_am", "ende"):
+        e.pop(alt, None)
+    e.update(art="live", raum=raum or None, beginn=_zeitpunkt(d.get("create_time")),
+             titel=d.get("title") if isinstance(d.get("title"), str) else "",
+             zuschauer=d.get("user_count") if isinstance(d.get("user_count"), int) else None)
 
 
 def grund(name, text):
@@ -303,8 +337,10 @@ def zeilen(name, t, zeit, dauer, jetzt=None) -> list:
             aus.append("%s: %s" % (t("Titel"), e["titel"][:120]))
     elif a["ende"]:
         aus.append("%s: %s" % (t("Letzter Stream bis"), zeit(a["ende"])))
-    elif a["kontolage"]:
+    elif a["kontolage"] and a["kontolage"] != "privat":
         aus.append(t(KONTOLAGE[a["kontolage"]]))
+    if e.get("privat") or a["kontolage"] == "privat":
+        aus.append(t(KONTOLAGE["privat"]))
     return aus
 
 
@@ -316,6 +352,8 @@ def auskunft(name) -> dict:
     lage = None
     if e.get("art") == "kein_raum":
         lage = {"weg": "weg", "privat": "privat", "da": "nie_live"}.get(e.get("kontolage"))
+    elif e.get("privat"):
+        lage = "privat"
     return {"beginn": e.get("beginn") if live else None,
             "ende": e.get("ende"),
             "kontolage": lage, "grund": e.get("grund") if e.get("stumm") else None}
@@ -329,6 +367,12 @@ def gedrosselt(name) -> bool:
     return bool(e.get("leer")) and e.get("stumm", 0) < 3
 
 
+def nachschlag_zwecklos(name) -> bool:
+    """Koennen Live-Seite und yt-dlp ueberhaupt etwas beitragen? Nicht, solange TikTok
+    drosselt, und nicht bei einem privaten Konto: sie sehen dieselbe leere Huelle."""
+    return gedrosselt(name) or (_STAND.get(_name(name)) or {}).get("art") == "verdeckt"
+
+
 # ── Mehrere Raeume, ein Raum, ein Konto ───────────────────────────────────
 # `hole(url, params)` liefert den Antworttext und wirft, wenn es keine Antwort gab.
 
@@ -336,7 +380,7 @@ async def raumende_holen(name, raum, hole):
     """Den Schlusszeitpunkt nachtragen. Er ist eine Zugabe: fehlt er, bleibt das
     Ende trotzdem belegt."""
     text = await hole(URL_RAUM, {"aid": "1988", "room_id": raum})
-    ende_merken(name, raum, raumende(_lesen(text)))
+    ende_merken(name, raum, raumende(lesen(text)))
 
 
 async def sammeln(namen, hole, uhr=time.monotonic) -> list:
@@ -346,7 +390,7 @@ async def sammeln(namen, hole, uhr=time.monotonic) -> list:
     for i in range(0, len(alle), RAEUME_JE_ABFRAGE):
         teil = alle[i:i + RAEUME_JE_ABFRAGE]
         text = await hole(URL_LEBT, {"aid": "1988", "room_ids": ",".join(teil)})
-        for raum, an in lebende(_lesen(text), teil).items():
+        for raum, an in lebende(lesen(text), teil).items():
             for n in zu_raum[raum]:
                 if lebt_merken(n, raum, an, uhr()):
                     zu.append((n, raum))
@@ -366,7 +410,7 @@ async def raum_fragen(name, hole, uhr=time.monotonic) -> str:
     raum = e.get("raum")
     if not raum:
         return "unknown"
-    an = lebende(_lesen(await hole(URL_LEBT, {"aid": "1988", "room_ids": raum})), [raum]).get(raum)
+    an = lebende(lesen(await hole(URL_LEBT, {"aid": "1988", "room_ids": raum})), [raum]).get(raum)
     if an is None:
         return "unknown"
     lebt_merken(name, raum, an, uhr())

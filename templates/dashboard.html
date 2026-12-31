@@ -4351,17 +4351,18 @@ document.addEventListener("DOMContentLoaded",function(){
       </div>
     </div>
     <div class="panel mb" id="pnl_abo">
-      <div class="head"><h3>Abo-Lives</h3>
+      <div class="head"><h3>Eingeschränkte Lives</h3>
         <span class="tag" id="abo_tag">…</span><div class="spacer"></div>
         <button class="btn sm" onclick="loadAboStatus()" aria-label="Aktualisieren" title="Aktualisieren">↻</button></div>
       <div class="body">
         <div class="faint" style="font-size:11px;line-height:1.55;margin-bottom:12px">
-          Getrackte User, die gerade als TikTok-Abo-Live (Subscriber-only) erkannt sind. Abo-Lives
-          werden nur aufgenommen bzw. über VLC angeschaut, nie restreamt. „Nur erkannt“ heißt: der
-          Bot-Account ist beim Creator nicht abonniert — dort lohnt ein Abo.
+          Lives, die TikTok nicht jedem zeigt. Der Bot meldet sie und schickt sie nie in den Restream.
+          Hinein kommt er nur mit den Cookies eines TikTok-Kontos, das der Streamer zugelassen hat oder
+          das bei ihm abonniert ist.
         </div>
         <div class="grid g3" id="abo_stats" style="margin-bottom:12px"></div>
         <div id="abo_list" class="skel" aria-busy="true"><i></i></div>
+        <div id="pl_box" style="margin-top:12px"></div>
       </div>
     </div>
 
@@ -6518,9 +6519,10 @@ function renderTargetGrid(){
     else if(t.last_live&&tk.ende) badge='<span class="pill off">gerade beendet</span>';
     else if(t.last_live) badge='<span class="pill live"><span class="dot"></span>LIVE</span>';
     else badge='<span class="pill off">offline</span>';
+    if(tk.sperre&&(t.recording||t.last_live)) badge+=' <span class="pill unk">🔒 '+(tk.sperre==='abo'?T('Abo'):tk.sperre==='bezahlt'?T('bezahlt'):T('privat'))+'</span><div class="pr-vor amber">'+esc(tk.zugang)+'</div>';
     /* v5.41-W29: nur, was TikTok selbst nennt */
     if(tk.beginn&&(t.recording||t.last_live)) badge+='<div class="pr-vor">'+T('live seit')+' '+esc(wann(tk.beginn))+'</div>';
-    else if(tk.kontolage) badge+='<div class="pr-vor">'+esc(tk.kontotext)+'</div>';
+    else if(tk.kontolage&&!(tk.sperre&&t.last_live)) badge+='<div class="pr-vor">'+esc(tk.kontotext)+'</div>';
     else if(tk.ende&&!t.recording) badge+='<div class="pr-vor">'+T('letzter Stream bis')+' '+esc(wann(tk.ende))+'</div>';
     if(pr.geprueft_vor_s!=null) badge+='<div class="pr-vor'+(pr.ueberfaellig?' amber':'')+'">'+(pr.ueberfaellig?'⏱ überfällig · ':'')+'geprüft vor '+humanDur(pr.geprueft_vor_s)+'</div>';
     // BUG-FIX (Perf): Tags aus dem gecachten Map lesen — kein Per-Row-Fetch mehr
@@ -8450,6 +8452,8 @@ async function loadSystem(){
       ch+=`<div class="pill mb" style="border-color:${stCol};color:${stCol};white-space:normal;line-height:1.4">${esc(cookHealth.headline)}</div>`;
     }
     ch+='<div class="tbl-wrap"><table class="mt">';
+    const anm=cookHealth.anmeldung||{};                                        /* v5.42-W30 */
+    if(anm.text) ch+=`<tr><th>${T('TikTok-Konto')}</th><td style="white-space:normal;color:${anm.lage==='da'?'var(--neon)':'var(--amber)'}">${esc(anm.text)}${anm.name?' · @'+esc(anm.name):''}</td></tr>`;
     if(sts) ch+=`<tr><th>Status</th><td style="color:${stCol}">${esc(sts)}</td></tr>`;
     // BUG-FIX: critical_present ist eine LISTE vom Backend, kein Boolean.
     // Vorher: truthy-Check auf nicht-leere Liste -> zeigte IMMER "present".
@@ -13963,10 +13967,37 @@ async function loadDefenseAttacks(){
   try{ ncDefenseGlobe.render((at&&at.attacks)||[], (at&&at.server)||(ov&&ov.server)); }catch(e){}
 }
 
+/* v5.42-W30: private Lives — wer sendet, ob der Bot hineinkommt, ob er aufnimmt */
+async function loadPrivateLives(){
+  const box=$('#pl_box'); if(!box) return 0;
+  const d=await apiGet('/api/private_lives');
+  if(!d||!d.ok){ box.innerHTML='<div class="empty">'+T('Private Lives: nicht verfügbar.')+'</div>'; return 0; }
+  const k=d.anmeldung||{}, da=k.lage==='da';
+  let h='<div class="kc-logline" style="flex-wrap:wrap"><span class="m">'+T('TikTok-Konto des Bots')+'</span>'
+    +'<span class="p" style="white-space:normal;color:'+(da?'var(--ok)':'var(--amber)')+'">'+esc(k.text||'')+(k.name?' · @'+esc(k.name):'')+'</span></div>';
+  h+=(d.live||[]).map(u=>'<div class="kc-logline" style="flex-wrap:wrap"><span class="m">🔒 @'+esc(u.user)+'</span>'
+    +'<span class="p" style="white-space:normal;color:'+(u.recording?'var(--ok)':'var(--amber)')+'">'+esc(u.text)+(u.recording?' '+T('Wird aufgenommen.'):'')+'</span></div>').join('');
+  if(!(d.live||[]).length) h+='<div class="empty">'+T('Gerade sendet niemand privat.')+'</div>';
+  if((d.konten||[]).length) h+='<div class="faint" style="font-size:11px;margin-top:8px">'+T('Private Konten in deiner Liste')+': '+d.konten.map(n=>'@'+esc(n)).join(', ')+'</div>';
+  h+='<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px">'
+    +'<button class="btn sm" type="button" id="pl_knopf" onclick="privateAufnehmen('+(d.aufnehmen?'false':'true')+')">'+(d.aufnehmen?T('Private nicht mehr aufnehmen'):T('Private Lives aufnehmen'))+'</button>'
+    +'<span class="faint" style="font-size:11px;flex:1;min-width:200px">'+(d.aufnehmen
+      ?T('Private Lives werden aufgenommen, sobald der Bot hineinkommt. Die Aufnahmen gehen nicht nach Discord.')
+      :T('Private Lives werden nur gemeldet. Mitschneiden ohne Erlaubnis des Streamers kann strafbar sein (§ 201 StGB).'))+'</span></div>';
+  box.innerHTML=h;
+  return (d.live||[]).length;
+}
+async function privateAufnehmen(an){
+  const d=await apiPost('/api/private_lives',{aufnehmen:an});
+  if(d&&d.ok) toast(an?T('Private Lives werden ab jetzt aufgenommen.'):T('Private Lives werden nur noch gemeldet.'),'ok');
+  else toast((d&&d.error)||T('Nicht gespeichert.'),'err');
+  loadPrivateLives();
+}
+
 async function loadAboStatus(){
   const st=$('#abo_stats'), tag=$('#abo_tag'), ls=$('#abo_list');
   if(!st) return;
-  const d=await apiGet('/api/abo/status');
+  const [privat,d]=await Promise.all([loadPrivateLives(), apiGet('/api/abo/status')]);
   if(!d||!d.ok){
     st.innerHTML=''; if(tag){tag.textContent='—'; tag.style.color='var(--amber)';}
     if(ls){ls.className=''; ls.innerHTML='<div class="empty">Abo-Status nicht verfügbar.</div>';}
@@ -13974,8 +14005,10 @@ async function loadAboStatus(){
   }
   const c=d.counts||{};
   if(tag){
-    tag.textContent = d.enabled ? (c.abo+T(' live')) : 'aus';
-    tag.style.color = d.enabled ? (c.gated? 'var(--amber)':'var(--ok)') : 'var(--text-faint)';
+    // Beide Arten zaehlen: „0 live" ueber einer Liste mit privaten Lives waere falsch.
+    const n=(c.abo||0)+privat;
+    tag.textContent = (d.enabled||privat) ? (n+T(' live')) : 'aus';
+    tag.style.color = (c.gated||privat) ? 'var(--amber)' : (d.enabled ? 'var(--ok)' : 'var(--text-faint)');
   }
   st.innerHTML =
     metricCell(fmtNum(c.abo||0),'Abo-Live')+

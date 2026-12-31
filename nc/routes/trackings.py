@@ -12,7 +12,10 @@ import re
 from flask import Blueprint, jsonify, request
 from nc import liveabfrage
 from nc import ortszeit
+from nc import cfgstore as _nc_cfgstore
+from nc import raumsperre as _nc_raumsperre
 from nc import resolvergrund as _rgrund
+from nc import tiktokkonto as _nc_ttkonto
 from nc import koerper as _nc_koerper   # v5.20: Feldtypen -> 400 statt 500
 
 from nc import prueflage as _nc_prueflage  # v4.2-W138
@@ -279,7 +282,41 @@ def _tiktok_auskunft(name):
             "ende": ortszeit.iso(a["ende"]) if a["ende"] else "",
             "kontolage": a["kontolage"] or "",
             "kontotext": _t(liveabfrage.KONTOLAGE[a["kontolage"]]) if a["kontolage"] else "",
+            "sperre": _nc_raumsperre.art(name),
+            "zugang": _t(_nc_raumsperre.kurz(name, _nc_ttkonto.angemeldet())),
             "grund": _t(_rgrund.kurz(a["grund"])) if a["grund"] else ""}
+
+
+@bp.route("/api/private_lives")
+def api_private_lives():
+    """v5.42-W30: Lives, die TikTok nicht jedem zeigt — wer gerade sendet, ob der
+    Bot hineinkommt und ob er sie aufnehmen darf."""
+    with db_conn() as conn:
+        zeilen = conn.execute("SELECT username, MAX(last_live) AS live, MAX(recording) AS rec "
+                              "FROM trackings WHERE COALESCE(paused, 0) = 0 "
+                              "GROUP BY username ORDER BY username").fetchall()
+    schalter = _nc_cfgstore.lesen(_nc_raumsperre.SCHALTER, None)
+    konto = _nc_ttkonto.auskunft()
+    live = [{"user": z["username"], "art": _nc_raumsperre.art(z["username"]),
+             "recording": bool(z["rec"]), "zu": _nc_raumsperre.verschlossen(z["username"]),
+             "text": _t(_nc_raumsperre.kurz(z["username"], konto["lage"] == "da"))}
+            for z in zeilen if z["live"] and _nc_raumsperre.art(z["username"]) in ("privat", "bezahlt")]
+    return jsonify(ok=True, live=live,
+                   aufnehmen=isinstance(schalter, dict) and schalter.get("aufnehmen") is True,
+                   konten=[z["username"] for z in zeilen
+                           if liveabfrage.auskunft(z["username"])["kontolage"] == "privat"],
+                   anmeldung={"lage": konto["lage"], "name": konto["name"], "text": _t(konto["text"])})
+
+
+@bp.route("/api/private_lives", methods=["POST"])
+def api_private_lives_setzen():
+    """POST {"aufnehmen": true|false} — duerfen private Lives aufgenommen werden?"""
+    wert = (request.get_json(silent=True) or {}).get("aufnehmen")
+    if not isinstance(wert, bool):
+        return jsonify(ok=False, error=_t("aufnehmen muss true oder false sein")), 400
+    _nc_cfgstore.aendern(_nc_raumsperre.SCHALTER, lambda alt: {**alt, "aufnehmen": wert},
+                         fehlt={}, art=dict)
+    return jsonify(ok=True, aufnehmen=wert)
 
 
 @bp.route("/api/trackings/<int:tracking_id>/notes", methods=["POST"])

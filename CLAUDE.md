@@ -28,7 +28,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **30.289 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **30.491 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -43,8 +43,8 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py check                          # Templates: doppelte IDs, CSS-Bilanz
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
-`find` antwortet aus `.claude/INDEX.md` — 403 Routen (34 in `bot.py`, 369 in
-`nc/routes/`), 68 Slash-Commands, 786 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`find` antwortet aus `.claude/INDEX.md` — 405 Routen (34 in `bot.py`, 371 in
+`nc/routes/`), 68 Slash-Commands, 796 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -73,9 +73,9 @@ Auf diesem Windows-Rechner heißt der Interpreter **`python`** (3.13.12);
     brain_bridge.py      Adapter Bot ↔ brain/ (M2)
     brain/               KI-Kern: state, rules, router, agents, memory,
                          semantic, knowledge, scheduler, llm, report
-    nc/                  272 Fachmodule: db, scraping, restream, oauth, ledger,
+    nc/                  273 Fachmodule: db, scraping, restream, oauth, ledger,
                          i18n, …
-    nc/routes/           42 Flask-Blueprints mit 369 weiteren API-Routen
+    nc/routes/           42 Flask-Blueprints mit 371 weiteren API-Routen
     locales/             de.json, en.json, es.json — der Übersetzungskatalog
     templates/           dashboard.html, brain.html, overlay.html, PWA
     website/             lafap_index.html (öffentliche Seite)
@@ -279,13 +279,13 @@ es gibt keinen stillen `except`, sondern ein **stilles `return`**.
 und drei ganz ohne Zeile; `_whisper_transcribe` verschluckte jeden Fehler auf
 `debug`. Ein `log.debug` erscheint in einem INFO- oder ERROR-Log **nie** —
 für den Betreiber ist ein Fehlerpfad auf `debug` dasselbe wie `pass`.
-`tools/blindstellen.py` misst diese Klasse, Bestand **551** (v5.6-W197: drei
+`tools/blindstellen.py` misst diese Klasse, Bestand **555** (v5.6-W197: drei
 verschwanden mit totem Code; v5.8-W200: sechs begründet dazu; v5.9-W202: vier;
 v5.11-W209: eine, s. u.; v5.11.4: eine weniger — die Upload-Schlange liest
 streng statt still `[]` zu liefern; v5.12.1: zwei, s. u.; v5.14: zwölf, s. u.;
 v5.17: zehn, s. u.; v5.20: vier, s. u.; v5.23: zwei, s. u.; v5.24: eine
 weniger — der orjson-Provider mit seinem `return False` ist weg; v5.27:
-eine, s. u.; v5.28: sechs weniger, s. u.; v5.33: sieben, s. u.; v5.35: zwei, s. u.; v5.36: drei, s. u.; v5.39: vier, s. u.; v5.40: zwei, s. u.; v5.41: acht, s. u.), und wie bei
+eine, s. u.; v5.28: sechs weniger, s. u.; v5.33: sieben, s. u.; v5.35: zwei, s. u.; v5.36: drei, s. u.; v5.39: vier, s. u.; v5.40: zwei, s. u.; v5.41: acht, s. u.; v5.42: vier, s. u.), und wie bei
 W65/W66 wird nur das Wachstum gesperrt. Die zehn aus v4.2-W130 sind keine
 Fehlerpfade, sondern der TS-Paketleser der Sendebrücke: `None` heißt dort
 „dieses Paket trägt keinen Zeitstempel", rund 4000-mal je Sekunde. Eine
@@ -432,11 +432,15 @@ Und die zwei aus v5.40 in `nc/tgprofil.py`: `seite_lesen()` und `seite_laden()` 
 heißt „diesen Namen gibt es bei Telegram nicht", belegt durch Telegrams eigene Seite; alles
 Unbekannte wirft. `stillecheck` stieg um den einen Fang in `_oder()` auf 968: Telegrams Nein
 ist dort die Antwort.
-Und die acht aus v5.41: `nc.liveabfrage._lesen()` → `None` heißt „kein JSON" (daraus macht `deuten()`
+Und die acht aus v5.41: `nc.liveabfrage.lesen()` → `None` heißt „kein JSON" (daraus macht `deuten()`
 die Art der Antwort), in `nc/tgdetails.py` heißen `alter()` → `""` und `rechenzentrum()` → `None` je
 zweimal „steht in dieser Kennung nicht", und in `bot.py` haben `_webcast_holen` und
 `_live_status_aufloesen` den Grund schon durch `_resolver_stumm` gemeldet; `_ende_belegt()` → `None`
 heißt „kein zweiter Beleg". `stillecheck` fiel auf 966.
+Und die vier aus v5.42: `nc.raumsperre.nur_zugelassene()` → `None` heißt „wer zusehen darf, steht nicht
+in der Antwort" und `False` „ein Abo-Live, das ist nicht privat"; `_resolve_via_html` → `unknown` heißt
+„privates Konto, die Seite sagt nichts über jetzt", und in `_wirklich_offline` hat `_konto_fragen` den
+Ausfall des Raum-Servers schon gemeldet, gedrosselt und mit Folge.
 
 **ffprobe öffnet jeden Decoder — und gibt auf, wenn einer nicht aufgeht.**
 Am 26./27.11. scheiterten Discord- und Telegram-Uploads in Serie: „Alle Teile
@@ -2136,6 +2140,22 @@ Namen: ein altes „zu" darf den neuen Raum nicht schließen.
 Beim Umbenennen zieht alles mit, was am Namen hängt: Tracking, Restream, Sperrliste, Fenster. Die
 Sperrliste **zuerst**, sonst sendet der Bot jemanden, den der Betreiber ausgeschlossen hat. **Wer etwas
 Neues unter dem TikTok-Namen speichert, trägt es in `bot._konto_umgezogen` ein.**
+
+**Zwei gleiche Antworten sind eine Frage, keine Auskunft.** Der Betreiber am 31.12.: „der bot findet
+private tiktok streams der angelegten User nicht". Einem Fremden antwortet TikTok zu einem privaten
+Konto immer dasselbe, `status:4` und kein Raum, ob es sendet oder nicht, und der Bot las „offline".
+Verraten hat es `secret:true` in derselben Antwort. Seit v5.42 fragt `_wirklich_offline` den Raum-Server
+(`room/info_by_user`), der dafür eigene Codes hat (`nc/raumsperre.py`). **Wer ein Nein liest, prüft, ob
+die Gegenseite uns überhaupt Ja sagen würde.** Ein fremder Code bleibt „unbekannt": die Liste ist aus
+TikToks Web-Player abgelesen, und ein laufendes privates Live hat hier noch niemand gemessen
+(`tools/zugang_mess.py`).
+
+**Was jemand nur Zugelassenen zeigt, bleibt drinnen.** Private Lives gehen weder in den Restream noch
+nach Discord, auf die Website, zu YouTube oder Twitch, und aufgenommen wird nur mit dem Schalter im
+Deck (Vorgabe aus, § 201 StGB). Der Vermerk `_privat` steht im **Dateinamen**: er überlebt Neustart und
+Warteschlange. Die Ausgänge standen nicht dort, wo man sie sucht — `/recstatus` und `/clips` zeigen
+Dateinamen, `/suche` Transkripte. **Wer einen neuen Ausgang baut, fragt `privat()` oder
+`privat_datei()`.**
 
 **Ein Text fürs Log ist kein Text fürs Deck.** Die Abhilfen in `nc/resolvergrund.py` sind lang und
 deutsch; in der Beobachtungsliste zogen sie die Spalte am Handy auf 1176 px. Dort steht `kurz()`.

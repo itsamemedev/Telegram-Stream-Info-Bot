@@ -67,6 +67,9 @@ GRUND = {
     "raum_netz":
         "Die Sammelabfrage der laufenden Raeume (webcast.tiktok.com) kommt nicht "
         "durch. Die Einzelabfrage gilt weiter, ein Ende faellt nur spaeter auf.",
+    "privat_stumm":
+        "Ein privates Konto, dem der Bot nicht folgt, und der Raum-Server sagt "
+        "gerade nicht, ob es sendet. Der naechste Durchgang fragt wieder.",
     "status_code":
         "Die API meldet einen Fehlerstatus im JSON. Steht dort dauerhaft "
         "derselbe Code, sind die Cookies abgelaufen.",
@@ -160,7 +163,7 @@ def quelle_lage(err) -> str:
         return LAGE_OFFLINE
     if e == "unknown":
         return LAGE_UNBEKANNT
-    if e.startswith("Abo-Stream"):
+    if e.startswith(("Abo-Stream", "Privates Live")):
         return LAGE_ABO
     if "keine spielbare Quell-URL" in e:
         return LAGE_OHNE_URL
@@ -193,6 +196,7 @@ KURZ = {
     "http_403": _t("TikTok blockt die Adresse dieses Servers. RECORD_PROXY hilft."),
     "netz": _NETZ, "html_netz": _NETZ, "raum_netz": _NETZ,
     "http_5xx": _FEHLER, "http_502": _FEHLER, "http_andere": _FEHLER, "html_http": _FEHLER,
+    "privat_stumm": _t("Privates Konto. TikTok sagt gerade nicht, ob es live ist."),
     "status_code": _FEHLER, "kein_json": _FREMD, "html_kein_tag": _FREMD,
 }
 

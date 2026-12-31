@@ -765,7 +765,7 @@ def gesundheit() -> dict:
         # und jedes 18+-Live blieb zu (TikTok 4003110).
         headline = ("Keine Anmeldung in der Cookie-Datei (kein sessionid, nur "
                     + ", ".join(sorted(present_names)[:4])
-                    + ") — 18+- und Abo-Lives bleiben zu. Eingeloggt neu exportieren.")
+                    + ") — private, 18+- und Abo-Lives bleiben zu. Eingeloggt neu exportieren.")
     elif not hat_login(set(present_names) - set(login_tot)):
         # BH-4: Anmelde-Cookies stehen da, aber keine Variante gilt mehr. Bis
         # dahin war das „warning: N Cookie(s) abgelaufen" — dieselbe Zeile wie
@@ -773,7 +773,7 @@ def gesundheit() -> dict:
         status = "critical"
         headline = ("Anmeldung abgelaufen (" + ", ".join(login_tot)
                     + ": keine gueltige Variante mehr) — der Bot sendet den "
-                    "abgelaufenen Wert, 18+- und Abo-Lives bleiben damit "
+                    "abgelaufenen Wert, private, 18+- und Abo-Lives bleiben damit "
                     "voraussichtlich zu. Eingeloggt neu exportieren.")
     elif expired:
         status = "warning"

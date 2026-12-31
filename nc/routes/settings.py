@@ -29,6 +29,7 @@ from nc import cookieholen as _nc_cookieholen
 from nc.dbexport import db_export_sql as _dbx_export, db_import_sql as _dbx_import, export_summary as _dbx_summary
 from nc import dbrestore as _nc_dbrest   # v4.2-W96: Sicherung im Deck einsetzen
 from nc import sicherpfad as _nc_sicherpfad
+from nc import tiktokkonto as _ttkonto   # v5.42-W30: gilt die Anmeldung bei TikTok?
 from nc import einstellungen as _nc_einst   # SEC-3: dieselbe Geheimnis-Erkennung wie das Deck
 
 from nc import ctx as _ctx
@@ -78,7 +79,9 @@ def cookies_days_old() -> Optional[float]:
 def api_cookies_health():
     """Liefert detaillierten Cookie-Status: welche kritischen fehlen, was
        läuft bald ab, wie alt ist die cookies.txt."""
-    return jsonify(_c().get_cookie_health())
+    konto = _ttkonto.auskunft()            # v5.42: gilt die Anmeldung auch bei TikTok?
+    return jsonify({**_c().get_cookie_health(),
+                    "anmeldung": {**konto, "text": _t(konto["text"])}})
 
 
 @bp.route("/api/cookies/update", methods=["POST"])
