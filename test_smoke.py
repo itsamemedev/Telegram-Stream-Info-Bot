@@ -597,7 +597,7 @@ def _w30_private_lives(m):
             self.t = self._text(url, params or {})
 
         def _text(self, url, p):
-            if "webcast.tiktok.com" in url and tt["webcast_tot"]:
+            if url.startswith("https://webcast.tiktok.com/") and tt["webcast_tot"]:
                 raise m.aiohttp.ClientError("Netz")
             if "/passport/" in url:
                 return {"da": '{"data":{"username":"botkonto"},"message":"success"}',
