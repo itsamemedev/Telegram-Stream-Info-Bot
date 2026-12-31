@@ -856,6 +856,10 @@ def _w30_private_lives(m):
         # Ein Neustart vergisst das nicht: vor der ersten Pruefung ist @w30_mia weiter privat.
         await pruefe("w30_mia")
         assert R.privat("w30_mia") and "w30_mia" in m._cfg_get(R.LAUFENDE, None)
+        setzen, m._cfg_set = m._cfg_set, lambda *x: 1 / 0
+        await m._private_sichern()
+        m._cfg_set = setzen
+        assert not [k for k in m._LOOP_FEHLER if "private-lives" in str(k)], "bei jeder Pruefung ein Schreibzugriff"
         R._SICHT.clear()
         assert not R.privat("w30_mia")
         m._private_laden()
