@@ -65,6 +65,11 @@ CREATORS = "creators"
 AI = "ai"
 CATEGORIES = (PROJECT, CREATORS, AI)
 
+# v5.44: fehlte seit dem Umzug aus bot.py — creator_dossier_generate() starb bei
+# jedem Aufruf mit NameError, und der Knopf im Deck meldete trotzdem „gestartet".
+# Angelegt wird die Sperre erst im Lauf, damit sie am Bot-Loop haengt.
+_CREATOR_DOSSIER_LOCK = None
+
 CATEGORY_LABEL = {PROJECT: "Projekt", CREATORS: "Creator", AI: "KI"}
 
 

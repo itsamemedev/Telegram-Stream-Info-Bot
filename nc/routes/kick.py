@@ -224,6 +224,8 @@ def api_kick_sendcheck():
 @bp.route("/api/kick/channel")
 def api_kick_channel():
     """Kanal-Status: live, Zuschauer, Titel, Follower."""
+    if not _nc_channels.KICK_MOD["obj"]:
+        return jsonify(ok=False, error=_t("Bot-Loop startet noch"), transient=True), 503
     try:
         info, err = _c().run_async(
             _nc_channels.KICK_MOD["obj"].channel_info(), timeout=20)
@@ -252,6 +254,8 @@ def api_kick_channel_set():
     cat = d.get("category_id")
     if title is None and not cat:
         return jsonify(ok=False, error=_t("title oder category_id nötig")), 400
+    if not _nc_channels.KICK_MOD["obj"]:
+        return jsonify(ok=False, error=_t("Bot-Loop startet noch"), transient=True), 503
     try:
         ok, err = _c().run_async(
             _nc_channels.KICK_MOD["obj"].update_channel(

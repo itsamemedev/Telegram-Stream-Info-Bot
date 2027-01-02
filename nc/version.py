@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.43.1"
-CODENAME = "Schlüssel passt"
+VERSION = "5.44.0"
+CODENAME = "Zeile für Zeile"
 RELEASE = "2027.01"
 
 
@@ -23,6 +23,20 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.44.0",
+        "date": "2027-01",
+        "title": "Zeile für Zeile",
+        "highlights": [
+            "Sicherheit: das Statusbild beim Login konnte Befehle als root ausfuehren, die ein anderer Nutzer des Servers in eine Zwischendatei geschrieben hatte; nach dem Update einmal sudo bash tools/motd.sh --install ausfuehren",
+            "Behoben: einen Claude-Schluessel im Deck speichern oder entfernen tat nichts und meldete Erfolg, und mit Schluessel blieb die gestreamte KI-Antwort fuer immer haengen",
+            "Behoben: ein Backup, dessen Ziel voll oder weg war, scheiterte still; jetzt steht der Grund im Log",
+            "Behoben: tools/deploy.sh rollte einen gesunden Bot zurueck, wenn das Deck selbst TLS spricht, und nginx wies jeden Upload ueber 1 MB ab",
+            "Discord: /daily zahlte bei einem Doppelklick zweimal, und die KI-Moderation buchte Auszeiten, die Discord abgelehnt hatte",
+            "Rund 110 Antworten des Bots blieben in der englischen und spanischen Oberflaeche deutsch, weil ein Name oder eine Zahl mitten im Satz stand",
+            "Unlesbar ist nicht mehr leer: Archivpruefung und Streamer-Personas brechen ab, statt ein heiles Archiv zu melden oder die Datei zu ueberschreiben",
+        ],
+    },
     {
         "version": "5.43.1",
         "date": "2027-01",

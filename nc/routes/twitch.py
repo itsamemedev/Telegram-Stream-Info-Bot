@@ -21,6 +21,7 @@ from nc import i18n as _nc_i18n
 import nc.twitchoauth as _twoauth
 from nc.cfgstore import set_ as _cfg_set
 from nc.oauthpage import twitch as _twitch_oauth_page
+from nc.util import _loop_not_ready
 from nc.oauthredirect import redirect_public as _redirect_public
 from nc.oauthredirect import redirect_source as _redirect_source
 from nc.oauthredirect import redirect_uri as _redirect_uri
@@ -138,6 +139,12 @@ def api_twitch_oauth_callback():
     state = (request.args.get("state") or "").strip()
     if not code:
         return _twitch_oauth_page(False, "Kein ?code in der URL"), 400
-    ok, msg = _c().run_async(
-        _twoauth.exchange_code(code, state, aiohttp), timeout=25)
+    try:
+        ok, msg = _c().run_async(
+            _twoauth.exchange_code(code, state, aiohttp), timeout=25)
+    except Exception as e:      # v5.44: nackte 500-Seite mitten im Anmeldefluss
+        if _loop_not_ready(e):
+            return _twitch_oauth_page(False, "Event-Loop startet noch — kurz erneut versuchen."), 503
+        return _twitch_oauth_page(False, "Token-Tausch fehlgeschlagen: "
+                   + _fehler_text(e, "api_twitch_oauth_callback")), 502
     return _twitch_oauth_page(ok, msg)

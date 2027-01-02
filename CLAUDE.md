@@ -28,7 +28,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **30.736 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **30.760 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -44,7 +44,7 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
 `find` antwortet aus `.claude/INDEX.md` — 411 Routen (34 in `bot.py`, 377 in
-`nc/routes/`), 68 Slash-Commands, 814 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`nc/routes/`), 68 Slash-Commands, 815 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -279,13 +279,13 @@ es gibt keinen stillen `except`, sondern ein **stilles `return`**.
 und drei ganz ohne Zeile; `_whisper_transcribe` verschluckte jeden Fehler auf
 `debug`. Ein `log.debug` erscheint in einem INFO- oder ERROR-Log **nie** —
 für den Betreiber ist ein Fehlerpfad auf `debug` dasselbe wie `pass`.
-`tools/blindstellen.py` misst diese Klasse, Bestand **560** (v5.6-W197: drei
+`tools/blindstellen.py` misst diese Klasse, Bestand **561** (v5.6-W197: drei
 verschwanden mit totem Code; v5.8-W200: sechs begründet dazu; v5.9-W202: vier;
 v5.11-W209: eine, s. u.; v5.11.4: eine weniger — die Upload-Schlange liest
 streng statt still `[]` zu liefern; v5.12.1: zwei, s. u.; v5.14: zwölf, s. u.;
 v5.17: zehn, s. u.; v5.20: vier, s. u.; v5.23: zwei, s. u.; v5.24: eine
 weniger — der orjson-Provider mit seinem `return False` ist weg; v5.27:
-eine, s. u.; v5.28: sechs weniger, s. u.; v5.33: sieben, s. u.; v5.35: zwei, s. u.; v5.36: drei, s. u.; v5.39: vier, s. u.; v5.40: zwei, s. u.; v5.41: acht, s. u.; v5.42: vier, s. u.; v5.43: fünf, s. u.), und wie bei
+eine, s. u.; v5.28: sechs weniger, s. u.; v5.33: sieben, s. u.; v5.35: zwei, s. u.; v5.36: drei, s. u.; v5.39: vier, s. u.; v5.40: zwei, s. u.; v5.41: acht, s. u.; v5.42: vier, s. u.; v5.43: fünf, s. u.; v5.44: eine, s. u.), und wie bei
 W65/W66 wird nur das Wachstum gesperrt. Die zehn aus v4.2-W130 sind keine
 Fehlerpfade, sondern der TS-Paketleser der Sendebrücke: `None` heißt dort
 „dieses Paket trägt keinen Zeitstempel", rund 4000-mal je Sekunde. Eine
@@ -445,6 +445,9 @@ Und die fünf aus v5.43: `aufnahmesitzung.zeitbasis()` → `""` heißt „kein B
 → `("", "")` und `telegramversand._Versand.erreichbar()` → `""` „nichts spricht gegen den Versand",
 `uploadschlange._fehlt()` → `None` „noch kein Stand je Teil" und `telegramversand._wartezeit()` → `None`
 „diese Ablehnung ist keine Drossel". `stillecheck` fiel auf 960.
+Und die eine aus v5.44: `discordbot._ensure_error_channel()` → `None` heißt „vor weniger als 30 Minuten
+gescheitert, noch nicht wieder dran". `stillecheck` stieg auf 961: fünf Fänge in Routen geben den Grund als
+Antwort weiter statt ins Log, vier stille fielen weg.
 
 **ffprobe öffnet jeden Decoder — und gibt auf, wenn einer nicht aufgeht.**
 Am 26./27.11. scheiterten Discord- und Telegram-Uploads in Serie: „Alle Teile
@@ -2295,6 +2298,18 @@ Durchläufe haben sie nie gesehen, und `?hours=10^20` nahm Speicher bis zum Kill
 lesen `clamp_int`/`clamp_float` mit **beiden** Grenzen, Zahlen aus der Umgebung `nc.envnum`; beides sperrt
 ein Vertrag. Was im Deck einstellbar ist, darf den nächsten Start nicht verhindern: ohne Bot gibt es kein
 Deck, in dem man es zurücknimmt.
+
+**Was als root läuft, rechnet nicht mit fremdem Text.** In `$(( x ))` führt bash `a[$(befehl)0]` aus. Die MOTD
+las so eine Datei aus `/var/tmp`, unter erratbarem Namen, bei jedem Login als root (v5.44). Zwischendateien
+gehören in ein Verzeichnis, das nur der Eigner beschreibt, und Zahlen daraus werden erst auf Ziffern geprüft.
+Die installierte Kopie erreicht kein Update: wer `tools/motd.sh` ändert, hebt `NC_MOTD_VERSION`.
+
+**`fetch()` ohne Kopfzeile schickt `text/plain`, und `get_json(silent=True)` liest dann nichts.** Der
+Claude-Schlüssel im Deck wurde so nie gespeichert, bei „Gespeichert.“. Der Riegel lehnt das seit v5.44 ab;
+Anfragen im Deck gehen durch `api()`/`apiPost()`.
+
+**In `t()` steht der ganze Satz mit `{name}`, nie ein f-String und nie `+`.** Der zusammengesetzte Text steht in
+keinem Katalog, und `--check` meldet es nicht. Der Vertrag liest den Syntaxbaum.
 
 **Einmal-`await` ohne Supervisor.** Jeder Long-Running-Client braucht Reconnect
 mit Backoff **und** ein Abbruchkriterium für deterministische Fehler.

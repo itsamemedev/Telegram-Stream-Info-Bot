@@ -16,7 +16,7 @@ route.
 
 ## The one rule
 
-`bot.py` has **30,736 lines / 1.4 MB ≈ 290,000 tokens**. That file is **never**
+`bot.py` has **30,760 lines / 1.4 MB ≈ 290,000 tokens**. That file is **never**
 read in full and **never** searched blindly. First ask where something is, then
 fetch the excerpt:
 
@@ -343,6 +343,14 @@ program answered: the key only goes out once the other side has identified itsel
 **A fuzzer only sees routes that exist while it runs.** The 25 Brain routes are created in `main()`; four runs
 never saw them, and `?hours=10^20` took memory until the kernel killed the bot. Numbers from the address go
 through `clamp_int`/`clamp_float` with **both** bounds, numbers from the environment through `nc.envnum`.
+
+**Whatever runs as root does no arithmetic on foreign text.** In `$(( x ))` bash executes `a[$(command)0]`. The
+MOTD read such a file from `/var/tmp`, under a guessable name, at every login as root (v5.44). Cache files belong
+in a directory only the owner can write to, and numbers from them are checked for digits first. No update
+reaches the installed copy: whoever changes `tools/motd.sh` raises `NC_MOTD_VERSION`.
+
+**`t()` takes the whole sentence with `{name}`, never an f-string and never `+`.** And `fetch()` without a header
+sends `text/plain`, which no route reads: requests in the dashboard go through `api()`/`apiPost()`.
 
 **A one-shot `await` without a supervisor.** Every long-running client needs
 reconnect with backoff **and** an abort criterion for deterministic errors.

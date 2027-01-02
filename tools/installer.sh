@@ -484,7 +484,9 @@ env_set(){ # env_set SCHLUESSEL WERT — in den Plan, nicht in die Datei
 env_aus_datei(){ # env_aus_datei DATEI SCHLUESSEL -> erster unkommentierter Wert
   [ -n "$1" ] && [ -f "$1" ] || return 0
   awk -F= -v k="$2" '/^[[:space:]]*#/{next} {key=$1;gsub(/[[:space:]]/,"",key)}
-           key==k{v=$2;for(i=3;i<=NF;i++)v=v"="$i;gsub(/^[[:space:]"]+|[[:space:]"]+$/,"",v);print v;exit}' "$1" 2>/dev/null
+           key==k{v=$2;for(i=3;i<=NF;i++)v=v"="$i;sub(/^[[:space:]]+/,"",v)
+                  if(v !~ /^["\047]/)sub(/(^|[[:space:]]+)#.*$/,"",v)
+                  gsub(/^[[:space:]"\047]+|[[:space:]"\047]+$/,"",v);print v;exit}' "$1" 2>/dev/null
 }
 env_get(){ # Plan vor Bestand: was gerade beantwortet wurde, gilt.
   local v
@@ -557,7 +559,7 @@ env_diff(){ # env_diff ALT NEU -> maskierter Diff, nur die Zeilen
 VORHANDEN=""
 if [ "$NC_INIT" = "systemd" ]; then
   for u in nightcrawler tiktok-bot; do
-    systemctl list-unit-files --no-legend "${u}.service" 2>/dev/null | grep -q . && VORHANDEN="$u" && break
+    [ -n "$(systemctl list-unit-files --no-legend "${u}.service" 2>/dev/null)" ] && VORHANDEN="$u" && break
   done
 elif [ "$NC_INIT" = "openrc" ]; then
   [ -f /etc/init.d/nightcrawler ] && VORHANDEN="nightcrawler"
@@ -641,7 +643,7 @@ f_pypakete(){
   local mysql=N discord=J
   [ "$(env_get DB_BACKEND | tr 'A-Z' 'a-z')" = "mariadb" ] && mysql=J
   if [ "$MODUS" = "gefuehrt" ]; then
-    opt_frage "discord.py"     "$discord" "Discord: zweite Bedienoberflaeche mit 45 Slash-Commands, Moderation und Community-Funktionen. Ohne Discord-Server unnoetig."
+    opt_frage "discord.py"     "$discord" "Discord: zweite Bedienoberflaeche mit 68 Slash-Commands, Moderation und Community-Funktionen. Ohne Discord-Server unnoetig."
     opt_frage "faster-whisper" "$whisper" "Transkription: schreibt mit, was im Stream gesagt wird (Grundlage fuer Clips, Highlights und die KI-Auswertung). Braucht rund 300 MB und deutlich CPU."
     opt_frage "PyMySQL"        "$mysql"   "MariaDB-Treiber: nur noetig, wenn du die Daten in MariaDB statt in SQLite haelst. SQLite reicht bis weit in den sechsstelligen Zeilenbereich."
     opt_frage "redis"          N  "Redis-Cache: entlastet bei sehr vielen gleichzeitigen Dashboard-Zugriffen. Fuer eine Ein-Personen-Installation ohne Nutzen."
@@ -1628,6 +1630,12 @@ server {
     listen [::]:80;
     server_name ${P_DOMAIN};
 
+    # v5.44: nginx nimmt ab Werk hoechstens 1 MB — Archiv-Upload, Datenbank-
+    # Import und Pausenbild endeten ueber die Domain mit 413. Die Grenze setzt
+    # der Bot selbst (ARCHIVE_MAX_UPLOAD_MB); nginx reicht durch, statt erst
+    # alles auf die Platte zu legen.
+    client_max_body_size 0;
+
     # Der Bot bindet auf 127.0.0.1 — der Port bleibt von aussen zu.
     location / {
         proxy_pass         http://127.0.0.1:${DASH_PORT};
@@ -1643,6 +1651,7 @@ server {
         proxy_set_header   X-Forwarded-Port  \$server_port;
         # Server-sent events und lange Antworten (Log-Tail, KI-Streaming).
         proxy_buffering    off;
+        proxy_request_buffering off;
         proxy_read_timeout 300s;
     }
 }

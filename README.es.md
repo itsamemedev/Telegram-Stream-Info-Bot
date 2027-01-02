@@ -66,7 +66,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 comandos"]:::ein --> BOT
     TT["🎥 TikTok<br/>detección en directo + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolito · 30.736 líneas"]:::core
+    BOT["bot.py<br/>monolito · 30.760 líneas"]:::core
     BOT -->|configure| NC["nc/ — 274 módulos<br/>43 blueprints"]:::lib
     BOT --> BRAIN["brain/ — 19 agentes vigilantes"]:::brain
     BOT --> DB[("SQLite o MariaDB<br/>+ ajustes")]:::db
@@ -333,7 +333,18 @@ Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
 
-## 🆕 Novedades en v5.43
+## 🆕 Novedades en v5.44
+
+**“Línea a línea” (5.44.0)** — un repaso de todo el proyecto.
+
+- **Seguridad:** la pantalla de estado al iniciar sesión podía ejecutar órdenes ajenas como root. Tras
+  actualizar, ejecuta una vez `sudo bash tools/motd.sh --install`; la copia instalada no se renueva sola.
+- Guardar la clave de Claude en el panel no hacía nada e indicaba éxito. Las copias de seguridad y varios
+  botones fallaban en silencio. Ahora se muestra el motivo.
+- `tools/deploy.sh` ya no revierte un bot que sirve TLS por sí mismo, y `/daily` paga una sola vez.
+- Unas 110 respuestas están ahora traducidas también al inglés y al español.
+
+## Novedades en v5.43
 
 **“La llave encaja” (5.43.1)** — CrowdSec vuelve a reconocerse.
 
@@ -899,7 +910,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.43.1** — “La llave encaja” (2027.01) |
+| Versión actual | **5.44.0** — “Línea a línea” (2027.01) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |

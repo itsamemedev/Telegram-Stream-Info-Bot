@@ -138,8 +138,14 @@ def api_youtube_oauth_callback():
     state = (request.args.get("state") or "").strip()
     if not code:
         return _oauth_page(False, "Kein ?code in der URL"), 400
-    ok, msg = _c().run_async(
-        _ytoauth.exchange_code(code, state, aiohttp), timeout=25)
+    try:
+        ok, msg = _c().run_async(
+            _ytoauth.exchange_code(code, state, aiohttp), timeout=25)
+    except Exception as e:      # v5.44: nackte 500-Seite mitten im Anmeldefluss
+        if _loop_not_ready(e):
+            return _oauth_page(False, "Event-Loop startet noch — kurz erneut versuchen."), 503
+        return _oauth_page(False, "Token-Tausch fehlgeschlagen: "
+                   + _fehler_text(e, "api_youtube_oauth_callback")), 502
     if ok:
         # Token-Cache invalidieren, damit der naechste Aufruf sofort den
         # frischen Zugang nutzt statt auf den alten Ablauf zu warten.

@@ -566,8 +566,8 @@ Z_PROM=0; Z_GRAF=0; Z_MARIA=0
 _fragen(){ [ "$NC_MODUS" = "gefuehrt" ] && [ "$NUR_PRUEFEN" = 0 ] && [ -n "$NC_TTY" ]; }
 kopf "Zusatzfunktionen"
 if [ -z "$W_BEOBACHTUNG" ]; then
-  if have prometheus || { have systemctl && systemctl list-unit-files --no-legend \
-       nightcrawler-prometheus.service 2>/dev/null | grep -q .; }; then
+  if have prometheus || { have systemctl && [ -n "$(systemctl list-unit-files --no-legend \
+       nightcrawler-prometheus.service 2>/dev/null)" ]; }; then
     gut "Prometheus: eingerichtet"
   else
     info "Prometheus: nicht eingerichtet — Kennzahlen unter /metrics und Alarme bleiben ungelesen."

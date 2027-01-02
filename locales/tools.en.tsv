@@ -216,7 +216,7 @@ als Restream-Ziel einrichten?	set up as a restream target?
 bot.py braucht mindestens Python 3.12. Das ist keine Empfehlung: die Datei benutzt f-strings mit Backslash (PEP 701) - unter 3.11 scheitert schon das Einlesen mit einem SyntaxError.	bot.py needs Python 3.12 at least. That is not a recommendation: the file uses f-strings with a backslash (PEP 701) - on 3.11 even parsing fails with a SyntaxError.
 bot.py laesst sich nicht einlesen - Python-Fassung pruefen.	bot.py cannot be parsed - check the Python version.
 boto3 installieren?  (schiebt Aufnahmen automatisch in einen S3-Speicher)	Install boto3?  (pushes recordings into S3 storage automatically)
-discord.py installieren?  (zweite Bedienoberflaeche: 45 Slash-Commands, Moderation, Community)	Install discord.py?  (second interface: 45 slash commands, moderation, community)
+discord.py installieren?  (zweite Bedienoberflaeche: 68 Slash-Commands, Moderation, Community)	Install discord.py?  (second interface: 68 slash commands, moderation, community)
 ebenfalls Linux. Unter Windows aktualisierst du mit git pull.	is Linux as well. On Windows you update with git pull.
 eingeben (leer = spaeter selbst eintragen):	- enter it (empty = fill it in yourself later):
 eingerichtet.	configured.
@@ -383,7 +383,7 @@ Dienst %s laeuft.	Service %s is running.
 Dienst startete nicht. Grund ansehen:  journalctl -u %s -n 60 --no-pager	Service did not start. See why:  journalctl -u %s -n 60 --no-pager
 Dienst: %s  (Status: systemctl status %s · Log: journalctl -u %s -f)	Service: %s  (status: systemctl status %s · log: journalctl -u %s -f)
 Dieses Skript richtet den Bot vollstaendig ein und erklaert dabei, was es tut und warum. Es fragt vor jedem Eingriff. Abbrechen mit Strg+C ist jederzeit gefahrlos.	This script sets up the bot completely and explains what it does and why along the way. It asks before every change. Aborting with Ctrl+C is safe at any time.
-Discord: zweite Bedienoberflaeche mit 45 Slash-Commands, Moderation und Community-Funktionen. Ohne Discord-Server unnoetig.	Discord: a second control surface with 45 slash commands, moderation and community features. Unnecessary without a Discord server.
+Discord: zweite Bedienoberflaeche mit 68 Slash-Commands, Moderation und Community-Funktionen. Ohne Discord-Server unnoetig.	Discord: a second control surface with 68 slash commands, moderation and community features. Unnecessary without a Discord server.
 Fassung	version
 In Telegram deinen Bot anschreiben:  %s, dann %s	Message your bot in Telegram:  %s, then %s
 Installation (dauert ein paar Minuten): %s	Installation (takes a few minutes): %s

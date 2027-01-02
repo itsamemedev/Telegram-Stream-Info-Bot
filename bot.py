@@ -6408,7 +6408,7 @@ async def tiktok(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception as e:
         log.exception(f"/tiktok @{username} failed")
         await msg.edit_text(
-            _nc_i18n.t(f"⚠️ <b>FEHLER · @{safe(username)}</b>\n<i>{safe(str(e))}</i>"),
+            f"⚠️ <b>{_nc_i18n.t('FEHLER')} · @{safe(username)}</b>\n<i>{safe(str(e))}</i>",
             parse_mode=ParseMode.HTML)
 
 _QUELLPROBE = {"laeuft": None}     # v4.2-W142: Nutzer der laufenden Probe, sonst None
@@ -6507,7 +6507,7 @@ async def live(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception as e:
         log.exception(f"/live @{username} failed")
         await msg.edit_text(
-            _nc_i18n.t(f"⚠️ <b>FEHLER · @{safe(username)}</b>\n<i>{safe(str(e))}</i>"),
+            f"⚠️ <b>{_nc_i18n.t('FEHLER')} · @{safe(username)}</b>\n<i>{safe(str(e))}</i>",
             parse_mode=ParseMode.HTML)
 
 async def _kontolage_nachsehen(username):
@@ -6561,11 +6561,11 @@ async def track_exact(update: Update, context: ContextTypes.DEFAULT_TYPE):
     gid = update.effective_chat.id
     if add_tracking(gid, name, update.effective_user.id):
         await update.message.reply_text(
-            _nc_i18n.t(f"✅ <b>@{safe(name)}</b> wird getrackt <i>(wörtlich übernommen)</i>."),
+            _nc_i18n.t("✅ {user} wird getrackt (wörtlich übernommen).", user=f"<b>@{safe(name)}</b>"),
             parse_mode=ParseMode.HTML)
     else:
         await update.message.reply_text(
-            _nc_i18n.t(f"ℹ️ <b>@{safe(name)}</b> wird bereits getrackt."),
+            _nc_i18n.t("ℹ️ {user} wird bereits getrackt.", user=f"<b>@{safe(name)}</b>"),
             parse_mode=ParseMode.HTML)
 
 
@@ -6927,7 +6927,7 @@ async def teststream(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(_nc_i18n.t("⚠️ Ungültiger Username.")); return
 
     msg = await update.message.reply_text(
-        _nc_i18n.t(f"⏳ <i>Probe-Aufnahme @{safe(username)} (max 30s)…</i>"),
+        "⏳ <i>" + _nc_i18n.t("Probe-Aufnahme @{user} (max 30s)…", user=safe(username)) + "</i>",
         parse_mode=ParseMode.HTML)
 
     # Step 1: live status
@@ -7053,7 +7053,7 @@ async def teststream(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception as e:
         log.warning(f"teststream edit failed: {e}")
         await msg.edit_text(
-            _nc_i18n.t(f"❌ Test fehlgeschlagen ({safe(cat)}). Siehe debug.log."),
+            _nc_i18n.t("❌ Test fehlgeschlagen ({art}). Siehe debug.log.", art=safe(cat)),
             parse_mode=ParseMode.HTML)
 
 # =============================================================================
@@ -7121,7 +7121,8 @@ async def _run_ai_call(update, context, prompt_text: str,
     except Exception: pass
 
     msg = await update.message.reply_text(
-        _nc_i18n.t(f"🤔 <i>Denke nach…{' (mit Datei)' if file_obj else ''}</i>"),
+        "🤔 <i>" + (_nc_i18n.t("Denke nach… (mit Datei)") if file_obj
+                    else _nc_i18n.t("Denke nach…")) + "</i>",
         parse_mode=ParseMode.HTML)
 
     # Datei verarbeiten falls vorhanden
@@ -7465,7 +7466,7 @@ async def cleanup(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ("Orphan-Parts (>1h)", cleaned_orphan_parts),       # F69
     ]
     body = pre_table([(k, str(v)) for k, v in rows], align='left')
-    await msg.edit_text(_nc_i18n.t(f"🧹 <b>CLEANUP</b>\n{body}"), parse_mode=ParseMode.HTML)
+    await msg.edit_text(f"🧹 <b>CLEANUP</b>\n{body}", parse_mode=ParseMode.HTML)
 
 
 async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -7505,7 +7506,7 @@ async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
              ("/tiktok-Calls", str(n_checks)),
              ("/ai-Calls",  str(n_ai))]
     body = pre_table(lines, align='left')
-    await update.message.reply_text(_nc_i18n.t(f"<b>📊 STATS</b>\n{body}"),
+    await update.message.reply_text(f"<b>📊 STATS</b>\n{body}",
                                     parse_mode=ParseMode.HTML)
 
 
@@ -7614,7 +7615,7 @@ async def summary_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         text = _build_daily_summary()
     except Exception as e:
         log.error(f"summary_cmd build failed: {e}", exc_info=True)
-        await update.message.reply_text(_nc_i18n.t(f"❌ Summary fehlgeschlagen: {e}")); return
+        await update.message.reply_text(_nc_i18n.t("❌ Summary fehlgeschlagen: {grund}", grund=e)); return
     await update.message.reply_text(_nc_i18n.t(text), parse_mode=ParseMode.HTML)
 
 
@@ -8366,7 +8367,7 @@ async def cookies_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     extra += "\n<i>→ <code>/cookies holen</code> holt die Anti-Bot-Tokens selbst " \
              "(<code>/cookies holen chrome</code> liest ein Browser-Profil).</i>"
 
-    await update.message.reply_text(_nc_i18n.t(f"<b>🍪 COOKIES</b>\n{body}{extra}"),
+    await update.message.reply_text(f"<b>🍪 COOKIES</b>\n{body}{extra}",
                                     parse_mode=ParseMode.HTML)
 
 
@@ -8437,7 +8438,7 @@ async def _pause_resume_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE,
             (chat_id, username)).fetchone()
     if not row:
         await update.message.reply_text(
-            _nc_i18n.t(f"<i>@{safe(username)} wird in diesem Chat nicht getrackt.</i>"),
+            "<i>" + _nc_i18n.t("@{user} wird in diesem Chat nicht getrackt.", user=safe(username)) + "</i>",
             parse_mode=ParseMode.HTML); return
     tid = row["id"]
     set_tracking_paused(tid, paused)
@@ -8445,10 +8446,9 @@ async def _pause_resume_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE,
         # Resume: sofort recheck
         try: _NEXT_CHECK_AT[tid] = 0
         except Exception: pass
-    icon = "⏸" if paused else "▶️"
-    state = "pausiert" if paused else "wieder aktiv"
     await update.message.reply_text(
-        _nc_i18n.t(f"{icon} <b>@{safe(username)}</b> ist {state}."),
+        _nc_i18n.t("⏸ {user} ist pausiert.", user=f"<b>@{safe(username)}</b>") if paused
+        else _nc_i18n.t("▶️ {user} ist wieder aktiv.", user=f"<b>@{safe(username)}</b>"),
         parse_mode=ParseMode.HTML)
 
 
@@ -8486,7 +8486,7 @@ async def stoprec(update: Update, context: ContextTypes.DEFAULT_TYPE):
             (chat_id, username)).fetchone()
     if not row:
         await update.message.reply_text(
-            _nc_i18n.t(f"<i>Keine aktive Aufnahme für @{safe(username)} in diesem Chat.</i>"),
+            "<i>" + _nc_i18n.t("Keine aktive Aufnahme für @{user} in diesem Chat.", user=safe(username)) + "</i>",
             parse_mode=ParseMode.HTML); return
     pid = row["pid"]
     if not pid:
@@ -8511,7 +8511,7 @@ async def stoprec(update: Update, context: ContextTypes.DEFAULT_TYPE):
             _nc_i18n.t("<i>Process schon weg — natürlicher Exit kommt jeden Moment.</i>"),
             parse_mode=ParseMode.HTML)
     except Exception as e:
-        await update.message.reply_text(_nc_i18n.t(f"❌ Stop fehlgeschlagen: {e}"))
+        await update.message.reply_text(_nc_i18n.t("❌ Stop fehlgeschlagen: {grund}", grund=e))
 
 
 async def quota(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -8559,7 +8559,7 @@ async def quota(update: Update, context: ContextTypes.DEFAULT_TYPE):
         elif total >= MAX_TRACKINGS_PER_CHAT * 0.9:
             extra = ("\n<i>⚠️ Quota fast voll.</i>")
     await update.message.reply_text(
-        _nc_i18n.t(f"<b>📊 QUOTA</b>\n{body}{extra}"),
+        f"<b>📊 QUOTA</b>\n{body}{extra}",
         parse_mode=ParseMode.HTML)
 
 
@@ -8587,7 +8587,7 @@ async def logs_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 _ = f.readline()  # skip likely-incomplete first line
             tail = f.read().decode("utf-8", errors="replace")
     except Exception as e:
-        await update.message.reply_text(_nc_i18n.t(f"❌ Konnte error.log nicht lesen: {e}")); return
+        await update.message.reply_text(_nc_i18n.t("❌ Konnte error.log nicht lesen: {grund}", grund=e)); return
 
     lines = [l for l in tail.splitlines() if l.strip()]
     if not lines:
@@ -8634,7 +8634,7 @@ async def sysres(update: Update, context: ContextTypes.DEFAULT_TYPE):
         with dashboard_app.test_request_context('/api/system-resources'):
             d = api_system_resources().get_json()
     except Exception as e:
-        await update.message.reply_text(_nc_i18n.t(f"❌ System-Stats fehlgeschlagen: {e}"))
+        await update.message.reply_text(_nc_i18n.t("❌ System-Stats fehlgeschlagen: {grund}", grund=e))
         return
 
     def _fmt_bar(pct):
@@ -8693,7 +8693,7 @@ async def sysres(update: Update, context: ContextTypes.DEFAULT_TYPE):
     extra_txt = ("\n\n" + "\n".join(extras)) if extras else ""
 
     await update.message.reply_text(
-        _nc_i18n.t(f"<b>🖥 SYSTEM RESOURCES</b>\n{body}{extra_txt}"),
+        f"<b>🖥 SYSTEM RESOURCES</b>\n{body}{extra_txt}",
         parse_mode=ParseMode.HTML)
 
 
@@ -8873,7 +8873,7 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not allowed:
             await q.answer(_nc_i18n.t(reason), show_alert=True); return
         _nc_trackingdb.remove_tracking(chat_id, username)
-        await q.answer(_nc_i18n.t(f"@{username} – Tracking beendet."))
+        await q.answer(_nc_i18n.t("@{user} – Tracking beendet.", user=username))
         try:
             await q.edit_message_reply_markup(reply_markup=None)
         except Exception: pass
@@ -12607,7 +12607,12 @@ def _koerper_guard():
     Hier einmal fuer alle, nach Anmeldung, Herkunft und Bremse (Reihenfolge
     der Anmeldung): wer nicht hinein darf, erfaehrt nichts ueber die Form.
     Die Regel und ihre Begruendung: nc/koerper.py."""
-    art = _nc_koerper.kein_objekt(request.method, request.is_json,
+    # v5.44: text/plain ist, was fetch() ohne Kopfzeile schickt. Solche Koerper
+    # las keine Route, und das Deck meldete trotzdem „Gespeichert." Der
+    # Datenbank-Import nimmt als einziger wirklich Text (die .sql-Datei).
+    art = _nc_koerper.kein_objekt(request.method,
+                                  request.is_json or (request.mimetype == "text/plain"
+                                                      and request.path != "/api/db/import"),
                                   lambda: request.get_json(silent=True),
                                   lambda: request.get_data(cache=True))
     if art is _nc_koerper.OBJEKT:
@@ -19278,7 +19283,7 @@ class KickModerator:
     async def _thank_own_gift(self, user, cnt, session=None):
         try:
             now = _time_mod.monotonic()
-            last = self._THANK_LAST.get(user, 0.0)
+            last = self._THANK_LAST.get(user, _nc_meldetakt.NIE)
             if now - last < 60:
                 return
             self._THANK_LAST[user] = now
@@ -19430,7 +19435,7 @@ class KickModerator:
         text, gesperrt = _aussprechen(text, sys, wo="Antwort an " + zeig)
         if gesperrt:
             return
-        ok, _ = await self.send_message(_nc_i18n.t(f"@{zeig} {text}"), session)
+        ok, _ = await self.send_message(f"@{zeig} {text}", session)
         if ok:
             self.stats["replied"] += 1
             _modlog("reply", "bot", text, {"to": sender})
@@ -20805,7 +20810,7 @@ async def _azrael_proactive_loop():
                                     last_proactive = now
                                     log.info("🦇 AZRAEL proaktiv (Co-Host): %s", line[:80])
                             else:
-                                await _KICK_MOD.send_message(_nc_i18n.t("🦇 " + line))
+                                await _KICK_MOD.send_message("🦇 " + line)
                                 if ORACLE_VOICE:
                                     _spawn(_piper_say(line[:220]), name="proactive-voice")
                                 last_proactive = now
@@ -21275,8 +21280,8 @@ async def _start_chat_listener(username, chat_buf, flags=None):
                         _meme_fenster.leeren()
                         _spawn(clip_moment(username, "Meme erkannt", _urteil["grund"]),
                               name="clip-meme")
-        except Exception:
-            pass
+        except Exception as e:
+            _loop_fehler("chat-ereignis", e)
 
     async def on_gift(ev):
         try:
@@ -21307,8 +21312,8 @@ async def _start_chat_listener(username, chat_buf, flags=None):
             else:
                 chat_buf.append(f"\U0001f381 {who} sendet {gname}"); _cap()
                 await _restream_chat_push_async("event", who, f"sendet {gname}", origin=username)
-        except Exception:
-            pass
+        except Exception as e:
+            _loop_fehler("chat-ereignis", e)
 
     async def on_follow(ev):
         try:
@@ -21318,8 +21323,8 @@ async def _start_chat_listener(username, chat_buf, flags=None):
             await _restream_chat_push_async("event", who, "folgt jetzt", origin=username)
             if _overlay_src_ok("tiktok"):
                 _overlay_push("follow", who, platform="tiktok", origin=username)   # nur wenn OVERLAY_GIFT_SOURCE TikTok zulässt (Default kick)
-        except Exception:
-            pass
+        except Exception as e:
+            _loop_fehler("chat-ereignis", e)
 
     try:
         client.add_listener(CommentEvent, on_comment)
@@ -23327,16 +23332,20 @@ def api_clip_file(fn):
 @dashboard_app.route("/api/clips/clear", methods=["POST", "DELETE"])
 def api_clips_clear():
     """Löscht ALLE Highlight-Clips (.mp4) in CLIP_DIR. Gibt Anzahl gelöschter Dateien zurück."""
-    removed = 0
+    removed, offen, grund = 0, 0, ""
     try:
         if os.path.isdir(CLIP_DIR):
             for f in os.listdir(CLIP_DIR):
                 if f.endswith(".mp4"):
                     try:
                         os.remove(os.path.join(CLIP_DIR, f)); removed += 1
-                    except OSError:
-                        pass
-        log.info("Clips: alle gelöscht (%d Dateien).", removed)
+                    except OSError as e:
+                        if os.path.lexists(os.path.join(CLIP_DIR, f)):
+                            offen, grund = offen + 1, type(e).__name__
+        log.info("Clips: %d gelöscht, %d nicht.", removed, offen)
+        if offen:       # v5.44: „alle geloescht" stand auch da, wenn das Recht fehlte
+            return jsonify(ok=False, removed=removed, offen=offen,
+                           error=_nc_i18n.t("{n} Clip(s) nicht löschbar: {grund}", n=offen, grund=grund)), 500
         return jsonify(ok=True, removed=removed)
     except Exception as e:
         return jsonify(ok=False, error=_fehler_text(e, "api_clips_clear")), 500
@@ -24445,7 +24454,6 @@ async def _discord_ops_alert(key, text):
     now = _time_mod.monotonic()
     if now - _OPS_ALERT_LAST.get(key, _nc_meldetakt.NIE) < 1800:
         return
-    _OPS_ALERT_LAST[key] = now
     try:
         import discord
     except Exception:
@@ -24457,10 +24465,17 @@ async def _discord_ops_alert(key, text):
                 emb = discord.Embed(title="🚨 Recording-Alarm", description=text[:3800],
                                     colour=discord.Colour(0xFFB000))
                 emb.timestamp = datetime.now(timezone.utc)
-                await ch.send(embed=emb)
+                _OPS_ALERT_LAST[key] = now       # vor dem Warten: zwei Alarme zugleich sind einer
+                try:
+                    await ch.send(embed=emb)
+                except Exception:
+                    _OPS_ALERT_LAST.pop(key, None)   # v5.44: gezaehlt wird, was ankam
+                    raise
             break
     except Exception as e:
-        log.debug("ops-alert: %s", e)
+        laut, weg = _nc_meldetakt.melden("ops-alert", type(e).__name__, now)
+        if laut:
+            log.warning("Recording-Alarm nicht an Discord zugestellt: %s%s", e, _nc_meldetakt.zusatz(weg))
 
 
 def _discord_einladung_merken(url):
@@ -24747,6 +24762,7 @@ def _local_backup_scan(limit=20):
     copied = 0
     skipped = 0
     failed = 0
+    grund = ""
     try:
         with db_conn() as conn:
             rows = conn.execute("SELECT id, filepath FROM recordings "
@@ -24774,18 +24790,19 @@ def _local_backup_scan(limit=20):
                         os.replace(dst + ".part", dst)      # atomarer Abschluss
                         did_copy = True
                 except Exception as e:
-                    log.debug("local backup %s: %s", fp, e)
+                    grund = f"lokal: {e}"
                     targets_ok = False
             # Ziel 2: S3/B2
             if S3_BACKUP:
                 if cli is None:
+                    grund = grund or "S3: kein Client (boto3 installiert? S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY gesetzt?)"
                     targets_ok = False
                 else:
                     try:
                         cli.upload_file(fp, S3_BUCKET, "recordings/" + base)
                         did_copy = True
                     except Exception as e:
-                        log.debug("s3 backup %s: %s", fp, e)
+                        grund = f"S3: {e}"
                         targets_ok = False
             if targets_ok:
                 if did_copy:
@@ -24801,7 +24818,7 @@ def _local_backup_scan(limit=20):
                 failed += 1
     except Exception as e:
         return {"ok": False, "error": str(e), "uploaded": copied}
-    return {"ok": True, "uploaded": copied, "skipped": skipped, "failed": failed}
+    return {"ok": True, "uploaded": copied, "skipped": skipped, "failed": failed, "grund": grund}
 
 
 async def _backup_loop():
@@ -24815,6 +24832,13 @@ async def _backup_loop():
                     tgt = " + ".join([t for t, on in
                                       (("lokal", LOCAL_BACKUP and LOCAL_BACKUP_DIR), ("S3", S3_BACKUP)) if on])
                     log.info("Backup: %d Aufnahmen gesichert → %s.", res["uploaded"], tgt or "?")
+                # v5.44: bis hier stand ein gescheitertes Backup nur auf debug —
+                # eine volle Zielplatte oder ein abgelaufener S3-Schluessel hiess
+                # monatelang keine Sicherung und keine einzige Zeile.
+                if res.get("failed") or not res.get("ok"):
+                    _loop_fehler("_backup_loop", RuntimeError(
+                        "Backup gescheitert: %s Aufnahme(n) nicht gesichert — %s"
+                        % (res.get("failed") or "?", res.get("grund") or res.get("error") or "Grund unbekannt")))
         except Exception as e:
             _loop_fehler("_backup_loop", e)
         await asyncio.sleep(1800)
@@ -25677,7 +25701,7 @@ async def _discord_live_thread(username, opening=True):
                     th = await ch.create_thread(name=f"🔴 {username} · {datetime.now().strftime('%d.%m %H:%M')}",
                                                 type=discord.ChannelType.public_thread)
                     _disc_state_set(key, th.id)
-                    await th.send(_nc_i18n.t(f"💬 Diskussion zum Stream von **@{username}** — leg los!"))
+                    await th.send(_nc_i18n.t("💬 Diskussion zum Stream von **@{user}** — leg los!", user=username))
                 except Exception as e:
                     log.debug("live-thread open: %s", e)
             else:
@@ -27224,7 +27248,7 @@ async def brain_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "Auto-pausierte Quellen (zweite Chance nach " + retry + "h):\n"
                 + "\n".join(lines) + "\n\nReaktivieren: /brain unpause <user>")
         except Exception as e:
-            await update.message.reply_text(_nc_i18n.t(f"❌ Fehler: {e}"))
+            await update.message.reply_text(_nc_i18n.t("❌ Fehler: {grund}", grund=e))
         return
     if args and args[0].lower() in ("unpause", "reaktivieren", "resume"):
         u = (args[1].lstrip("@") if len(args) > 1 else "").strip()
@@ -27249,7 +27273,7 @@ async def brain_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"✅ @{u} reaktiviert." if n else
                 f"@{u} war nicht pausiert (nichts geändert).")
         except Exception as e:
-            await update.message.reply_text(_nc_i18n.t(f"❌ Fehler: {e}"))
+            await update.message.reply_text(_nc_i18n.t("❌ Fehler: {grund}", grund=e))
         return
     try:
         from brain import get_brain
@@ -27299,7 +27323,7 @@ async def brain_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return
         await _brain_fragen(update, b, q)
     except Exception as e:
-        await update.message.reply_text(_nc_i18n.t(f"❌ Brain nicht verfügbar: {e}"))
+        await update.message.reply_text(_nc_i18n.t("❌ Brain nicht verfügbar: {grund}", grund=e))
 
 
 # v5.9-W202: /brain wartet jetzt auf einen freien Platz (bis rund 90 s) und
@@ -27429,7 +27453,7 @@ async def _update_lauf(update, dry, trotzdem):
     sha = (zuletzt.get("remote") or {}).get("sha") or "" if trotzdem and zuletzt.get("sperre") else ""
     res = _nc_updater.start_update(dry_run=dry, trotzdem=sha)
     if not res.get("ok"):
-        await update.message.reply_text(_nc_i18n.t(f"⏳ {res.get('error')}"))
+        await update.message.reply_text(f"⏳ {res.get('error')}")
         return
     kopf = "🔄 <b>%s</b>" % _nc_i18n.t("Trockenlauf") if dry else "⬇️ <b>Update</b>"
     msg = await update.message.reply_text(kopf + " …", parse_mode=ParseMode.HTML)
@@ -27519,9 +27543,9 @@ async def einnahmen_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(_nc_i18n.t("\n".join(lines)[:4000]),
                                         parse_mode=ParseMode.HTML)
     except _nc_ledger.LedgerError as e:
-        await update.message.reply_text(_nc_i18n.t(f"⚠️ {safe(str(e))}"), parse_mode=ParseMode.HTML)
+        await update.message.reply_text(f"⚠️ {safe(str(e))}", parse_mode=ParseMode.HTML)
     except Exception as e:
-        await update.message.reply_text(_nc_i18n.t(f"❌ Fehler: {safe(str(e))}"),
+        await update.message.reply_text(_nc_i18n.t("❌ Fehler: {grund}", grund=safe(str(e))),
                                         parse_mode=ParseMode.HTML)
 
 
@@ -27553,7 +27577,7 @@ async def unpause_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         log.warning("/unpause @%s: Brain-Pause nicht geloescht (%s) — die "
                     "Quelle kann erneut pausiert werden.", u, e)
     await update.message.reply_text(
-        _nc_i18n.t(f"✅ @{u} reaktiviert.") if n else _nc_i18n.t(f"@{u} war nicht pausiert."))
+        _nc_i18n.t("✅ @{user} reaktiviert.", user=u) if n else _nc_i18n.t("@{user} war nicht pausiert.", user=u))
 
 
 async def spenden_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -27608,7 +27632,7 @@ async def report_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         for i in range(0, len(md), 3800):
             await update.message.reply_text(_nc_i18n.t(md[i:i + 3800]))
     except Exception as e:
-        await update.message.reply_text(_nc_i18n.t(f"❌ Report fehlgeschlagen: {e}"))
+        await update.message.reply_text(_nc_i18n.t("❌ Report fehlgeschlagen: {grund}", grund=e))
 
 
 async def _telegram_starten(app):

@@ -16587,6 +16587,8 @@ def richte_testdatenbank_ein():
     Jetzt rufen BEIDE das hier: main() und conftest.py. Zwei Stellen, die
     einen Aufbau nebeneinander pflegen, laufen sonst auseinander.
     """
+    # v5.44: als root legte die MOTD ihren Cache sonst auf die Maschine des Prüfers.
+    os.environ["NC_MOTD_CACHE"] = _ph.verzeichnis()
     tmp = _ph.verzeichnis()
     configure_db(db_path=os.path.join(tmp, "t.db"), backend="sqlite")
 
@@ -64369,6 +64371,317 @@ def _test_v5431_brain_routen():
        "/api/brain/route prueft Thema und Nutzlast")
 
 
+def _test_v544_motd_fuehrt_nichts_aus():
+    """v5.44: die MOTD laeuft beim Login als root. Ihr Aufnahme-Cache lag unter
+    einem erratbaren Namen in /var/tmp, und sein Inhalt ging in $(( … )) —
+    `a[$(befehl)0]` dort ist ein Befehl, ausgefuehrt als root."""
+    import subprocess as _sp
+    heim = _ph.verzeichnis()
+    bot, cache = os.path.join(heim, "bot"), os.path.join(heim, "cache")
+    os.makedirs(os.path.join(bot, "recordings"))
+    os.makedirs(cache)
+    open(os.path.join(bot, "bot.py"), "w").close()
+    beweis = os.path.join(heim, "BEWEIS")
+    boese = "1|a[$(echo x > %s)0]|a[$(echo y > %s)0]\n" % (beweis, beweis)
+    uid = os.getuid()
+    for pfad in (os.path.join(heim, "nc-motd-rec-%d.cache" % uid), os.path.join(cache, "motd-aufnahmen.cache")):
+        with open(pfad, "w", encoding="utf-8") as f:
+            f.write(boese)
+    e = dict(os.environ, CONF=os.devnull, BOT_DIR=bot, SERVICE="nc-pruef", COLOR_MODE="off",
+             CPU_SAMPLE="0", NC_LANG="de", TMPDIR=heim, NC_MOTD_CACHE=cache)
+    aus = _sp.run(["bash", "tools/motd.sh"], capture_output=True, text=True, env=e, timeout=120).stdout
+    assert "Aufnahmen" in aus, aus
+    assert not os.path.exists(beweis), "die MOTD fuehrt aus, was im Cache steht"
+    with open(os.path.join(cache, "motd-aufnahmen.cache"), "w", encoding="utf-8") as f:
+        f.write("boese\x1b[2J|1|1\n")
+    aus = _sp.run(["bash", "tools/motd.sh"], capture_output=True, text=True, env=e, timeout=120).stdout
+    assert "boese" not in aus and "0 Dateien" in aus, aus
+    # Ohne Vorgabe: nicht in ein Verzeichnis, in das jeder schreiben darf.
+    src = open("tools/motd.sh", encoding="utf-8").read()
+    code = "\n".join(z for z in src.splitlines() if not z.lstrip().startswith("#"))
+    assert "/var/tmp" not in code and "TMPDIR" not in code, "wieder ein erratbarer Name in /tmp"
+    assert '_cdir="/var/cache/nightcrawler"' in code
+    # Ein ehrlicher Cache wird weiter benutzt.
+    with open(os.path.join(cache, "motd-aufnahmen.cache"), "w", encoding="utf-8") as f:
+        f.write("77|2048|%d.5\n" % int(time.time() - 120))
+    aus = _sp.run(["bash", "tools/motd.sh"], capture_output=True, text=True, env=e, timeout=120).stdout
+    assert re.search(r"77 Dateien.*2\.0M.*2m", aus), aus
+    ok("v5.44: die MOTD fuehrt nichts aus einer fremden Cache-Datei aus")
+
+
+def _test_v544_text_ohne_laufzeitwert():
+    """v5.44: `t(f"…{x}…")` und `t("…" + x)` schlagen den ZUSAMMENGESETZTEN Text
+    nach — der steht in keinem Katalog. Rund 110 Antworten blieben so deutsch,
+    und `--check` meldete nichts. Gelesen im Syntaxbaum."""
+    import ast as _ast
+    import glob as _gl
+    import discordbot as DB
+    schlecht = []
+    for pfad in ["bot.py", "discordbot.py", "telegramversand.py", "brain_bridge.py"] + \
+            sorted(_gl.glob("nc/**/*.py", recursive=True)):
+        if "_vendor" in pfad:
+            continue
+        for n in _ast.walk(_ast.parse(open(pfad, encoding="utf-8").read())):
+            if not (isinstance(n, _ast.Call) and n.args):
+                continue
+            if getattr(n.func, "attr", getattr(n.func, "id", "")) not in ("t", "_t"):
+                continue
+            a = n.args[0]
+            if isinstance(a, _ast.JoinedStr) or (isinstance(a, _ast.BinOp)
+                                                 and isinstance(a.op, (_ast.Add, _ast.Mod))):
+                schlecht.append("%s:%d" % (pfad, n.lineno))
+    assert not schlecht, "zusammengesetzter Text in t(): %s" % schlecht
+    # Der Fehlerkanal: jeder Block geschlossen, nie ueber Discords Grenze.
+    block = DB._fehlerblock(["a" * 900, "b```c" + "d" * 900, "e" * 900, "f" * 900])
+    assert len(block) <= 1990 and block.count("```") % 2 == 0 and block.endswith("```"), block[-40:]
+    assert DB._fehlerblock(["kurz"]) == "```kurz```"
+    ok("v5.44: kein Laufzeitwert im Katalogschluessel, der Fehlerkanal bleibt lesbar")
+
+
+def _test_v544_discord_bucht_was_geschah():
+    """v5.44: die KI-Moderation buchte eine Auszeit, die Discord abgelehnt hatte,
+    und /daily zahlte bei einem Doppelklick zweimal."""
+    import asyncio as _aio
+    import logging as _lg
+    import types as _ty
+    import discordbot as DB
+
+    gebucht, log = [], []
+
+    class Mod:
+        stats, cfg = {}, {"sensitivity": 0.5}
+
+        async def _classify(self, c):
+            return {"toxic": 0.99}
+
+        def _escalation_minutes(self, wer):
+            return 10
+
+        async def _learn_from(self, c):
+            return None
+
+    class Nachricht:
+        content = "eine lange gemeine Zeile"
+
+        def __init__(self, darf):
+            async def tun(*a, **k):
+                if not darf:
+                    raise PermissionError("Missing Permissions")
+            self.author = _ty.SimpleNamespace(roles=[], id=1, timeout=tun, mention="@x")
+            self.delete = tun
+            self.guild = _ty.SimpleNamespace(text_channels=[])
+
+    namen = ("_KICK_MOD", "_modlog", "log", "_dc_ai_sema", "discord", "AZRAEL_MAX_CALLS_MIN")
+    alt = {k: getattr(DB, k, None) for k in namen}
+    DB.log = _lg.getLogger("test.v544")
+    DB.log.addHandler(type("H", (_lg.Handler,), {"emit": lambda s, r: log.append(r.getMessage())})())
+    DB._KICK_MOD, DB.AZRAEL_MAX_CALLS_MIN = Mod(), 10
+    DB._modlog = lambda art, *a, **k: gebucht.append(art)
+    DB.discord = _ty.SimpleNamespace(utils=_ty.SimpleNamespace(get=lambda *a, **k: None))
+
+    async def lauf(darf):
+        DB._dc_ai_sema = {"obj": _aio.Semaphore(1)}
+        DB._dc_ai_last["ts"] = float("-inf")
+        return await DB._discord_ai_automod(Nachricht(darf))
+    try:
+        assert _aio.run(lauf(False)) is True
+        assert gebucht == ["flag"] and not Mod.stats.get("dc_moderated"), (gebucht, Mod.stats)
+        assert any("greift nicht" in z for z in log), log
+        assert _aio.run(lauf(True)) is True
+        assert gebucht[-1] == "timeout" and Mod.stats["dc_moderated"] == 1, (gebucht, Mod.stats)
+    finally:
+        for k, v in alt.items():
+            setattr(DB, k, v)
+
+    # /daily: zwei Klicks zugleich, gebucht wird einmal.
+    with _DcBibliothek(DB):
+        baum = _dc_attrappen().Baum()
+        DB._reg_daily_profil(baum)
+        buchungen, texte = [], []
+
+        async def db_async(fn):
+            await _aio.sleep(0.01)
+            if fn.__name__ == "_buchen":
+                buchungen.append(1)
+                return 1, 1, 1, 50, 0, 1, 1
+            return None
+
+        def klick():
+            async def sagen(text, **kw):
+                texte.append(text)
+            return _ty.SimpleNamespace(guild_id=1, user=_ty.SimpleNamespace(id=7),
+                                       response=_ty.SimpleNamespace(send_message=sagen))
+
+        async def beide():
+            await _aio.gather(baum.f["daily"](klick()), baum.f["daily"](klick()))
+        alt_db, DB.db_async = DB.db_async, db_async
+        try:
+            _aio.run(beide())
+        finally:
+            DB.db_async = alt_db
+        assert len(buchungen) == 1 and len(texte) == 2, (buchungen, texte)
+        assert not DB._DAILY_LAEUFT, "der Nutzer bleibt fuer immer gesperrt"
+    ok("v5.44: Discord bucht nur, was Discord auch getan hat")
+
+
+def _test_v544_personas_und_archiv():
+    """v5.44: eine unlesbare Datei ist kein leerer Bestand."""
+    import nc.archive as AR
+    import nc.azraelstate as AZ
+    import nc.news as N
+    assert hasattr(N, "_CREATOR_DOSSIER_LOCK"), "creator_dossier_generate() stirbt wieder am NameError"
+    ordner = _ph.verzeichnis()
+    alt = dict(AZ._PFAD)
+    AZ._PFAD["recordings_dir"] = ordner
+    try:
+        assert AZ.personas_aendern("anna", "ruhig") == {"anna": "ruhig"}
+        assert AZ.personas_aendern("ben", "laut") == {"anna": "ruhig", "ben": "laut"}
+        assert AZ.personas_aendern("ben", "") == {"anna": "ruhig"}
+        for kaputt in ("{kaputt", "[1]"):
+            with open(AZ.personas_path(), "w", encoding="utf-8") as f:
+                f.write(kaputt)
+            try:
+                AZ.personas_aendern("ben", "laut")
+                raise AssertionError("eine unlesbare Datei wurde ueberschrieben")
+            except ValueError:
+                pass
+            assert open(AZ.personas_path(), encoding="utf-8").read() == kaputt
+    finally:
+        AZ._PFAD.clear()
+        AZ._PFAD.update(alt)
+
+    def faellt():
+        raise OSError("database is locked")
+    alt_db, AR.db_conn = AR.db_conn, faellt
+    try:
+        AR.run_archive_file_check()
+        raise AssertionError("eine unlesbare Datenbank sieht aus wie ein heiles Archiv")
+    except AR.BestandUnbekannt:
+        pass
+    finally:
+        AR.db_conn = alt_db
+    ok("v5.44: unlesbar ist nicht leer — Personas und Archivpruefung")
+
+
+def _test_v544_ki_strom_endet_immer():
+    """v5.44: mit hinterlegtem Claude-Schluessel kam das Ende-Zeichen nie — die
+    Anfrage hing fuer immer und hielt einen Platz im Webserver."""
+    import threading as _th
+    import types as _ty
+    try:
+        from nc.routes import ai as AI
+    except ImportError:
+        print("  (v5.44 KI-Strom: ohne Flask uebersprungen)")
+        return
+    namen = ("_anthropic_key", "_anthropic_model", "_nc_claude", "_nc_freeai", "_c")
+    alt = {k: getattr(AI, k) for k in namen}
+    AI._anthropic_key, AI._anthropic_model = lambda: "k", lambda m: "m"
+    AI._c = lambda: _ty.SimpleNamespace(cfg={"AI_STREAM_TIMEOUT": 1, "AI_TIMEOUT": 1}, log=_ty.SimpleNamespace(
+        warning=lambda *a: None))
+
+    def wirft(*a, **k):
+        raise RuntimeError("kaputt")
+    try:
+        for antwort, soll in ((lambda *a: ("Hallo", None), "Hallo"), (lambda *a: (None, "auth"), ""), (wirft, "")):
+            AI._nc_claude = _ty.SimpleNamespace(chat_sync=antwort)
+            erg = []
+            f = _th.Thread(target=lambda e=erg: e.append("".join(AI.llm_chat_stream_sync(
+                [{"role": "user", "content": "x"}]))), daemon=True)
+            f.start()
+            f.join(10)
+            assert erg == [soll], (erg, soll)
+    finally:
+        for k, v in alt.items():
+            setattr(AI, k, v)
+    ok("v5.44: der KI-Strom endet, auch mit Claude und im Fehlerfall")
+
+
+def _test_v544_skripte():
+    """v5.44: deploy.sh rollte einen gesunden Bot mit TLS zurueck, nginx wies jeden
+    Upload ueber 1 MB ab, die .env wurde nicht atomar geschrieben."""
+    import subprocess as _sp
+    dep = open("tools/deploy.sh", encoding="utf-8").read()
+    i = dep.index("bereit=0")
+    schleife = dep[i:dep.index("\ndone\n", i) + 6]
+    stub = _ph.verzeichnis()
+
+    def lauf(antwort):
+        with open(os.path.join(stub, "curl"), "w", encoding="utf-8") as f:
+            f.write("#!/bin/bash\ncase \"$*\" in\n%s\nesac\nprintf 000\nexit 7\n" % antwort)
+        os.chmod(os.path.join(stub, "curl"), 0o755)
+        skript = ("set -euo pipefail\nsleep(){ :; }\nPORT=8050\n" + schleife + "\necho \"$bereit $SCHEMA\"\n")
+        return _sp.run(["bash", "-c", skript], capture_output=True, text=True, timeout=60,
+                       env=dict(os.environ, PATH=stub + ":" + os.environ["PATH"])).stdout.strip()
+    assert lauf("*http://*) printf 200; exit 0;;") == "1 http"
+    assert lauf("*https://*) printf 200; exit 0;;") == "1 https", "TLS am Deck wird zurueckgerollt"
+    assert lauf("*http://*) printf 401; exit 0;;") == "1 http", "eine Anmeldung ist eine Antwort"
+    assert lauf("*http://*) printf 500; exit 0;;").startswith("0 "), "ein 500 gilt als gesund"
+    inst = open("tools/installer.sh", encoding="utf-8").read()
+    ngx = inst[inst.index("# NIGHTCRAWLER — erzeugt von tools/installer.sh\n# certbot"):]
+    assert "client_max_body_size 0;" in ngx[:ngx.index("NGXEOF")]
+    # env_aus_datei: wie update.sh, mit Kommentar am Zeilenende und beiden Anfuehrungszeichen.
+    fn = inst[inst.index("env_aus_datei(){"):]
+    fn = fn[:fn.index("\n}\n") + 3]
+    envf = os.path.join(stub, "e")
+    with open(envf, "w", encoding="utf-8") as f:
+        f.write("A=x # k\nB=\"y # z\"\nC='q'\nD=a#b\nE=   # nur Text\n")
+    for k, soll in (("A", "x"), ("B", "y # z"), ("C", "q"), ("D", "a#b"), ("E", "")):
+        ist = _sp.run(["bash", "-c", fn + 'env_aus_datei "$1" "$2"', "x", envf, k],
+                      capture_output=True, text=True, timeout=30).stdout.strip()
+        assert ist == soll, (k, ist, soll)
+    # envset: scheitert das Tauschen, steht die alte .env noch da.
+    import importlib.util as _iu
+    spec = _iu.spec_from_file_location("envset_v544", "tools/envset.py")
+    E = _iu.module_from_spec(spec)
+    spec.loader.exec_module(E)
+    p = os.path.join(stub, ".env")
+    E.setzen(p, "BOT_TOKEN", "1:a")
+    assert os.stat(p).st_mode & 0o777 == 0o600
+    echt = E.os.replace
+
+    def voll(*a):
+        raise OSError(28, "No space left on device")
+    E.os.replace = voll
+    try:
+        E.setzen(p, "X", "1")
+        raise AssertionError("ein gescheitertes Schreiben gilt als erledigt")
+    except OSError:
+        pass
+    finally:
+        E.os.replace = echt
+    assert E.lesen(p, "BOT_TOKEN") == "1:a" and not os.path.exists(p + ".neu")
+    ok("v5.44: deploy.sh kennt TLS, nginx laesst Uploads durch, .env wird getauscht")
+
+
+def _test_v544_deck_koerper_kommt_an():
+    """v5.44: `api()` liess bei fertigem Text den Content-Type weg — Claude-
+    Schluessel speichern und entfernen tat nichts und meldete Erfolg. Gegen
+    node, wo es das gibt."""
+    import shutil as _sh
+    import subprocess as _sp
+    html = open("templates/dashboard.html", encoding="utf-8").read()
+    i = html.index("async function api(")
+    fn = html[i:html.index("\n}\n", i) + 3]
+    assert "'Content-Type':'application/json'" in fn
+    brain = open("templates/brain.html", encoding="utf-8").read()
+    for was in ("Regel umschalten", "Agent umschalten", "Agent starten", "Frage an das Brain",
+                "Entscheidungen erklären"):
+        assert 'fehlschlag("%s"' % was in brain, "ein Brain-Knopf scheitert stumm: " + was
+    if not _sh.which("node"):
+        print("  (v5.44 api(): kein node — nur der Text geprueft)")
+        return
+    js = ("const window={}, toast=()=>{}, T=s=>s, document={cookie:''}, location={};let g;"
+          "global.fetch=async(u,o)=>{g=o;return {ok:true,status:200,headers:{get:()=>'application/json'},"
+          "json:async()=>({ok:true}),text:async()=>'{}'}};\n" + fn +
+          "(async()=>{const k=()=>{const h=g.headers;return h['Content-Type']||h.get&&h.get('Content-Type')};"
+          "await api('/x',{method:'POST',body:JSON.stringify({a:1})});console.log(k(),g.body);"
+          "await api('/x',{method:'POST',body:{a:1}});console.log(k(),g.body);})()"
+          ".catch(e=>{console.log('FEHLER',e);process.exit(1)});")
+    r = _sp.run(["node", "-e", js], capture_output=True, text=True, timeout=60)
+    assert r.stdout.split("\n")[:2] == ['application/json {"a":1}'] * 2, (r.stdout, r.stderr[-400:])
+    ok("v5.44: was das Deck schickt, kommt als JSON an")
+
+
 def main():
     if _ph.UMLENKUNG["an"]:
         raise SystemExit("Gegen MariaDB laufen die Vertraege ueber pytest: "
@@ -65004,6 +65317,13 @@ def main():
     _test_v5431_crowdsec_erkannt()
     _test_v5431_start_ueberlebt_falsche_werte()
     _test_v5431_brain_routen()
+    _test_v544_motd_fuehrt_nichts_aus()
+    _test_v544_text_ohne_laufzeitwert()
+    _test_v544_discord_bucht_was_geschah()
+    _test_v544_personas_und_archiv()
+    _test_v544_ki_strom_endet_immer()
+    _test_v544_skripte()
+    _test_v544_deck_koerper_kommt_an()
 
     print("test_nc_modules OK \u2014 %d Vertraege gruen" % PASS)
 

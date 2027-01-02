@@ -74,6 +74,14 @@ def api_news_creators():
                    days=data.get("days", 7) if isinstance(data, dict) else 7)
 
 
+def _dossier_fertig(fut):
+    """v5.44: ein Hintergrundlauf, dessen Ergebnis niemand ansieht, stirbt still —
+       so blieb ein NameError hier unbemerkt, waehrend das Deck „gestartet" las."""
+    e = None if fut.cancelled() else fut.exception()
+    if e is not None:
+        log.error("Creator-Dossier gescheitert: %s: %s", type(e).__name__, e)
+
+
 @bp.route("/api/news/creators/generate", methods=["POST"])
 def api_news_creators_generate():
     """Neu-Bewertung anstoßen (läuft im Hintergrund; kann KI-Zeit kosten)."""
@@ -84,7 +92,8 @@ def api_news_creators_generate():
         days = 7
     loop = _c().get_main_loop()
     if loop and loop.is_running():
-        asyncio.run_coroutine_threadsafe(_nc_news.creator_dossier_generate(days), loop)
+        fut = asyncio.run_coroutine_threadsafe(_nc_news.creator_dossier_generate(days), loop)
+        fut.add_done_callback(_dossier_fertig)
         return jsonify(ok=True, started=True, days=days)
     return jsonify(ok=False, error=_t("Event-Loop nicht bereit"), transient=True), 503
 

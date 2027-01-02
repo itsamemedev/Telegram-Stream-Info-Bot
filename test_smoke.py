@@ -1503,6 +1503,67 @@ def _w31_versand(m, client):
     ok("W31: Aufnahme von Hand verschickt, Warteliste und zusammengefuegte Dateien im Deck")
 
 
+def _w32_was_still_scheiterte(m, client):
+    """v5.44-W32: am echten Bot — Koerper ohne Kopfzeile, Backup, das scheitert, 500er aus Eingaben."""
+    # fetch() ohne Kopfzeile schickt text/plain. Bis v5.43 lief die Route dann mit leerem
+    # Koerper, und das Deck meldete Erfolg: jetzt ein lautes 400, nichts geaendert.
+    r = client.post("/api/azrael/persona", data='{"user":"w32","persona":"ruhig"}', content_type="text/plain")
+    assert r.status_code == 400 and r.get_json()["art"] == "kein_json", (r.status_code, r.get_json())
+    # Der Datenbank-Import nimmt wirklich Text.
+    r = client.post("/api/db/import?dry_run=1", data="-- kein Export", content_type="text/plain")
+    assert "JSON" not in str(r.get_json().get("error")), r.get_json()
+    r = client.post("/api/trackings/bulk", json={"usernames": [1, 2]})
+    assert r.status_code == 200 and r.get_json()["invalid"] == ["1", "2"], (r.status_code, r.get_json())
+    for weg, koerper in (("/api/streamer/priority/w32", {"level": "abc"}),
+                         ("/api/archive/duplicates/delete", {"path": "a\0b"})):
+        r = client.post(weg, json=koerper)
+        assert r.status_code == 400, (weg, r.status_code, r.get_json())
+
+    # Ein Backup, dessen Ziel nicht geht, nennt den Grund — und die Schleife sagt es laut.
+    quelle = os.path.join(m.RECORDINGS_DIR, "w32_backup.mp4")
+    os.makedirs(m.RECORDINGS_DIR, exist_ok=True)
+    _ph.attrappe(quelle, 2048)
+    namen = ("LOCAL_BACKUP", "LOCAL_BACKUP_DIR", "S3_BACKUP", "_loop_fehler")
+    alt = {k: getattr(m, k) for k in namen}
+    with m.db_conn() as c:
+        c.execute("UPDATE recordings SET backed_up=1")
+        rid = c.execute("INSERT INTO recordings (username, filepath, created_at, started_at) VALUES (?,?,?,?)",
+                        ("w32", quelle, "2026-12-31T20:15:00+00:00", "2026-12-31T20:15:00+00:00")).lastrowid
+        c.commit()
+    laut, echt, schlaf = [], shutil.copy2, asyncio.sleep
+
+    def voll(*a, **k):
+        raise OSError(28, "No space left on device")
+
+    class Ende(BaseException):
+        pass
+
+    async def kurz(s, *a):
+        if s == 1800:
+            raise Ende
+        await schlaf(0)
+    m.LOCAL_BACKUP, m.LOCAL_BACKUP_DIR, m.S3_BACKUP = True, _ph.verzeichnis(), False
+    m._loop_fehler = lambda name, e: laut.append("%s: %s" % (name, e))
+    shutil.copy2, asyncio.sleep = voll, kurz
+    try:
+        erg = m._local_backup_scan(20)
+        assert erg["failed"] == 1 and "No space left" in erg["grund"], erg
+        try:
+            asyncio.run(m._backup_loop())
+        except Ende:
+            pass
+        assert len(laut) == 1 and "No space left" in laut[0], laut
+    finally:
+        shutil.copy2, asyncio.sleep = echt, schlaf
+        for k, v in alt.items():
+            setattr(m, k, v)
+        with m.db_conn() as c:
+            c.execute("DELETE FROM recordings WHERE id=?", (rid,))
+            c.commit()
+        os.remove(quelle)
+    ok("W32: ein Koerper ohne Kopfzeile ist ein lautes 400, falsche Eingaben sind 400, ein gescheitertes Backup meldet sich")
+
+
 def main():
     os.chdir(_ph.verzeichnis())
     sys.path.insert(0, ROOT)
@@ -3008,6 +3069,7 @@ def main():
     _w29_tiktok(m)
     _w30_private_lives(m)
     _w31_versand(m, client)
+    _w32_was_still_scheiterte(m, client)
     if _modus is None:
         os.environ.pop("AUFNAHME_CHAT", None)
     else:

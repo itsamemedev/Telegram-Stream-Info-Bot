@@ -320,6 +320,12 @@ function pill(el, cls, txt) {
 }
 
 /* ---------------- Overview: State, Regeln, Why, Router ---------------- */
+/* v5.44: ein Knopf, dessen Anfrage scheitert, sagte nichts — der Schalter blieb
+   stehen, „…" verschwand, und das war alles. */
+function fehlschlag(was, e) {
+  $("#upd").textContent = T(was) + " — " + T("fehlgeschlagen") + ": " + (e && e.message || e);
+}
+
 async function loadOverview() {
   const o = await api("/overview");
   pill($("#p-tick"), o.tick_alive ? "ok" : "bad",
@@ -358,9 +364,11 @@ async function loadOverview() {
         ${r.enabled ? "AN" : "AUS"}</button></td></tr>`);
   }
   rt.querySelectorAll("button").forEach((b) => b.onclick = async () => {
-    await api(`/rules/${encodeURIComponent(b.dataset.rule)}/toggle` +
-              `?on=${b.dataset.on}`, {method: "POST"});
-    loadOverview();
+    try {
+      await api(`/rules/${encodeURIComponent(b.dataset.rule)}/toggle` +
+                `?on=${b.dataset.on}`, {method: "POST"});
+      await loadOverview();
+    } catch (e) { fehlschlag("Regel umschalten", e); }
   });
 
   // Router-Statistik + letzte Routen
@@ -423,16 +431,20 @@ async function loadAgents() {
   }
   el.querySelectorAll("button[data-a]").forEach((b) => b.onclick =
     async () => {
-      await api(`/agents/${encodeURIComponent(b.dataset.a)}/toggle` +
-                `?on=${b.dataset.on}`, {method: "POST"});
-      loadAgents();
+      try {
+        await api(`/agents/${encodeURIComponent(b.dataset.a)}/toggle` +
+                  `?on=${b.dataset.on}`, {method: "POST"});
+        await loadAgents();
+      } catch (e) { fehlschlag("Agent umschalten", e); }
     });
   el.querySelectorAll("button[data-run]").forEach((b) => b.onclick =
     async () => {
       b.textContent = "…";
-      await api(`/agents/${encodeURIComponent(b.dataset.run)}/run`,
-                {method: "POST"});
-      loadAgents(); loadWhy();
+      try {
+        await api(`/agents/${encodeURIComponent(b.dataset.run)}/run`,
+                  {method: "POST"});
+        await Promise.all([loadAgents(), loadWhy()]);
+      } catch (e) { b.textContent = "RUN"; fehlschlag("Agent starten", e); }
     });
 }
 
@@ -699,13 +711,15 @@ $("#q-btn").onclick = async () => {
     showAnswer(await api("/llm/ask", {
       method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify({prompt: q})}));
-  } finally { $("#q-btn").textContent = "SENDEN"; }
+  } catch (e) { fehlschlag("Frage an das Brain", e); }
+  finally { $("#q-btn").textContent = "SENDEN"; }
 };
 $("#q").addEventListener("keydown",
   (e) => { if (e.key === "Enter") $("#q-btn").click(); });
 $("#explain-btn").onclick = async () => {
   $("#explain-btn").textContent = "…";
   try { showAnswer(await api("/llm/explain", {method: "POST"})); }
+  catch (e) { fehlschlag("Entscheidungen erklären", e); }
   finally { $("#explain-btn").textContent =
             "LETZTE ENTSCHEIDUNGEN ERKLÄREN"; }
 };

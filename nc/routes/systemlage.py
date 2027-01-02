@@ -338,7 +338,7 @@ def api_system_preflight():
         if _nc_discordstate.SESSION.get("last_disconnect"):
             _dc_detail += (f" · seit {int((time.time() - _nc_discordstate.SESSION['last_disconnect']) // 60)} min")
     add("Community", "Discord-Bot",
-        "ok" if dc_ok else ("warn" if not c["HAT_DISCORD_BOT_TOKEN"] else "err"),
+        "ok" if dc_ok else ("warn" if not c["HAT_DISCORD_BOT_TOKEN"] else "fail"),      # v5.44: "err" zaehlte niemand mit
         _dc_detail)
     add("Community", "Webhook", "ok" if c["HAT_DISCORD_WEBHOOK"] else "warn",
         "konfiguriert" if c["HAT_DISCORD_WEBHOOK"] else "kein Webhook (Broadcast/Alerts aus)")

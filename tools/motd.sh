@@ -80,7 +80,7 @@ export LC_ALL
 # 3.1 (v5.11.4): die installierte Kopie laedt i18n.sh nicht mehr aus BOT_DIR.
 # Der Sprung ist Absicht — eine 3.0 unter /etc/update-motd.d meldet sich damit
 # als "veraltet" und nennt den Befehl, der sie ersetzt.
-NC_MOTD_VERSION="3.1"
+NC_MOTD_VERSION="3.2"
 
 # v4.2-W100: Momentaufnahme der WIRKLICH von aussen gesetzten Variablen —
 # noch VOR dem Vorgabenblock. Das ist der Kern: `WIDTH="${WIDTH:-54}"` setzt
@@ -499,7 +499,9 @@ doppelt_beheben(){
   # eine falsche PAM-Zeile sperrt den SSH-Zugang, und das laesst sich aus der
   # Ferne nicht mehr beheben.
   local art ort f ziel w="${NC_WURZEL:-}"
-  doppelt_befunde > "${TMPDIR:-/tmp}/nc-motd-doppelt.$$" 2>/dev/null
+  # v5.44: mktemp statt eines erratbaren Namens in /tmp — das laeuft als root.
+  local liste; liste="$(mktemp)" || return 0
+  doppelt_befunde > "$liste" 2>/dev/null
   while IFS='|' read -r art ort; do
     case "$art" in
       verweis)
@@ -522,8 +524,8 @@ doppelt_beheben(){
         printf "  ${WRN}▲${R} %s ${FNT}(%s)${R}\n    ${TXT}%s${R}\n" \
                "$(doppelt_text "$art")" "$ort" "$(doppelt_abhilfe "$art" "$ort")";;
     esac
-  done < "${TMPDIR:-/tmp}/nc-motd-doppelt.$$"
-  rm -f "${TMPDIR:-/tmp}/nc-motd-doppelt.$$"
+  done < "$liste"
+  rm -f "$liste"
   return 0
 }
 
@@ -702,7 +704,7 @@ konf_vorschau(){
 konf_werte(){ grep -v '^#' "$1" 2>/dev/null; }
 
 konf_speichern(){ # $1 = 1: nur zeigen (--dry-run)
-  local neu; neu="$(mktemp 2>/dev/null || echo "/tmp/nc-motd-konf.$$")"
+  local neu; neu="$(mktemp 2>/dev/null )" || return 1
   konf_inhalt --configure > "$neu"
   if [ -r "$CONF" ] && [ "$(konf_werte "$CONF")" = "$(konf_werte "$neu")" ]; then
     printf "  ${FNT}%s${R} %s\n" "$(t "Unveraendert — nichts geschrieben:")" "$CONF"
@@ -1659,7 +1661,15 @@ fi
 # du/find ueber eine 400-GB-Bibliothek dauerte bei JEDEM Login mehrere
 # Sekunden. Das Ergebnis aendert sich langsam — REC_CACHE_TTL reicht voellig.
 if [ "$SHOW_REC" = 1 ] && [ -d "$RECDIR" ]; then
-  CACHE="${TMPDIR:-/var/tmp}/nc-motd-rec-$(id -u 2>/dev/null || echo 0).cache"
+  # v5.44: NICHT in /var/tmp. Die MOTD laeuft beim Login als root, und die Datei
+  # hiess dort vorhersagbar: jeder lokale Nutzer konnte sie anlegen. Ihr Inhalt
+  # ging in $(( … )), und bash fuehrt darin a[$(befehl)0] aus — Code als root.
+  # Ebenso folgte das Schreiben einem dort gelegten Symlink.
+  if [ "$(id -u 2>/dev/null)" = 0 ]; then _cdir="/var/cache/nightcrawler"
+  else _cdir="${XDG_CACHE_HOME:-$HOME/.cache}/nightcrawler"; fi
+  _cdir="${NC_MOTD_CACHE:-$_cdir}"
+  ( umask 077; mkdir -p "$_cdir" ) 2>/dev/null
+  CACHE="$_cdir/motd-aufnahmen.cache"
   cache_age(){ local m
     m=$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null) || return 1
     [ -n "$m" ] || return 1; echo $(( $(date +%s) - m )); }
@@ -1676,6 +1686,11 @@ if [ "$SHOW_REC" = 1 ] && [ -d "$RECDIR" ]; then
     fi
     printf '%s|%s|%s\n' "${RC:-0}" "${RKB:-0}" "${RNEW:-}" > "$CACHE" 2>/dev/null
   fi
+  # Nur Ziffern kommen in eine Rechnung, egal woher der Wert stammt.
+  RNEW="${RNEW%%.*}"
+  case "${RC:-}"   in ''|*[!0-9]*) RC=0;;  esac
+  case "${RKB:-}"  in ''|*[!0-9]*) RKB=0;; esac
+  case "${RNEW:-}" in *[!0-9]*) RNEW="";;  esac
   _rz="${TXT}${RC:-0}${R} ${FNT}$(t "Dateien")"
   [ -n "${RKB:-}" ] && _rz="${_rz} · $(human $(( ${RKB:-0} * 1024 ))) $(t "gesamt")"
   [ -n "${RNEW:-}" ] && _rz="${_rz} · $(tf "neuste vor %s" "$(ago "$RNEW")")"

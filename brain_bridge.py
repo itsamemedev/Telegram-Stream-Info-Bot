@@ -965,7 +965,6 @@ def _daily_briefing():
     today = ortszeit.tag()
     if _briefing_day[0] == today:
         return
-    _briefing_day[0] = today
     b = get_brain()
     try:
         since = time.time() - 86400
@@ -994,8 +993,10 @@ def _daily_briefing():
             f"{', '.join(f'{k}={v}' for k, v in counts.items()) or 'keine'} · "
             f"Als Nächstes live: {nxt}",
             {"trigger": "briefing"})
+        _briefing_day[0] = today        # v5.44: erst NACH dem Eintrag — sonst kostet
+        #                                 eine gesperrte Datenbank das Briefing des Tages
     except Exception as e:
-        log.debug("Tagesbriefing übersprungen: %s", e)
+        log.debug("Tagesbriefing verschoben, nächster Tick: %s", e)
 
 
 def _ingest_stream_memories():

@@ -426,12 +426,6 @@ def api_azrael_persona_set():
     if not user:
         return jsonify(ok=False, error=_t("username fehlt")), 400
     try:
-        m = _nc_azrael.personas_load()
-        if persona:
-            m[user] = persona
-        else:
-            m.pop(user, None)
-        _nc_azrael.personas_save(m)
-        return jsonify(ok=True, personas=m)
-    except Exception as e:
-        return _fehler(e)
+        return jsonify(ok=True, personas=_nc_azrael.personas_aendern(user, persona))
+    except (OSError, ValueError) as e:
+        return _fehler(e, 503)

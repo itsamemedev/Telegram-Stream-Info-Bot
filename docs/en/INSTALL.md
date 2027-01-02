@@ -112,7 +112,7 @@ Expected lines in the log:
 
 ```
 Recorder-Inventur:  ffmpeg : /usr/bin/ffmpeg   yt-dlp : /usr/bin/yt-dlp
-Discord verbunden als <bot> — 45 Slash-Commands aktiv.
+Discord verbunden als <bot> — 68 Slash-Commands aktiv.
 Brain-LLM: llama.cpp OK   (oder: KEIN Backend erreichbar → Fallback)
 Dashboard läuft auf 127.0.0.1:8050
 ```

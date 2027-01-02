@@ -214,7 +214,7 @@ call :gut "Vorhandene Umgebung wird weiterbenutzt."
 
 call :erklaere "Fuenf Pakete sind Zubehoer: jedes kostet Platz und Zeit, keines ist fuer den Kern noetig, jedes laesst sich spaeter nachruesten mit  .venv\Scripts\pip install NAME"
 if /i not "%MODUS%"=="gefuehrt" goto :opt_vorgabe
-call :frage_ja J "discord.py installieren?  (zweite Bedienoberflaeche: 45 Slash-Commands, Moderation, Community)"
+call :frage_ja J "discord.py installieren?  (zweite Bedienoberflaeche: 68 Slash-Commands, Moderation, Community)"
 if /i "%ANTWORT%"=="N" call :opt_aus "discord.py"
 call :frage_ja N "faster-whisper installieren?  (Transkription des Streams, Grundlage fuer Clips und Highlights; rund 300 MB und viel CPU)"
 if /i "%ANTWORT%"=="N" call :opt_aus "faster-whisper"

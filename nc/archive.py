@@ -73,7 +73,9 @@ def run_archive_file_check():
                 })
                 total_size_missing += (r["size_bytes"] or 0)
     except Exception as e:
-        log.warning(f"run_archive_file_check failed: {e}")
+        # v5.44: bis hier eine Warnung und „Geprueft: 0 · fehlend: 0" im Deck —
+        # eine unlesbare Datenbank sah aus wie ein heiles Archiv.
+        raise BestandUnbekannt("Archivtabelle nicht lesbar (%s)" % type(e).__name__) from e
     return {
         "checked":            checked,
         "missing_count":      len(missing),
