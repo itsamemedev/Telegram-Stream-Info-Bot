@@ -3572,6 +3572,8 @@ async def _resolve_via_webcast_api_v2(username, session):
                       or _ABO_LIVE.get(_abo_key(username))):
         _abo_probe_dump(username, data, reason="gezielt/erkannt")
     status = live_room.get("status")          # hier nur noch 2 = live oder None
+    if status == 2 and await _raum_widerspricht(username):
+        return _offline_ergebnis(username)
     stream_data_wrap = _as_dict(live_room.get("streamData"))
     pull_data = _as_dict(stream_data_wrap.get("pull_data"))
     stream_data_str = pull_data.get("stream_data")
@@ -4058,6 +4060,14 @@ async def _raum_statt_konto(username) -> str:
         _resolver_stumm(username, "raum_netz")
         log.debug("Raum von @%s nicht abfragbar: %s", username, type(e).__name__)
         return "unknown"
+
+
+async def _raum_widerspricht(username) -> bool:
+    """v5.45.1: der Einzelweg sagt „live", aber derselbe Raum ist nachweislich zu —
+    check_alive UND room/info mit Schlusszeit. So ein Konto stand stundenlang auf
+    live, und jede Aufnahme starb ohne Daten (B54). Vor dem Nein wird der Raum noch
+    einmal gefragt: ein altes „zu" allein darf niemanden abschalten."""
+    return _nc_abfrage.beendet(username) and await _raum_statt_konto(username) == "offline"
 
 
 # v4.2-W119: username -> Future des laufenden Aufloesungslaufs (nc/livecache.einflug)
@@ -9866,6 +9876,19 @@ async def _private_sichern():
     _PRIVAT_GESICHERT["namen"] = namen
 
 
+def _pausierte_berichtigen():
+    """v5.45.1: pausiert und trotzdem live (nc.trackingdb.pausierte_berichtigen)."""
+    try:
+        with db_conn() as conn:
+            n = _nc_trackingdb.pausierte_berichtigen(conn)
+    except Exception as e:
+        log.error("Pausierte Trackings nicht pruefbar (%s: %s) — bis zum naechsten Start koennen "
+                  "sie faelschlich als live erscheinen.", type(e).__name__, e)
+        return
+    if n:
+        log.info("%d pausierte Tracking(s) standen noch auf live — berichtigt.", n)
+
+
 def _private_laden():
     try:
         namen = _nc_cfgstore.lesen(_nc_raumsperre.LAUFENDE, [])
@@ -11311,28 +11334,20 @@ async def _rec_auto_abschalten(data_dead, tid, username, bot_app, chat_id):
     # manuell mit /resume reaktivieren nachdem er den Account checkt.
     if data_dead and _STREAM_DEAD_STREAK.get(tid, 0) >= AUTO_DISABLE_STREAK:
         try:
-            # v4.1-W29: NEBEN dem Loop. Die Absicherung gegen das
-            # Wettrennen steckt im WHERE der Anweisung, nicht darin,
-            # dass der Aufruf auf dem Loop laeuft.
-            def _abschalten(conn):
-                # Sicher gegen race: setze nur wenn nicht schon auto-disabled
-                conn.execute(
-                    "UPDATE trackings SET paused = 1, "
-                    "  auto_disabled_at = ?, auto_disabled_reason = ? "
-                    "WHERE id = ? AND COALESCE(auto_disabled_at, '') = ''",
-                    (datetime.now(timezone.utc).isoformat(),
-                     f"{AUTO_DISABLE_STREAK}× stall_killed in Folge — "
-                     f"Stream wahrscheinlich kaputt von TikTok-Seite",
-                     tid))
-                conn.commit()
-
-            await db_async(_abschalten)
+            # v4.1-W29: NEBEN dem Loop. Gegen das Wettrennen hilft das WHERE in
+            # auto_pausieren, nicht der Loop; v5.45.1: es nimmt auch „live" zurueck.
+            neu = await db_async(lambda c: _nc_trackingdb.auto_pausieren(
+                c, tid, datetime.now(timezone.utc).isoformat(),
+                f"{AUTO_DISABLE_STREAK}× stall_killed in Folge — "
+                f"Stream wahrscheinlich kaputt von TikTok-Seite"))
             # Cleanup unsere in-memory states
             _STREAM_DEAD_STREAK.pop(tid, None)
             _STREAM_DEAD_BACKOFF_UNTIL.pop(tid, None)
             _PENDING_OFFLINE_COUNT.pop(tid, None)
             _PENDING_OFFLINE_SINCE.pop(tid, None)
             _NEXT_CHECK_AT.pop(tid, None)
+            if not neu:
+                return                       # schon pausiert, auch vom Betreiber
             log.warning(
                 f"B54 AUTO-DISABLED @{username} nach {AUTO_DISABLE_STREAK}× "
                 f"stall_killed in Folge. Operator muss manuell /resume aufrufen.")
@@ -28985,11 +29000,7 @@ def _v37_pause_source(username):
         if not u or ":" in u:      # 'restream:5' o.ä. → nicht hier
             return False
         with db_conn() as conn:
-            cur = conn.execute(
-                "UPDATE trackings SET paused=1 WHERE username=? "
-                "AND paused=0", (u,))
-            conn.commit()
-            n = cur.rowcount
+            n = _nc_trackingdb.name_pausieren(conn, u)
         if n:
             log.warning("Brain: @%s wegen chronisch toter Quelle "
                         "pausiert (Recovery Stufe 3)", u)
@@ -29241,6 +29252,7 @@ def _init_db_oder_abbruch():
     _nc_overlayeinst.laden()                   # v5.28: Stimme aus dem Deck vor der .env
     _mod_schalter_laden()
     _private_laden()                           # v5.42: vor dem Discord-Teil
+    _pausierte_berichtigen()
 
 
 def _mod_schalter_laden():

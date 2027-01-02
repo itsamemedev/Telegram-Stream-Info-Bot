@@ -24,6 +24,36 @@ def claim_transition(conn, tracking_id, going_live):
     return cur.rowcount == 1
 
 
+# ── Pausieren ohne Zutun des Betreibers (v5.45.1) ───────────────────────────
+# Ein pausiertes Tracking prueft niemand mehr, also nimmt auch niemand last_live
+# zurueck. Der Knopf im Deck tut es seit LIVE-3 selbst; die Notbremse nach toten
+# Aufnahmen und das Brain taten es nicht. Beide greifen bei Streams, die keine Daten
+# mehr liefern — genau die standen danach fuer immer als LIVE in Discord und Statistik.
+
+def auto_pausieren(conn, tid, zeit, grund) -> bool:
+    """Die Notbremse. False: war schon pausiert, dann gibt es nichts zu melden."""
+    cur = conn.execute(
+        "UPDATE trackings SET paused=1, last_live=0, auto_disabled_at=?, auto_disabled_reason=? "
+        "WHERE id=? AND COALESCE(paused, 0)=0", (zeit, grund, tid))
+    conn.commit()
+    return cur.rowcount > 0
+
+
+def name_pausieren(conn, name) -> int:
+    """Alle Trackings dieses Namens. -> wie viele es jetzt erst sind."""
+    cur = conn.execute("UPDATE trackings SET paused=1, last_live=0 "
+                       "WHERE username=? AND COALESCE(paused, 0)=0", (name,))
+    conn.commit()
+    return cur.rowcount
+
+
+def pausierte_berichtigen(conn) -> int:
+    """Beim Start: was bis v5.45.0 pausiert und dabei live geblieben ist."""
+    cur = conn.execute("UPDATE trackings SET last_live=0 WHERE paused=1 AND last_live=1")
+    conn.commit()
+    return cur.rowcount
+
+
 def empfaenger(conn, username):
     """v5.12: die Trackings, deren Gruppen eine Aufnahme von `username` bekommen.
     -> [{"id", "group_id", "paused"}]
