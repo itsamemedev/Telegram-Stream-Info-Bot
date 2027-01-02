@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.44.0"
-CODENAME = "Zeile für Zeile"
+VERSION = "5.44.1"
+CODENAME = "Jede Antwort übersetzt"
 RELEASE = "2027.01"
 
 
@@ -23,6 +23,17 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.44.1",
+        "date": "2027-01",
+        "title": "Jede Antwort übersetzt",
+        "highlights": [
+            "Telegram antwortet in der Sprache der Oberflaeche: rund 300 Texte kamen in Englisch und Spanisch noch deutsch an, darunter Start, Diagnose, Tracking, Cookies, Einnahmen und die Live-Meldungen",
+            "Behoben: ein Satz mit Code oder Fettschrift darin fehlte im Katalog, ohne dass die Pruefung es meldete",
+            "Auch die Gruende dahinter sind uebersetzt: Cookie-Befund, Platten-Alarm, Tagesbericht, Update-Fehler und die Meldungen des Einnahmen-Journals",
+            "Ein neuer Vertrag faellt, sobald eine Telegram-Antwort am Katalog vorbeigeht oder eine Uebersetzung Markup oder einen Wert verliert",
+        ],
+    },
     {
         "version": "5.44.0",
         "date": "2027-01",

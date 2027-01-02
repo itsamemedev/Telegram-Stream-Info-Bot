@@ -983,8 +983,8 @@ def run_update(dry_run: bool = False, progress=None, trotzdem: str = "") -> dict
                 pass
 
     if not dry_run and not _CFG.enabled:
-        return {"ok": False, "error": "Update-Schreiben ist abgeschaltet "
-                                      "(UPDATE_ENABLED=0)."}
+        return {"ok": False, "error": _t("Update-Schreiben ist abgeschaltet "
+                                         "(UPDATE_ENABLED=0).")}
     started = time.time()
     try:
         rem, zf, raw = _holen(note)
@@ -1084,7 +1084,7 @@ def rollback(name: str) -> dict:
     alte noch der neue ist — und das Backup des Updates enthielte schon
     halb zurueckgespielte Dateien. Der Job-Merker gilt fuer beide."""
     if not _CFG.enabled:
-        return {"ok": False, "error": "Update-Schreiben ist abgeschaltet."}
+        return {"ok": False, "error": _t("Update-Schreiben ist abgeschaltet.")}
     with _JOB_LOCK:
         if _JOB["running"]:
             _log("warning", "Rollback %s abgelehnt: es laeuft gerade ein Update", name)
@@ -1247,7 +1247,7 @@ def start_update(dry_run: bool = False, trotzdem: str = "") -> dict:
        kaputt."""
     with _JOB_LOCK:
         if _JOB["running"]:
-            return {"ok": False, "error": "Es laeuft bereits ein Update.",
+            return {"ok": False, "error": _t("Es laeuft bereits ein Update."),
                     "state": dict(_JOB)}
         _JOB.update(running=True, phase="start", percent=0, text="",
                     started=time.time(), finished=0.0, result=None,

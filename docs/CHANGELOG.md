@@ -9,6 +9,24 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.44.1] — 2027-01-02 · „Jede Antwort übersetzt"
+
+### Behoben: Telegram antwortete in Englisch und Spanisch zur Hälfte deutsch
+
+Rund 300 Texte kamen nie durch die Übersetzung: `/start`, `/diag`, `/track`, `/cookies`, `/stats`,
+`/einnahmen`, `/brain`, die Live-, Offline- und Cookie-Meldungen und der Platten-Alarm. Drei Ursachen:
+
+- Text, der am Katalog vorbei gesendet wurde.
+- Sätze mit `<code>` oder `<b>` darin. Der Extraktor verwarf sie, und `--check` meldete „fehlend: 0“.
+- Schlüssel mit Leerzeichen am Rand, die im Katalog ohne stehen.
+
+Die deutsche Ausgabe ist unverändert, in 122 nachgestellten Lagen alt gegen neu verglichen.
+
+Weiter deutsch: der Wochenbericht `/report`, die Alarme des Brain, die Messzeilen von `/quelle` und einzelne
+Update-Fehler, in denen ein Dateiname steht.
+
+---
+
 ## [5.44.0] — 2027-01-02 · „Zeile für Zeile" (Durchgang durch das ganze Projekt)
 
 ### Sicherheit: das Statusbild beim Login konnte fremde Befehle als root ausführen

@@ -869,9 +869,16 @@ def _py_strings(pfad):
         # zaehlen). Dieselbe Regel wie _bp_strings fuer die Blueprints.
         # Nur ein festes Literal: ein f-String ist erst zur Laufzeit ein
         # Schluessel, seine Bruchstuecke im Katalog waeren wertlos.
+        # v5.44.1: und dieselbe Regel heisst auch: mit Markup. Bis dahin liefen
+        # diese Texte durch _ist_uebersetzbar, und das verwirft jedes „<" —
+        # richtig fuer Bruchstuecke aus HTML-Seiten, falsch fuer einen Satz mit
+        # <code> darin, den jemand ausdruecklich uebersetzt haben will. Sie
+        # blieben deutsch, und --check meldete „fehlend: 0".
         if (name in ("t", "_t") and n.args and isinstance(n.args[0], ast.Constant)
                 and isinstance(n.args[0].value, str)):
-            _aus_knoten(n.args[0], deutsch_noetig=False)
+            txt = n.args[0].value.strip()
+            if len(txt) >= 3 and _WORT.search(txt) and txt not in _KEIN_TEXT:
+                raus.add(txt)
         treffer = name in _SENKEN
         for arg in (n.args if treffer else []):
             _aus_knoten(arg)

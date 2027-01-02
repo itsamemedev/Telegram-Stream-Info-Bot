@@ -7,6 +7,8 @@ import json
 import re
 import threading
 
+from nc.i18n import t
+
 # v4.2-W10: Dieselbe Erkennung, die http.cookiejar benutzt. Wer hier einen
 # eigenen Test schreibt ("beginnt mit '# Netscape'"), baut sich eine zweite
 # Wahrheit — und genau die hat die Reparatur vorher scheitern lassen: eine
@@ -285,16 +287,16 @@ def _cookie_alarm_level(h):
     """get_cookie_health() → (level, telegram_html). level: ok|warn|crit.
        Nutzt das bereits berechnete status/headline aus get_cookie_health()."""
     status = h.get("status")
-    head = h.get("headline") or "Cookie-Problem"
+    head = h.get("headline") or t("Cookie-Problem")
     if status in ("missing", "parse_error", "critical"):
-        return "crit", ("🚨 <b>COOKIE-ALARM</b>\n\n" + head +
-                        "\n\nOhne gültige Auth-Cookies scheitern Aufnahmen (TikTok 403). "
-                        "Bitte <code>cookies.txt</code> neu exportieren.")
+        return "crit", (t("🚨 <b>COOKIE-ALARM</b>") + "\n\n" + head + "\n\n" +
+                        t("Ohne gültige Auth-Cookies scheitern Aufnahmen (TikTok 403). "
+                          "Bitte <code>cookies.txt</code> neu exportieren."))
     if status == "warning":
         od = h.get("oldest_expiry_days")
-        extra = (f"\nKritischer Cookie noch ~{od}d gültig." if (od is not None and od >= 0) else "")
-        return "warn", ("⚠️ <b>COOKIE-WARNUNG</b>\n\n" + head + extra +
-                        "\n\nVor Ablauf neu exportieren — sonst brechen Aufnahmen still ab.")
+        extra = ("\n" + t("Kritischer Cookie noch ~{tage}d gültig.", tage=od) if (od is not None and od >= 0) else "")
+        return "warn", (t("⚠️ <b>COOKIE-WARNUNG</b>") + "\n\n" + head + extra + "\n\n" +
+                        t("Vor Ablauf neu exportieren — sonst brechen Aufnahmen still ab."))
     return "ok", ""
 
 
@@ -654,7 +656,7 @@ def gesundheit() -> dict:
         return {
             "exists": False,
             "status": "missing",
-            "headline": "cookies.txt fehlt",
+            "headline": t("cookies.txt fehlt"),
             "file_mtime": None, "file_age_days": None,
             "total": 0, "expiring_soon": [], "expired": [],
             "critical_present": [], "critical_missing": list(_KRITISCH),
@@ -696,7 +698,7 @@ def gesundheit() -> dict:
     except Exception as e:
         return {
             "exists": True, "status": "parse_error",
-            "headline": f"cookies.txt unleserlich: {e}",
+            "headline": t("cookies.txt unleserlich: {grund}", grund=e),
             "file_mtime": mtime, "file_age_days": age_days,
             "total": 0, "expiring_soon": [], "expired": [],
             "critical_present": [], "critical_missing": list(_KRITISCH),
@@ -757,57 +759,52 @@ def gesundheit() -> dict:
     # Status-Bewertung — drei Stufen
     if not critical_present:
         status = "critical"
-        headline = "Keine kritischen Auth-Cookies vorhanden"
+        headline = t("Keine kritischen Auth-Cookies vorhanden")
     elif not hat_login(present_names):
         status = "critical"
         # v5.4-W195: „sessionid(_ss) fehlt" sagte nicht, was das heisst. Beim
         # Betreiber standen nur die Gast-Tokens des Auto-Bezugs in der Datei,
         # und jedes 18+-Live blieb zu (TikTok 4003110).
-        headline = ("Keine Anmeldung in der Cookie-Datei (kein sessionid, nur "
-                    + ", ".join(sorted(present_names)[:4])
-                    + ") — private, 18+- und Abo-Lives bleiben zu. Eingeloggt neu exportieren.")
+        headline = t("Keine Anmeldung in der Cookie-Datei (kein sessionid, nur {namen}) — private, "
+                     "18+- und Abo-Lives bleiben zu. Eingeloggt neu exportieren.",
+                     namen=", ".join(sorted(present_names)[:4]))
     elif not hat_login(set(present_names) - set(login_tot)):
         # BH-4: Anmelde-Cookies stehen da, aber keine Variante gilt mehr. Bis
         # dahin war das „warning: N Cookie(s) abgelaufen" — dieselbe Zeile wie
         # ein abgelaufenes Analyse-Token, obwohl die Anmeldung tot ist.
         status = "critical"
-        headline = ("Anmeldung abgelaufen (" + ", ".join(login_tot)
-                    + ": keine gueltige Variante mehr) — der Bot sendet den "
-                    "abgelaufenen Wert, private, 18+- und Abo-Lives bleiben damit "
-                    "voraussichtlich zu. Eingeloggt neu exportieren.")
+        headline = t("Anmeldung abgelaufen ({namen}: keine gueltige Variante mehr) — der Bot sendet "
+                     "den abgelaufenen Wert, private, 18+- und Abo-Lives bleiben damit "
+                     "voraussichtlich zu. Eingeloggt neu exportieren.", namen=", ".join(login_tot))
     elif expired:
         status = "warning"
-        headline = f"{len(expired)} Cookie(s) abgelaufen"
+        headline = t("{zahl} Cookie(s) abgelaufen", zahl=len(expired))
     elif duplicate_domain_cookies:
         # BUG-FIX: das ist die neue, sichtbare Warnung für genau das Problem
         # das du gemeldet hast — "403 trotz aktuellem Cookie".
         status = "warning"
-        headline = (f"{', '.join(duplicate_domain_cookies)} mehrfach unter "
-                    f"verschiedenen Domains vorhanden — Bot kann den falschen "
-                    f"Wert wählen. cookies.txt bereinigen (alte Einträge löschen, "
-                    f"frisch exportieren).")
-    elif oldest_expiry_days is not None and oldest_expiry_days < 3:
-        status = "warning"
-        headline = f"Kritischer Cookie läuft in {oldest_expiry_days}d ab"
+        headline = t("{namen} mehrfach unter verschiedenen Domains vorhanden — Bot kann den "
+                     "falschen Wert wählen. cookies.txt bereinigen (alte Einträge löschen, "
+                     "frisch exportieren).", namen=", ".join(duplicate_domain_cookies))
     elif oldest_expiry_days is not None and oldest_expiry_days < 7:
         status = "warning"
-        headline = f"Kritischer Cookie läuft in {oldest_expiry_days}d ab"
+        headline = t("Kritischer Cookie läuft in {tage}d ab", tage=oldest_expiry_days)
     elif age_days and age_days > 30:
         status = "warning"
-        headline = f"cookies.txt seit {int(age_days)}d nicht aktualisiert"
+        headline = t("cookies.txt seit {tage}d nicht aktualisiert", tage=int(age_days))
     elif krumm:
         # Sichtbar machen, aber nur wenn sonst nichts ansteht: der Betreiber
         # soll wissen, dass sein Export kaputt war — sonst exportiert er beim
         # naechsten Mal wieder genauso, und die Reparatur bleibt Dauerzustand.
         status = "warning"
-        headline = ("cookies.txt war kein gueltiges Netscape-Format — "
-                    "automatisch repariert (Backup: .bak)" if repariert else
-                    "cookies.txt ist kein gueltiges Netscape-Format und liess "
-                    "sich nicht reparieren — sie wird nur notduerftig gelesen, "
-                    "yt-dlp scheitert daran. Bitte neu exportieren.")
+        headline = (t("cookies.txt war kein gueltiges Netscape-Format — "
+                      "automatisch repariert (Backup: .bak)") if repariert else
+                    t("cookies.txt ist kein gueltiges Netscape-Format und liess "
+                      "sich nicht reparieren — sie wird nur notduerftig gelesen, "
+                      "yt-dlp scheitert daran. Bitte neu exportieren."))
     else:
         status = "ok"
-        headline = "Cookies sehen gesund aus"
+        headline = t("Cookies sehen gesund aus")
 
     return {
         "exists": True, "status": status, "headline": headline,

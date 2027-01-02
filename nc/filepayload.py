@@ -8,6 +8,8 @@ Bytes rein, dict raus — bitgenau gegen den Monolithen geprüft.
 
 import base64
 
+from nc.i18n import t
+
 
 def size_reject(declared_size, max_bytes):
     """Frühe Ablehnung anhand der vorab gemeldeten Größe (vor dem Download) —
@@ -16,8 +18,9 @@ def size_reject(declared_size, max_bytes):
         return None
     if declared_size > max_bytes:
         return {"kind": "too_big",
-                "error": f"Datei ist {declared_size / 1024 / 1024:.1f} MB, "
-                         f"Limit {max_bytes / 1024 / 1024:.0f} MB."}
+                "error": t("Datei ist {mb} MB, Limit {grenze} MB.",
+                           mb=f"{declared_size / 1024 / 1024:.1f}",
+                           grenze=f"{max_bytes / 1024 / 1024:.0f}")}
     return None
 
 
@@ -37,7 +40,7 @@ def classify_downloaded(raw, name="", mime="", max_chars=50000):
 
     if is_pdf:
         return {"kind": "pdf",
-                "error": "PDFs werden nicht unterstützt (kein Parser an Bord)."}
+                "error": t("PDFs werden nicht unterstützt (kein Parser an Bord).")}
 
     if is_image:
         return {"kind": "image",
@@ -52,7 +55,7 @@ def classify_downloaded(raw, name="", mime="", max_chars=50000):
             continue
     if text is None:
         return {"kind": "binary",
-                "error": "Datei sieht binär aus, kein Text-Decode möglich."}
+                "error": t("Datei sieht binär aus, kein Text-Decode möglich.")}
 
     if len(text) > max_chars:
         text = text[:max_chars] + f"\n\n[… {len(text) - max_chars} Zeichen abgeschnitten]"

@@ -16,7 +16,7 @@ route.
 
 ## The one rule
 
-`bot.py` has **30,760 lines / 1.4 MB ≈ 290,000 tokens**. That file is **never**
+`bot.py` has **30,772 lines / 1.4 MB ≈ 290,000 tokens**. That file is **never**
 read in full and **never** searched blindly. First ask where something is, then
 fetch the excerpt:
 
@@ -349,7 +349,7 @@ MOTD read such a file from `/var/tmp`, under a guessable name, at every login as
 in a directory only the owner can write to, and numbers from them are checked for digits first. No update
 reaches the installed copy: whoever changes `tools/motd.sh` raises `NC_MOTD_VERSION`.
 
-**`t()` takes the whole sentence with `{name}`, never an f-string and never `+`.** And `fetch()` without a header
+**`t()` takes the whole sentence with `{name}`, markup included, no space at the edges, never an f-string and never `+`.** And `fetch()` without a header
 sends `text/plain`, which no route reads: requests in the dashboard go through `api()`/`apiPost()`.
 
 **A one-shot `await` without a supervisor.** Every long-running client needs

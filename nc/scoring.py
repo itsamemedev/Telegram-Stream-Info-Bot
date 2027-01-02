@@ -7,6 +7,7 @@ from datetime import datetime
 
 from nc import profildetail as _profil
 from nc.fmt import pre_table
+from nc.i18n import t
 from nc.textutil import fmt_number, safe, short
 
 def compute_quality_score(inspect_data: dict, file_size: int,
@@ -124,17 +125,17 @@ def _report_details(data: dict) -> list:
     ratios = pre_table([
         ("Likes/Video",    _r(kz["likes_pro_video"], zahl=True)),
         ("Likes/Follower", _r(kz["likes_pro_follower"])),
-        ("Fol./Folgt",     _r(kz["follower_pro_folgt"])),
+        (t("Fol./Folgt"),    _r(kz["follower_pro_folgt"])),
     ], align='right')
-    parts = ["", "🧮 <b>Verhältnisse</b>", f"<pre>{ratios}</pre>"]
+    parts = ["", t("🧮 <b>Verhältnisse</b>"), f"<pre>{ratios}</pre>"]
     # v5.27-W15: pre_table maskiert selbst — vorher safe() hiesse doppelt.
     konto = [(k, str(v)) for k, v in (
-        ("Kontoart", _profil.kontotyp(data)),
-        ("Sprache",  data.get("language")),
+        (t("Kontoart"), _profil.kontotyp(data)),
+        (t("Sprache"), data.get("language")),
         ("Region",   data.get("region")),
     ) if v]
     if konto:
-        parts += ["", "🏷️ <b>Konto</b>", f"<pre>{pre_table(konto, align='left')}</pre>"]
+        parts += ["", t("🏷️ <b>Konto</b>"), f"<pre>{pre_table(konto, align='left')}</pre>"]
     link = str(data.get("bio_link") or "").strip()
     # Nur http(s): was kein Schema traegt, bekommt https:// davor — aus
     # "javascript:…" wird so ein harmloser, toter Link statt eines Skripts.
@@ -156,13 +157,13 @@ def build_report(data: dict, live: dict) -> str:
 
     flags = []
     if data.get("verified"):     flags.append("✓ verified")
-    if data.get("private"):      flags.append("🔒 privat")
+    if data.get("private"):      flags.append("🔒 " + t("privat"))
     else:                        flags.append("public")
     if live.get("is_live"):      flags.append("🔴 LIVE")
     # v5.41-W29: None heisst „nicht feststellbar". Bis hierher stand dann gar
     # nichts da, und das las sich wie offline.
     elif live.get("is_live") is None and "is_live" in live:
-        flags.append("❔ Live-Status unbekannt")
+        flags.append(t("❔ Live-Status unbekannt"))
 
     sec_uid = short(str(data.get("sec_uid") or "—"), 20)
     user_id = str(data.get("user_id") or "").strip()
@@ -183,24 +184,24 @@ def build_report(data: dict, live: dict) -> str:
     ], align='right')
 
     timeline = pre_table([
-        ("Erstellt", _ts(data.get("create_time"))),
-        ("Geändert", _ts(data.get("modify_time"))),
-    ] + ([("Name neu", _ts(data.get("nickname_modify_time")))]
+        (t("Erstellt"), _ts(data.get("create_time"))),
+        (t("Geändert"), _ts(data.get("modify_time"))),
+    ] + ([(t("Name neu"), _ts(data.get("nickname_modify_time")))]
          if data.get("nickname_modify_time") else [])
-      + ([("Handle neu", _ts(data.get("unique_id_modify_time")))]
+      + ([(t("Handle neu"), _ts(data.get("unique_id_modify_time")))]
          if data.get("unique_id_modify_time") else []), align='left')
 
 
     parts = [
-        f"📊 <b>PROFIL · @{handle}</b>",
+        t("📊 <b>PROFIL · @{user}</b>", user=handle),
         f"<i>{' · '.join(flags)}</i>",
         "",
         f"<pre>{identity}</pre>",
         "",
-        "📈 <b>Metriken</b>",
+        t("📈 <b>Metriken</b>"),
         f"<pre>{metrics}</pre>",
         "",
-        "📅 <b>Zeitleiste</b>",
+        t("📅 <b>Zeitleiste</b>"),
         f"<pre>{timeline}</pre>",
     ] + _report_details(data)
 
@@ -212,7 +213,7 @@ def build_report(data: dict, live: dict) -> str:
 
     videos = data.get("recent_videos") or []
     if videos:
-        parts += ["", "🎬 <b>Letzte Videos</b>"]
+        parts += ["", t("🎬 <b>Letzte Videos</b>")]
         for i, v in enumerate(videos, 1):
             # v4.2-W89: erst SCHNEIDEN, dann maskieren. Hier stand
             # `short(safe(...), 50)`, also die umgekehrte Reihenfolge — und

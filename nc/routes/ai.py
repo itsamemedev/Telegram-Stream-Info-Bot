@@ -335,7 +335,7 @@ def _safe_select(sql, limit=200):
         # Wortlaut der Datenbank (Pfade, Tabellennamen, Serverdetails) ging
         # ungefiltert in die Antwort. nach_aussen loggt ihn und gibt die
         # gesaeuberte Fassung heraus — wie bei jeder anderen Route.
-        return None, _t("SQL-Fehler: ") + _nc_fehlertext.nach_aussen(e, "_safe_select")
+        return None, _t("SQL-Fehler:") + " " + _nc_fehlertext.nach_aussen(e, "_safe_select")
 
 
 def _nl_to_sql(question):
