@@ -184,21 +184,15 @@ def api_trackings_bulk():
        Limit: max 200 Usernames pro Call (sonst Telegram-Rate-Limit-Probleme
        beim späteren Polling und langes Block des Flask-Workers)."""
     payload = request.get_json(silent=True) or {}
-    raw_gid = payload.get("group_id")
-    if raw_gid in (None, "", 0, "0"):
-        group_id = _dashboard_track_group()
-    else:
-        try:
-            group_id = int(raw_gid)
-        except (TypeError, ValueError):
-            return jsonify(ok=False, error=_t("group_id muss eine Zahl sein")), 400
+    group_id = _nc_koerper.ganzzahl(payload, "group_id", vorgabe=0) or _dashboard_track_group()
     if not group_id:
         return jsonify(ok=False, error=_t("keine Zielgruppe auflösbar — "
                                           "DASHBOARD_TRACK_GROUP_ID (oder DAILY_SUMMARY_CHAT_ID) "
                                           "in .env setzen oder group_id mitgeben")), 400
 
     # Usernames-Liste aus 'usernames' ODER 'text' bauen
-    names = payload.get("usernames")
+    # v5.44: streng — eine Zahl in der Liste starb in clean_username (500).
+    names = _nc_koerper.textliste(payload, "usernames")
     if not names:
         text = payload.get("text", "")
         if not isinstance(text, str):
@@ -213,7 +207,7 @@ def api_trackings_bulk():
                            error=_t("text zu groß (max 50KB für Bulk-Add)")), 413
         # F56: Split nach Whitespace, Komma, Newline, Semikolon
         names = [n for n in re.split(r'[\s,;\n]+', text) if n]
-    if not isinstance(names, list) or not names:
+    if not names:
         return jsonify(ok=False, error=_t("keine usernames angegeben")), 400
     if len(names) > 200:
         return jsonify(ok=False, error=_t("max 200 usernames pro bulk-call")), 400
@@ -516,19 +510,17 @@ def api_tracking_collection(tid):
     """Ordnet ein Tracking einer Collection zu (collection_id=null → entkoppeln)."""
     payload = request.get_json(silent=True) or {}
     cid = payload.get("collection_id", None)
+    # v5.44: vor dem try, mit der Grenze von SQLite — 2**63 war ein 500.
+    cid = None if cid in (None, 0, "", "null") else _nc_koerper.ganzzahl(payload, "collection_id")
     try:
         with db_conn() as conn:
             tr = conn.execute("SELECT 1 FROM trackings WHERE id=?", (tid,)).fetchone()
             if not tr:
                 return jsonify(ok=False, error=_t("Tracking nicht gefunden.")), 404
-            if cid in (None, 0, "", "null"):
+            if not cid:
                 conn.execute("UPDATE trackings SET collection_id=NULL WHERE id=?", (tid,))
                 conn.commit()
                 return jsonify(ok=True, tracking_id=tid, collection_id=None)
-            try:
-                cid = int(cid)
-            except (TypeError, ValueError):
-                return jsonify(ok=False, error=_t("collection_id ungültig.")), 400
             exists = conn.execute("SELECT 1 FROM tracking_collections WHERE id=?",
                                  (cid,)).fetchone()
             if not exists:

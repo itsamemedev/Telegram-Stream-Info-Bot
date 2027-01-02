@@ -4597,7 +4597,13 @@ const fmtNum = n => (n==null||n==='') ? '—' : (typeof n==='number' ? n.toLocal
 let _apiErrStreak=0;
 async function api(path, opts={}){
   const o = Object.assign({headers:{}}, opts);
-  if(o.body && typeof o.body!=='string'){ o.body=JSON.stringify(o.body); o.headers['Content-Type']='application/json'; }
+  /* v5.44: auch ein schon fertiger Text ist JSON. Ohne diese Kopfzeile schickt
+     der Browser text/plain, der Server las keinen Koerper — „Gespeichert." und
+     „Key entfernt." standen im Claude-Panel, und es geschah nichts. */
+  if(o.body){
+    if(typeof o.body!=='string') o.body=JSON.stringify(o.body);
+    o.headers=Object.assign({'Content-Type':'application/json'}, o.headers);
+  }
   try{
     const r = await fetch(path, o);
     const ct = r.headers.get('content-type')||'';
@@ -6280,8 +6286,21 @@ async function loadCreatorDossier(){
 async function genCreatorDossier(){
   const btn=document.getElementById('cd_gen');
   if(btn){btn.disabled=true;btn.textContent='⟳ läuft…';}
-  try{ await api('/api/news/creators/generate',{method:'POST',body:JSON.stringify({days:7})}); }catch(e){}
-  setTimeout(()=>{ loadCreatorDossier(); if(btn){btn.disabled=false;btn.textContent='⟳ Neu bewerten';} }, 7000);
+  const fertig=()=>{ loadCreatorDossier(); if(btn){btn.disabled=false;btn.textContent='⟳ Neu bewerten';} };
+  /* v5.44: bis der neue Stand da ist. Das feste Warten von 7 s war kuerzer als
+     ein einziges Urteil des lokalen Modells — der Knopf zeigte den alten Stand. */
+  let vorher=null;
+  try{
+    vorher=(await apiGet('/api/news/creators')).generated_ts;
+    const r=await api('/api/news/creators/generate',{method:'POST',body:JSON.stringify({days:7})});
+    if(!r||r.ok===false) return fertig();
+  }catch(e){ return fertig(); }
+  const bis=Date.now()+600000;
+  (async function warten(){
+    let d=null; try{ d=await apiGet('/api/news/creators'); }catch(e){}
+    if((d&&d.generated_ts&&d.generated_ts!==vorher)||Date.now()>bis) return fertig();
+    setTimeout(warten,5000);
+  })();
 }
 /* v4.0-W64: Claude-Anbindung — API-Key im Dashboard verwalten (testen/speichern/entfernen) */
 async function loadClaudeStatus(){
@@ -6323,7 +6342,8 @@ async function claudeTest(){
 }
 async function claudeClear(){
   const msg=document.getElementById('cl_msg'); msg.textContent='Entferne…';
-  try{ await api('/api/ai/claude/save',{method:'POST',body:JSON.stringify({key:''})}); msg.textContent='Key entfernt.'; }catch(e){ msg.textContent='Fehler.'; }
+  try{ const r=await api('/api/ai/claude/save',{method:'POST',body:JSON.stringify({key:''})});
+    msg.textContent=r&&r.ok?'Key entfernt.':((r&&r.error)||'Fehler.'); }catch(e){ msg.textContent='Fehler.'; }
   document.getElementById('cl_key').value=''; loadClaudeStatus();
 }
 VIEW_LOADERS['brain']=async ()=>{
@@ -6571,7 +6591,7 @@ async function showProfile(username){
   let h=`<div class="pf-head">${av}<div class="pf-id">
     <div class="pf-nick">${nick} ${vrf}${badge}</div>
     <div class="pf-handle"><a href="${esc(d.profile_url)}" target="_blank" rel="noopener">@${esc(username)}</a>${priv}
-      <span class="btn sm" style="padding:2px 6px;font-size:9px;margin-left:6px" onclick="navigator.clipboard.writeText('${escJs(username)}').then(()=>toast('Username kopiert'))">⧉ copy</span>
+      <span class="btn sm" style="padding:2px 6px;font-size:9px;margin-left:6px" onclick="copyClip('${escJs(username)}',null,'Username kopiert')">⧉ kopieren</span>
     </div></div></div>`;
   if(tk && !tk.error){
     h+=`<div class="pf-stats">
@@ -7760,7 +7780,7 @@ async function loadConfigSnapshot(){
 }
 function copyConfig(){
   if(!_cfgJson) return;
-  if(navigator.clipboard){ navigator.clipboard.writeText(_cfgJson).then(()=>{ if(typeof toast==='function') toast('Config kopiert'); }); }
+  copyClip(_cfgJson, null, 'Config kopiert');   /* v5.44: derselbe Weg mit Rueckfall und Meldung */
 }
 /* v37: Betriebs-Metriken — 14-Tage-Trends als Mini-Balken */
 async function loadMetrics(){
@@ -11450,8 +11470,12 @@ async function loadAutomation(){
 }
 async function toggleAutopilot(){
   const s=await apiGet('/api/automation/status');
-  await api('/api/automation/toggle',{method:'POST',body:{key:'autopilot',on:!(s&&s.autopilot)}});
-  if(typeof toast==='function') toast(T('AUTOPILOT ')+((s&&s.autopilot)?T('AUS'):'AN'), (s&&s.autopilot)?'err':'');
+  /* v5.44: ohne gelesenen Stand wird nicht umgeschaltet — „unbekannt" hiess
+     bis dahin „aus", und ein Netzhaenger schaltete den Autopiloten ein. */
+  const r=(s&&typeof s.autopilot==='boolean')
+    ? await api('/api/automation/toggle',{method:'POST',body:{key:'autopilot',on:!s.autopilot}}) : s;
+  if(!r||r.ok===false||!s||typeof s.autopilot!=='boolean'){ toast((r&&r.error)||T('Fehler'),'err'); return; }
+  toast(T('AUTOPILOT ')+(s.autopilot?T('AUS'):'AN'), s.autopilot?'err':'');
   loadAutomation(); pollSendbar();
 }
 async function toggleAuto(key,on){
@@ -12893,7 +12917,7 @@ async function ops6Cleanup(dry){
 async function ops6ClipsClear(){
   if(typeof confirm==='function' && !confirm(T('Alle Highlight-Clips löschen?'))) return;
   const d=await apiPost('/api/clips/clear',{});
-  if(typeof toast==='function') toast(d&&d.ok?(T('Clips gelöscht: ')+(d.removed||0)):T('Fehler'), d&&d.ok?'ok':'err');
+  if(typeof toast==='function') toast(d&&d.ok?(T('Clips gelöscht: ')+(d.removed||0)):((d&&d.error)||T('Fehler')), d&&d.ok?'ok':'err');
 }
 async function ops6Schedule(){
   const u=($('#ops6_sch_user')||{}).value||'';
@@ -13257,7 +13281,7 @@ async function koSendTest(){
   }
   if(typeof loadListeners==='function') loadListeners();
 }
-async function koDisconnect(){ if(!confirm(T('Kick-Verbindung trennen?')))return; await apiPost('/api/kick/oauth/disconnect',{}); toast('Kick getrennt'); loadKickOAuth(); }
+async function koDisconnect(){ if(!confirm(T('Kick-Verbindung trennen?')))return; const r=await apiPost('/api/kick/oauth/disconnect',{}); if(r&&r.ok) toast('Kick getrennt'); else toast((r&&r.error)||T('Fehler'),'err'); loadKickOAuth(); }
 async function koSetRedirect(){
   const el=$('#ko_redir'); if(!el) return;
   const uri=(el.value||'').trim();

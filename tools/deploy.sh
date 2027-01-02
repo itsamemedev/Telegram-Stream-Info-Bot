@@ -59,7 +59,7 @@ kopf "Vorbedingungen pruefen"
 [ -f "$ZIP" ]      || { rot "Archiv nicht gefunden: $ZIP"; exit 1; }
 [ -d "$BOT_DIR" ]  || { rot "Bot-Verzeichnis nicht gefunden: $BOT_DIR (BOT_DIR= setzen)"; exit 1; }
 command -v unzip >/dev/null || { rot "unzip fehlt: sudo apt install unzip"; exit 1; }
-systemctl list-unit-files | grep -q "^${SERVICE}.service" \
+grep -q "^${SERVICE}.service" <<<"$(systemctl list-unit-files)" \
   || { rot "Dienst '${SERVICE}' unbekannt. Finden mit: systemctl list-units | grep -i tiktok"; exit 1; }
 info "Archiv:  $ZIP"
 info "Ziel:    $BOT_DIR   Dienst: $SERVICE"
@@ -219,10 +219,16 @@ gruen "systemd: aktiv"
 
 info "Warte auf das Dashboard (max 60s)"
 bereit=0
+# v5.44: auch https. Haengt das Zertifikat direkt am Deck (DASHBOARD_TLS_CERT),
+# antwortet http dort nie, und eine gesunde Auslieferung wurde nach 60 s
+# zurueckgerollt. -k nur hier, gegen 127.0.0.1: das Zertifikat gilt der Domain.
+# Eine Anmeldung (401/403) ist eine Antwort: der Bot laeuft.
+SCHEMA=http
 for _ in $(seq 1 30); do
-  if curl -fsS -m 2 -o /dev/null "http://127.0.0.1:${PORT}/" 2>/dev/null; then
-    bereit=1; break
-  fi
+  for SCHEMA in http https; do
+    _code="$(curl -ksS -m 2 -o /dev/null -w '%{http_code}' "${SCHEMA}://127.0.0.1:${PORT}/" 2>/dev/null || true)"
+    case "$_code" in 2??|3??|401|403) bereit=1; break 2;; esac
+  done
   sleep 2
 done
 [ "$bereit" = "1" ] || {
@@ -235,7 +241,7 @@ gruen "Dashboard antwortet auf 127.0.0.1:${PORT}"
 kopf "Selbsttest des laufenden Bots"
 # Kein Abbruch mehr — ab hier laeuft der Bot. Das ist eine Meldung, kein Gate.
 trap - ERR
-URTEIL="$(curl -fsS -m 10 "http://127.0.0.1:${PORT}/api/selftest" 2>/dev/null || true)"
+URTEIL="$(curl -kfsS -m 10 "${SCHEMA}://127.0.0.1:${PORT}/api/selftest" 2>/dev/null || true)"
 if [ -n "$URTEIL" ]; then
   # Heredoc mit 'PYEOF' in Anfuehrungszeichen: die Shell fasst den Block nicht
   # an, deshalb duerfen hier beliebige Anfuehrungszeichen und $ vorkommen.

@@ -41,6 +41,7 @@ from nc import archivename as _nc_archivename
 from nc import sicherpfad as _nc_sicherpfad   # v4.2-W2
 from nc import volltext as _nc_volltext   # v5.31-W19
 from nc.sqlutil import _archive_where_clause
+from nc.util import _loop_not_ready
 
 bp = Blueprint("archive", __name__)
 
@@ -504,7 +505,8 @@ def api_archive_duplicates_delete():
        Body: {"path": "...", "scan_root": "..."}"""
     payload = request.get_json(silent=True) or {}
     target = payload.get("path", "")
-    if not target or not isinstance(target, str):
+    # v5.44: ein NUL im Pfad laesst realpath werfen — das war ein 500.
+    if not target or not isinstance(target, str) or "\0" in target:
         return jsonify(ok=False, error=_t("path und scan_root erforderlich")), 400
     # v4.2-W149: die Wurzel kommt vom SERVER, nicht aus der Anfrage. Bis
     # hierher war `scan_root` ein Feld im Rumpf — der Riegel "muss unter
@@ -673,7 +675,10 @@ def api_archive():
 def api_archive_check():
     if not _c().cfg["ARCHIVE_DIR"]:
         return jsonify({"ok": False, "error": _t("ARCHIVE_DIR nicht konfiguriert")}), 400
-    result = run_archive_file_check()
+    try:
+        result = run_archive_file_check()
+    except BestandUnbekannt as e:
+        return jsonify(ok=False, error=_fehler_text(e, "api_archive_check")), 503
     return jsonify({"ok": True, **result})
 
 
@@ -721,7 +726,7 @@ def api_archive_rename(eid):
         code = 404
     elif "Pfad-Safety" in err or "Extension" in err or "leer" in err or "identisch" in err:
         code = 400
-    elif "Kollision" in err:
+    elif "ollision" in err:
         code = 409
     else:
         code = 500
@@ -897,4 +902,6 @@ def api_archive_index_one(rid):
             timeout=900)
         return jsonify(ok=True, recording_id=rid, segments=n)
     except Exception as e:
+        if _loop_not_ready(e):
+            return jsonify(ok=False, error=_t("Bot-Loop startet noch"), transient=True), 503
         return jsonify(ok=False, error=_fehler_text(e, "api_archive_index_one")), 500

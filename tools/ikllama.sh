@@ -430,7 +430,7 @@ alt_erkennen(){
     [ "$_d" = "$IK_DIR_E" ] && continue
     # Liegen nur noch Modelle darin, ist der Umstieg hier erledigt — sonst
     # meldete jeder weitere Lauf "altes llama.cpp gefunden", fuer immer.
-    if find "$W$_d" -mindepth 1 -maxdepth 1 ! -name '*.gguf' 2>/dev/null | grep -q .; then
+    if [ -n "$(find "$W$_d" -mindepth 1 -maxdepth 1 ! -name '*.gguf' 2>/dev/null)" ]; then
       ALT_DATEN="$ALT_DATEN $_d"
     fi
     for _f in "$W$_d"/*.gguf; do
@@ -456,13 +456,17 @@ alt_erkennen(){
 # gebaute llama-server sie kennt. ik_llama.cpp und llama.cpp schreiben
 # Flash-Attention verschieden (-fa gegen -fa on), und ein unbekannter Schalter
 # laesst den Dienst gar nicht erst starten. Gefragt wird das Programm selbst.
+#
+# v5.44: `grep -q` liest aus <<<, nie aus einer Leitung. Es hoert beim ersten
+# Treffer auf; der Schreiber stirbt an SIGPIPE, und unter pipefail heisst das
+# „nicht gefunden". Ab rund 64 KB Hilfetext gemessen: 198 von 200 Mal falsch.
 kv_schalter(){
   [ "$KV_CACHE" = "f16" ] && return 0
   [ -x "$IK_BIN_E" ] || return 0
   local _hilfe; _hilfe="$("$IK_BIN_E" --help 2>&1 || true)"
-  printf '%s' "$_hilfe" | grep -q -- '--cache-type-k' || return 0
-  printf '%s' "$_hilfe" | grep -q -- '--flash-attn' || return 0
-  if printf '%s' "$_hilfe" | grep -Eq -- '--flash-attn[^[:alnum:]]*[^\n]*(\[on|on\|off|<on)'; then
+  grep -q -- '--cache-type-k' <<<"$_hilfe" || return 0
+  grep -q -- '--flash-attn' <<<"$_hilfe" || return 0
+  if grep -Eq -- '--flash-attn[^[:alnum:]]*[^\n]*(\[on|on\|off|<on)' <<<"$_hilfe"; then
     printf ' -fa on -ctk %s -ctv %s' "$KV_CACHE" "$KV_CACHE"
   else
     printf ' -fa -ctk %s -ctv %s' "$KV_CACHE" "$KV_CACHE"
@@ -474,7 +478,7 @@ kv_schalter(){
 tb_schalter(){
   [ -n "$THREADS_BATCH" ] || return 0
   [ -x "$IK_BIN_E" ] || return 0
-  "$IK_BIN_E" --help 2>&1 | grep -q -- '--threads-batch' || return 0
+  grep -q -- '--threads-batch' <<<"$("$IK_BIN_E" --help 2>&1 || true)" || return 0
   printf ' -tb %s' "$THREADS_BATCH"
 }
 
@@ -483,11 +487,11 @@ tb_schalter(){
 webui_schalter(){
   [ -x "$IK_BIN_E" ] || return 0
   local _hilfe; _hilfe="$("$IK_BIN_E" --help 2>&1 || true)"
-  if [ "$WEBUI" != "auto" ] && printf '%s' "$_hilfe" | grep -q -- '--webui NAME'; then
+  if [ "$WEBUI" != "auto" ] && grep -q -- '--webui NAME' <<<"$_hilfe"; then
     printf ' --webui %s' "$WEBUI"
   fi
   if [ "$WEBUI_MCP" = "1" ] && [ "$WEBUI" != "none" ] \
-      && printf '%s' "$_hilfe" | grep -q -- '--webui-mcp-proxy'; then
+      && grep -q -- '--webui-mcp-proxy' <<<"$_hilfe"; then
     printf ' --webui-mcp-proxy'
   fi
 }
@@ -937,7 +941,7 @@ gut "ik_llama.cpp antwortet auf 127.0.0.1:%s (%s)." "$PORT" "$MODELL_DATEI"
 # antwortet (W110: mit --embeddings war genau das der Fall).
 _antw="$(curl -s --max-time 180 "http://127.0.0.1:$PORT/v1/chat/completions" -H 'Content-Type: application/json' \
   -d '{"messages":[{"role":"user","content":"Sag nur: ok /no_think"}],"max_tokens":16,"chat_template_kwargs":{"enable_thinking":false}}' 2>/dev/null)"
-if printf '%s' "$_antw" | grep -q '"choices"'; then
+if grep -q '"choices"' <<<"$_antw"; then
   gut "Chat-Probe beantwortet."
 else
   warn "Chat-Probe ohne Antwort — der Bot faellt dann auf die Cloud zurueck. Pruefen: journalctl -u %s -n 50" "$UNIT_NAME"

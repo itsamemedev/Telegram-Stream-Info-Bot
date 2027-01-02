@@ -12,6 +12,7 @@ from flask import Blueprint, jsonify, request
 from nc.dbwrap import db_conn
 from nc import ortszeit
 from nc import i18n as _nc_i18n
+from nc import koerper as _koerper
 from nc import tiktokcheck as _nc_tiktokcheck
 from nc import fehlertext as _nc_fehlertext
 from nc import trackingdb as _nc_trackingdb
@@ -152,6 +153,12 @@ def api_streamer_priority(username):
     """Liest/setzt die Prioritätsstufe (0=normal,1=high,2=vip) eines Streamers.
        Beeinflusst Polling/Retry. POST body: {"level":2}"""
     username = username.lstrip("@")
+    # v5.44: vor dem try — „abc" und null endeten darunter als 500.
+    level = 0
+    if request.method == "POST":
+        level = _koerper.ganzzahl(request.get_json(silent=True) or {}, "level", vorgabe=0)
+        if level not in (0, 1, 2):
+            return jsonify(ok=False, error=_t("level muss 0,1,2 sein")), 400
     try:
         with db_conn() as conn:
             tr = conn.execute("SELECT id FROM trackings WHERE username=? LIMIT 1",
@@ -160,10 +167,6 @@ def api_streamer_priority(username):
                 return jsonify(ok=False, error=_t("Streamer wird nicht getrackt")), 404
             tid = tr["id"]
             if request.method == "POST":
-                data = request.get_json(silent=True) or {}
-                level = int(data.get("level", 0))
-                if level not in (0, 1, 2):
-                    return jsonify(ok=False, error=_t("level muss 0,1,2 sein")), 400
                 now = datetime.now(timezone.utc).isoformat()
                 cur = conn.execute("UPDATE tracking_priority SET priority_level=?, updated_at=? "
                                    "WHERE tracking_id=?", (level, now, tid))

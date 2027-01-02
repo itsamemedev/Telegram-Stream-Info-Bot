@@ -261,7 +261,7 @@ schreibe(){
 }
 geaendert(){ case " $GEAENDERT " in *" ${1#"$W"} "*) return 0;; esac; return 1; }
 
-unit_da(){ systemctl list-unit-files --no-legend "$1" 2>/dev/null | grep -q .; }
+unit_da(){ [ -n "$(systemctl list-unit-files --no-legend "$1" 2>/dev/null)" ]; }
 unit_aktiv(){ systemctl is-active --quiet "$1" 2>/dev/null; }
 
 # ═══════════════════════════════════════════════════════════════════════════

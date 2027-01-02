@@ -120,7 +120,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>68 Slash-Commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>Live-Erkennung + Chat"]:::ein --> BOT
-    BOT["bot.py<br/>Monolith · 30.736 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
+    BOT["bot.py<br/>Monolith · 30.760 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
     BOT -->|configure| NC["nc/ — 274 Fachmodule<br/>43 Blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — eigene brain.db<br/>Regeln · Gedächtnis · Wissensgraph<br/>19 Wächter-Agenten"]:::brain
@@ -572,8 +572,8 @@ python3 -m pytest -k w145          # eine Welle einzeln
 python3 tools/ncpatch.py find "donations"      # wo steht etwas in bot.py?
 ```
 
-`bot.py` hat 30.736 Zeilen und wird nie ganz gelesen — die Navigationskarte
-`.claude/INDEX.md` kennt 411 Routen und 814 Funktionen mit Zeilennummer. Vor
+`bot.py` hat 30.760 Zeilen und wird nie ganz gelesen — die Navigationskarte
+`.claude/INDEX.md` kennt 411 Routen und 815 Funktionen mit Zeilennummer. Vor
 jedem Pull Request läuft die vollständige Prüfkette aus
 **[`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md)**: Lint, Templates, Doku-Zahlen,
 Sperren gegen stille Fehlerpfade und Riesenfunktionen, Übersetzungskatalog,
@@ -590,7 +590,18 @@ deploy/      Prometheus, Grafana, Alarmregeln      docs/      Anleitungen, Chang
 
 ---
 
-## 🆕 Neu in v5.43
+## 🆕 Neu in v5.44
+
+**„Zeile für Zeile“ (5.44.0)** — ein Durchgang durch das ganze Projekt.
+
+- **Sicherheit:** Das Statusbild beim Login konnte fremde Befehle als root ausführen. Nach dem Update
+  einmal `sudo bash tools/motd.sh --install` ausführen, die installierte Kopie erneuert das Update nicht.
+- Den Claude-Schlüssel im Deck zu speichern tat nichts und meldete Erfolg. Backups und mehrere Knöpfe
+  scheiterten still. Jetzt steht der Grund da.
+- `tools/deploy.sh` rollt einen Bot mit eigenem TLS nicht mehr zurück, `/daily` zahlt nur noch einmal.
+- Rund 110 Antworten sind jetzt auch auf Englisch und Spanisch übersetzt.
+
+## Neu in v5.43
 
 **„Schlüssel passt“ (5.43.1)** — CrowdSec wird wieder erkannt.
 
@@ -1331,7 +1342,7 @@ Alle Wellen einzeln: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Aktuelle Version | **5.43.1** — „Schlüssel passt“ (2027.01) |
+| Aktuelle Version | **5.44.0** — „Zeile für Zeile“ (2027.01) |
 | Flask-Routen | 411 (34 in `bot.py` · 377 in `nc/routes/`) |
 | Discord-Slash-Commands | 68 |
 | Fachmodule | 274 in `nc/` (+43 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |

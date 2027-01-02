@@ -27,6 +27,7 @@ absichtlich wenige und benannt — dasselbe Muster wie TWITCH_SEND/YT_SEND.
 
 import collections
 import os
+import threading
 
 # ---- Geteilter Zustand (Aliase) --------------------------------------------
 
@@ -104,6 +105,7 @@ def flag(name, default="0") -> bool:
 # leer, und AZRAEL spraeche ploetzlich fuer alle Streamer gleich.
 
 _PFAD = {"recordings_dir": "."}
+_PERSONA_SPERRE = threading.Lock()
 
 
 def configure(*, recordings_dir):
@@ -122,6 +124,31 @@ def personas_load():
         return d if isinstance(d, dict) else {}
     except (FileNotFoundError, json.JSONDecodeError, OSError, ValueError):
         return {}
+
+
+def personas_aendern(user, persona):
+    """Eine Persona setzen (leer = entfernen) -> der neue Bestand.
+
+    v5.44: streng gelesen. personas_load() macht aus einer unlesbaren Datei {} —
+    zum Anzeigen richtig; wer danach zurueckschreibt, loescht alle anderen
+    (dieselbe Klasse wie W199). Und ein gescheitertes Schreiben ist ein Fehler,
+    kein „gespeichert"."""
+    import json
+    with _PERSONA_SPERRE:
+        try:
+            with open(personas_path(), "r", encoding="utf-8") as f:
+                alle = json.load(f)
+        except FileNotFoundError:
+            alle = {}
+        if not isinstance(alle, dict):
+            raise ValueError("streamer_personas.json traegt kein Objekt")
+        if persona:
+            alle[user] = persona
+        else:
+            alle.pop(user, None)
+        if not personas_save(alle):
+            raise OSError("streamer_personas.json nicht schreibbar")
+    return alle
 
 
 def personas_save(d):

@@ -45,12 +45,19 @@ def lade(pfad):
 
 
 def schreibe(pfad, zeilen):
-    with open(pfad, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(zeilen).rstrip("\n") + "\n")
+    # v5.44: erst daneben schreiben, dann tauschen. Mit "w" auf die Datei selbst
+    # war die .env bei voller Platte leer — samt allen Schluesseln.
+    neu = pfad + ".neu"
     try:
-        os.chmod(pfad, 0o600)      # unter Windows wirkungslos, schadet aber nicht
+        # 0600 schon beim Anlegen: unter Windows wirkungslos, schadet aber nicht.
+        with os.fdopen(os.open(neu, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600),
+                       "w", encoding="utf-8") as fh:
+            fh.write("\n".join(zeilen).rstrip("\n") + "\n")
+        os.replace(neu, pfad)
     except OSError:
-        pass
+        if os.path.exists(neu):
+            os.remove(neu)
+        raise
 
 
 def setzen(pfad, schluessel, wert):

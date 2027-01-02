@@ -100,8 +100,10 @@ def llm_chat_stream_sync(messages, model=None):
                     _c().cfg["AI_STREAM_TIMEOUT"])
                 if _ct:
                     out.put(_ct)
-                    return
+                    return          # das Ende-Zeichen setzt das finally unten
                 if _ce == "auth":
+                    log.warning("KI-Stream: Anthropic lehnt den Schlüssel ab — im Deck unter "
+                                "KI › Claude neu hinterlegen oder entfernen.")
                     return
             async for delta in _nc_freeai.chat_stream(messages, model=model,
                                                       timeout=_c().cfg["AI_STREAM_TIMEOUT"]):
@@ -112,10 +114,13 @@ def llm_chat_stream_sync(messages, model=None):
                                                   timeout=_c().cfg["AI_TIMEOUT"])
                 if txt:
                     out.put(txt)
-            out.put(None)
+        # v5.44: im finally. Mit Claude-Schluessel kehrte _run() ohne None zurueck
+        # — der Leser wartete fuer immer und hielt einen Platz im Webserver.
         try:
             asyncio.run(_run())
-        except Exception:
+        except Exception as e:
+            log.warning("KI-Stream abgebrochen: %s: %s", type(e).__name__, e)
+        finally:
             out.put(None)
     threading.Thread(target=_pump, daemon=True).start()
     # <think>-Filter (Reasoning-Modelle): Blöcke rausfiltern, über Chunk-Grenzen
@@ -621,26 +626,18 @@ def api_ai_conversation_stream(conv_id):
     def gen():
         yield _sse("start", {"user_message_id": user_msg_id, "model": model})
         started = _time_mod.monotonic()
-        answer_parts, think_parts, err = [], [], None
+        answer_parts, err = [], None
         try:
-            for ev in llm_chat_stream_sync(messages, model=model):
-                if "error" in ev:
-                    err = ev["error"]
-                    yield _sse("error", {"error": _ai_err_msg(err, model), "error_kind": err})
-                    break
-                if ev.get("thinking"):
-                    think_parts.append(ev["thinking"])
-                    yield _sse("thinking", {"delta": ev["thinking"]})
-                if ev.get("content"):
-                    chunk = ev["content"]
-                    if not answer_parts:
-                        chunk = chunk.lstrip()      # Antwort nicht mit Leerzeilen beginnen
-                        if not chunk:
-                            continue
-                    answer_parts.append(chunk)
-                    yield _sse("token", {"delta": chunk})
-                if ev.get("done"):
-                    break
+            # v5.44: es kommen Textstuecke. Hier standen .get()-Aufrufe auf
+            # Woerterbuecher, die es seit dem Wechsel auf freeai nicht mehr gibt —
+            # jede Antwort endete nach dem ersten Stueck mit einem Fehler.
+            for chunk in llm_chat_stream_sync(messages, model=model):
+                if not answer_parts:
+                    chunk = chunk.lstrip()      # Antwort nicht mit Leerzeilen beginnen
+                if not chunk:
+                    continue
+                answer_parts.append(chunk)
+                yield _sse("token", {"delta": chunk})
         except GeneratorExit:
             return
         except Exception as e:
@@ -652,7 +649,6 @@ def api_ai_conversation_stream(conv_id):
         answer = "".join(answer_parts).strip()
         if answer and len(answer) > _c().cfg["AI_TEXT_MAX_CHARS"]:
             answer = answer[:_c().cfg["AI_TEXT_MAX_CHARS"]] + f"\n\n…[gekürzt, {len(answer):,} Zeichen]"
-        thinking = "".join(think_parts).strip()
 
         if err or not answer:
             emsg = _ai_err_msg(err or "other", model)
@@ -668,7 +664,7 @@ def api_ai_conversation_stream(conv_id):
             try: add_ai_log_entry(0, 0, prompt, answer, model, duration_ms, None, None, None)
             except Exception: pass
             yield _sse("done", {"ok": True, "assistant_message_id": aid, "content": answer,
-                                "thinking": thinking, "model": model, "duration_ms": duration_ms})
+                                "model": model, "duration_ms": duration_ms})
 
     resp = Response(gen(), mimetype="text/event-stream")
     resp.headers["Cache-Control"] = "no-cache"

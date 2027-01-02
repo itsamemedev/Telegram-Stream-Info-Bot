@@ -92,6 +92,17 @@ def _abgeben(fn, text, wo):
         return False, _fehler_text(e, wo)
 
 
+def _kick_senden(text):
+    """-> (ok, grund). v5.44: faengt selbst. An „alle" liess eine Ausnahme hier
+    (Kick antwortet 15 s nicht) Twitch und YouTube leer ausgehen — mit 500."""
+    try:
+        ok, err = _c().run_async(
+            _nc_channels.KICK_MOD["obj"].send_message(_nc_i18n.t(text)), timeout=15)
+        return bool(ok), err
+    except Exception as e:
+        return False, _fehler_text(e, "chat-kick") or type(e).__name__
+
+
 @bp.route("/api/chat/send", methods=["POST"])
 def api_chat_send():
     """V37-W-CTRL: Nachricht in den EIGENEN Kanal-Chat (kick|twitch) —
@@ -105,8 +116,8 @@ def api_chat_send():
     if platform == "kick":
         if not _nc_channels.KICK_MOD["obj"]:
             return jsonify(ok=False, error=_t("Kick-Mod nicht verbunden")), 503
-        ok, err = _c().run_async(_nc_channels.KICK_MOD["obj"].send_message(_nc_i18n.t(text)), timeout=15)
-        return jsonify(ok=bool(ok), error=err)
+        ok, err = _kick_senden(text)
+        return jsonify(ok=ok, error=err)
     if platform == "twitch":
         fn = _TWITCH_SEND.get("fn")
         if not fn:
@@ -130,8 +141,8 @@ def api_chat_send():
         # bleiben fuer den Discord-Announce-Aufrufer erhalten).
         done, fails, results = [], [], {}
         if _nc_channels.KICK_MOD["obj"]:
-            ok, err = _c().run_async(_nc_channels.KICK_MOD["obj"].send_message(_nc_i18n.t(text)), timeout=15)
-            results["kick"] = {"ok": bool(ok), "error": err}
+            ok, err = _kick_senden(text)
+            results["kick"] = {"ok": ok, "error": err}
             (done if ok else fails).append("kick" + (f" ({err})" if err else ""))
         else:
             results["kick"] = {"ok": False, "error": _t("Kick nicht verbunden")}

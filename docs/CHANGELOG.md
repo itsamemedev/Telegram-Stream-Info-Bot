@@ -9,6 +9,59 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.44.0] — 2027-01-02 · „Zeile für Zeile" (Durchgang durch das ganze Projekt)
+
+### Sicherheit: das Statusbild beim Login konnte fremde Befehle als root ausführen
+
+`tools/motd.sh` merkte sich die Zahl der Aufnahmen in `/var/tmp`, unter einem erratbaren Namen, und rechnete
+mit dem Inhalt. Wer auf dem Server ein Konto hat, konnte dort einen Befehl ablegen, und der nächste Login
+führte ihn als root aus. Nachgestellt, nicht vermutet. Die Datei liegt jetzt in einem Verzeichnis, in das
+nur root schreibt, und gelesen werden nur Ziffern.
+
+**Das Update erreicht die installierte Kopie nicht.** Danach einmal:
+
+    sudo bash tools/motd.sh --install
+
+### Behoben: es tat nichts und meldete Erfolg
+
+- **Claude-Schlüssel im Deck:** Speichern und Entfernen schickten den Körper ohne Kopfzeile, der Server las
+  nichts. Ein solcher Körper ist jetzt ein Fehler 400 statt eines leeren Updates.
+- **Gestreamte KI-Antwort:** mit Claude-Schlüssel kam das Ende nie. Die Anfrage hing und hielt einen Platz
+  im Webserver.
+- **Streamer-Dossier:** das Erzeugen starb an einem fehlenden Namen.
+- **Backup:** war das Ziel voll oder weg, scheiterte jede Kopie still. Jetzt steht der Grund im Log.
+- **Clips löschen:** was sich nicht löschen ließ, zählte als gelöscht.
+- **Discord-Alarm, KI-Moderation:** gezählt und gebucht wird nur, was Discord angenommen hat.
+- **Brain-Seite:** scheiterte ein Knopf, geschah nichts. Jetzt steht der Grund da.
+
+### Behoben: Discord
+
+- `/daily` zahlte bei einem Doppelklick zweimal.
+- War der Fehlerkanal beim ersten Versuch nicht anzulegen, blieb er bis zum Neustart stumm.
+
+### Behoben: Ausliefern und Einrichten
+
+- `tools/deploy.sh` fragte das Deck nur über http. Spricht es selbst TLS, galt ein gesunder Bot als tot und
+  wurde zurückgerollt.
+- Die nginx-Vorlage ließ höchstens 1 MB durch, der Datenbank-Import scheiterte daran. **Bestehende
+  Einrichtungen:** `client_max_body_size 0;` in den `server`-Block eintragen.
+- `tools/envset.py` schreibt die `.env` daneben und tauscht sie dann. Ein Abbruch ließ bisher eine halbe zurück.
+
+### Behoben: unlesbar ist nicht leer
+
+Die Archivprüfung meldete bei gesperrter Datenbank ein heiles Archiv. Eine beschädigte Persona-Datei wurde
+beim nächsten Speichern überschrieben, mit allen anderen Einträgen. Beides bricht jetzt ab.
+
+### Behoben: Fehler 500 und halb deutsche Oberfläche
+
+- Unpassende Werte in Trackings, Priorität und Archiv sind 400 mit Grund.
+- Rund 110 Antworten blieben im Englischen und Spanischen deutsch, weil ein Name oder eine Zahl mitten im
+  Satz stand. Ein Vertrag sperrt diese Bauart.
+
+### Offen
+
+Rund 40 Telegram-Antworten haben noch keine Übersetzung.
+
 ## [5.43.1] — 2027-01-02 · „Schlüssel passt" (CrowdSec wird wieder erkannt)
 
 Gemessen gegen eine echte CrowdSec-LAPI, aus deren Quelltext gebaut, mit 50.000 Einträgen.
