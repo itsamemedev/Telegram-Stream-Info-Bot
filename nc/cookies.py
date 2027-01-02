@@ -7,7 +7,9 @@ import json
 import re
 import threading
 
+from nc import tgmeldung
 from nc.i18n import t
+from nc.textutil import safe
 
 # v4.2-W10: Dieselbe Erkennung, die http.cookiejar benutzt. Wer hier einen
 # eigenen Test schreibt ("beginnt mit '# Netscape'"), baut sich eine zweite
@@ -289,14 +291,17 @@ def _cookie_alarm_level(h):
     status = h.get("status")
     head = h.get("headline") or t("Cookie-Problem")
     if status in ("missing", "parse_error", "critical"):
-        return "crit", (t("🚨 <b>COOKIE-ALARM</b>") + "\n\n" + head + "\n\n" +
-                        t("Ohne gültige Auth-Cookies scheitern Aufnahmen (TikTok 403). "
-                          "Bitte <code>cookies.txt</code> neu exportieren."))
+        return "crit", tgmeldung.nachricht(
+            tgmeldung.kopf("🚨", t("COOKIE-ALARM")), tgmeldung.kasten([safe(head)]),
+            "<i>" + t("Ohne gültige Auth-Cookies scheitern Aufnahmen (TikTok 403). "
+                      "Bitte <code>cookies.txt</code> neu exportieren.") + "</i>")
     if status == "warning":
         od = h.get("oldest_expiry_days")
-        extra = ("\n" + t("Kritischer Cookie noch ~{tage}d gültig.", tage=od) if (od is not None and od >= 0) else "")
-        return "warn", (t("⚠️ <b>COOKIE-WARNUNG</b>") + "\n\n" + head + extra + "\n\n" +
-                        t("Vor Ablauf neu exportieren — sonst brechen Aufnahmen still ab."))
+        return "warn", tgmeldung.nachricht(
+            tgmeldung.kopf("⚠️", t("COOKIE-WARNUNG")),
+            tgmeldung.kasten([safe(head), "⏳ " + t("Kritischer Cookie noch ~{tage}d gültig.", tage=od)
+                              if od is not None and od >= 0 else ""]),
+            "<i>" + t("Vor Ablauf neu exportieren — sonst brechen Aufnahmen still ab.") + "</i>")
     return "ok", ""
 
 

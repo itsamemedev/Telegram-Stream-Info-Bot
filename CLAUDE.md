@@ -28,7 +28,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **30.772 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **30.753 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -44,7 +44,7 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
 `find` antwortet aus `.claude/INDEX.md` — 411 Routen (34 in `bot.py`, 377 in
-`nc/routes/`), 68 Slash-Commands, 816 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`nc/routes/`), 68 Slash-Commands, 817 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -73,7 +73,7 @@ Auf diesem Windows-Rechner heißt der Interpreter **`python`** (3.13.12);
     brain_bridge.py      Adapter Bot ↔ brain/ (M2)
     brain/               KI-Kern: state, rules, router, agents, memory,
                          semantic, knowledge, scheduler, llm, report
-    nc/                  274 Fachmodule: db, scraping, restream, oauth, ledger,
+    nc/                  275 Fachmodule: db, scraping, restream, oauth, ledger,
                          i18n, …
     nc/routes/           43 Flask-Blueprints mit 377 weiteren API-Routen
     locales/             de.json, en.json, es.json — der Übersetzungskatalog
@@ -279,13 +279,13 @@ es gibt keinen stillen `except`, sondern ein **stilles `return`**.
 und drei ganz ohne Zeile; `_whisper_transcribe` verschluckte jeden Fehler auf
 `debug`. Ein `log.debug` erscheint in einem INFO- oder ERROR-Log **nie** —
 für den Betreiber ist ein Fehlerpfad auf `debug` dasselbe wie `pass`.
-`tools/blindstellen.py` misst diese Klasse, Bestand **561** (v5.6-W197: drei
+`tools/blindstellen.py` misst diese Klasse, Bestand **566** (v5.6-W197: drei
 verschwanden mit totem Code; v5.8-W200: sechs begründet dazu; v5.9-W202: vier;
 v5.11-W209: eine, s. u.; v5.11.4: eine weniger — die Upload-Schlange liest
 streng statt still `[]` zu liefern; v5.12.1: zwei, s. u.; v5.14: zwölf, s. u.;
 v5.17: zehn, s. u.; v5.20: vier, s. u.; v5.23: zwei, s. u.; v5.24: eine
 weniger — der orjson-Provider mit seinem `return False` ist weg; v5.27:
-eine, s. u.; v5.28: sechs weniger, s. u.; v5.33: sieben, s. u.; v5.35: zwei, s. u.; v5.36: drei, s. u.; v5.39: vier, s. u.; v5.40: zwei, s. u.; v5.41: acht, s. u.; v5.42: vier, s. u.; v5.43: fünf, s. u.; v5.44: eine, s. u.), und wie bei
+eine, s. u.; v5.28: sechs weniger, s. u.; v5.33: sieben, s. u.; v5.35: zwei, s. u.; v5.36: drei, s. u.; v5.39: vier, s. u.; v5.40: zwei, s. u.; v5.41: acht, s. u.; v5.42: vier, s. u.; v5.43: fünf, s. u.; v5.44: eine, s. u.; v5.45: fünf, s. u.), und wie bei
 W65/W66 wird nur das Wachstum gesperrt. Die zehn aus v4.2-W130 sind keine
 Fehlerpfade, sondern der TS-Paketleser der Sendebrücke: `None` heißt dort
 „dieses Paket trägt keinen Zeitstempel", rund 4000-mal je Sekunde. Eine
@@ -448,6 +448,9 @@ Und die fünf aus v5.43: `aufnahmesitzung.zeitbasis()` → `""` heißt „kein B
 Und die eine aus v5.44: `discordbot._ensure_error_channel()` → `None` heißt „vor weniger als 30 Minuten
 gescheitert, noch nicht wieder dran". `stillecheck` stieg auf 961: fünf Fänge in Routen geben den Grund als
 Antwort weiter statt ins Log, vier stille fielen weg.
+Und die fünf aus v5.45 in `nc/tgmeldung.py`: `titel()`, `titelbild()`, `_live_seit()` und `_bisher()` → `""`
+heißt „dazu sagt TikTok nichts", und `_bilanz()` → `[]` „nichts aufgenommen". Die Zeile fehlt dann in der Meldung.
+`stillecheck` fiel auf 955.
 
 **ffprobe öffnet jeden Decoder — und gibt auf, wenn einer nicht aufgeht.**
 Am 26./27.11. scheiterten Discord- und Telegram-Uploads in Serie: „Alle Teile
@@ -2309,6 +2312,12 @@ Anfragen im Deck gehen durch `api()`/`apiPost()`.
 
 **In `t()` steht der ganze Satz mit `{name}`, auch mit `<code>` darin, ohne Leerzeichen am Rand, nie ein f-String und nie `+`.** Der zusammengesetzte Text steht in
 keinem Katalog, und `--check` meldet es nicht. Der Vertrag liest den Syntaxbaum.
+
+**Benachrichtigungen baut `nc/tgmeldung.py`, sonst niemand.** Ein Aufbau für alle, und dort wird maskiert. Was
+Zeit kostet (ein Blick in die Datenbank), gehört in die Zustellung: `_live_melden` nimmt dafür eine Coroutine, denn
+auf eine Meldung darf die Aufnahme nicht warten. Trägt die Meldung einen Link, geht `link_preview_options` mit,
+sonst hängt Telegram die Seite dahinter an. Und ein Platzhalter in `t()` heißt nie `{text}` oder `{sprache}`, so
+heißen schon die Parameter.
 
 **Einmal-`await` ohne Supervisor.** Jeder Long-Running-Client braucht Reconnect
 mit Backoff **und** ein Abbruchkriterium für deterministische Fehler.

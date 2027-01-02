@@ -66,8 +66,8 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 comandos"]:::ein --> BOT
     TT["🎥 TikTok<br/>detección en directo + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolito · 30.772 líneas"]:::core
-    BOT -->|configure| NC["nc/ — 274 módulos<br/>43 blueprints"]:::lib
+    BOT["bot.py<br/>monolito · 30.753 líneas"]:::core
+    BOT -->|configure| NC["nc/ — 275 módulos<br/>43 blueprints"]:::lib
     BOT --> BRAIN["brain/ — 19 agentes vigilantes"]:::brain
     BOT --> DB[("SQLite o MariaDB<br/>+ ajustes")]:::db
     BOT --> PROM["/metrics → Prometheus → Grafana"]:::lib
@@ -333,7 +333,12 @@ Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 
 ---
 
-## 🆕 Novedades en v5.44
+## 🆕 Novedades en v5.45
+
+**“De un vistazo” (5.45.0)** — notificaciones de Telegram rediseñadas.
+
+- LIVE con portada, título, espectadores, hora de inicio, seguidores y calidad; OFFLINE con duración, visitantes y
+  el balance de las grabaciones. El resto de avisos sigue el mismo diseño.
 
 **“Cada respuesta traducida” (5.44.1)** — Telegram responde en el idioma de la interfaz.
 
@@ -914,7 +919,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.44.1** — “Cada respuesta traducida” (2027.01) |
+| Versión actual | **5.45.0** — “De un vistazo” (2027.01) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |

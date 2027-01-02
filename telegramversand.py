@@ -37,9 +37,11 @@ from telegram.error import (
 )
 
 from nc import meldetakt as _nc_meldetakt
+from nc import tgmeldung as _nc_tgmeldung
 from nc import uploadschlange as _nc_uschlange
 from nc import videosteckbrief as _nc_steckbrief
 from nc import videoteil as _nc_videoteil
+from nc.i18n import t
 from nc.textmore import _video_caption
 from nc.textutil import safe
 
@@ -313,8 +315,9 @@ async def split_and_send_video(chat_id, filepath, bot_app, username,
         # _safe_send kennt die Sperre selbst und wirft nie (Vertrag von bot._safe_send).
         if melden:
             await _safe_send(bot_app.bot, versand.chat_id if versand else chat_id,
-                             "\n".join((f"⚠ <b>{titel} · @{safe(username)}</b>",) + zeilen),
-                             parse_mode=ParseMode.HTML, disable_notification=True)
+                             _nc_tgmeldung.uploadfehler(titel, username, *zeilen),
+                             parse_mode=ParseMode.HTML, disable_notification=True,
+                             disable_web_page_preview=True)
 
     versand = None
     # v4.2-W132: die Sperre VOR dem Zerlegen fragen. Am 30.10. zerlegte die Box
@@ -327,7 +330,7 @@ async def split_and_send_video(chat_id, filepath, bot_app, username,
         log.error("Upload @%s fehlgeschlagen: %s Die Aufnahme bleibt auf dem "
                   "Server: %s", username, _grund, filepath)
         erg.update(grund=_grund, art="chat")
-        await _sagen("UPLOAD FEHLGESCHLAGEN", f"<code>{safe(_grund)}</code>")
+        await _sagen(t("UPLOAD FEHLGESCHLAGEN"), f"<code>{safe(_grund)}</code>")
         return
     # Forum-Topic (Sub-Channel) pro User: je User sortiert. Kein Forum / keine
     # Rechte → None, dann ganz normal in den Chat.
@@ -348,7 +351,7 @@ async def split_and_send_video(chat_id, filepath, bot_app, username,
             if grund:
                 log.error(f"Upload @{username} → {chat_id} nicht begonnen: {grund}")
                 erg.update(fehler=erg["fehler"] + 1, grund=grund, art=versand.art)
-                await _sagen("UPLOAD FEHLGESCHLAGEN", f"<code>{safe(grund[:200])}</code>")
+                await _sagen(t("UPLOAD FEHLGESCHLAGEN"), f"<code>{safe(grund[:200])}</code>")
                 return
         # Die Teile kommen aus der gemeinsamen Vorbereitung aller Chats.
         geholt = True
@@ -404,9 +407,9 @@ async def _teile_senden(versand, quellen, erg, groesse, fortschritt, beschriften
                       f"{_nc_videoteil.TELEGRAM_HARD_MB} MB hard limit — skip")
             erg.update(fehler=erg["fehler"] + 1, art="groesse",
                        grund=f"Teil {i}/{total} bleibt {mb:.0f} MB")
-            await sagen(f"PART {i}/{total} ÜBERSPRUNGEN",
-                        f"<i>Part wäre {mb:.0f} MB — überschreitet Telegram-Bot-Limit "
-                        f"(50 MB)</i>")
+            await sagen(t("TEIL {i}/{n} ÜBERSPRUNGEN", i=i, n=total),
+                        t("Dieser Teil wäre {mb} MB groß, Telegram nimmt von Bots höchstens 50 MB.",
+                          mb=f"{mb:.0f}"))
             continue
         ok, err = await versand.teil(quelle, beschriften(i, mb))
         if ok:
@@ -428,10 +431,10 @@ async def _teile_senden(versand, quellen, erg, groesse, fortschritt, beschriften
                           versand.username, versand.chat_id, err, total - i + 1)
                 break
             log.error(f"Upload part {i}/{total} fehlgeschlagen: {err}")
-            await sagen(f"PART {i}/{total} FEHLGESCHLAGEN" if total > 1 else
-                        "UPLOAD FEHLGESCHLAGEN",
-                        *(() if total > 1 else (
-                            f"<i>Aufnahme liegt auf Server ({mb:.0f} MB)</i>",)),
+            await sagen(t("TEIL {i}/{n} FEHLGESCHLAGEN", i=i, n=total) if total > 1 else
+                        t("UPLOAD FEHLGESCHLAGEN"),
+                        t("Die Aufnahme liegt vollständig auf dem Server ({mb} MB).",
+                          mb=f"{groesse / 1048576:.0f}"),
                         f"<code>{safe((err or '')[:200])}</code>")
             # Bremst Telegram oder ist die Leitung weg, scheitert der naechste
             # Teil genauso; die Warteschlange holt den Rest nach.
@@ -560,9 +563,9 @@ async def _teile_bereiten(filepath, username):
         if not disk_ok:
             log.error(f"split @{username} abgebrochen: {disk_info}")
             return _fehler_meldung(
-                f"zu wenig Platz: {disk_info}", "SPLIT ABGEBROCHEN",
-                f"<i>Nicht genug Disk-Space: {disk_info}.</i>\n"
-                f"<i>Originaldatei bleibt auf Server.</i>")
+                f"zu wenig Platz: {disk_info}", t("ZERLEGEN ABGEBROCHEN"),
+                t("Nicht genug freier Speicher: {info}.", info=safe(disk_info)) + "\n"
+                + t("Die Aufnahme liegt vollständig auf dem Server ({mb} MB).", mb=f"{size_mb:.0f}"))
         part_files, split_err, repariert = await _teilen_oder_reparieren(
             filepath, prefix, username, size_mb)
         if repariert:
@@ -571,17 +574,17 @@ async def _teile_bereiten(filepath, username):
         if part_files is None:
             log.error(f"ffmpeg split failed: {split_err}")
             return _fehler_meldung(
-                "Split gescheitert", "SPLIT FEHLGESCHLAGEN",
-                "<i>ffmpeg-Split crashte — Datei liegt komplett auf Server.</i>")
+                "Split gescheitert", t("ZERLEGEN FEHLGESCHLAGEN"),
+                t("Die Aufnahme liegt vollständig auf dem Server ({mb} MB).", mb=f"{size_mb:.0f}"))
         part_files, attempt = await _nachteilen(filepath, prefix, part_files)
         if part_files is None:
             # F42-Bug-Hunt-Fix B3: User-Notif beim Re-Split-Fail. Vorher
             # silent return — der User sah die OFFLINE-Notif "Upload läuft"
             # aber kein Upload kam. Jetzt klare Fehlermeldung.
             return _fehler_meldung(
-                "Re-Split gescheitert", "RE-SPLIT FEHLGESCHLAGEN",
-                f"<i>ffmpeg-Re-Split (#{attempt}) crashte — "
-                f"Datei liegt komplett auf Server ({size_mb:.0f} MB).</i>")
+                "Re-Split gescheitert", t("ZERLEGEN FEHLGESCHLAGEN"),
+                t("Auch der {n}. Versuch, kleinere Teile zu schneiden, schlug fehl.", n=attempt) + "\n"
+                + t("Die Aufnahme liegt vollständig auf dem Server ({mb} MB).", mb=f"{size_mb:.0f}"))
         if _nc_videoteil.zu_gross(part_files):
             part_files, re_err = await _neu_kodiert(filepath, prefix, part_files, zwischen)
             if not part_files:
@@ -589,9 +592,10 @@ async def _teile_bereiten(filepath, username):
                 # Vorher lief die Versand-Schleife mit [] durch und das Video ging
                 # lautlos verloren. Jetzt: explizite Notif + return.
                 return _fehler_meldung(
-                    "Neu-Kodieren gescheitert", "UPLOAD NICHT MÖGLICH",
-                    f"<i>Copy-Split und Re-Encode-Fallback beide fehlgeschlagen.\n"
-                    f"Datei ({size_mb:.0f} MB) liegt komplett auf dem Server.</i>\n"
+                    "Neu-Kodieren gescheitert", t("UPLOAD NICHT MÖGLICH"),
+                    t("Weder Zerlegen noch Neu-Kodieren hat geklappt.") + "\n"
+                    + t("Die Aufnahme liegt vollständig auf dem Server ({mb} MB).",
+                        mb=f"{size_mb:.0f}") + "\n" +
                     f"<code>{safe((re_err or '')[:200])}</code>")
         gelungen = True
         return {"teile": part_files, "praefix": prefix}

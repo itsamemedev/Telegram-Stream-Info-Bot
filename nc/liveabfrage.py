@@ -219,6 +219,7 @@ def merken(name, a: Antwort):
         zuschauer = _objekt(raum.get("liveRoomStats")).get("userCount")
         e.update(titel=raum.get("title") if isinstance(raum.get("title"), str) else "",
                  zuschauer=zuschauer if isinstance(zuschauer, int) else None)
+        _details(e, _objekt(a.daten.get("data")), raum)
         e.pop("kontolage", None)
     elif a.art in ("kein_raum", "verdeckt"):
         e.update(art=a.art, konto=a.konto or e.get("konto"))
@@ -226,6 +227,25 @@ def merken(name, a: Antwort):
         e["privat"] = a.privat
     e["stumm"] = 0 if a.art in ("live", "offline", "kein_raum", "verdeckt") else e.get("stumm", 0) + 1
     e["leer"] = a.art == "leer"
+
+
+def _details(e, daten, raum):
+    """v5.45: was dieselbe Antwort ausserdem sagt — fuer die Meldungen. Fehlt etwas,
+    bleibt das Letzte stehen: die Antwort der Live-Seite traegt nichts davon. Besucher
+    und Titelbild gehoeren zum Raum und gehen mit ihm."""
+    if e.get("details_zu") != e.get("raum"):
+        for alt in ("besucher", "bild"):
+            e.pop(alt, None)
+        e["details_zu"] = e.get("raum")
+    nutzer = _objekt(daten.get("user"))
+    for feld, wert in (("besucher", _objekt(raum.get("liveRoomStats")).get("enterCount")),
+                       ("follower", _objekt(daten.get("stats")).get("followerCount"))):
+        if type(wert) is int and wert > 0:
+            e[feld] = wert
+    for feld, wert in (("nick", nutzer.get("nickname")),
+                       ("bild", raum.get("squareCoverImg") or raum.get("coverUrl"))):
+        if isinstance(wert, str) and wert.strip():
+            e[feld] = wert.strip()
 
 
 def sendet_merken(name, sendet, raum="", daten=None):

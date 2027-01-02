@@ -239,17 +239,20 @@ def _collect_session_stats(username, since_epoch):
         else:
             since_iso = (datetime.now(timezone.utc) - timedelta(hours=12)).isoformat()
         with db_conn() as conn:
-            rows = conn.execute("SELECT filepath FROM recordings WHERE username=? AND created_at >= ?",
+            rows = conn.execute("SELECT filepath, file_size, duration_secs FROM recordings "
+                                "WHERE username=? AND created_at >= ?",
                                 ((username or "").lstrip("@"), since_iso)).fetchall()
         out["recs"] = len(rows)
         total = 0
         for r in rows:
             try:
+                # v5.45: erst die Datenbank. Eine nach dem Upload geloeschte Datei
+                # fehlte sonst in der Groesse, zaehlte aber als Aufnahme mit.
                 fp = r["filepath"]
-                if fp and os.path.exists(fp):
-                    total += os.path.getsize(fp)
+                total += r["file_size"] or (os.path.getsize(fp) if fp and os.path.exists(fp) else 0)
             except Exception:
                 pass
+        out["rec_secs"] = sum(int(r["duration_secs"] or 0) for r in rows)
         out["size_mb"] = round(total / (1024 * 1024), 1)
         try:
             with db_conn() as conn:

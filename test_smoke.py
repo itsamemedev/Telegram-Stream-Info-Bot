@@ -96,7 +96,9 @@ def _install_stubs():
               "InputFile", "InputMediaPhoto", "InputMediaVideo", "BotCommand",
               "ReplyKeyboardMarkup", "KeyboardButton",
               # v5.40-W28: der Knopf „Person auswaehlen" unter /userinfo
-              "KeyboardButtonRequestUsers", "ReplyKeyboardRemove"]:
+              "KeyboardButtonRequestUsers", "ReplyKeyboardRemove",
+              # v5.45: das Titelbild ueber der LIVE-Meldung
+              "LinkPreviewOptions"]:
         setattr(sys.modules["telegram"], c,
                 type(c, (), {"__init__": lambda self, *a, **k: None}))
     # v5.43-W31: als Strom kommt genau die offene Datei an (nc-Vertraege ebenso)
@@ -693,6 +695,8 @@ def _w30_private_lives(m):
         m._PENDING_OFFLINE_SINCE.pop(t["id"], None)
         await m._handle_single_tracking(t, app)
         await asyncio.sleep(0.05)
+        # v5.45: der Text entsteht in der Zustellung, mit einem Blick in die Datenbank.
+        await asyncio.gather(*(x for x in asyncio.all_tasks() if x.get_name() == "live-meldung"))
         with db() as c:
             an = c.execute("SELECT last_live FROM trackings WHERE id=?", (t["id"],)).fetchone()["last_live"]
         return an, [x[1] for x in aus], list(dc), list(rec)
@@ -1009,6 +1013,8 @@ def _w29_tiktok(m):
         t = next(x for x in m.get_all_active_trackings() if x["username"] == name)
         await m._handle_single_tracking(t, app)
         await asyncio.sleep(0.05)
+        # v5.45: der Text entsteht in der Zustellung, mit einem Blick in die Datenbank.
+        await asyncio.gather(*(x for x in asyncio.all_tasks() if x.get_name() == "live-meldung"))
         with db() as c:
             return c.execute("SELECT last_live FROM trackings WHERE id=?", (t["id"],)).fetchone()["last_live"], [x[1] for x in aus]
 
@@ -1124,7 +1130,7 @@ def _w29_tiktok(m):
         assert [z["username"] for z in m._nc_cfgstore.lesen(m._nc_fenster.SCHLUESSEL)] == ["w29_mia.neu", "wer"]
         with db() as c:
             assert [tuple(z) for z in c.execute("SELECT label, source_username FROM restreams WHERE created_at='x'").fetchall()] == [("w29_mia.neu",) * 2]
-        assert len(aus) == 1 and aus[0][0] == -2900 and "@w29_mia → @w29_mia.neu" in aus[0][1], aus
+        assert len(aus) == 1 and aus[0][0] == -2900 and "<s>@w29_mia</s> → <b>@w29_mia.neu</b>" in aus[0][1], aus
         assert m._TG_TOPICS[m._topic_key(-2900, "w29_mia.neu")] == 55 and m._topic_key(-2900, "w29_mia") not in m._TG_TOPICS
         # Der alte Name gehoert jemand anderem, das alte Konto ist weg: melden, nicht umbenennen.
         assert (await pruefe("w29_tom"))[0] == 1

@@ -41,6 +41,14 @@ def empfaenger(conn, username):
                 (username or "",)).fetchall()]
 
 
+def bisherige_aufnahmen(conn, username) -> dict:
+    """v5.45, fuer die LIVE-Meldung: wie viele Aufnahmen es von diesem Konto gibt und
+    wann die letzte entstand. Der Papierkorb zaehlt nicht mit."""
+    r = conn.execute("SELECT COUNT(*) AS n, MAX(created_at) AS zuletzt FROM recordings "
+                     "WHERE username=? AND deleted_at IS NULL", (username,)).fetchone()
+    return {"anzahl": int(r["n"] or 0), "zuletzt": r["zuletzt"]}
+
+
 def von_nutzer(conn, kennung):
     """v5.41-W29: was dieser Telegram-Nutzer hier angelegt und nachgeschlagen hat.
     -> (Namen der Trackings, Zahl der /tiktok-Abfragen, Zeitpunkt der letzten)"""

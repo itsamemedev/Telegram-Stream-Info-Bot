@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.44.1"
-CODENAME = "Jede Antwort übersetzt"
+VERSION = "5.45.0"
+CODENAME = "Auf einen Blick"
 RELEASE = "2027.01"
 
 
@@ -23,6 +23,18 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.45.0",
+        "date": "2027-01",
+        "title": "Auf einen Blick",
+        "highlights": [
+            "LIVE in Telegram: Titel, Titelbild, Zuschauer, Startzeit mit Dauer, Follower, Qualitaet und die bisherigen Aufnahmen; die lange Stream-Adresse ist eingeklappt",
+            "OFFLINE nennt Beginn, Ende und Dauer, wie viele Besucher da waren, und was aufgenommen wurde: Anzahl, Spielzeit, Groesse und Hoehepunkte",
+            "Ein Aufbau fuer alles: Abo- und privates Live, Aufnahmen, Upload-Probleme, Umbenennung, Platten-, Cookie- und Brain-Alarm, Tagesbericht, Start und Stopp",
+            "Nichts davon haelt die Aufnahme auf: der Text entsteht in der Zustellung, und das Titelbild holt Telegram selbst; zu privaten Lives geht kein Bild hinaus",
+            "Behoben: eine nach dem Upload geloeschte Datei zaehlte in der Bilanz als Aufnahme, fehlte aber in der Groesse; die Upload-Meldungen kamen in Englisch und Spanisch noch deutsch an",
+        ],
+    },
     {
         "version": "5.44.1",
         "date": "2027-01",
