@@ -151,7 +151,7 @@ def overlay_chatbild():
             return f.read(), 200, {"Content-Type": "text/html; charset=utf-8",
                                    "Cache-Control": "no-store"}
     except OSError as e:
-        return _t("Chat-Kasten fehlt: ") + _nc_fehlertext.nach_aussen(e, "overlay_chatbild"), 404
+        return _t("Chat-Kasten fehlt:") + " " + _nc_fehlertext.nach_aussen(e, "overlay_chatbild"), 404
 
 
 @bp.route("/overlay/chat.json")

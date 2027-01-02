@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 from nc import ortszeit
 from nc.dbwrap import db_conn
+from nc.i18n import t
 from nc.textutil import safe
 
 
@@ -82,32 +83,34 @@ def bauen() -> str:
     lines = []
     lines.append(f"<b>📋 DAILY SUMMARY</b> <i>{ortszeit.text(now, '%d.%m.%Y')}</i>")
     lines.append("")
-    lines.append("<b>Status jetzt:</b>")
-    lines.append(f"  {n_track} Trackings ({n_live} live, {n_rec_active} aufnehmend"
-                 + (f", {n_paused} pausiert" if n_paused else "") + ")")
+    lines.append(t("<b>Status jetzt:</b>"))
+    lines.append("  " + t("{zahl} Trackings ({live} live, {rec} aufnehmend, {pause} pausiert)",
+                          zahl=n_track, live=n_live, rec=n_rec_active, pause=n_paused) if n_paused else
+                 "  " + t("{zahl} Trackings ({live} live, {rec} aufnehmend)",
+                          zahl=n_track, live=n_live, rec=n_rec_active))
     lines.append("")
-    lines.append("<b>Letzte 24h:</b>")
+    lines.append(t("<b>Letzte 24h:</b>"))
     if att_24h_total:
-        lines.append(f"  {rec_24h} Aufnahmen erfolgreich gespeichert")
-        lines.append(f"  {att_24h_total} Versuche · {success_pct}% Erfolg"
+        lines.append("  " + t("{zahl} Aufnahmen erfolgreich gespeichert", zahl=rec_24h))
+        lines.append("  " + t("{zahl} Versuche · {pct}% Erfolg", zahl=att_24h_total, pct=success_pct)
                      + (f" · {att_24h_ed} early-disconnects" if att_24h_ed else ""))
     else:
-        lines.append("  <i>keine Aufnahme-Aktivität</i>")
+        lines.append("  " + t("<i>keine Aufnahme-Aktivität</i>"))
 
     if top_rows:
         lines.append("")
-        lines.append("<b>Top User (24h):</b>")
+        lines.append(t("<b>Top User (24h):</b>"))
         for i, r in enumerate(top_rows, 1):
-            lines.append(f"  {i}. @{safe(r['username'])} — {r['n']} Aufnahmen")
+            lines.append(f"  {i}. @{safe(r['username'])} — " + t("{zahl} Aufnahmen", zahl=r["n"]))
 
     lines.append("")
-    lines.append("<b>Storage:</b>")
+    lines.append(t("<b>Storage:</b>"))
     if disk_pct is not None:
         warn = " ⚠️" if disk_pct > 85 else ""
-        lines.append(f"  Disk: {disk_pct}% belegt{warn}")
+        lines.append("  " + t("Disk: {pct}% belegt", pct=disk_pct) + warn)
     lines.append(f"  Recordings: {rec_size_mb:.0f} MB")
     if storage.get("retention_days") and storage["retention_days"] > 0:
-        lines.append(f"  Auto-Cleanup: nach {storage['retention_days']} Tagen")
+        lines.append("  " + t("Auto-Cleanup: nach {tage} Tagen", tage=storage["retention_days"]))
 
     lines.append("")
     lines.append("<b>Cookies:</b>")

@@ -7,6 +7,8 @@ TikTok-URL-Variante (B76-Serie); fmt_number/safe/short sind Anzeige-Helfer.
 import html
 import re
 
+from nc import i18n as _i18n
+
 
 def is_valid_tiktok_username(value: str) -> bool:
     """TikTok-Handle-Regeln: 2-24 Zeichen, nur a-z A-Z 0-9 _ . und kein Punkt
@@ -78,13 +80,13 @@ def clean_username(value: str) -> str:
 
 def fmt_number(value) -> str:
     try:    return f"{int(value):,}".replace(",", ".")
-    except Exception: return "Unbekannt"
+    except Exception: return _i18n.t("Unbekannt")
 
-def safe(value, fallback="Unbekannt") -> str:
+def safe(value, fallback=None) -> str:
     if value is None: return fallback
     v = str(value).strip()
     return html.escape(v) if v else fallback
 
 def short(value: str, length=80) -> str:
-    if not value: return "Unbekannt"
+    if not value: return _i18n.t("Unbekannt")
     return value if len(value) <= length else value[:length] + "..."

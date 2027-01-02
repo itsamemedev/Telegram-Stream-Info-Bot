@@ -56,6 +56,7 @@ Plattform-Abrechnungen pruefen.
 """
 
 from nc import ddlsafe as _ddlsafe
+from nc.i18n import t
 
 import csv
 import hashlib
@@ -241,13 +242,13 @@ def _endliche_zahl(v, field) -> float:
     try:
         f = float(str(v).replace("\u20ac", "").replace(",", ".").strip())
     except (TypeError, ValueError):
-        raise LedgerError(f"{field}: '{v}' ist keine Zahl") from None
+        raise LedgerError(t("{feld}: '{wert}' ist keine Zahl", feld=field, wert=v)) from None
     # float("nan") und float("inf") sind fuer Python Zahlen. "nan" lief bis
     # W149 am Negativ-Riegel vorbei (nan < 0 ist falsch) und starb erst am
     # NOT NULL der Tabelle — "inf" wurde gebucht und machte jede Jahressumme
     # unendlich.
     if not math.isfinite(f):
-        raise LedgerError(f"{field}: '{v}' ist kein endlicher Betrag")
+        raise LedgerError(t("{feld}: '{wert}' ist kein endlicher Betrag", feld=field, wert=v))
     return f
 
 
@@ -268,7 +269,7 @@ def _norm_optional(v, field):
     # der Originalbetrag steht in seiner eigenen Waehrung.
     f = 0.0 if v in (None, "") else _endliche_zahl(v, field)
     if f < 0:
-        raise LedgerError(f"{field}: '{v}' muss groesser als 0 sein")
+        raise LedgerError(t("{feld}: '{wert}' muss groesser als 0 sein", feld=field, wert=v))
     return f or None                # leer und 0 heissen „kein Kurs", wie bisher
 
 
@@ -276,12 +277,13 @@ def _norm_storno(v):
     """storno_of als Ganzzahl — so steht es in der Tabelle, so muss es in
     den Hash. Siehe _altbestand_storno(). Nur fuer gesetzte Werte; "keine
     Storno-Buchung" entscheidet der Aufrufer."""
+    falsch = LedgerError(t("storno_of: '{wert}' ist keine Buchungs-ID", wert=v))
     try:
         n = int(str(v).strip())
     except (TypeError, ValueError):
-        raise LedgerError(f"storno_of: '{v}' ist keine Buchungs-ID") from None
+        raise falsch from None
     if n <= 0:
-        raise LedgerError(f"storno_of: '{v}' ist keine Buchungs-ID")
+        raise falsch
     return n
 
 
@@ -301,20 +303,20 @@ def add_entry(conn, booked_on, platform, gross_eur, *, kind="payout",
     ein conn.commit() des Aufrufers danach ist harmlos.
     """
     if not _DATE_RE.match(str(booked_on or "")):
-        raise LedgerError("booked_on muss YYYY-MM-DD sein (Datum der Gutschrift)")
+        raise LedgerError(t("booked_on muss YYYY-MM-DD sein (Datum der Gutschrift)"))
     # Das Muster allein liess "2026-13-45" durch — gebucht, im Quartal "Q5"
     # summiert und von keiner Monatsauswertung je gefunden.
     try:
         datetime.strptime(str(booked_on), "%Y-%m-%d")
     except ValueError:
-        raise LedgerError(f"booked_on: '{booked_on}' ist kein gueltiges Datum") from None
+        raise LedgerError(t("booked_on: '{wert}' ist kein gueltiges Datum", wert=booked_on)) from None
     p = (platform or "").strip().lower()
     if p not in PLATFORMS:
-        raise LedgerError(f"platform muss eine von {PLATFORMS} sein — "
-                          f"TikTok ist bewusst nicht dabei (fremdes Geld)")
+        raise LedgerError(t("platform muss eine von {namen} sein — TikTok ist bewusst nicht "
+                            "dabei (fremdes Geld)", namen=PLATFORMS))
     k = (kind or "payout").strip().lower()
     if k not in KINDS:
-        raise LedgerError(f"kind muss eine von {KINDS} sein")
+        raise LedgerError(t("kind muss eine von {namen} sein", namen=KINDS))
 
     gross = _norm_amount(gross_eur, "gross_eur")
     fee = _norm_amount(fee_eur or 0, "fee_eur")
@@ -322,15 +324,15 @@ def add_entry(conn, booked_on, platform, gross_eur, *, kind="payout",
     fx_rate = _norm_optional(fx_rate, "fx_rate")
     original_amount = _norm_optional(original_amount, "original_amount")
     if k != "correction" and fee < 0:
-        raise LedgerError("Eine negative Gebuehr wuerde den Nettobetrag ueber "
-                          "den Bruttobetrag heben — Korrekturen als "
-                          "kind='correction' buchen.")
+        raise LedgerError(t("Eine negative Gebuehr wuerde den Nettobetrag ueber "
+                            "den Bruttobetrag heben — Korrekturen als "
+                            "kind='correction' buchen."))
     if k != "correction" and gross < 0:
-        raise LedgerError("Negative Betraege nur als kind='correction' "
-                          "(Storno) — eine Einnahme wird nie nachtraeglich "
-                          "kleiner gebucht, sie wird gegengebucht.")
+        raise LedgerError(t("Negative Betraege nur als kind='correction' "
+                            "(Storno) — eine Einnahme wird nie nachtraeglich "
+                            "kleiner gebucht, sie wird gegengebucht."))
     if k == "correction" and not storno_of:
-        raise LedgerError("Storno braucht storno_of (ID der Ursprungsbuchung)")
+        raise LedgerError(t("Storno braucht storno_of (ID der Ursprungsbuchung)"))
     net = round(gross - fee, 2)
 
     ensure_schema(conn)
@@ -377,8 +379,8 @@ def _db_sperren(conn, backend) -> bool:
         # ueber Prozesse.
         r = conn.execute("SELECT GET_LOCK(?, 30) AS ok", (_MARIADB_SPERRE,)).fetchone()
         if not r or int(r["ok"] or 0) != 1:
-            raise LedgerError("Journal ist gerade von einer anderen Buchung belegt "
-                              "— in einer halben Minute erneut versuchen.")
+            raise LedgerError(t("Journal ist gerade von einer anderen Buchung belegt "
+                                "— in einer halben Minute erneut versuchen."))
         return True
     # SQLite: BEGIN IMMEDIATE nimmt die Schreibsperre sofort; eine zweite
     # Verbindung wartet hier (busy_timeout), bis die erste committet hat, und
@@ -403,7 +405,7 @@ def _buchung_schreiben(conn, booked_on, p, k, gross, fee, net, currency,
                        fx_rate, original_amount, doc_ref, note, storno_of):
     if storno_of is not None and conn.execute(
             "SELECT 1 FROM revenue_entries WHERE id=?", (storno_of,)).fetchone() is None:
-        raise LedgerError(f"storno_of: Buchung {storno_of} existiert nicht")
+        raise LedgerError(t("storno_of: Buchung {nr} existiert nicht", nr=storno_of))
     year = int(str(booked_on)[:4])
     row = conn.execute(
         "SELECT COALESCE(MAX(seq_no), 0) AS m FROM revenue_entries "
@@ -546,17 +548,18 @@ def crosscheck(conn, year: int, revenue_sql_in: str) -> dict:
     diff = round(booked - est, 2)
     return {"available": True, "overlay_estimate_eur": round(est, 2),
             "booked_gross_eur": booked, "diff_eur": diff,
-            "hint": ("Overlay-Schaetzung und gebuchte Auszahlungen liegen weit "
-                     "auseinander — fehlt eine Plattform-Abrechnung im Journal?"
+            "hint": (t("Overlay-Schaetzung und gebuchte Auszahlungen liegen weit "
+                       "auseinander — fehlt eine Plattform-Abrechnung im Journal?")
                      if est > 0 and abs(diff) > max(50.0, est * 0.5)
                      else "unauffaellig")}
 
 
-DISCLAIMER = (
-    "Diese Aufstellung ist eine strukturierte Vorarbeit, keine "
-    "Steuerberatung. Gebucht wird der ZUFLUSS (Datum der Gutschrift), "
-    "nicht der Zeitpunkt des Streams. Die Zahlen sind gegen Kontoauszuege "
-    "und die Abrechnungen von Twitch/YouTube/Kick zu pruefen. Ob "
-    "Kleinunternehmerregelung, Umsatzsteuerpflicht oder Reverse-Charge auf "
-    "Auszahlungen aus dem Ausland greifen, entscheidet dein Steuerbuero."
-)
+def hinweis():
+    """Der Satz unter jeder Aufstellung, in der Sprache der Anfrage."""
+    return t(
+        "Diese Aufstellung ist eine strukturierte Vorarbeit, keine "
+        "Steuerberatung. Gebucht wird der ZUFLUSS (Datum der Gutschrift), "
+        "nicht der Zeitpunkt des Streams. Die Zahlen sind gegen Kontoauszuege "
+        "und die Abrechnungen von Twitch/YouTube/Kick zu pruefen. Ob "
+        "Kleinunternehmerregelung, Umsatzsteuerpflicht oder Reverse-Charge auf "
+        "Auszahlungen aus dem Ausland greifen, entscheidet dein Steuerbuero.")

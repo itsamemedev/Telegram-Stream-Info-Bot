@@ -6240,9 +6240,9 @@ _OUTCOME_META = {
 # -----------------------------
 
 def profile_keyboard(handle: str, is_live: bool) -> InlineKeyboardMarkup:
-    rows = [[InlineKeyboardButton("🌐 Profil", url=f"https://www.tiktok.com/@{handle}")]]
+    rows = [[InlineKeyboardButton(_nc_i18n.t("🌐 Profil"), url=f"https://www.tiktok.com/@{handle}")]]
     if is_live:
-        rows[0].append(InlineKeyboardButton("📺 Live ansehen",
+        rows[0].append(InlineKeyboardButton(_nc_i18n.t("📺 Live ansehen"),
                                             url=f"https://www.tiktok.com/@{handle}/live"))
     return InlineKeyboardMarkup(rows)
 
@@ -6305,12 +6305,12 @@ def _can_stop_tracking(update: Update, chat_id: int, username: str) -> tuple:
        Returns (allowed, reason_if_denied)."""
     uid = update.effective_user.id if update.effective_user else None
     if uid is None:
-        return False, "kein User"
+        return False, _nc_i18n.t("kein User")
     # 1. Admin-Liste hat Vorrang
     if ALLOWED_USER_IDS:
         if uid in ALLOWED_USER_IDS:
             return True, None
-        return False, "Nur der konfigurierte Admin darf Trackings stoppen."
+        return False, _nc_i18n.t("Nur der konfigurierte Admin darf Trackings stoppen.")
     # 2. Open-Mode: nur der Original-Tracker darf
     try:
         with db_conn() as conn:
@@ -6320,58 +6320,59 @@ def _can_stop_tracking(update: Update, chat_id: int, username: str) -> tuple:
             if row and row["added_by"] == uid:
                 return True, None
             if not row:
-                return False, "Tracking nicht gefunden."
-            return False, "Nur der User der das Tracking angelegt hat darf es stoppen."
+                return False, _nc_i18n.t("Tracking nicht gefunden.")
+            return False, _nc_i18n.t("Nur der User der das Tracking angelegt hat darf es stoppen.")
     except Exception as e:
         log.warning(f"_can_stop_tracking lookup: {e}")
-        return False, "Fehler beim Berechtigungs-Check."
+        return False, _nc_i18n.t("Fehler beim Berechtigungs-Check.")
 
 # -----------------------------
 # Telegram Commands
 # -----------------------------
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not _is_authorized(update): return
-    text = (
-        "🌃 <b>NIGHTCRAWLER</b> <i>v37 · AI-OS</i>\n"
-        "<i>TikTok-Aufnahme · Multi-Restream · KI-Moderation · Community</i>\n"
-        "\n"
-        "<b>📊 Analyse</b>\n"
-        "<code>/tiktok ‹name›</code>  Profil-Analyse\n"
-        "<code>/live ‹name›</code>    Live-Status\n"
-        "\n"
-        "<b>📡 Tracking</b> <i>(in Gruppen)</i>\n"
-        "<code>/track @‹name›</code>     überwachen\n"
-        "<code>/untrack @‹name›</code>   beenden\n"
-        "<code>/tracklist</code>            Liste\n"
-        "<code>/bulkadd a b c</code>       mehrere auf einmal\n"
-        "\n"
-        "<b>🧠 Brain</b> <i>(AI-OS)</i>\n"
-        "<code>/brain ‹frage›</code>       Router-Kaskade fragen\n"
-        "<code>/brain</code>               Systemzustand + Warnungen\n"
-        "<code>/brain paused</code>        auto-pausierte Quellen\n"
-        "<code>/brain unpause ‹name›</code> Quelle reaktivieren\n"
-        "<code>/report</code>              Wochenreport\n"
-        "\n"
-        "<b>🔧 Diagnose</b>\n"
-        "<code>/diag</code>               System-Check\n"
-        "<code>/teststream ‹name›</code>  Probe-Aufnahme (30s)\n"
-        "<code>/recstatus</code>          Letzte 10 Versuche\n"
-        "<code>/cleanup</code>            Orphan-Locks + alte Files\n"
-        "<code>/stats</code> · <code>/sysres</code> · <code>/quota</code>\n"
-        "\n"
-        "<b>💬 AI</b>\n"
-        "<code>/ai ‹frage›</code>         Chat mit llama.cpp\n"
-        "<code>/aireset</code>            Verlauf löschen\n"
-        "<i>Datei/Bild + Caption <code>/ai ‹frage›</code> → wird mit verarbeitet.\n"
-        "Reply auf eine AI-Antwort → automatisch Follow-up.</i>\n"
-        "\n"
-        "<b>ℹ️ Info</b>\n"
-        "<code>/about</code> · <code>/start</code>\n"
-        "\n"
-        "<i>Bei Live-Stream → automatische Benachrichtigung, Aufnahme &amp; "
-        "Restream. Chat wird KI-moderiert (SENTINEL-SHIELD).</i>"
-    )
-    await update.message.reply_text(_nc_i18n.t(text), parse_mode=ParseMode.HTML)
+    t = _nc_i18n.t
+    text = "\n".join((
+        "🌃 <b>NIGHTCRAWLER</b> <i>v37 · AI-OS</i>",
+        t("<i>TikTok-Aufnahme · Multi-Restream · KI-Moderation · Community</i>"),
+        "",
+        t("<b>📊 Analyse</b>"),
+        t("<code>/tiktok ‹name›</code>  Profil-Analyse"),
+        t("<code>/live ‹name›</code>    Live-Status"),
+        "",
+        t("<b>📡 Tracking</b> <i>(in Gruppen)</i>"),
+        t("<code>/track @‹name›</code>     überwachen"),
+        t("<code>/untrack @‹name›</code>   beenden"),
+        t("<code>/tracklist</code>            Liste"),
+        t("<code>/bulkadd a b c</code>       mehrere auf einmal"),
+        "",
+        "<b>🧠 Brain</b> <i>(AI-OS)</i>",
+        t("<code>/brain ‹frage›</code>       Router-Kaskade fragen"),
+        t("<code>/brain</code>               Systemzustand + Warnungen"),
+        t("<code>/brain paused</code>        auto-pausierte Quellen"),
+        t("<code>/brain unpause ‹name›</code> Quelle reaktivieren"),
+        t("<code>/report</code>              Wochenreport"),
+        "",
+        t("<b>🔧 Diagnose</b>"),
+        t("<code>/diag</code>               System-Check"),
+        t("<code>/teststream ‹name›</code>  Probe-Aufnahme (30s)"),
+        t("<code>/recstatus</code>          Letzte 10 Versuche"),
+        t("<code>/cleanup</code>            Orphan-Locks + alte Files"),
+        "<code>/stats</code> · <code>/sysres</code> · <code>/quota</code>",
+        "",
+        "<b>💬 AI</b>",
+        t("<code>/ai ‹frage›</code>         Chat mit llama.cpp"),
+        t("<code>/aireset</code>            Verlauf löschen"),
+        "<i>" + t("Datei/Bild + Caption <code>/ai ‹frage›</code> → wird mit verarbeitet."),
+        t("Reply auf eine AI-Antwort → automatisch Follow-up.") + "</i>",
+        "",
+        "<b>ℹ️ Info</b>",
+        "<code>/about</code> · <code>/start</code>",
+        "",
+        t("<i>Bei Live-Stream → automatische Benachrichtigung, Aufnahme und Restream. "
+          "Chat wird KI-moderiert (SENTINEL-SHIELD).</i>"),
+    ))
+    await update.message.reply_text(text, parse_mode=ParseMode.HTML)
 
 async def tiktok(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not _is_authorized(update): return
@@ -6396,12 +6397,12 @@ async def tiktok(update: Update, context: ContextTypes.DEFAULT_TYPE):
         info = await _get_live_info(username, session=scraper.session)
         if not data.get("ok"):
             await msg.edit_text(
-                f"⚠️ <b>FEHLER · @{safe(username)}</b>\n"
+                f"⚠️ <b>{_nc_i18n.t('FEHLER')} · @{safe(username)}</b>\n"
                 f"<i>{safe(str(data.get('error')))}</i>",
                 parse_mode=ParseMode.HTML); return
         save_tiktok_check(update.effective_user.id, username, data)
         await msg.edit_text(
-            _nc_i18n.t(build_report(data, info)),
+            build_report(data, info),
             parse_mode=ParseMode.HTML,
             disable_web_page_preview=True,
             reply_markup=profile_keyboard(username, bool(info.get("is_live"))))
@@ -6456,7 +6457,7 @@ async def quelle(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # den Betreiber. Kopf und Empfehlungs-Etikett laufen durch i18n.
     koerper = safe("\n".join(z for z in zeilen if not z.startswith("EMPFEHLUNG:")))[:3300]
     await msg.edit_text(
-        f"🔎 <b>QUELLE · @{safe(username)}</b>\n<pre>{koerper}</pre>\n"
+        _nc_i18n.t("🔎 <b>QUELLE · @{user}</b>", user=safe(username)) + f"\n<pre>{koerper}</pre>\n"
         + "<b>" + _nc_i18n.t("Was jetzt zu tun ist") + ":</b> " + safe(befunde.get("empfehlung", "")),
         parse_mode=ParseMode.HTML, disable_web_page_preview=True)
 
@@ -6478,8 +6479,9 @@ async def live(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if info["is_live"] is None:
             grund = _nc_abfrage.auskunft(username)["grund"]
             await msg.edit_text(
-                f"⚠️ <b>STATUS UNBEKANNT · @{safe(username)}</b>\n"
-                f"<i>TikTok antwortet aktuell nicht — bitte später erneut versuchen</i>"
+                _nc_i18n.t("⚠️ <b>STATUS UNBEKANNT · @{user}</b>", user=safe(username))
+                + "\n<i>" + _nc_i18n.t("TikTok antwortet aktuell nicht — bitte später erneut versuchen")
+                + "</i>"
                 + (f"\n<i>{safe(_nc_i18n.t(_nc_rgrund.kurz(grund)))}</i>" if grund else ""),
                 parse_mode=ParseMode.HTML); return
         if not info["is_live"]:
@@ -6491,19 +6493,19 @@ async def live(update: Update, context: ContextTypes.DEFAULT_TYPE):
             mehr += "\n🔒 " + safe(_nc_i18n.t(zugang))
         if info["is_live"]:
             text = (f"🔴 <b>LIVE · @{safe(username)}</b>\n"
-                    f"<i>streamt aktuell auf TikTok</i>{mehr}\n"
+                    f"<i>{_nc_i18n.t('streamt aktuell auf TikTok')}</i>{mehr}\n"
                     f"\n"
                     f"<code>{_nc_ortszeit.uhr()}</code>")
             kb = InlineKeyboardMarkup([[InlineKeyboardButton(
-                "📺 Live ansehen", url=f"https://www.tiktok.com/@{username}/live")]])
+                _nc_i18n.t("📺 Live ansehen"), url=f"https://www.tiktok.com/@{username}/live")]])
         else:
             text = (f"⚫ <b>OFFLINE · @{safe(username)}</b>\n"
-                    f"<i>kein laufender Stream</i>{mehr}\n"
+                    f"<i>{_nc_i18n.t('kein laufender Stream')}</i>{mehr}\n"
                     f"\n"
                     f"<code>{_nc_ortszeit.uhr()}</code>")
             kb = InlineKeyboardMarkup([[InlineKeyboardButton(
-                "🌐 Profil", url=f"https://www.tiktok.com/@{username}")]])
-        await msg.edit_text(_nc_i18n.t(text), parse_mode=ParseMode.HTML, reply_markup=kb)
+                _nc_i18n.t("🌐 Profil"), url=f"https://www.tiktok.com/@{username}")]])
+        await msg.edit_text(text, parse_mode=ParseMode.HTML, reply_markup=kb)
     except Exception as e:
         log.exception(f"/live @{username} failed")
         await msg.edit_text(
@@ -6526,11 +6528,7 @@ async def _kontolage_nachsehen(username):
 def _kein_handle_text(name: str) -> str:
     """v5.22-W10: dieselbe Ablehnung fuer /track und /track_exact. Bis hier
     lehnte nur /track_exact ab; /track nahm `-1`, `x` oder 40 Ziffern an und
-    legte ein Tracking an, das nie etwas finden kann.
-
-    Markup und Name stehen AUSSERHALB von t(): der Extraktor nimmt kein
-    Literal mit `<code>` in den Katalog, und der Satz bliebe in der
-    englischen Oberflaeche still deutsch."""
+    legte ein Tracking an, das nie etwas finden kann."""
     return ("⚠️ <code>" + safe(name[:40]) + "</code>\n"
             + _nc_i18n.t("Das kann kein TikTok-Handle sein.")
             + "\n<i>" + _nc_i18n.t("Erlaubt: 2–24 Zeichen, nur Buchstaben, Ziffern, Punkt "
@@ -6550,9 +6548,9 @@ async def track_exact(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not _is_authorized(update): return
     if not context.args:
         await update.message.reply_text(
-            "Benutzung: <code>/track_exact name</code>\n"
-            "<i>Nimmt den Namen buchstabengetreu — keine URL-Erkennung. "
-            "Für Handles, die wie eine URL aussehen.</i>",
+            _nc_i18n.t("Benutzung: <code>/track_exact name</code>") + "\n<i>"
+            + _nc_i18n.t("Nimmt den Namen buchstabengetreu — keine URL-Erkennung. "
+                         "Für Handles, die wie eine URL aussehen.") + "</i>",
             parse_mode=ParseMode.HTML); return
     name = context.args[0].strip().lstrip("@")
     if not is_valid_tiktok_username(name):
@@ -6591,10 +6589,11 @@ async def track(update: Update, context: ContextTypes.DEFAULT_TYPE):
     _stripped = _raw_in.strip().lstrip("@")
     if username != _stripped:
         await update.message.reply_text(
-            f"ℹ️ Eingabe als URL gelesen → getrackt wird <b>@{safe(username)}</b>.\n"
-            f"<i>Heißt der Kanal wirklich </i><code>{safe(_stripped)}</code><i>, "
-            f"nimm </i><code>/track_exact {safe(_stripped)}</code><i> — "
-            f"das speichert den Namen unverändert.</i>",
+            _nc_i18n.t("ℹ️ Eingabe als URL gelesen → getrackt wird <b>@{user}</b>.", user=safe(username))
+            + "\n" + _nc_i18n.t(
+                "<i>Heißt der Kanal wirklich </i><code>{name}</code><i>, nimm </i>"
+                "<code>/track_exact {name}</code><i> — das speichert den Namen unverändert.</i>",
+                name=safe(_stripped)),
             parse_mode=ParseMode.HTML)
     # F64: Quota-Check vor dem Insert damit wir eine bessere Fehlermeldung
     # geben können (sonst bekäme der User "BEREITS AKTIV" obwohl es nicht stimmt).
@@ -6609,9 +6608,10 @@ async def track(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     (chat_id, username)).fetchone()
             if not exists:
                 await update.message.reply_text(
-                    f"🚫 <b>QUOTA ERREICHT</b>\n"
-                    f"<i>Dieser Chat hat bereits {current}/{MAX_TRACKINGS_PER_CHAT} "
-                    f"Trackings. Erst alte mit <code>/untrack</code> entfernen.</i>",
+                    _nc_i18n.t("🚫 <b>QUOTA ERREICHT</b>") + "\n" + _nc_i18n.t(
+                        "<i>Dieser Chat hat bereits {zahl} Trackings. Erst alte mit "
+                        "<code>/untrack</code> entfernen.</i>",
+                        zahl=f"{current}/{MAX_TRACKINGS_PER_CHAT}"),
                     parse_mode=ParseMode.HTML); return
     added = add_tracking(chat_id, username, update.effective_user.id)
     if added:
@@ -6623,15 +6623,14 @@ async def track(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 (chat_id, username)).fetchone()
         if row:
             _NEXT_CHECK_AT[row["id"]] = 0   # sofort fällig
-        text = (f"✅ <b>TRACKING AKTIV · @{safe(username)}</b>\n"
-                f"<i>Benachrichtigung bei Live-Stream + automatische Aufnahme.</i>\n"
-                f"<i>Erster Check läuft jetzt…</i>\n"
-                f"\n"
-                f"<code>Alle Trackings: /tracklist</code>")
+        text = (_nc_i18n.t("✅ <b>TRACKING AKTIV · @{user}</b>", user=safe(username))
+                + "\n<i>" + _nc_i18n.t("Benachrichtigung bei Live-Stream + automatische Aufnahme.")
+                + "</i>\n<i>" + _nc_i18n.t("Erster Check läuft jetzt…") + "</i>\n\n"
+                + _nc_i18n.t("<code>Alle Trackings: /tracklist</code>"))
     else:
-        text = (f"ℹ️ <b>BEREITS AKTIV · @{safe(username)}</b>\n"
-                f"<i>Tracking läuft schon in dieser Gruppe.</i>")
-    await update.message.reply_text(_nc_i18n.t(text), parse_mode=ParseMode.HTML)
+        text = (_nc_i18n.t("ℹ️ <b>BEREITS AKTIV · @{user}</b>", user=safe(username))
+                + "\n<i>" + _nc_i18n.t("Tracking läuft schon in dieser Gruppe.") + "</i>")
+    await update.message.reply_text(text, parse_mode=ParseMode.HTML)
     if added:
         await _track_name_pruefen(update.message, username)
 
@@ -6683,8 +6682,8 @@ async def untrack(update: Update, context: ContextTypes.DEFAULT_TYPE):
             parse_mode=ParseMode.HTML)
         return
     await update.message.reply_text(
-        f"🗑 <b>TRACKING BEENDET · @{safe(username)}</b>\n"
-        f"<i>Keine Benachrichtigungen mehr für diesen Nutzer.</i>",
+        _nc_i18n.t("🗑 <b>TRACKING BEENDET · @{user}</b>", user=safe(username))
+        + "\n<i>" + _nc_i18n.t("Keine Benachrichtigungen mehr für diesen Nutzer.") + "</i>",
         parse_mode=ParseMode.HTML)
 
 async def tracklist(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -6695,9 +6694,9 @@ async def tracklist(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not trackings:
         await update.message.reply_text(
             "📋 <b>TRACKINGS</b>\n"
-            "<i>Keine aktiven Trackings in dieser Gruppe.</i>\n"
+            "<i>" + _nc_i18n.t("Keine aktiven Trackings in dieser Gruppe.") + "</i>\n"
             "\n"
-            "Starte ein Tracking mit:\n"
+            + _nc_i18n.t("Starte ein Tracking mit:") + "\n"
             "<code>/track @username</code>",
             parse_mode=ParseMode.HTML); return
 
@@ -6753,19 +6752,20 @@ async def tracklist(update: Update, context: ContextTypes.DEFAULT_TYPE):
         status_extra += f", {unbekannt_n} ?"
     if ueber_n:
         status_extra += f", {ueber_n} ⏱"
-    kopf = (f"📋 <b>TRACKINGS · {len(trackings)} aktiv "
-            f"({live_n} live, {rec_n} rec{status_extra})</b>\n")
-    fuss = f"\n<code>Aktualisiert: {_nc_ortszeit.uhr()}</code>"
+    kopf = _nc_i18n.t("📋 <b>TRACKINGS · {zahl} aktiv ({einzeln})</b>", zahl=len(trackings),
+                      einzeln=f"{live_n} live, {rec_n} rec{status_extra}") + "\n"
+    fuss = "\n" + _nc_i18n.t("<code>Aktualisiert: {zeit}</code>", zeit=_nc_ortszeit.uhr())
     # v4.2-W175: geteilt — ab rund 80 Trackings war die eine Nachricht ueber
     # 4096 Zeichen lang (nc.textmore.pre_nachrichten).
     for text in pre_nachrichten(kopf, rows, fuss):
-        await update.message.reply_text(_nc_i18n.t(text), parse_mode=ParseMode.HTML)
+        await update.message.reply_text(text, parse_mode=ParseMode.HTML)
 
 async def diag(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """F11: Selbst-Diagnose direkt aus Telegram. Zeigt was im Stack
        installiert/erreichbar ist und welcher Recorder aktiv wäre."""
     if not await _betreiber_pruefen(update): return
-    msg = await update.message.reply_text(_nc_i18n.t("⏳ <i>Diagnose läuft…</i>"),
+    t = _nc_i18n.t
+    msg = await update.message.reply_text(t("⏳ <i>Diagnose läuft…</i>"),
                                           parse_mode=ParseMode.HTML)
 
     # 1) Recorder-Binaries
@@ -6797,7 +6797,7 @@ async def diag(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 except Exception: pass
                 try: await asyncio.wait_for(proc.wait(), timeout=2)
                 except Exception: pass
-            return f"Fehler: {e}"
+            return t("Fehler: {grund}", grund=e)
 
     yt_version = await _probe_version(ytdlp_bin) if ytdlp_bin else "—"
     # F43: streamlink-Version + Plugin-Probe entfernt
@@ -6814,7 +6814,7 @@ async def diag(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if native_ok:    active = "native"
         elif ytdlp_bin:  active = "ytdlp"
         else:            active = None
-    active_str = f"✅ {active} (Pref={RECORDER_PREF})" if active else "❌ KEIN Recorder!"
+    active_str = f"✅ {active} (Pref={RECORDER_PREF})" if active else t("❌ KEIN Recorder!")
 
     # 3) Cookies
     cookies = _load_cookies_dict()
@@ -6833,25 +6833,25 @@ async def diag(update: Update, context: ContextTypes.DEFAULT_TYPE):
         tracked = conn.execute("SELECT COUNT(*) FROM trackings").fetchone()[0]
 
     # 6) Redis
-    redis_state = "❌ nicht installiert (pip install redis)" if redis_aio is None else None
+    redis_state = t("❌ nicht installiert (pip install redis)") if redis_aio is None else None
     if redis_state is None:
         r = await get_redis()
         if r is None:
-            redis_state = f"❌ nicht erreichbar ({REDIS_URL})"
+            redis_state = t("❌ nicht erreichbar ({adresse})", adresse=REDIS_URL)
         else:
             try:
                 info = await r.info("server")
                 ver = info.get("redis_version", "?")
                 redis_state = f"✅ {ver} @ {REDIS_URL}"
             except Exception as e:
-                redis_state = f"⚠️ verbunden, info-Fehler: {e}"
+                redis_state = t("⚠️ verbunden, info-Fehler: {grund}", grund=e)
 
     # 7) LLM (Brain-Runtime / freeai)
     llm_models = await llm_list_models()
     if llm_models is None:
-        llm_state = "❌ kein LLM erreichbar (Brain-Runtime + freeai-Basen down)"
+        llm_state = t("❌ kein LLM erreichbar (Brain-Runtime + freeai-Basen down)")
     elif not llm_models:
-        llm_state = "⚠️ erreichbar, aber keine Modell-Liste"
+        llm_state = t("⚠️ erreichbar, aber keine Modell-Liste")
     else:
         has_default = AI_MODEL in llm_models or \
                       any(m.startswith(AI_MODEL + ":") for m in llm_models)
@@ -6860,52 +6860,52 @@ async def diag(update: Update, context: ContextTypes.DEFAULT_TYPE):
         sample = ", ".join(llm_models[:3])
         if len(llm_models) > 3:
             sample += f" +{len(llm_models)-3}"
-        llm_state = f"{marker} {len(llm_models)} Modell(e): {sample}"
+        llm_state = f"{marker} " + t("{zahl} Modell(e): {namen}", zahl=len(llm_models), namen=sample)
 
     rows = [
         ("Recorder",     active_str),
-        ("native",       "✅ ffmpeg + JSON-Resolver" if native_ok else "❌ ffmpeg fehlt"),
-        ("yt-dlp",       yt_version if ytdlp_bin else "❌ nicht installiert"),
+        ("native",       "✅ ffmpeg + JSON-Resolver" if native_ok else t("❌ ffmpeg fehlt")),
+        ("yt-dlp",       yt_version if ytdlp_bin else t("❌ nicht installiert")),
         # F43: streamlink + SL-Plugin Zeilen entfernt
-        ("ffmpeg",       "✅ " + ff if ff else "❌ NICHT INSTALLIERT"),
-        ("Cookies",      f"{len(cookies)} ({len(have)}/{len(important)} kritisch)"
-                         if cookies else "❌ leer/fehlt"),
+        ("ffmpeg",       "✅ " + ff if ff else t("❌ NICHT INSTALLIERT")),
+        ("Cookies",      t("{zahl} ({da}/{soll} kritisch)", zahl=len(cookies), da=len(have),
+                           soll=len(important)) if cookies else t("❌ leer/fehlt")),
         ("Redis",        redis_state),
         ("Claude/LLM",   llm_state),
-        ("Datenbank",    "✅ " + DB_PATH if db_ok else "❌ fehlt"),
-        ("Rec-Verz.",    "✅ " + RECORDINGS_DIR if rec_dir_ok else "❌ fehlt"),
-        ("Log-Verz.",    "✅ " + LOG_DIR if log_dir_ok else "❌ fehlt"),
-        ("Trackings",    f"{tracked} aktiv ({active_n} aufnehmend)"),
+        (t("Datenbank"), "✅ " + DB_PATH if db_ok else t("❌ fehlt")),
+        (t("Rec-Verz."), "✅ " + RECORDINGS_DIR if rec_dir_ok else t("❌ fehlt")),
+        (t("Log-Verz."), "✅ " + LOG_DIR if log_dir_ok else t("❌ fehlt")),
+        ("Trackings",    t("{zahl} aktiv ({rec} aufnehmend)", zahl=tracked, rec=active_n)),
     ]
     body = pre_table(rows, align='left')
 
     extra_lines = []
     if missing and cookies:
         extra_lines.append(
-            f"<i>Fehlende kritische Cookies: <code>{', '.join(missing)}</code></i>")
+            t("<i>Fehlende kritische Cookies: <code>{namen}</code></i>", namen=", ".join(missing)))
     # F43: streamlink raus dem Check
     if not native_ok and not ytdlp_bin:
-        extra_lines.append("<b>⚠️ Kein Recorder verfügbar!</b>")
+        extra_lines.append(t("<b>⚠️ Kein Recorder verfügbar!</b>"))
         extra_lines.append(
-            "<i>Mindestens <code>apt install ffmpeg</code> für den nativen Recorder.</i>")
+            t("<i>Mindestens <code>apt install ffmpeg</code> für den nativen Recorder.</i>"))
     elif not native_ok:
         extra_lines.append(
-            "<i>ffmpeg fehlt — der native Recorder braucht das. "
-            "<code>apt install ffmpeg</code></i>")
+            t("<i>ffmpeg fehlt — der native Recorder braucht das. "
+              "<code>apt install ffmpeg</code></i>"))
     if RECORDER_PREF == "native" and active != "native":
         extra_lines.append(
-            "<i>RECORDER=native gesetzt aber ffmpeg fehlt — "
-            "läuft auf Fallback hinaus.</i>")
+            t("<i>RECORDER=native gesetzt aber ffmpeg fehlt — "
+              "läuft auf Fallback hinaus.</i>"))
 
     extra = ("\n\n" + "\n".join(extra_lines)) if extra_lines else ""
 
     text = (
-        f"🔧 <b>DIAGNOSE</b>\n\n"
+        t("🔧 <b>DIAGNOSE</b>") + "\n\n"
         f"<pre>{body}</pre>"
         f"{extra}"
     )
     try:
-        await msg.edit_text(_nc_i18n.t(text), parse_mode=ParseMode.HTML)
+        await msg.edit_text(text, parse_mode=ParseMode.HTML)
     except Exception as e:
         log.warning(f"diag edit failed: {e}")
         await msg.edit_text(_nc_i18n.t("Diagnose abgeschlossen — siehe debug.log."))
@@ -6917,15 +6917,16 @@ async def teststream(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not _is_authorized(update): return
     if not context.args:
         await update.message.reply_text(
-            "Benutzung: <code>/teststream username</code>\n"
-            "<i>Macht eine 30-Sekunden-Probe-Aufnahme und zeigt was der Recorder "
-            "wirklich macht. Bestes Diagnose-Tool für 'Aufnahmen funktionieren nicht'.</i>",
+            _nc_i18n.t("Benutzung: <code>/teststream username</code>") + "\n<i>"
+            + _nc_i18n.t("Macht eine 30-Sekunden-Probe-Aufnahme und zeigt was der Recorder wirklich "
+                         "macht. Bestes Diagnose-Tool für 'Aufnahmen funktionieren nicht'.") + "</i>",
             parse_mode=ParseMode.HTML); return
 
     username = clean_username(context.args[0])
     if not username:
         await update.message.reply_text(_nc_i18n.t("⚠️ Ungültiger Username.")); return
 
+    t = _nc_i18n.t
     msg = await update.message.reply_text(
         "⏳ <i>" + _nc_i18n.t("Probe-Aufnahme @{user} (max 30s)…", user=safe(username)) + "</i>",
         parse_mode=ParseMode.HTML)
@@ -6936,13 +6937,13 @@ async def teststream(update: Update, context: ContextTypes.DEFAULT_TYPE):
     info = await _get_live_info(username, session=session)
     if info["is_live"] is None:
         await msg.edit_text(
-            f"⚠️ <b>STATUS UNBEKANNT · @{safe(username)}</b>\n"
-            f"<i>TikTok antwortet aktuell nicht — Test abgebrochen.</i>",
+            t("⚠️ <b>STATUS UNBEKANNT · @{user}</b>", user=safe(username))
+            + "\n<i>" + t("TikTok antwortet aktuell nicht — Test abgebrochen.") + "</i>",
             parse_mode=ParseMode.HTML); return
     if not info["is_live"]:
         await msg.edit_text(
-            f"⚫ <b>NICHT LIVE · @{safe(username)}</b>\n"
-            f"<i>TikTok meldet: nicht live. Test abgebrochen.</i>",
+            t("⚫ <b>NICHT LIVE · @{user}</b>", user=safe(username))
+            + "\n<i>" + t("TikTok meldet: nicht live. Test abgebrochen.") + "</i>",
             parse_mode=ParseMode.HTML); return
 
     # Step 2 + 3: Recorder bauen (mit echtem test_file). Eine Auflösung statt zwei.
@@ -6954,11 +6955,11 @@ async def teststream(update: Update, context: ContextTypes.DEFAULT_TYPE):
     cmd, recorder = await build_recording_cmd(username, test_file, 30, session=session)
     if cmd is None:
         await msg.edit_text(
-            "❌ <b>Kein Recorder verfügbar / Stream nicht auflösbar</b>\n"
-            "<i>Native: ffmpeg fehlt oder Resolver findet keine Stream-URL.\n"
-            "yt-dlp: nicht installiert.</i>\n\n"
-            "Fix: <code>apt install ffmpeg</code> (für native) oder "
-            "<code>pip install -U yt-dlp</code>",
+            "❌ <b>" + t("Kein Recorder verfügbar / Stream nicht auflösbar") + "</b>\n<i>"
+            + t("Native: ffmpeg fehlt oder Resolver findet keine Stream-URL.") + "\n"
+            + t("yt-dlp: nicht installiert.") + "</i>\n\n"
+            + t("Fix: <code>apt install ffmpeg</code> (für native) oder "
+                "<code>pip install -U yt-dlp</code>"),
             parse_mode=ParseMode.HTML); return
     has_cookies = os.path.exists(COOKIE_FILE) and bool(_load_cookies_dict())
 
@@ -6985,7 +6986,7 @@ async def teststream(update: Update, context: ContextTypes.DEFAULT_TYPE):
         stderr_text = stderr.decode(errors='ignore') if stderr else ""
     except Exception as e:
         await msg.edit_text(
-            f"❌ <b>{safe(recorder)} Start fehlgeschlagen</b>\n"
+            t("❌ <b>{recorder} Start fehlgeschlagen</b>", recorder=safe(recorder)) + "\n"
             f"<code>{safe(str(e)[:300])}</code>",
             parse_mode=ParseMode.HTML); return
 
@@ -7000,14 +7001,14 @@ async def teststream(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if success:
         rows = [
             ("Recorder", recorder),
-            ("Datei",    f"{file_size/1024/1024:.2f} MB"),
-            ("Cookies",  "ja" if has_cookies else "nein"),
+            (t("Datei"), f"{file_size/1024/1024:.2f} MB"),
+            ("Cookies",  t("ja") if has_cookies else t("nein")),
             ("rc",       str(rc)),
         ]
         body = pre_table(rows, align='left')
         await msg.edit_text(
-            f"✅ <b>PROBE OK · @{safe(username)}</b>\n"
-            f"<i>Aufnahme würde funktionieren ({recorder}).</i>\n\n"
+            t("✅ <b>PROBE OK · @{user}</b>", user=safe(username)) + "\n"
+            + t("<i>Aufnahme würde funktionieren ({recorder}).</i>", recorder=recorder) + "\n\n"
             f"<pre>{body}</pre>",
             parse_mode=ParseMode.HTML); return
 
@@ -7015,41 +7016,41 @@ async def teststream(update: Update, context: ContextTypes.DEFAULT_TYPE):
     sl = (stderr_text + stdout_text).lower()
     # F43: streamlink-spezifische Kategorie ('no plugin can handle') entfernt
     if "unsupported url" in sl:
-        cat = "Recorder versteht TikTok-URL nicht — Recorder updaten"
+        cat = t("Recorder versteht TikTok-URL nicht — Recorder updaten")
     elif "no playable streams" in sl:
-        cat = "Kein Stream auffindbar (TikTokLive sagt live, Recorder findet nichts)"
+        cat = t("Kein Stream auffindbar (TikTokLive sagt live, Recorder findet nichts)")
     elif "this user is offline" in sl or "user is currently not live" in sl \
          or "is not currently live" in sl:
-        cat = "User offline laut Recorder (Detection-Lag oder gerade beendet)"
+        cat = t("User offline laut Recorder (Detection-Lag oder gerade beendet)")
     elif "403" in stderr_text or "forbidden" in sl:
-        cat = "TikTok blockiert (HTTP 403) — Cookies abgelaufen oder fehlen"
+        cat = t("TikTok blockiert (HTTP 403) — Cookies abgelaufen oder fehlen")
     elif "login required" in sl or "sign in to confirm" in sl:
-        cat = "Login nötig — Cookies neu exportieren"
+        cat = t("Login nötig — Cookies neu exportieren")
     elif "timeout" in sl or "timed out" in sl:
-        cat = "Verbindungs-Timeout"
+        cat = t("Verbindungs-Timeout")
     else:
-        cat = "Unbekannt — siehe Tail unten"
+        cat = t("Unbekannt — siehe Tail unten")
 
     tail = (stderr_text or stdout_text)[-700:]
     rows = [
         ("Recorder", recorder),
-        ("Cookies",  "ja" if has_cookies else "NEIN"),
+        ("Cookies",  t("ja") if has_cookies else t("NEIN")),
         ("rc",       str(rc)),
-        ("Datei",    f"{file_size} B" if file_exists else "nicht erstellt"),
+        (t("Datei"), f"{file_size} B" if file_exists else t("nicht erstellt")),
     ]
     body = pre_table(rows, align='left')
     text = (
-        f"❌ <b>PROBE FEHLGESCHLAGEN · @{safe(username)}</b>\n"
+        t("❌ <b>PROBE FEHLGESCHLAGEN · @{user}</b>", user=safe(username)) + "\n"
         f"<i>{safe(cat)}</i>\n\n"
         f"<pre>{body}</pre>\n\n"
-        f"<b>{safe(recorder)} Output (Tail):</b>\n"
+        + t("<b>{recorder} Output (Tail):</b>", recorder=safe(recorder)) + "\n"
         f"<pre>{safe(tail)}</pre>"
     )
     # Telegram message hard limit is 4096 chars
     if len(text) > 3900:
         text = text[:3900] + "\n…</pre>"
     try:
-        await msg.edit_text(_nc_i18n.t(text), parse_mode=ParseMode.HTML)
+        await msg.edit_text(text, parse_mode=ParseMode.HTML)
     except Exception as e:
         log.warning(f"teststream edit failed: {e}")
         await msg.edit_text(
@@ -7095,7 +7096,7 @@ async def _extract_file_payload(bot, file_obj, mime_hint: str = "") -> dict:
         result["size"] = len(raw)
     except Exception as e:
         result["kind"] = "error"
-        result["error"] = f"Download fehlgeschlagen: {e}"
+        result["error"] = _nc_i18n.t("Download fehlgeschlagen: {grund}", grund=e)
         return result
 
     result.update(_nc_fp.classify_downloaded(raw, name=name, mime=mime,
@@ -7113,8 +7114,8 @@ async def _run_ai_call(update, context, prompt_text: str,
 
     if not await ai_rate_limit_check(user_id):
         await update.message.reply_text(
-            f"🚦 <b>Limit erreicht</b>\n"
-            f"<i>Max {AI_RATE_LIMIT_PER_MIN} Anfragen/min. Kurz warten.</i>",
+            _nc_i18n.t("🚦 <b>Limit erreicht</b>") + "\n<i>"
+            + _nc_i18n.t("Max {zahl} Anfragen/min. Kurz warten.", zahl=AI_RATE_LIMIT_PER_MIN) + "</i>",
             parse_mode=ParseMode.HTML); return
 
     try: await context.bot.send_chat_action(chat_id, action="typing")
@@ -7139,9 +7140,9 @@ async def _run_ai_call(update, context, prompt_text: str,
 
         if payload.get("error") and payload["kind"] in ("too_big","pdf","binary","error"):
             err_text = (
-                f"⚠️ <b>Datei nicht verarbeitet</b>\n"
+                _nc_i18n.t("⚠️ <b>Datei nicht verarbeitet</b>") + "\n"
                 f"<i>{safe(payload['error'])}</i>")
-            await msg.edit_text(_nc_i18n.t(err_text), parse_mode=ParseMode.HTML)
+            await msg.edit_text(err_text, parse_mode=ParseMode.HTML)
             add_ai_log_entry(chat_id, user_id, prompt_text, None, AI_MODEL, 0,
                              error=f"file_{payload['kind']}: {payload['error']}",
                              file_kind=payload["kind"], file_size=file_size)
@@ -7194,7 +7195,7 @@ async def _run_ai_call(update, context, prompt_text: str,
 
     if response is None and str(err_kind or "").startswith("lokal"):
         # Wahl „lokal" und das lokale Modell schwieg: sagen, statt fremd zu antworten.
-        # Zwei Literale ohne Backslash: i18n_extract sammelt nur solche ein
+        # Zwei Literale statt eines Blocks: jeder Satz ist ein eigener Schluessel
         # (ein „\n" im Literal hielt den Satz aus dem Katalog).
         await msg.edit_text(
             "⚠️ <b>%s</b>\n<i>%s</i>\n<code>%s</code>" % (
@@ -7210,20 +7211,22 @@ async def _run_ai_call(update, context, prompt_text: str,
 
     if response is None:
         err_text_map = {
-            "net":        "Kein LLM erreichbar (Brain-Runtime + freeai-Basen). Netz/llama-server prüfen.",
-            "timeout":    f"LLM hat länger als {AI_TIMEOUT}s gebraucht — Backend zu langsam oder hängt.",
+            "net":        _nc_i18n.t("Kein LLM erreichbar (Brain-Runtime + freeai-Basen). "
+                                      "Netz/llama-server prüfen."),
+            "timeout":    _nc_i18n.t("LLM hat länger als {sek}s gebraucht — Backend zu langsam "
+                                      "oder hängt.", sek=AI_TIMEOUT),
             # v5.9-W202: Abhilfe aus nc.freeai — dort steht, welcher Schluessel fehlt.
-            "rate_limit": "freeai: " + _nc_freeai.abhilfe("rate_limit") + ".",
-            "auth":       "freeai: " + _nc_freeai.abhilfe("auth") + ".",
-            "http":       "LLM-HTTP-Fehler. Siehe debug.log.",
-            "empty":      "LLM lieferte leere Antwort. Siehe debug.log.",
+            "rate_limit": "freeai: " + _nc_freeai.abhilfe("rate_limit", _nc_i18n.t) + ".",
+            "auth":       "freeai: " + _nc_freeai.abhilfe("auth", _nc_i18n.t) + ".",
+            "http":       _nc_i18n.t("LLM-HTTP-Fehler. Siehe debug.log."),
+            "empty":      _nc_i18n.t("LLM lieferte leere Antwort. Siehe debug.log."),
             "gesperrt":   _nc_i18n.t("Die Antwort hätte gegen die Chat-Regeln verstoßen."),
-        }.get(err_kind, "Unbekannter Fehler.")
+        }.get(err_kind, _nc_i18n.t("Unbekannter Fehler."))
         # Kopf uebersetzt, Grund als Text: ein f-String durch t() trifft nie
         # einen Katalogeintrag und bliebe in jeder Sprache deutsch.
         await msg.edit_text(
             "⚠️ <b>%s</b>\n<i>%s</i>" % (_nc_i18n.t("AI nicht verfügbar"),
-                                         safe(_nc_i18n.t(err_text_map))),
+                                         safe(err_text_map)),
             parse_mode=ParseMode.HTML)
         add_ai_log_entry(chat_id, user_id, prompt_text, None, use_model, duration_ms,
                          error=err_kind, file_kind=file_kind, file_size=file_size)
@@ -7283,17 +7286,17 @@ async def ai(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     # Args auslesen
     if not context.args and not file_obj:
+        t = _nc_i18n.t
         await update.message.reply_text(
-            "💬 <b>AI-Chat</b>\n"
-            "<i>Frage direkt nach dem Befehl stellen.</i>\n\n"
-            "<code>/ai erkläre HLS in 3 Sätzen</code>\n"
-            "<code>/ai schreib mir ein bash-script…</code>\n\n"
-            "<b>📎 Dateien:</b> Datei oder Bild senden mit Caption "
-            "<code>/ai &lt;frage&gt;</code> — Inhalt wird mitgegeben.\n"
-            f"<i>Limits: max {AI_FILE_MAX_BYTES//1024//1024} MB Datei, "
-            f"{AI_TEXT_MAX_CHARS} Zeichen Text.</i>\n\n"
-            f"<code>/aireset</code>  — Verlauf löschen\n"
-            f"<i>Modell: <code>{safe(AI_MODEL)}</code>"
+            "💬 <b>AI-Chat</b>\n<i>" + t("Frage direkt nach dem Befehl stellen.") + "</i>\n\n"
+            + t("<code>/ai erkläre HLS in 3 Sätzen</code>") + "\n"
+            + t("<code>/ai schreib mir ein bash-script…</code>") + "\n\n"
+            + t("<b>📎 Dateien:</b> Datei oder Bild senden mit Caption "
+                "<code>/ai &lt;frage&gt;</code> — Inhalt wird mitgegeben.") + "\n<i>"
+            + t("Limits: max {mb} MB Datei, {zeichen} Zeichen Text.",
+                mb=AI_FILE_MAX_BYTES//1024//1024, zeichen=AI_TEXT_MAX_CHARS) + "</i>\n\n"
+            + t("<code>/aireset</code>  — Verlauf löschen") + "\n<i>"
+            + t("Modell: <code>{name}</code>", name=safe(AI_MODEL)) +
             f"{(' · Vision: '+safe(AI_VISION_MODEL)) if AI_VISION_MODEL else ''}</i>",
             parse_mode=ParseMode.HTML); return
 
@@ -7347,12 +7350,12 @@ async def recstatus(update: Update, context: ContextTypes.DEFAULT_TYPE):
     rows = get_recent_recording_attempts(limit=10)
     if not rows:
         await update.message.reply_text(
-            "📭 <b>Keine Aufnahme-Versuche</b>\n"
-            "<i>Sobald jemand getrackt wird und live geht, erscheinen hier "
-            "alle Versuche (auch fehlgeschlagene).</i>",
+            "📭 <b>" + _nc_i18n.t("Keine Aufnahme-Versuche") + "</b>\n<i>"
+            + _nc_i18n.t("Sobald jemand getrackt wird und live geht, erscheinen hier "
+                         "alle Versuche (auch fehlgeschlagene).") + "</i>",
             parse_mode=ParseMode.HTML); return
 
-    lines = ["<b>🎬 LETZTE AUFNAHME-VERSUCHE</b>"]
+    lines = [_nc_i18n.t("<b>🎬 LETZTE AUFNAHME-VERSUCHE</b>")]
     icons = {"ok": "✅", "running": "⏳", "offline_or_protected": "💤",
              "forbidden_403": "🔒", "timeout": "⏱", "no_plugin": "🚫",
              "empty_output": "📭", "fail": "❌", "crash": "💥",
@@ -7371,7 +7374,7 @@ async def recstatus(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if r["outcome"] not in ("ok", "running") and r["stderr_tail"]:
             tail = r["stderr_tail"][-200:].strip()
             lines.append(f"   <pre>{safe(tail)}</pre>")
-    await update.message.reply_text(_nc_i18n.t("\n".join(lines)), parse_mode=ParseMode.HTML)
+    await update.message.reply_text("\n".join(lines), parse_mode=ParseMode.HTML)
 
 
 def _reste_entfernen(teile_ab_h):
@@ -7500,9 +7503,10 @@ async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
     success_rate = (n_attempts_ok / n_attempts * 100) if n_attempts else 0
 
     lines = [("Uptime",     fmt_duration(uptime_secs)),
-             ("Trackings",  f"{n_trackings} ({n_live} live, {n_active} aufnehmend)"),
+             ("Trackings",  _nc_i18n.t("{zahl} ({live} live, {rec} aufnehmend)", zahl=n_trackings,
+                                     live=n_live, rec=n_active)),
              ("Recordings", f"{n_recs} ({rec_files} files, {rec_size/1024/1024:.0f} MB)"),
-             ("Versuche",   f"{n_attempts} ({success_rate:.0f}% ok)"),
+             (_nc_i18n.t("Versuche"), f"{n_attempts} ({success_rate:.0f}% ok)"),
              ("/tiktok-Calls", str(n_checks)),
              ("/ai-Calls",  str(n_ai))]
     body = pre_table(lines, align='left')
@@ -7891,6 +7895,18 @@ async def _daily_summary_loop(bot_app):
     await _taeglich("daily_summary", DAILY_SUMMARY_HOUR, 3, lauf)
 
 
+def _disk_alarm_text(pct, free_gb, rec_mb, retention):
+    t = _nc_i18n.t
+    return "\n".join((
+        t("🚨 <b>DISK-ALARM</b>"), "",
+        t("Disk-Usage: <b>{pct}%</b> (Threshold: {grenze}%)", pct=pct, grenze=DISK_ALARM_THRESHOLD),
+        t("Frei: {gb} GB", gb=free_gb),
+        f"Recordings: {rec_mb:.0f} MB", "",
+        "<i>" + (t("Auto-Cleanup aktiv: {tage}d Retention.", tage=retention) if retention else
+                 t("Tipp: RECORDINGS_RETAIN_DAYS in .env setzen für automatisches Cleanup, "
+                   "oder im Dashboard manuell Cleanup ausführen.")) + "</i>"))
+
+
 async def _disk_alarm_loop(bot_app):
     """F61: Pollt Disk-Usage alle DISK_ALARM_INTERVAL Sekunden. Postet EINMAL
        eine Warnung wenn Threshold überschritten wird (transition-basiert).
@@ -7929,17 +7945,7 @@ async def _disk_alarm_loop(bot_app):
                         rec_size_mb = (storage.get("recordings_dir", {})
                                        .get("total_bytes") or 0) / 1024 / 1024
                         retention = storage.get("retention_days") or 0
-                        msg = (f"🚨 <b>DISK-ALARM</b>\n\n"
-                               f"Disk-Usage: <b>{pct}%</b> "
-                               f"(Threshold: {DISK_ALARM_THRESHOLD}%)\n"
-                               f"Frei: {free_gb} GB\n"
-                               f"Recordings: {rec_size_mb:.0f} MB\n")
-                        if retention == 0:
-                            msg += ("\n<i>Tipp: RECORDINGS_RETAIN_DAYS in .env setzen "
-                                    "für automatisches Cleanup, oder im Dashboard "
-                                    "manuell Cleanup ausführen.</i>")
-                        else:
-                            msg += f"\n<i>Auto-Cleanup aktiv: {retention}d Retention.</i>"
+                        msg = _disk_alarm_text(pct, free_gb, rec_size_mb, retention)
                         try:
                             await bot_app.bot.send_message(
                                 chat_id=chat_id, text=msg, parse_mode=ParseMode.HTML)
@@ -7953,7 +7959,7 @@ async def _disk_alarm_loop(bot_app):
                         try:
                             await bot_app.bot.send_message(
                                 chat_id=chat_id,
-                                text=f"✅ <b>Disk wieder OK</b> ({pct}%)",
+                                text="✅ <b>" + _nc_i18n.t("Disk wieder OK") + f"</b> ({pct}%)",
                                 parse_mode=ParseMode.HTML)
                             log.info(f"Disk-Alarm cleared: {pct}%")
                         except Exception as e:
@@ -8020,7 +8026,7 @@ async def _cookie_alarm_loop(bot_app):
                 elif level == "ok" and last != "ok":
                     try:
                         await bot_app.bot.send_message(
-                            chat_id=chat_id, text="✅ <b>Cookies wieder OK</b>",
+                            chat_id=chat_id, text="✅ <b>" + _nc_i18n.t("Cookies wieder OK") + "</b>",
                             parse_mode=ParseMode.HTML)
                         _COOKIE_ALARM_LAST["level"] = "ok"
                         log.info("Cookie-Alarm cleared")
@@ -8053,17 +8059,17 @@ async def bulkadd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         raw = update.message.reply_to_message.text
     if not raw:
         await update.message.reply_text(
-            "<i>Benutzung:</i>\n"
+            "<i>" + _nc_i18n.t("Benutzung:") + "</i>\n"
             "<code>/bulkadd @user1 @user2 user3 …</code>\n"
-            "Oder reply auf eine Nachricht mit der User-Liste.",
+            + _nc_i18n.t("Oder reply auf eine Nachricht mit der User-Liste."),
             parse_mode=ParseMode.HTML); return
     candidates = [c for c in re.split(r'[\s,;\n]+', raw) if c]
     if not candidates:
         await update.message.reply_text(_nc_i18n.t("⚠️ Keine Usernames erkannt.")); return
     if len(candidates) > 200:
         await update.message.reply_text(
-            "⚠️ Max 200 Usernames pro Bulk-Call. "
-            f"Du hast {len(candidates)} angegeben — bitte aufteilen."); return
+            _nc_i18n.t("⚠️ Max 200 Usernames pro Bulk-Call. Du hast {zahl} angegeben — "
+                       "bitte aufteilen.", zahl=len(candidates))); return
 
     result = bulk_add_trackings(chat_id, candidates, added_by=user_id)
 
@@ -8081,12 +8087,13 @@ async def bulkadd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         except Exception as e:
             log.warning(f"bulkadd: recheck setup failed: {e}")
 
-    lines = [f"📦 <b>BULK ADD</b> ({len(candidates)} verarbeitet)",
-             f"  ✅ {len(result['added'])} hinzugefügt"]
+    t = _nc_i18n.t
+    lines = [t("📦 <b>BULK ADD</b> ({zahl} verarbeitet)", zahl=len(candidates)),
+             "  " + t("✅ {zahl} hinzugefügt", zahl=len(result["added"]))]
     if result["duplicates"]:
-        lines.append(f"  ⏭ {len(result['duplicates'])} bereits getrackt")
+        lines.append("  " + t("⏭ {zahl} bereits getrackt", zahl=len(result["duplicates"])))
     if result["invalid"]:
-        lines.append(f"  ❌ {len(result['invalid'])} ungültig")
+        lines.append("  " + t("❌ {zahl} ungültig", zahl=len(result["invalid"])))
         # v5.22-W10: WELCHE — „3 ungültig" bei 40 Namen sucht sonst jemand von Hand.
         lines.append("  <i>" + ", ".join(safe(str(u)[:30]) for u in result["invalid"][:10])
                      + (" …" if len(result["invalid"]) > 10 else "") + "</i>")
@@ -8095,15 +8102,15 @@ async def bulkadd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # F64: Quota-Hinweise wenn MAX_TRACKINGS_PER_CHAT greift
     qe = result.get("quota_exceeded", [])
     if qe:
-        lines.append(f"  🚫 {len(qe)} abgelehnt (Quota erreicht: "
-                     f"{MAX_TRACKINGS_PER_CHAT}/Chat)")
+        lines.append("  " + t("🚫 {zahl} abgelehnt (Quota erreicht: {grenze}/Chat)",
+                              zahl=len(qe), grenze=MAX_TRACKINGS_PER_CHAT))
     # Erste 10 hinzugefügte anzeigen
     if result["added"]:
         sample = ", ".join(f"@{safe(u)}" for u in result["added"][:10])
-        more = f" + {len(result['added']) - 10} weitere" if len(result['added']) > 10 else ""
+        more = " " + t("+ {zahl} weitere", zahl=len(result["added"]) - 10) if len(result["added"]) > 10 else ""
         lines.append("")
-        lines.append(f"<i>Neu: {sample}{more}</i>")
-    await update.message.reply_text(_nc_i18n.t("\n".join(lines)), parse_mode=ParseMode.HTML)
+        lines.append("<i>" + t("Neu: {namen}", namen=sample + more) + "</i>")
+    await update.message.reply_text("\n".join(lines), parse_mode=ParseMode.HTML)
 
 
 async def suche_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -8251,16 +8258,16 @@ async def topusers(update: Update, context: ContextTypes.DEFAULT_TYPE):
     rows = get_per_user_stats(limit=n, sort_by=sort_key)
     if not rows:
         await update.message.reply_text(
-            "📊 <b>TOP USERS</b>\n<i>Noch keine Daten — sobald jemand live geht "
-            "und aufgenommen wird, zähle ich.</i>",
+            "📊 <b>TOP USERS</b>\n<i>" + _nc_i18n.t(
+                "Noch keine Daten — sobald jemand live geht und aufgenommen wird, zähle ich.") + "</i>",
             parse_mode=ParseMode.HTML)
         return
 
     sort_label = {
-        "rec_count":      "nach Aufnahmen",
-        "total_bytes":    "nach Datenvolumen",
-        "success_rate":   "nach Erfolgsquote",
-        "last_recording": "nach letzter Aufnahme",
+        "rec_count":      _nc_i18n.t("nach Aufnahmen"),
+        "total_bytes":    _nc_i18n.t("nach Datenvolumen"),
+        "success_rate":   _nc_i18n.t("nach Erfolgsquote"),
+        "last_recording": _nc_i18n.t("nach letzter Aufnahme"),
     }[sort_key]
 
     # Tabelle bauen
@@ -8283,8 +8290,8 @@ async def topusers(update: Update, context: ContextTypes.DEFAULT_TYPE):
     body = pre_table(table_rows, align='left')
     text = (f"📊 <b>TOP {len(rows)} USERS</b> <i>({sort_label})</i>\n"
             f"{body}\n"
-            f"<i>Sortier-Optionen: rec · bytes · success · recent</i>")
-    await update.message.reply_text(_nc_i18n.t(text), parse_mode=ParseMode.HTML)
+            + _nc_i18n.t("<i>Sortier-Optionen: rec · bytes · success · recent</i>"))
+    await update.message.reply_text(text, parse_mode=ParseMode.HTML)
 
 
 async def cookies_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -8296,6 +8303,7 @@ async def cookies_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # v4.2-W10: '/cookies holen [browser]' beschafft sie selbst. Bewusst ein
     # Unterbefehl und kein 46. Slash-Command: der Bezug gehoert zum Cookie-
     # Zustand, und die Befehlsliste ist keine Ablage.
+    t = _nc_i18n.t
     arg = (context.args[0].lower() if context.args else "")
     if arg in ("holen", "fetch", "refresh", "beziehen"):
         quelle = "gast"
@@ -8307,16 +8315,16 @@ async def cookies_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
             _nc_i18n.t("🍪 Hole Cookies…"), parse_mode=ParseMode.HTML)
         b = await asyncio.to_thread(_cookies_selbst_holen, quelle, browser, True)
         if b.get("ok"):
-            txt = (f"✅ <b>Cookies bezogen</b> ({safe(b.get('source'))})\n"
-                   f"neu: {len(b.get('added') or [])} · erneuert: {len(b.get('replaced') or [])} · "
-                   f"in der Datei: {b.get('total', 0)}")
+            txt = (t("✅ <b>Cookies bezogen</b> ({quelle})", quelle=safe(b.get("source"))) + "\n"
+                   + t("neu: {neu} · erneuert: {alt} · in der Datei: {alle}", neu=len(b.get("added") or []),
+                       alt=len(b.get("replaced") or []), alle=b.get("total", 0)))
             if not b.get("auth_cookie"):
-                txt += ("\n\n<i>Achtung: kein sessionid — ein Login-Cookie kann nur "
-                        "ein Browser liefern. Die Anti-Bot-Tokens sind trotzdem frisch.</i>")
+                txt += "\n\n<i>" + t("Achtung: kein sessionid — ein Login-Cookie kann nur ein Browser "
+                                     "liefern. Die Anti-Bot-Tokens sind trotzdem frisch.") + "</i>"
         else:
-            txt = ("❌ <b>Cookie-Bezug fehlgeschlagen</b>\n<code>"
-                   + safe(str(b.get("error") or "unbekannt")) + "</code>")
-        await update.message.reply_text(_nc_i18n.t(txt), parse_mode=ParseMode.HTML)
+            txt = (t("❌ <b>Cookie-Bezug fehlgeschlagen</b>") + "\n<code>"
+                   + safe(t(str(b.get("error") or "unbekannt"))) + "</code>")
+        await update.message.reply_text(txt, parse_mode=ParseMode.HTML)
         return
 
     await _anmeldung_pruefen(sofort=True)
@@ -8326,27 +8334,26 @@ async def cookies_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "missing": "❌", "parse_error": "❌"}.get(h["status"], "❓")
     lines = [
         ("Status",   f"{icon} {h['headline']}"),
-        ("Datei",    "✅ vorhanden" if h["exists"] else "❌ fehlt"),
+        (t("Datei"), t("✅ vorhanden") if h["exists"] else t("❌ fehlt")),
     ]
     if h["exists"]:
         age = h.get("file_age_days")
-        lines.append(("Alter",
-                      f"{age}d alt" if age is not None else "—"))
-        lines.append(("Cookies", f"{h['total']} insg., "
-                                 f"{len(h['critical_present'])}/{len(_TIKTOK_CRITICAL_COOKIES)} kritisch"))
+        lines.append((t("Alter"), t("{tage}d alt", tage=age) if age is not None else "—"))
+        lines.append(("Cookies", t("{zahl} insg., {da}/{soll} kritisch", zahl=h["total"],
+                                   da=len(h["critical_present"]), soll=len(_TIKTOK_CRITICAL_COOKIES))))
         if h.get("oldest_expiry_days") is not None:
             d = h["oldest_expiry_days"]
-            lines.append(("Auth läuft", f"in {d}d ab"))
+            lines.append((t("Auth läuft"), t("in {tage}d ab", tage=d)))
         if h["critical_missing"]:
-            lines.append(("Fehlt",
+            lines.append((t("Fehlt"),
                           ", ".join(h["critical_missing"][:4])
                           + ("…" if len(h["critical_missing"]) > 4 else "")))
         if h["expired"]:
-            lines.append(("Abgelaufen",
+            lines.append((t("Abgelaufen"),
                           f"{len(h['expired'])} cookies"))
         if h["expiring_soon"]:
             soon = h["expiring_soon"][:3]
-            lines.append(("Bald weg",
+            lines.append((t("Bald weg"),
                           ", ".join(f"{c['name']}({c['days_left']}d)" for c in soon)))
     body = pre_table(lines, align='left')
     body += "\n<b>TikTok:</b> " + safe(_nc_i18n.t(konto["text"])) + (
@@ -8356,16 +8363,16 @@ async def cookies_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if h["status"] in ("critical", "missing"):
         # v5.4-W195: der Rat nannte nur Desktop-Werkzeuge und das Kopieren
         # auf den Server. Vom Telefon aus ging beides nicht.
-        extra = ("\n<i>→ Eingeloggt exportieren (Cookie-Editor: JSON, Netscape oder "
-                 "Header String) und die Datei hier mit der Beschriftung "
-                 "<code>/cookies</code> senden — oder im Deck einfügen.\n"
-                 "Android: Chrome kann nicht exportieren; Firefox für Android mit "
-                 "Cookie-Editor schon. 18+-Lives brauchen ein altersbestätigtes Konto, "
-                 "private Lives eines, dem der Streamer das Folgen erlaubt hat.</i>")
+        extra = ("\n<i>" + t("→ Eingeloggt exportieren (Cookie-Editor: JSON, Netscape oder Header "
+                             "String) und die Datei hier mit der Beschriftung <code>/cookies</code> "
+                             "senden — oder im Deck einfügen.") + "\n"
+                 + t("Android: Chrome kann nicht exportieren; Firefox für Android mit "
+                     "Cookie-Editor schon. 18+-Lives brauchen ein altersbestätigtes Konto, "
+                     "private Lives eines, dem der Streamer das Folgen erlaubt hat.") + "</i>")
     elif h["status"] == "warning":
-        extra = ("\n<i>→ Cookies bald erneuern um Probleme zu vermeiden.</i>")
-    extra += "\n<i>→ <code>/cookies holen</code> holt die Anti-Bot-Tokens selbst " \
-             "(<code>/cookies holen chrome</code> liest ein Browser-Profil).</i>"
+        extra = "\n<i>" + t("→ Cookies bald erneuern um Probleme zu vermeiden.") + "</i>"
+    extra += "\n<i>" + t("→ <code>/cookies holen</code> holt die Anti-Bot-Tokens selbst "
+                         "(<code>/cookies holen chrome</code> liest ein Browser-Profil).") + "</i>"
 
     await update.message.reply_text(f"<b>🍪 COOKIES</b>\n{body}{extra}",
                                     parse_mode=ParseMode.HTML)
@@ -8423,9 +8430,9 @@ async def _pause_resume_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE,
     if not _is_authorized(update): return
     chat_id = update.effective_chat.id
     if not context.args:
-        verb = "pausieren" if paused else "wieder aktivieren"
         await update.message.reply_text(
-            f"<i>Welchen User {verb}?</i>\n"
+            "<i>" + (_nc_i18n.t("Welchen User pausieren?") if paused else
+                     _nc_i18n.t("Welchen User wieder aktivieren?")) + "</i>\n"
             f"<code>/{'pause' if paused else 'resume'} username</code>",
             parse_mode=ParseMode.HTML); return
     username = clean_username(context.args[0])
@@ -8473,7 +8480,7 @@ async def stoprec(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = update.effective_chat.id
     if not context.args:
         await update.message.reply_text(
-            "<i>Welche Aufnahme stoppen?</i>\n"
+            "<i>" + _nc_i18n.t("Welche Aufnahme stoppen?") + "</i>\n"
             "<code>/stoprec username</code>",
             parse_mode=ParseMode.HTML); return
     username = clean_username(context.args[0])
@@ -8491,20 +8498,20 @@ async def stoprec(update: Update, context: ContextTypes.DEFAULT_TYPE):
     pid = row["pid"]
     if not pid:
         await update.message.reply_text(
-            "⚠️ Recording-Flag gesetzt aber kein PID — der Reaper räumt das "
-            "beim nächsten Tick (5s) auf."); return
+            _nc_i18n.t("⚠️ Recording-Flag gesetzt aber kein PID — der Reaper räumt das "
+                       "beim nächsten Tick (5s) auf.")); return
     # F59-Bug-Fix B36: PID-Reuse-Schutz — siehe api_recording_stop für Details
     if not _proc_is_recorder(pid):
         await update.message.reply_text(
-            f"⚠️ PID {pid} ist nicht (mehr) unser Recorder-Prozess — "
-            "wahrscheinlich schon beendet. Der Reaper räumt beim nächsten "
-            "Tick (5s) auf."); return
+            _nc_i18n.t("⚠️ PID {pid} ist nicht (mehr) unser Recorder-Prozess — wahrscheinlich "
+                       "schon beendet. Der Reaper räumt beim nächsten Tick (5s) auf.", pid=pid)); return
     try:
         os.kill(pid, _signal_mod.SIGTERM)
         log.info(f"F59: /stoprec SIGTERM an PID {pid} (@{username})")
         await update.message.reply_text(
-            f"⏹ Aufnahme @<b>{safe(username)}</b> wird grazil gestoppt "
-            f"(PID {pid}, SIGTERM).\nFile wird finalisiert + hochgeladen.",
+            _nc_i18n.t("⏹ Aufnahme @<b>{user}</b> wird grazil gestoppt (PID {pid}, SIGTERM).",
+                       user=safe(username), pid=pid)
+            + "\n" + _nc_i18n.t("File wird finalisiert + hochgeladen."),
             parse_mode=ParseMode.HTML)
     except ProcessLookupError:
         await update.message.reply_text(
@@ -8541,23 +8548,23 @@ async def quota(update: Update, context: ContextTypes.DEFAULT_TYPE):
         n = int(round(pct / 10))
         bar = ("█" * min(n, 10)) + ("░" * max(0, 10 - n))
         lines.append(("Quota",    f"{bar} {pct}% ({total}/{MAX_TRACKINGS_PER_CHAT})"))
-        lines.append(("Verbleibt", str(max(0, remaining))))
+        lines.append((_nc_i18n.t("Verbleibt"), str(max(0, remaining))))
     else:
-        lines.append(("Quota",    "unbegrenzt (MAX_TRACKINGS_PER_CHAT=0)"))
-    lines.append(("Aktiv",       str(active_n)))
-    if paused_n: lines.append(("Pausiert",   str(paused_n)))
+        lines.append(("Quota",    _nc_i18n.t("unbegrenzt (MAX_TRACKINGS_PER_CHAT=0)")))
+    lines.append((_nc_i18n.t("Aktiv"), str(active_n)))
+    if paused_n: lines.append((_nc_i18n.t("Pausiert"), str(paused_n)))
     if live_n:   lines.append(("Live",       str(live_n)))
-    if recording_n: lines.append(("Aufnehmend", str(recording_n)))
+    if recording_n: lines.append((_nc_i18n.t("Aufnehmend"), str(recording_n)))
 
     body = pre_table(lines, align='left')
 
     extra = ""
     if MAX_TRACKINGS_PER_CHAT > 0:
         if total >= MAX_TRACKINGS_PER_CHAT:
-            extra = ("\n<b>🚫 Quota erreicht.</b> Neue Trackings werden abgelehnt. "
-                     "Erst alte mit <code>/untrack @user</code> entfernen.")
+            extra = "\n" + _nc_i18n.t("<b>🚫 Quota erreicht.</b> Neue Trackings werden abgelehnt. "
+                                      "Erst alte mit <code>/untrack @user</code> entfernen.")
         elif total >= MAX_TRACKINGS_PER_CHAT * 0.9:
-            extra = ("\n<i>⚠️ Quota fast voll.</i>")
+            extra = "\n" + _nc_i18n.t("<i>⚠️ Quota fast voll.</i>")
     await update.message.reply_text(
         f"<b>📊 QUOTA</b>\n{body}{extra}",
         parse_mode=ParseMode.HTML)
@@ -8615,10 +8622,10 @@ async def logs_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         out_lines.append(line)
         total_len += len(line) + 1
     body = "\n".join(out_lines)
-    fuss = f"\n<i>… {weg} weitere Zeilen abgeschnitten</i>" if weg else ""
+    fuss = "\n" + _nc_i18n.t("<i>… {zahl} weitere Zeilen abgeschnitten</i>", zahl=weg) if weg else ""
     # Code-Block für monospace
     await update.message.reply_text(
-        f"<b>📜 ERROR LOG · letzte {len(selected)} Zeilen</b>\n"
+        _nc_i18n.t("<b>📜 ERROR LOG · letzte {zahl} Zeilen</b>", zahl=len(selected)) + "\n"
         f"<pre>{body}</pre>{fuss}",
         parse_mode=ParseMode.HTML)
 
@@ -8653,7 +8660,7 @@ async def sysres(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if d.get("mem_percent") is not None:
         lines.append(("RAM",
             f"{_fmt_bar(d['mem_percent'])} {d['mem_percent']}% "
-            f"(verfügbar {d['mem_avail_gb']} GB)"))
+            + _nc_i18n.t("(verfügbar {gb} GB)", gb=d["mem_avail_gb"])))
     # Load Avg
     if d.get("load_1") is not None:
         lines.append(("Load",
@@ -8662,7 +8669,7 @@ async def sysres(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if d.get("bot_rss_mb") is not None:
         lines.append(("Bot-RSS",
             f"{d['bot_rss_mb']} MB"
-            + (" ⚠️ hoch!" if d['bot_rss_mb'] > 1500 else "")))
+            + (" " + _nc_i18n.t("⚠️ hoch!") if d['bot_rss_mb'] > 1500 else "")))
     if d.get("bot_threads") is not None:
         lines.append(("Bot-Threads", str(d['bot_threads'])))
     if d.get("bot_open_fds") is not None:
@@ -8682,14 +8689,14 @@ async def sysres(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     extras = []
     if d.get("disk_percent") and d["disk_percent"] > 90:
-        extras.append("<b>⚠️ Disk fast voll!</b> RECORDINGS_RETAIN_DAYS setzen "
-                      "oder /cleanup ausführen.")
+        extras.append(_nc_i18n.t("<b>⚠️ Disk fast voll!</b> RECORDINGS_RETAIN_DAYS setzen "
+                                 "oder /cleanup ausführen."))
     if d.get("bot_rss_mb") and d["bot_rss_mb"] > 1500:
-        extras.append("<b>⚠️ Bot-RSS hoch.</b> Bei OOM-Killer-Verdacht: "
-                      "<code>dmesg | tail -50</code>.")
+        extras.append(_nc_i18n.t("<b>⚠️ Bot-RSS hoch.</b> Bei OOM-Killer-Verdacht: "
+                                 "<code>dmesg | tail -50</code>."))
     if d.get("ffmpeg_procs") and d["ffmpeg_procs"] > 10:
-        extras.append("<b>⚠️ Viele ffmpeg-Prozesse.</b> Verwaiste Aufnahmen? "
-                      "<code>/cleanup</code> probieren.")
+        extras.append(_nc_i18n.t("<b>⚠️ Viele ffmpeg-Prozesse.</b> Verwaiste Aufnahmen? "
+                                 "<code>/cleanup</code> probieren."))
     extra_txt = ("\n\n" + "\n".join(extras)) if extras else ""
 
     await update.message.reply_text(
@@ -8831,28 +8838,29 @@ async def on_azrael_mention(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def about(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not _is_authorized(update): return
-    text = (
-        "🌃 <b>NIGHTCRAWLER</b>\n"
-        "<i>v37 · Autonomes AI-Operating-System</i>\n"
-        "\n"
-        "<b>📡 Funktionen</b>\n"
-        "  • Live-Erkennung &amp; automatische Aufnahme\n"
-        "  • Multi-Plattform-Restreaming (Kick · Twitch · YouTube)\n"
-        "  • KI-Moderation mit SENTINEL-SHIELD (Anti-Doxxing/Hate)\n"
-        "  • Brain: autonome Regeln, Recovery, semantisches Gedächtnis\n"
-        "  • Community-Management (Telegram · Discord Parität)\n"
-        "  • Web-Dashboard mit Regie-Schiene &amp; Metriken\n"
-        "\n"
-        "<b>🛠 Stack</b>\n"
-        "<code>TikTokLive · ffmpeg · llama.cpp · Whisper · Piper\n"
-        "Python · Flask · SQLite · Prometheus</code>\n"
-        "\n"
-        "<b>👤 Entwickler</b>\n"
-        "TikTok: <a href=\"https://www.tiktok.com/@archangele.azrael\">@archangele.azrael</a>\n"
-        "\n"
-        "ℹ️ <code>/start</code> für alle Befehle."
-    )
-    await update.message.reply_text(_nc_i18n.t(text), parse_mode=ParseMode.HTML,
+    t = _nc_i18n.t
+    text = "\n".join((
+        "🌃 <b>NIGHTCRAWLER</b>",
+        t("<i>v37 · Autonomes AI-Operating-System</i>"),
+        "",
+        t("<b>📡 Funktionen</b>"),
+        "  " + t("• Live-Erkennung und automatische Aufnahme"),
+        "  " + t("• Multi-Plattform-Restreaming (Kick · Twitch · YouTube)"),
+        "  " + t("• KI-Moderation mit SENTINEL-SHIELD (Anti-Doxxing/Hate)"),
+        "  " + t("• Brain: autonome Regeln, Recovery, semantisches Gedächtnis"),
+        "  " + t("• Community-Management (Telegram · Discord Parität)"),
+        "  " + t("• Web-Dashboard mit Regie-Schiene und Metriken"),
+        "",
+        "<b>🛠 Stack</b>",
+        "<code>TikTokLive · ffmpeg · llama.cpp · Whisper · Piper",
+        "Python · Flask · SQLite · Prometheus</code>",
+        "",
+        t("<b>👤 Entwickler</b>"),
+        "TikTok: <a href=\"https://www.tiktok.com/@archangele.azrael\">@archangele.azrael</a>",
+        "",
+        t("ℹ️ <code>/start</code> für alle Befehle."),
+    ))
+    await update.message.reply_text(text, parse_mode=ParseMode.HTML,
                                     disable_web_page_preview=True)
 
 # -----------------------------
@@ -8880,11 +8888,11 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         try:
             who = update.effective_user
             who_name = f"@{who.username}" if who and who.username else (
-                       f"User #{who.id}" if who else "unbekannt")
+                       f"User #{who.id}" if who else _nc_i18n.t("unbekannt"))
             await context.bot.send_message(
                 chat_id,
-                f"🗑 <b>TRACKING BEENDET · @{safe(username)}</b>\n"
-                f"<i>per Schnellaktion · {safe(who_name)}</i>",
+                _nc_i18n.t("🗑 <b>TRACKING BEENDET · @{user}</b>", user=safe(username)) + "\n"
+                + _nc_i18n.t("<i>per Schnellaktion · {wer}</i>", wer=safe(who_name)),
                 parse_mode=ParseMode.HTML)
         except Exception: pass
     elif data.startswith(_nc_fundclip.VORSATZ):
@@ -9845,7 +9853,8 @@ async def _ende_belegt(username):
 def _live_seit(username) -> str:
     """„Live seit 21:58 · " — nur, wenn TikTok den Beginn nennt."""
     beginn = _nc_abfrage.stand(username).get("beginn")
-    return "Live seit: %s\n" % _nc_ortszeit.text(beginn, "%d.%m. %H:%M") if beginn else ""
+    return (_nc_i18n.t("Live seit: {zeit}", zeit=_nc_ortszeit.text(beginn, "%d.%m. %H:%M")) + "\n"
+            if beginn else "")
 
 
 def _privat_aufnehmen() -> bool:
@@ -9902,12 +9911,12 @@ async def _privat_text(username):
 def _offline_text(username, zusatz=""):
     """Die OFFLINE-Meldung beider Wege — mit der Uhrzeit, die TikTok nennt."""
     e = _nc_abfrage.stand(username)
-    wann = ""
+    satz = _nc_i18n.t("Stream beendet")
     if e.get("ende"):
-        wann = " um " + _nc_ortszeit.text(e["ende"], "%H:%M")
+        satz = _nc_i18n.t("Stream beendet um {zeit}", zeit=_nc_ortszeit.text(e["ende"], "%H:%M"))
         if e.get("beginn") and e["ende"] > e["beginn"]:
-            wann += " · lief " + fmt_duration(e["ende"] - e["beginn"])
-    return f"⚫ <b>OFFLINE · @{safe(username)}</b>\n<i>Stream beendet{wann}{zusatz}</i>"
+            satz += " · " + _nc_i18n.t("lief {dauer}", dauer=fmt_duration(e["ende"] - e["beginn"]))
+    return f"⚫ <b>OFFLINE · @{safe(username)}</b>\n<i>{satz}{zusatz}</i>"
 
 
 async def _live_ende_global(username):
@@ -10131,9 +10140,9 @@ async def _handle_single_tracking(t, bot_app):
                          f"(Quiet Hours {QUIET_HOURS_START:02d}-{QUIET_HOURS_END:02d}).")
             else:
                 kb = InlineKeyboardMarkup([[
-                    InlineKeyboardButton("📺 Stream öffnen",
+                    InlineKeyboardButton(_nc_i18n.t("📺 Stream öffnen"),
                                          url=f"https://www.tiktok.com/@{username}/live"),
-                    InlineKeyboardButton("⏹ Stoppen",
+                    InlineKeyboardButton(_nc_i18n.t("⏹ Stoppen"),
                                          callback_data=_safe_callback_data("s:", username)),
                 ]])
                 # F83→F84: Kick-Restream-Promo bewusst NUR in Discord (Community).
@@ -10145,16 +10154,16 @@ async def _handle_single_tracking(t, bot_app):
                     text = ("<pre>┏━━━━━━━━━━━━━━━┓\n"
                             "┃  🔑 ABO-LIVE 🔑  ┃\n"
                             "┗━━━━━━━━━━━━━━━┛</pre>\n"
-                            f"💎 <b>@{safe(username)}</b> streamt <b>SUB-ONLY</b>\n"
-                            f"<i>Nur für Abonnenten — Restream ist gesperrt; Aufnahme nur, "
-                            f"wenn das Bot-Konto abonniert ist.</i>\n"
-                            f"\n<code>Erkannt: {_nc_ortszeit.uhr()}</code>")
+                            + _nc_i18n.t("💎 <b>@{user}</b> streamt <b>SUB-ONLY</b>", user=safe(username))
+                            + "\n<i>" + _nc_i18n.t("Nur für Abonnenten — Restream ist gesperrt; Aufnahme "
+                                                  "nur, wenn das Bot-Konto abonniert ist.") + "</i>\n"
+                            f"\n<code>{_nc_i18n.t('Erkannt')}: {_nc_ortszeit.uhr()}</code>")
                 else:
                     _tg_chat = chat_id
                     text = (f"🔴 <b>LIVE · @{safe(username)}</b>\n"
-                            f"<i>streamt gerade · Aufnahme wird gestartet</i>\n"
+                            f"<i>{_nc_i18n.t('streamt gerade · Aufnahme wird gestartet')}</i>\n"
                             f"\n"
-                            f"<code>{_live_seit(username)}Erkannt: {_nc_ortszeit.uhr()}</code>")
+                            f"<code>{_live_seit(username)}{_nc_i18n.t('Erkannt')}: {_nc_ortszeit.uhr()}</code>")
                 # B61: Direkt-Stream-URL (HLS bevorzugt) in die Notification
                 # packen. Im VLC öffnen (Medien → Netzwerkstream öffnen) zum
                 # ressourcenschonenden Mitschauen ohne dass der Bot transkodiert.
@@ -10169,9 +10178,9 @@ async def _handle_single_tracking(t, bot_app):
                     kind = "HLS" if ".m3u8" in stream_url.lower() else "FLV"
                     ttl_note = ""
                     if ttl is not None and ttl < 300:
-                        ttl_note = f" ⏳<i>läuft in ~{max(0, ttl // 60)}min ab</i>"
-                    text += (f"\n\n📺 <b>Direkt-Stream ({kind})</b> — in VLC öffnen"
-                             f"{ttl_note}:\n<code>{html.escape(stream_url)}</code>")
+                        ttl_note = " ⏳<i>" + _nc_i18n.t("läuft in ~{zahl}min ab", zahl=max(0, ttl // 60)) + "</i>"
+                    text += ("\n\n" + _nc_i18n.t("📺 <b>Direkt-Stream ({art})</b> — in VLC öffnen", art=kind)
+                             + f"{ttl_note}:\n<code>{html.escape(stream_url)}</code>")
                 # Ins Melde-Thema, nicht in den Hauptchannel (_send_live_notice).
                 _live_melden(bot_app.bot, _tg_chat, text, tid, True,
                              reply_markup=kb, parse_mode=ParseMode.HTML,
@@ -11335,9 +11344,10 @@ async def _rec_auto_abschalten(data_dead, tid, username, bot_app, chat_id):
                 await _safe_send(
                     bot_app.bot, chat_id,
                     f"🛑 <b>AUTO-DISABLED · @{safe(username)}</b>\n"
-                    f"<i>{AUTO_DISABLE_STREAK}× stall_killed in Folge.</i>\n"
-                    f"<i>Bot hat das Tracking automatisch pausiert um Ressourcen zu sparen.</i>\n"
-                    f"<i>Manuell prüfen + dann /resume @{safe(username)} um wieder anzustellen.</i>",
+                    + _nc_i18n.t("<i>{zahl}× stall_killed in Folge.</i>", zahl=AUTO_DISABLE_STREAK) + "\n<i>"
+                    + _nc_i18n.t("Bot hat das Tracking automatisch pausiert um Ressourcen zu sparen.")
+                    + "</i>\n<i>" + _nc_i18n.t("Manuell prüfen + dann /resume @{user} um wieder "
+                                              "anzustellen.", user=safe(username)) + "</i>",
                     parse_mode=ParseMode.HTML,
                     disable_notification=False)   # nicht silent, das ist wichtig
             except Exception as e:
@@ -11931,10 +11941,11 @@ async def handle_recording_finished(proc, tid, chat_id, username, output_file,
             _defer = _should_defer_upload()
             _mb = file_size / 1024 / 1024
             if _defer:
-                _upload_status = (f"Aufnahme gespeichert ({_mb:.1f} MB) · Upload im "
-                                  f"Fenster {UPLOAD_WINDOW_START:02d}–{UPLOAD_WINDOW_END:02d} Uhr")
+                _upload_status = _nc_i18n.t(
+                    "Aufnahme gespeichert ({mb} MB) · Upload im Fenster {von}–{bis} Uhr", mb=f"{_mb:.1f}",
+                    von=f"{UPLOAD_WINDOW_START:02d}", bis=f"{UPLOAD_WINDOW_END:02d}")
             else:
-                _upload_status = f"Upload läuft ({_mb:.1f} MB)…"
+                _upload_status = _nc_i18n.t("Upload läuft ({mb} MB)…", mb=f"{_mb:.1f}")
             # v5.34-W22: nur wenn der Stream wirklich vorbei ist — ein Schnitt
             # (URL erneuert, Haenger) ist kein Ende.
             if await _stream_vorbei(username, proc.returncode,
@@ -27242,11 +27253,11 @@ async def brain_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
             for who, ts in rows:
                 ago = _dt.datetime.now(_dt.timezone.utc) - _dt.datetime.fromtimestamp(ts, _dt.timezone.utc)
                 h = int(ago.total_seconds() // 3600)
-                lines.append(f"💀 {who} — vor {h}h pausiert")
+                lines.append(_nc_i18n.t("💀 {user} — vor {std}h pausiert", user=who, std=h))
             retry = os.getenv("BRAIN_DEAD_RETRY_HOURS", "12")
             await update.message.reply_text(
-                "Auto-pausierte Quellen (zweite Chance nach " + retry + "h):\n"
-                + "\n".join(lines) + "\n\nReaktivieren: /brain unpause <user>")
+                _nc_i18n.t("Auto-pausierte Quellen (zweite Chance nach {std}h):", std=retry) + "\n"
+                + "\n".join(lines) + "\n\n" + _nc_i18n.t("Reaktivieren: /brain unpause <user>"))
         except Exception as e:
             await update.message.reply_text(_nc_i18n.t("❌ Fehler: {grund}", grund=e))
         return
@@ -27270,8 +27281,8 @@ async def brain_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
             except Exception:
                 pass
             await update.message.reply_text(
-                f"✅ @{u} reaktiviert." if n else
-                f"@{u} war nicht pausiert (nichts geändert).")
+                _nc_i18n.t("✅ @{user} reaktiviert.", user=u) if n else
+                _nc_i18n.t("@{user} war nicht pausiert (nichts geändert).", user=u))
         except Exception as e:
             await update.message.reply_text(_nc_i18n.t("❌ Fehler: {grund}", grund=e))
         return
@@ -27311,15 +27322,15 @@ async def brain_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     if len(picked) >= 4:
                         break
                 if picked:
-                    warn_lines = "\n\n⚠ Warnungen (6h):\n" + "\n".join(picked)
+                    warn_lines = "\n\n" + _nc_i18n.t("⚠ Warnungen (6h):") + "\n" + "\n".join(picked)
             except Exception:
                 pass
             await update.message.reply_text(
-                f"🧠 Brain: Tick {'✅' if o['tick_alive'] else '❌'} · "
-                f"LLM {be}{f' ({ms:.0f}ms)' if ms else ''} · "
-                f"Regeln {o.get('rules_enabled', '?')} · "
-                f"Entscheidungen 24h: {o.get('decisions_24h', '?')}"
-                f"{warn_lines}\n\nFrage stellen: /brain <frage>")
+                _nc_i18n.t("🧠 Brain: Tick {tick} · LLM {llm} · Regeln {regeln} · "
+                           "Entscheidungen 24h: {zahl}", tick="✅" if o["tick_alive"] else "❌",
+                           llm=be + (f" ({ms:.0f}ms)" if ms else ""),
+                           regeln=o.get("rules_enabled", "?"), zahl=o.get("decisions_24h", "?"))
+                + f"{warn_lines}\n\n" + _nc_i18n.t("Frage stellen: /brain <frage>"))
             return
         await _brain_fragen(update, b, q)
     except Exception as e:
@@ -27365,12 +27376,12 @@ async def _brain_fragen(update, b, q, vorher=""):
             if mark and mark != "kein Handler":
                 why.append(f"{t['tier']}: {mark}")
         await update.message.reply_text(
-            "🧠 Keine Antwort — " + (res.get("error") or "unbekannt")
+            _nc_i18n.t("🧠 Keine Antwort — {grund}", grund=res.get("error") or _nc_i18n.t("unbekannt"))
             + (("\n\n" + "\n".join(why[:4])) if why else "")
-            + "\n\nLLM-Status: /brain (ohne Argumente)")
+            + "\n\n" + _nc_i18n.t("LLM-Status: /brain (ohne Argumente)"))
         return
     _r = res.get("result")
-    txt = (_r.get("text") if isinstance(_r, dict) else None) or _r or "keine Antwort"
+    txt = (_r.get("text") if isinstance(_r, dict) else None) or _r or _nc_i18n.t("keine Antwort")
     _herk = _nc_kiwahl.herkunft_von(_r.get("backend")) if isinstance(_r, dict) else ""
     if _herk:
         _nc_kiwahl.herkunft_setzen(_herk)
@@ -27453,7 +27464,7 @@ async def _update_lauf(update, dry, trotzdem):
     sha = (zuletzt.get("remote") or {}).get("sha") or "" if trotzdem and zuletzt.get("sperre") else ""
     res = _nc_updater.start_update(dry_run=dry, trotzdem=sha)
     if not res.get("ok"):
-        await update.message.reply_text(f"⏳ {res.get('error')}")
+        await update.message.reply_text(f"⏳ {_nc_i18n.t(res.get('error'))}")
         return
     kopf = "🔄 <b>%s</b>" % _nc_i18n.t("Trockenlauf") if dry else "⬇️ <b>Update</b>"
     msg = await update.message.reply_text(kopf + " …", parse_mode=ParseMode.HTML)
@@ -27492,15 +27503,15 @@ async def einnahmen_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     das Dashboard (kind=correction), nicht ein Ueberschreiben — sonst
     waere die Aufstellung fuer eine Pruefung wertlos."""
     if not _is_authorized(update): return
-    args = context.args or []
+    args, t = context.args or [], _nc_i18n.t
     try:
         if args and args[0].lower() in ("buchen", "add"):
             if len(args) < 4:
                 await update.message.reply_text(
-                    "Nutzung: <code>/einnahmen buchen JJJJ-MM-TT plattform brutto "
-                    "[gebuehr] [belegnr]</code>\n"
-                    "<i>Datum = Tag der GUTSCHRIFT auf dem Konto, nicht des Streams.</i>\n"
-                    f"<i>Plattformen: {', '.join(_nc_ledger.PLATFORMS)}</i>",
+                    t("Nutzung: <code>/einnahmen buchen JJJJ-MM-TT plattform brutto "
+                      "[gebuehr] [belegnr]</code>") + "\n<i>"
+                    + t("Datum = Tag der GUTSCHRIFT auf dem Konto, nicht des Streams.") + "</i>\n<i>"
+                    + t("Plattformen: {namen}", namen=", ".join(_nc_ledger.PLATFORMS)) + "</i>",
                     parse_mode=ParseMode.HTML); return
             with db_conn() as conn:
                 res = _nc_ledger.add_entry(
@@ -27509,8 +27520,8 @@ async def einnahmen_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     doc_ref=(args[5] if len(args) > 5 else ""))
                 conn.commit()
             await update.message.reply_text(
-                f"✅ Gebucht als <b>{res['belegnr']}</b> — netto "
-                f"{_nc_donations.fmt_eur(res['net_eur'])}",
+                t("✅ Gebucht als <b>{nr}</b> — netto {betrag}", nr=res["belegnr"],
+                  betrag=_nc_donations.fmt_eur(res["net_eur"])),
                 parse_mode=ParseMode.HTML); return
 
         year = (int(args[0]) if args and _nc_envnum.ziffern(args[0], 4)   # v5.21: nicht isdigit()
@@ -27520,27 +27531,28 @@ async def einnahmen_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
             cc = _nc_ledger.crosscheck(conn, year, _nc_revenue.sql_in())
         if not s["entries"]:
             await update.message.reply_text(
-                f"📒 <b>Einnahmen {year}</b>\n<i>Noch keine Buchungen.</i>\n\n"
+                t("📒 <b>Einnahmen {jahr}</b>", jahr=year) + "\n<i>" + t("Noch keine Buchungen.") + "</i>\n\n"
                 "<code>/einnahmen buchen 2026-02-15 twitch 412.50</code>",
                 parse_mode=ParseMode.HTML); return
-        lines = [f"📒 <b>Einnahmen {year}</b>  ({s['entries']} Buchungen)", ""]
+        lines = [t("📒 <b>Einnahmen {jahr}</b>", jahr=year) + "  "
+                 + t("({zahl} Buchungen)", zahl=s["entries"]), ""]
         for p, v in s["by_platform"].items():
-            lines.append(f"• {p}: {_nc_donations.fmt_eur(v['net'])} netto "
-                         f"({v['count']}×)")
-        lines += ["", f"<b>Gesamt brutto:</b> {_nc_donations.fmt_eur(s['total']['gross'])}",
-                  f"<b>Gebuehren:</b> {_nc_donations.fmt_eur(s['total']['fee'])}",
-                  f"<b>Gesamt netto:</b> {_nc_donations.fmt_eur(s['total']['net'])}", ""]
+            lines.append(f"• {p}: " + t("{betrag} netto", betrag=_nc_donations.fmt_eur(v["net"]))
+                         + f" ({v['count']}×)")
+        lines += ["", t("<b>Gesamt brutto:</b>") + " " + _nc_donations.fmt_eur(s["total"]["gross"]),
+                  t("<b>Gebuehren:</b>") + " " + _nc_donations.fmt_eur(s["total"]["fee"]),
+                  t("<b>Gesamt netto:</b>") + " " + _nc_donations.fmt_eur(s["total"]["net"]), ""]
         for q, v in s["by_quarter"].items():
             lines.append(f"{q}: {_nc_donations.fmt_eur(v['net'])}")
         if not s["chain"]["ok"]:
-            lines += ["", f"⚠ <b>Pruefsumme gebrochen ab Buchung "
-                          f"{s['chain']['broken_at']}</b> — jemand hat die "
-                          f"Tabelle direkt in der DB veraendert."]
+            lines += ["", t("⚠ <b>Pruefsumme gebrochen ab Buchung {nr}</b> — jemand hat die "
+                            "Tabelle direkt in der DB veraendert.", nr=s["chain"]["broken_at"])]
         if cc.get("available") and cc.get("hint") != "unauffaellig":
-            lines += ["", f"ℹ Overlay-Schaetzung {_nc_donations.fmt_eur(cc['overlay_estimate_eur'])} "
-                          f"vs. gebucht {_nc_donations.fmt_eur(cc['booked_gross_eur'])} — {cc['hint']}"]
-        lines += ["", f"<i>{_nc_ledger.DISCLAIMER}</i>"]
-        await update.message.reply_text(_nc_i18n.t("\n".join(lines)[:4000]),
+            lines += ["", t("ℹ Overlay-Schaetzung {schaetzung} vs. gebucht {gebucht}",
+                            schaetzung=_nc_donations.fmt_eur(cc["overlay_estimate_eur"]),
+                            gebucht=_nc_donations.fmt_eur(cc["booked_gross_eur"])) + f" — {cc['hint']}"]
+        lines += ["", f"<i>{_nc_ledger.hinweis()}</i>"]
+        await update.message.reply_text("\n".join(lines)[:4000],
                                         parse_mode=ParseMode.HTML)
     except _nc_ledger.LedgerError as e:
         await update.message.reply_text(f"⚠️ {safe(str(e))}", parse_mode=ParseMode.HTML)
@@ -27898,8 +27910,8 @@ async def run_bot():
             except Exception: pass
             await app.bot.send_message(
                 chat_id=notify_chat,
-                text=(f"🟢 <b>BOT STARTED</b>\n"
-                      f"<i>{n_track} Trackings geladen, Polling aktiv.</i>"
+                text=("🟢 <b>BOT STARTED</b>\n"
+                      + _nc_i18n.t("<i>{zahl} Trackings geladen, Polling aktiv.</i>", zahl=n_track) +
                       f"{uptime_info}"),
                 parse_mode=ParseMode.HTML)
         except Exception as e:

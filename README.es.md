@@ -66,7 +66,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 comandos"]:::ein --> BOT
     TT["🎥 TikTok<br/>detección en directo + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolito · 30.760 líneas"]:::core
+    BOT["bot.py<br/>monolito · 30.772 líneas"]:::core
     BOT -->|configure| NC["nc/ — 274 módulos<br/>43 blueprints"]:::lib
     BOT --> BRAIN["brain/ — 19 agentes vigilantes"]:::brain
     BOT --> DB[("SQLite o MariaDB<br/>+ ajustes")]:::db
@@ -334,6 +334,10 @@ Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 ---
 
 ## 🆕 Novedades en v5.44
+
+**“Cada respuesta traducida” (5.44.1)** — Telegram responde en el idioma de la interfaz.
+
+- Unos 300 textos seguían llegando en alemán con la interfaz en inglés o español.
 
 **“Línea a línea” (5.44.0)** — un repaso de todo el proyecto.
 
@@ -910,7 +914,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.44.0** — “Línea a línea” (2027.01) |
+| Versión actual | **5.44.1** — “Cada respuesta traducida” (2027.01) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |

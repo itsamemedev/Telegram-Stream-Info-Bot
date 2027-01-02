@@ -231,7 +231,7 @@ def api_finanzamt_entries():
                            crosscheck=_nc_ledger.crosscheck(conn, year, _nc_revenue.sql_in()),
                            platforms=list(_nc_ledger.PLATFORMS),
                            kinds=list(_nc_ledger.KINDS),
-                           disclaimer=_nc_ledger.DISCLAIMER)
+                           disclaimer=_nc_ledger.hinweis())
     except Exception as e:
         log.warning("api_finanzamt_entries: %s", e)
         return jsonify(ok=False, error=_fehler_text(e, "api_finanzamt_entries")), 500

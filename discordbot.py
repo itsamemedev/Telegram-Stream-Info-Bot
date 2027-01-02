@@ -1584,12 +1584,12 @@ def _bereiche_bericht(r):
     if r["angelegt"]:
         zeilen.append("  " + ", ".join(r["angelegt"][:25]))
     if r["verwaist"]:
-        zeilen.append(_nc_i18n.t("• Ohne getrackten Nutzer (bleiben stehen): ") + ", ".join(r["verwaist"][:15]))
+        zeilen.append(_nc_i18n.t("• Ohne getrackten Nutzer (bleiben stehen):") + " " + ", ".join(r["verwaist"][:15]))
     if r["ausgelassen"]:
-        zeilen.append("⚠ " + _nc_i18n.t("Kein Platz mehr auf dem Server — ohne Bereich: ")
+        zeilen.append("⚠ " + _nc_i18n.t("Kein Platz mehr auf dem Server — ohne Bereich:") + " "
                       + ", ".join(r["ausgelassen"][:15]))
     if r["fehler"]:
-        zeilen.append("⚠ " + _nc_i18n.t("Nicht angelegt, siehe Log: ") + ", ".join(r["fehler"][:10]))
+        zeilen.append("⚠ " + _nc_i18n.t("Nicht angelegt, siehe Log:") + " " + ", ".join(r["fehler"][:10]))
     return "\n".join(zeilen)
 
 

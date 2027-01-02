@@ -46,6 +46,11 @@ from nc.cookies import (DATEI_SPERRE, LOGIN_NAMEN, _KOPF, _cookies_input_to_nets
                         hat_login)
 from nc.tiktokheaders import HEADERS as _TT_HEADERS
 
+
+def _t(text):
+    """Nur Markierung fuer i18n_extract: uebersetzt wird bei der Anzeige."""
+    return text
+
 # Die Seiten, die beim ersten Aufruf die Anti-Bot-Tokens setzen. Zwei, weil
 # msToken oft erst beim zweiten Aufruf (mit ttwid im Gepäck) mitkommt.
 GAST_URLS = ("https://www.tiktok.com/", "https://www.tiktok.com/explore")
@@ -693,7 +698,7 @@ def aktualisiere(datei: str, quelle="gast", browser=None, timeout=15,
             gast = True
         bericht["fetched"] = len(neue)
         if not neue:
-            bericht["error"] = "TikTok hat keine Cookies gesetzt"
+            bericht["error"] = _t("TikTok hat keine Cookies gesetzt")
             return bericht
 
         alt = ""

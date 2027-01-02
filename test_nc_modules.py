@@ -31018,7 +31018,7 @@ def _test_v42_w169_link_video():
                                       bildunterschrift=L.bildunterschrift,
                                       aufraeumen=lambda e: weg.append(e))
         ns = {"_nc_linkvideo": fake_lv, "_TG_LINKVIDEO_MB": 48, "log": _lg.getLogger("w169"),
-              "_nc_i18n": _ty.SimpleNamespace(t=lambda s: s), "_nc_meldetakt": M,
+              "_nc_i18n": _ty.SimpleNamespace(t=lambda s, **kw: s.format(**kw) if kw else s), "_nc_meldetakt": M,
               "_time_mod": __import__("time"), "asyncio": _aio, "open": open}
         exec(compile(_ast.Module(body=[fn], type_ignores=[]), "bot.py", "exec"), ns)
         _w175_telegram_stub()       # v5.43: die Datei geht als Strom hinaus (telegramversand)
@@ -31067,7 +31067,7 @@ def _test_v42_w169_link_video():
                                                    bildunterschrift=L.bildunterschrift,
                                                    aufraeumen=lambda e: weg2.append(e)),
                "_nc_dclimits": DL, "discord": _ty.SimpleNamespace(File=lambda p: ("F", p)),
-               "log": _lg.getLogger("w169"), "_nc_i18n": _ty.SimpleNamespace(t=lambda s: s),
+               "log": _lg.getLogger("w169"), "_nc_i18n": _ty.SimpleNamespace(t=lambda s, **kw: s.format(**kw) if kw else s),
                "_nc_meldetakt": M, "_time_mod": __import__("time"), "asyncio": _aio}
         exec(compile(_ast.Module(body=[dfn], type_ignores=[]), "discordbot.py", "exec"), ns2)
         ergebnisse += [{"pfad": vid, "titel": "T", "grund": ""},
@@ -34014,7 +34014,7 @@ def _test_v42_w175_upload_schlange():
                                        gather=_aio.gather),   # v5.12: gleichzeitig
               "_nc_tgfehler": T, "_nc_meldetakt": M, "_nc_discordziele": Z,
               "_nc_dcaufnahme": DA, "_UPLOAD_LAEUFT": {}, "_aufnahme_chat_wecken": lambda: None,
-              "_nc_i18n": _ty.SimpleNamespace(t=lambda t: t), "_safe_send": _still,
+              "_nc_i18n": _ty.SimpleNamespace(t=lambda t, **kw: t.format(**kw) if kw else t), "_safe_send": _still,
               # v5.12: die Schlange prueft beim Senden, ob die Gruppe noch trackt.
               "db_async": _db_trackt,
               "_nc_trackingdb": _ty.SimpleNamespace(empfaenger=lambda c, u: [])}
@@ -34383,7 +34383,7 @@ def _test_v42_w175_kleinbefunde():
         "_nc_prueflage": _ty.SimpleNamespace(lage=lambda *a, **k: {
             "zustand": "offline", "ueberfaellig": False, "geprueft_vor_s": 0}),
         "pre_nachrichten": pre_nachrichten, "_nc_ortszeit": __import__("nc.ortszeit", fromlist=["x"]),
-        "_nc_i18n": _ty.SimpleNamespace(t=lambda t: t),
+        "_nc_i18n": _ty.SimpleNamespace(t=lambda t, **kw: t.format(**kw) if kw else t),
         "_nc_abfrage": _ty.SimpleNamespace(auskunft=lambda n: {"kontolage": "weg" if n.endswith("_149") else None}),
         "_nc_raumsperre": __import__("nc.raumsperre", fromlist=["x"]),
         "ParseMode": _ty.SimpleNamespace(HTML="HTML")})
@@ -34412,7 +34412,7 @@ def _test_v42_w175_kleinbefunde():
     M.zuruecksetzen()
     nsl = _exec(dbaum, ["_on_level_up"], {
         "_nc_rang": _ty.SimpleNamespace(rang_fuer_level=lambda l: None, RANG_STUFEN=()),
-        "DISCORD_LEVELUP_CHANNEL": "", "_nc_i18n": _ty.SimpleNamespace(t=lambda t: t),
+        "DISCORD_LEVELUP_CHANNEL": "", "_nc_i18n": _ty.SimpleNamespace(t=lambda t, **kw: t.format(**kw) if kw else t),
         "discord": _ty.SimpleNamespace(utils=_ty.SimpleNamespace(get=lambda *a, **k: None),
                                        AllowedMentions=lambda **k: k),
         "log": lg, "_nc_meldetakt": M, "_time_mod": __import__("time")})
@@ -39529,7 +39529,7 @@ def _test_v52_w190_sicherheit():
         return _ty.SimpleNamespace(message=_Msg(), **k)
     ns = {"ALLOWED_USER_IDS": set(), "ALLOWED_CHAT_IDS": set(),
           "_is_authorized": lambda u: True,
-          "_nc_i18n": _ty.SimpleNamespace(t=lambda s: s),
+          "_nc_i18n": _ty.SimpleNamespace(t=lambda s, **kw: s.format(**kw) if kw else s),
           "log": _ty.SimpleNamespace(warning=lambda *a, **k: None)}
     exec(compile(quelle, "bot.py:_betreiber_pruefen", "exec"), ns)
     bp = ns["_betreiber_pruefen"]
@@ -49611,7 +49611,7 @@ def _test_v5114_tg2_untrack_wie_stoppknopf():
           "ALLOWED_USER_IDS": set(), "db_conn": _db, "log": _GeldLog(),
           "_is_authorized": lambda u: True, "clean_username": lambda s: s.lstrip("@").lower(),
           "_nc_trackingdb": _ty.SimpleNamespace(remove_tracking=lambda c, u: entfernt.append((c, u))),
-          "_nc_i18n": _ty.SimpleNamespace(t=lambda s: s), "safe": str,
+          "_nc_i18n": _ty.SimpleNamespace(t=lambda s, **kw: s.format(**kw) if kw else s), "safe": str,
           "ParseMode": _ty.SimpleNamespace(HTML="HTML")}
     exec(compile(quelle, "bot.py:untrack", "exec"), ns)
 
@@ -57625,7 +57625,7 @@ def _v523_ablauf():
     ns = {"Update": object, "ContextTypes": _ty.SimpleNamespace(DEFAULT_TYPE=object),
           "_is_authorized": lambda u: True, "clean_username": lambda s: s.lstrip("@").lower(),
           "_nc_trackingdb": _ty.SimpleNamespace(remove_tracking=lambda c, u: weg["n"]),
-          "_nc_i18n": _ty.SimpleNamespace(t=lambda s: s), "safe": str,
+          "_nc_i18n": _ty.SimpleNamespace(t=lambda s, **kw: s.format(**kw) if kw else s), "safe": str,
           "ParseMode": _ty.SimpleNamespace(HTML="HTML")}
     exec(compile(quelle, "bot.py:untrack", "exec"), ns)
     upd = _ty.SimpleNamespace(effective_chat=_ty.SimpleNamespace(id=-100),
@@ -63511,7 +63511,7 @@ def _v543_bot(namen, tmp, **ns):
         json=_json, _UPLOAD_QUEUE_LOCK=_th.Lock(), _nc_uschlange=U, _time_mod=_t,
         _upload_queue_path=lambda: os.path.join(tmp, "pending.json"), _nc_meldetakt=M,
         UPLOAD_WINDOW_START=0, UPLOAD_WINDOW_END=0, _is_upload_window=lambda _d: True,
-        _nc_i18n=_ty.SimpleNamespace(t=lambda s: s), _safe_send=_safe, _parse_iso=lambda s: None,
+        _nc_i18n=_ty.SimpleNamespace(t=lambda s, **kw: s.format(**kw) if kw else s), _safe_send=_safe, _parse_iso=lambda s: None,
         _UPLOAD_LAEUFT={}, _aufnahme_chat_wecken=lambda: gesagt.append(("chat", "wecken")),
         _nc_tgfehler=TF, _nc_discordziele=Z, _nc_dcaufnahme=DA, _TG_MIGRIERT={},
         asyncio=_ty.SimpleNamespace(sleep=_schlaf, to_thread=_aio.to_thread, gather=_aio.gather,
@@ -64438,6 +64438,82 @@ def _test_v544_text_ohne_laufzeitwert():
     ok("v5.44: kein Laufzeitwert im Katalogschluessel, der Fehlerkanal bleibt lesbar")
 
 
+def _test_v5441_telegram_uebersetzt():
+    """v5.44.1: jede Telegram-Antwort kommt in der Sprache der Oberflaeche an.
+
+    Drei Wege, auf denen sie still deutsch blieb, und `--check` sagte „fehlend: 0“:
+    Text am t() vorbei, ein Schluessel mit Markup (der Extraktor verwarf jedes `<`)
+    und ein Schluessel mit Leerraum am Rand (der Katalog fuehrt ihn ohne). Dazu
+    muss Telegram auch die UEBERSETZUNG annehmen: ein verlorenes </b> verwirft
+    die ganze Nachricht, ein verlorenes {name} den Wert."""
+    import ast as _ast
+    import glob as _gl
+    import json as _js
+    import re as _re
+    senden = {"reply_text", "send_message", "edit_message_text", "edit_text", "_safe_send", "answer",
+              "reply_photo", "reply_video", "reply_document", "InlineKeyboardButton"}
+    deutsch = _re.compile(r"[äöüßÄÖÜ]|\b(und|nicht|keine?|der|die|das|ist|wird|mit|noch|oder|Aufnahmen?|fehlt|"
+                          r"bitte|Bitte|Nutzung|Benutzung|Fehler|geladen|hinzugefügt)\b")
+
+    def rufname(n):
+        return getattr(n.func, "attr", getattr(n.func, "id", "")) if isinstance(n, _ast.Call) else ""
+
+    def frei(n):
+        """Literale, die nicht durch t() gehen."""
+        if rufname(n) in ("t", "_t"):
+            return
+        if isinstance(n, _ast.Constant) and isinstance(n.value, str):
+            yield n.value
+        for c in _ast.iter_child_nodes(n):
+            yield from frei(c)
+
+    def vorbei(quelle):
+        for n in _ast.walk(_ast.parse(quelle)):
+            # Der oeffentliche Kick-Chat spricht deutsch, das ist Inhalt, keine Oberflaeche.
+            if rufname(n) in senden and "_KICK_MOD" not in _ast.dump(n.func):
+                for a in list(n.args) + [k.value for k in n.keywords if k.arg in ("text", "caption")]:
+                    for s in frei(a):
+                        if deutsch.search(s):
+                            yield "Z%d: %s" % (n.lineno, s[:60])
+    # Der Gegentest zuerst: findet die Suche ueberhaupt etwas?
+    assert list(vorbei("x.reply_text('<b>Aufnahme fehlt</b>')"))
+    assert not list(vorbei("x.reply_text('<b>' + t('Aufnahme fehlt') + '</b>')"))
+    for pfad in ("bot.py", "telegramversand.py"):
+        ohne = list(vorbei(open(pfad, encoding="utf-8").read()))
+        assert not ohne, "%s sendet am Katalog vorbei: %s" % (pfad, ohne[:5])
+
+    katalog = {s: _js.load(open("locales/%s.json" % s, encoding="utf-8"))["strings"] for s in ("en", "es")}
+    quelle = _ast.parse(open("tools/i18n_extract.py", encoding="utf-8").read())
+    kein_text = {c.value for n in quelle.body if isinstance(n, _ast.Assign) and
+                 getattr(n.targets[0], "id", "") == "_KEIN_TEXT" for c in _ast.walk(n)
+                 if isinstance(c, _ast.Constant) and isinstance(c.value, str)}
+    wort = _re.compile(r"[A-Za-zÄÖÜäöüß]{3}")
+    assert kein_text, "_KEIN_TEXT nicht gefunden"
+    fehlt, rand = [], []
+    for pfad in ["bot.py", "discordbot.py", "telegramversand.py"] + sorted(_gl.glob("nc/**/*.py", recursive=True)):
+        if "_vendor" in pfad:
+            continue
+        for n in _ast.walk(_ast.parse(open(pfad, encoding="utf-8").read())):
+            if rufname(n) not in ("t", "_t") or not n.args:
+                continue
+            a = n.args[0]
+            if not (isinstance(a, _ast.Constant) and isinstance(a.value, str)):
+                continue
+            if a.value != a.value.strip():
+                rand.append("%s:%d" % (pfad, n.lineno))
+            elif (wort.search(a.value) and a.value not in kein_text
+                  and any(a.value not in k for k in katalog.values())):
+                fehlt.append("%s:%d %s" % (pfad, n.lineno, a.value[:50]))
+    assert not rand, "Leerraum am Rand, der Katalog fuehrt den Text ohne: %s" % rand
+    assert not fehlt, "steht in t(), aber in keinem Katalog: %s" % fehlt[:5]
+
+    marken = _re.compile(r"</?(?:b|i|u|s|a|code|pre|blockquote)\b[^>]*>|\{\w*\}")
+    for s, k in katalog.items():
+        schief = [d for d, u in k.items() if sorted(marken.findall(d)) != sorted(marken.findall(u))]
+        assert not schief, "%s: Markup oder Platzhalter verloren: %s" % (s, schief[:3])
+    ok("v5.44.1: Telegram antwortet in der Sprache der Oberflaeche, Markup und Werte bleiben heil")
+
+
 def _test_v544_discord_bucht_was_geschah():
     """v5.44: die KI-Moderation buchte eine Auszeit, die Discord abgelehnt hatte,
     und /daily zahlte bei einem Doppelklick zweimal."""
@@ -65319,6 +65395,7 @@ def main():
     _test_v5431_brain_routen()
     _test_v544_motd_fuehrt_nichts_aus()
     _test_v544_text_ohne_laufzeitwert()
+    _test_v5441_telegram_uebersetzt()
     _test_v544_discord_bucht_was_geschah()
     _test_v544_personas_und_archiv()
     _test_v544_ki_strom_endet_immer()

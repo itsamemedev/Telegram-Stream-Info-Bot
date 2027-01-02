@@ -28,7 +28,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **30.760 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **30.772 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -44,7 +44,7 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
 `find` antwortet aus `.claude/INDEX.md` — 411 Routen (34 in `bot.py`, 377 in
-`nc/routes/`), 68 Slash-Commands, 815 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`nc/routes/`), 68 Slash-Commands, 816 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -1775,9 +1775,8 @@ Dieselbe Welle: eine Grenze, die die Gegenseite setzt, gehört in die Signatur.
 Discord nimmt höchstens 28 Tage Timeout; `minutes: int` nahm jede Zahl, und der
 Fehler kam erst nach dem Absenden. `app_commands.Range[int, 1, …]` lässt den
 Discord-Client schon bei der Eingabe prüfen; die Klemme im Rumpf bleibt als
-zweite Linie. Und Text mit Markup gehört **außerhalb** von `t()` — der
-Extraktor nimmt kein Literal mit `<code>` in den Katalog, der Satz bliebe in
-der englischen Oberfläche still deutsch.
+zweite Linie. (Hier stand bis v5.44 „Text mit Markup gehört außerhalb von `t()`“. Seit
+v5.44.1 nimmt der Extraktor auch Literale mit `<code>`; s. „In `t()` steht der ganze Satz“.)
 
 **Eine Attrappe, die alles annimmt, findet nichts.** Der erste Discord-Fuzz
 (v5.23, 41 eigene Befehle, 1196 Aufrufe) war auf Attrappen gebaut, die jede
@@ -2308,7 +2307,7 @@ Die installierte Kopie erreicht kein Update: wer `tools/motd.sh` ändert, hebt `
 Claude-Schlüssel im Deck wurde so nie gespeichert, bei „Gespeichert.“. Der Riegel lehnt das seit v5.44 ab;
 Anfragen im Deck gehen durch `api()`/`apiPost()`.
 
-**In `t()` steht der ganze Satz mit `{name}`, nie ein f-String und nie `+`.** Der zusammengesetzte Text steht in
+**In `t()` steht der ganze Satz mit `{name}`, auch mit `<code>` darin, ohne Leerzeichen am Rand, nie ein f-String und nie `+`.** Der zusammengesetzte Text steht in
 keinem Katalog, und `--check` meldet es nicht. Der Vertrag liest den Syntaxbaum.
 
 **Einmal-`await` ohne Supervisor.** Jeder Long-Running-Client braucht Reconnect
