@@ -650,6 +650,7 @@ from nc import tgprofil as _nc_tgprofil  # v5.40-W28: /userinfo, das Telegram-Pr
 from nc import discordziele as _nc_discordziele  # v4.2-W168: ein Clip-Kanal
 from nc import discordaufnahme as _nc_dcaufnahme  # v4.2-W175: ganze Aufnahme nach Discord
 from nc import uploadschlange as _nc_uschlange  # v4.2-W175: Warteschlange wiederholt Fehlschlaege
+from nc import tgmeldung as _nc_tgmeldung  # v5.45: Aufbau aller Benachrichtigungen
 from nc import videosteckbrief as _nc_steckbrief  # v5.43: Masse und Vorschaubild fuer Telegram
 from nc import pausenbild as _nc_pausenbild  # v5.13: Pausenbild der 24/7-Sendung
 from nc import schleifenlage as _nc_schleifenlage  # v5.13.1: gestoert ist, was gerade klemmt
@@ -758,7 +759,7 @@ from dotenv import load_dotenv
 from nc import einstellungen as _nc_einst
 from telegram import (
     InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, KeyboardButtonRequestUsers,
-    ReplyKeyboardMarkup, ReplyKeyboardRemove, Update,
+    LinkPreviewOptions, ReplyKeyboardMarkup, ReplyKeyboardRemove, Update,
 )
 from telegram.constants import ParseMode
 from telegram.error import (
@@ -7590,7 +7591,11 @@ def _brain_notify(text: str):
         if loop is None or not loop.is_running() or _app is None:
             log.warning("BRAIN-ALARM (Loop/Bot nicht bereit): %s", text)
             return
-        asyncio.run_coroutine_threadsafe(_safe_send(_app.bot, chat_id, text), loop)
+        asyncio.run_coroutine_threadsafe(_safe_send(
+            _app.bot, chat_id, _nc_tgmeldung.nachricht(
+                _nc_tgmeldung.kopf("🧠", _nc_i18n.t("Brain-Alarm")),
+                _nc_tgmeldung.kasten([html.escape(str(text))])),
+            parse_mode=ParseMode.HTML), loop)
     except Exception as e:
         log.warning("brain-notify Fehler: %s (%s)", e, text)
 
@@ -7620,7 +7625,8 @@ async def summary_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception as e:
         log.error(f"summary_cmd build failed: {e}", exc_info=True)
         await update.message.reply_text(_nc_i18n.t("❌ Summary fehlgeschlagen: {grund}", grund=e)); return
-    await update.message.reply_text(_nc_i18n.t(text), parse_mode=ParseMode.HTML)
+    await update.message.reply_text(_nc_i18n.t(text), parse_mode=ParseMode.HTML,
+                                    link_preview_options=_vorschau(None))
 
 
 # ---- V37: Kick-Zuschauer-Sampler (Sende-Timeline bekommt Kontext) ------------
@@ -7889,22 +7895,11 @@ async def _daily_summary_loop(bot_app):
         # Tabellen und hielt sonst den ganzen Bot an.
         text = await asyncio.to_thread(_build_daily_summary)
         await bot_app.bot.send_message(
-            chat_id=DAILY_SUMMARY_CHAT_ID, text=text, parse_mode=ParseMode.HTML)
+            chat_id=DAILY_SUMMARY_CHAT_ID, text=text, parse_mode=ParseMode.HTML,
+            link_preview_options=_vorschau(None))
         log.info(f"Daily-Summary erfolgreich gepostet zu chat={DAILY_SUMMARY_CHAT_ID}")
         return True
     await _taeglich("daily_summary", DAILY_SUMMARY_HOUR, 3, lauf)
-
-
-def _disk_alarm_text(pct, free_gb, rec_mb, retention):
-    t = _nc_i18n.t
-    return "\n".join((
-        t("🚨 <b>DISK-ALARM</b>"), "",
-        t("Disk-Usage: <b>{pct}%</b> (Threshold: {grenze}%)", pct=pct, grenze=DISK_ALARM_THRESHOLD),
-        t("Frei: {gb} GB", gb=free_gb),
-        f"Recordings: {rec_mb:.0f} MB", "",
-        "<i>" + (t("Auto-Cleanup aktiv: {tage}d Retention.", tage=retention) if retention else
-                 t("Tipp: RECORDINGS_RETAIN_DAYS in .env setzen für automatisches Cleanup, "
-                   "oder im Dashboard manuell Cleanup ausführen.")) + "</i>"))
 
 
 async def _disk_alarm_loop(bot_app):
@@ -7945,7 +7940,8 @@ async def _disk_alarm_loop(bot_app):
                         rec_size_mb = (storage.get("recordings_dir", {})
                                        .get("total_bytes") or 0) / 1024 / 1024
                         retention = storage.get("retention_days") or 0
-                        msg = _disk_alarm_text(pct, free_gb, rec_size_mb, retention)
+                        msg = _nc_tgmeldung.platte_voll(
+                            pct, DISK_ALARM_THRESHOLD, free_gb, rec_size_mb, retention)
                         try:
                             await bot_app.bot.send_message(
                                 chat_id=chat_id, text=msg, parse_mode=ParseMode.HTML)
@@ -7959,7 +7955,7 @@ async def _disk_alarm_loop(bot_app):
                         try:
                             await bot_app.bot.send_message(
                                 chat_id=chat_id,
-                                text="✅ <b>" + _nc_i18n.t("Disk wieder OK") + f"</b> ({pct}%)",
+                                text=_nc_tgmeldung.platte_gut(pct),
                                 parse_mode=ParseMode.HTML)
                             log.info(f"Disk-Alarm cleared: {pct}%")
                         except Exception as e:
@@ -8026,7 +8022,8 @@ async def _cookie_alarm_loop(bot_app):
                 elif level == "ok" and last != "ok":
                     try:
                         await bot_app.bot.send_message(
-                            chat_id=chat_id, text="✅ <b>" + _nc_i18n.t("Cookies wieder OK") + "</b>",
+                            chat_id=chat_id,
+                            text=_nc_tgmeldung.kopf("✅", _nc_i18n.t("Cookies wieder OK")),
                             parse_mode=ParseMode.HTML)
                         _COOKIE_ALARM_LAST["level"] = "ok"
                         log.info("Cookie-Alarm cleared")
@@ -9802,15 +9799,10 @@ async def _konto_umgezogen(bot_app, alt, neu, fremd):
         zeilen = await db_async(lambda c: _nc_trackingdb.umbenennen(c, alt, neu))
         if zeilen:
             await asyncio.to_thread(_nc_fenster.umbenennen, alt, neu)
-        text = (f"✏️ <b>@{safe(alt)} → @{safe(neu)}</b>\n"
-                + _nc_i18n.t("Dieses Konto hat auf TikTok seinen Namen geändert. Das Tracking läuft "
-                             "unter dem neuen Namen weiter, die bisherigen Aufnahmen bleiben unter "
-                             "dem alten."))
+        text = _nc_tgmeldung.umbenannt(alt, neu)
     elif fremd:
         zeilen = await db_async(lambda c: _nc_trackingdb.konto_merken(c, alt, fremd))
-        text = (f"⚠️ <b>@{safe(alt)}</b>\n"
-                + _nc_i18n.t("Hinter diesem Namen steht auf TikTok jetzt ein anderes Konto. Wenn das "
-                             "nicht gemeint ist, bitte das Tracking entfernen."))
+        text = _nc_tgmeldung.fremdes_konto(alt)
     else:
         return
     for tid, chat_id in zeilen:
@@ -9819,7 +9811,8 @@ async def _konto_umgezogen(bot_app, alt, neu, fremd):
             await _thema_umbenennen(bot_app.bot, chat_id, alt, neu)
             _NEXT_CHECK_AT[tid] = 0
         if chat_id is not None and _nc_tgfehler.ist_telegram_chat(chat_id):
-            await _send_live_notice(bot_app.bot, chat_id, text, parse_mode=ParseMode.HTML)
+            await _send_live_notice(bot_app.bot, chat_id, text, parse_mode=ParseMode.HTML,
+                                    link_preview_options=_vorschau(None))
 
 
 async def _thema_umbenennen(bot, chat_id, alt, neu):
@@ -9848,13 +9841,6 @@ async def _ende_belegt(username):
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as f:
             log.info("@%s: Schlusszeit nicht lesbar (%s)", username, type(f).__name__)
     return True if _nc_abfrage.beendet(username) else None
-
-
-def _live_seit(username) -> str:
-    """„Live seit 21:58 · " — nur, wenn TikTok den Beginn nennt."""
-    beginn = _nc_abfrage.stand(username).get("beginn")
-    return (_nc_i18n.t("Live seit: {zeit}", zeit=_nc_ortszeit.text(beginn, "%d.%m. %H:%M")) + "\n"
-            if beginn else "")
 
 
 def _privat_aufnehmen() -> bool:
@@ -9902,21 +9888,45 @@ async def _nur_melden(username) -> bool:
 async def _privat_text(username):
     """Die LIVE-Meldung fuer ein Live, das nur Zugelassene sehen."""
     folge = _nc_raumsperre.folge(username, await asyncio.to_thread(_privat_aufnehmen))
-    zugang = _nc_raumsperre.kurz(username, _angemeldet())
-    return (f"🔒 <b>{_nc_i18n.t('Privates Live')} · @{safe(username)}</b>\n"
-            f"<i>{safe(_nc_i18n.t(zugang))}</i>\n{safe(_nc_i18n.t(folge))}\n\n"
-            f"<code>{_live_seit(username)}{_nc_i18n.t('Erkannt')}: {_nc_ortszeit.uhr()}</code>")
+    return _nc_tgmeldung.privat(
+        username, _nc_abfrage.stand(username),
+        _nc_i18n.t(_nc_raumsperre.kurz(username, _angemeldet())), _nc_i18n.t(folge))
 
 
-def _offline_text(username, zusatz=""):
+def _vorschau(stand):
+    """Das Titelbild gross ueber der Meldung — oder gar keine Vorschau, sonst naehme
+    Telegram die Seite hinter dem ersten Link. Das Bild holt Telegram, nicht der Bot."""
+    bild = _nc_tgmeldung.titelbild(stand)
+    return (LinkPreviewOptions(url=bild, prefer_large_media=True, show_above_text=True) if bild
+            else LinkPreviewOptions(is_disabled=True))
+
+
+async def _live_text(username, stand, info, ist_abo):
+    """Die LIVE-Meldung. Laeuft in der Zustellung, nicht im Pruef-Worker: auf das
+    Nachschlagen in der Datenbank darf die Aufnahme nicht warten."""
+    try:
+        frueher = await db_async(lambda c: _nc_trackingdb.bisherige_aufnahmen(c, username))
+    except Exception as e:
+        log.warning("@%s: bisherige Aufnahmen nicht lesbar (%s) — die LIVE-Meldung geht ohne "
+                    "diese Zeile hinaus.", username, e)
+        frueher = None
+    text = (_nc_tgmeldung.abo(username, stand, frueher) if ist_abo else
+            _nc_tgmeldung.live(username, stand, info, frueher))
+    return _nc_tgmeldung.nachricht(text, _direktstream(info))
+
+
+def _direktstream(info) -> str:
+    """B61: die Adresse zum Mitschauen in VLC, ohne dass der Bot transkodiert. Sie
+    traegt ein Ablauf-Token (~30 min)."""
+    url = (info or {}).get("hls_url") or (info or {}).get("flv_url")
+    return (_nc_tgmeldung.direktstream(url, _stream_url_ttl(url))
+            if url and ENABLE_LIVE_STREAM_LINK else "")
+
+
+async def _offline_text(username, stand, bilanz, zusatz=""):
     """Die OFFLINE-Meldung beider Wege — mit der Uhrzeit, die TikTok nennt."""
-    e = _nc_abfrage.stand(username)
-    satz = _nc_i18n.t("Stream beendet")
-    if e.get("ende"):
-        satz = _nc_i18n.t("Stream beendet um {zeit}", zeit=_nc_ortszeit.text(e["ende"], "%H:%M"))
-        if e.get("beginn") and e["ende"] > e["beginn"]:
-            satz += " · " + _nc_i18n.t("lief {dauer}", dauer=fmt_duration(e["ende"] - e["beginn"]))
-    return f"⚫ <b>OFFLINE · @{safe(username)}</b>\n<i>{satz}{zusatz}</i>"
+    return _nc_tgmeldung.offline(
+        username, stand, await asyncio.shield(bilanz) if bilanz else None, zusatz)
 
 
 async def _live_ende_global(username):
@@ -9942,7 +9952,11 @@ async def _live_ende_global(username):
     _privat = _nc_raumsperre.art(username) in ("privat", "bezahlt")   # v5.42: war nie in Discord
     _nc_raumsperre.vergessen(username)                   # v5.4-W195: dito
     # F84: Session-Bilanz (Dauer/Aufnahmen/Größe) fürs Offline-Embed.
-    _sess = await asyncio.to_thread(_collect_session_stats, username, _sess_start)
+    # v5.45: als Aufgabe, weil auch die Telegram-Meldungen sie brauchen — aller Chats,
+    # und der zweite fragt, waehrend der erste noch rechnet.
+    _rechnung = _nc_livemeldung.BILANZ[username.lower()] = asyncio.ensure_future(
+        asyncio.to_thread(_collect_session_stats, username, _sess_start))
+    _sess = await asyncio.shield(_rechnung)
     if not _privat:
         _spawn(_discord_post_user(username, f"⏹ **@{username}** ist offline — Stream beendet.",
                                   kind="offline", stats=_sess), name="disc-off")
@@ -10147,44 +10161,21 @@ async def _handle_single_tracking(t, bot_app):
                 ]])
                 # F83→F84: Kick-Restream-Promo bewusst NUR in Discord (Community).
                 # Telegram ist der private Operator-Kanal — kein Kick-Link hier.
+                _stand = _nc_abfrage.stand(username)
                 if _privat:
-                    _tg_chat, text = chat_id, await _privat_text(username)
+                    _stand["privat"] = True            # auch „bezahlt": kein Titelbild
+                    _tg_chat, text = chat_id, _nc_tgmeldung.nachricht(
+                        await _privat_text(username), _direktstream(detected_info))
                 elif _is_abo and ABO_NOTIFY:
                     _tg_chat = ABO_NOTIFY_CHAT_ID or chat_id
-                    text = ("<pre>┏━━━━━━━━━━━━━━━┓\n"
-                            "┃  🔑 ABO-LIVE 🔑  ┃\n"
-                            "┗━━━━━━━━━━━━━━━┛</pre>\n"
-                            + _nc_i18n.t("💎 <b>@{user}</b> streamt <b>SUB-ONLY</b>", user=safe(username))
-                            + "\n<i>" + _nc_i18n.t("Nur für Abonnenten — Restream ist gesperrt; Aufnahme "
-                                                  "nur, wenn das Bot-Konto abonniert ist.") + "</i>\n"
-                            f"\n<code>{_nc_i18n.t('Erkannt')}: {_nc_ortszeit.uhr()}</code>")
+                    text = _live_text(username, _stand, detected_info, True)
                 else:
                     _tg_chat = chat_id
-                    text = (f"🔴 <b>LIVE · @{safe(username)}</b>\n"
-                            f"<i>{_nc_i18n.t('streamt gerade · Aufnahme wird gestartet')}</i>\n"
-                            f"\n"
-                            f"<code>{_live_seit(username)}{_nc_i18n.t('Erkannt')}: {_nc_ortszeit.uhr()}</code>")
-                # B61: Direkt-Stream-URL (HLS bevorzugt) in die Notification
-                # packen. Im VLC öffnen (Medien → Netzwerkstream öffnen) zum
-                # ressourcenschonenden Mitschauen ohne dass der Bot transkodiert.
-                # HLS (.m3u8) spielt VLC nativ ab. Die URL hat ein expire-Token
-                # (~30min) — also "jetzt öffnen". Wir prüfen die Frische und
-                # warnen wenn sie schon knapp ist.
-                stream_url = None
-                if detected_info:
-                    stream_url = detected_info.get("hls_url") or detected_info.get("flv_url")
-                if stream_url and ENABLE_LIVE_STREAM_LINK:
-                    ttl = _stream_url_ttl(stream_url)
-                    kind = "HLS" if ".m3u8" in stream_url.lower() else "FLV"
-                    ttl_note = ""
-                    if ttl is not None and ttl < 300:
-                        ttl_note = " ⏳<i>" + _nc_i18n.t("läuft in ~{zahl}min ab", zahl=max(0, ttl // 60)) + "</i>"
-                    text += ("\n\n" + _nc_i18n.t("📺 <b>Direkt-Stream ({art})</b> — in VLC öffnen", art=kind)
-                             + f"{ttl_note}:\n<code>{html.escape(stream_url)}</code>")
+                    text = _live_text(username, _stand, detected_info, False)
                 # Ins Melde-Thema, nicht in den Hauptchannel (_send_live_notice).
                 _live_melden(bot_app.bot, _tg_chat, text, tid, True,
                              reply_markup=kb, parse_mode=ParseMode.HTML,
-                             disable_notification=False)
+                             disable_notification=False, link_preview_options=_vorschau(_stand))
         else:
             log.debug(f"@{username} LIVE-Transition schon von anderem Worker behandelt – kein Notif.")
     elif not is_live and old_last_live:
@@ -10208,8 +10199,11 @@ async def _handle_single_tracking(t, bot_app):
             if _is_quiet_hours():
                 log.info(f"@{username} OFFLINE — Notification unterdrückt (Quiet Hours).")
             else:
-                _live_melden(bot_app.bot, chat_id, _offline_text(username), tid, False,
-                             parse_mode=ParseMode.HTML, disable_notification=True)
+                _stand = _nc_abfrage.stand(username)
+                _live_melden(bot_app.bot, chat_id, _offline_text(
+                                 username, _stand, _nc_livemeldung.BILANZ.get(username.lower())),
+                             tid, False, parse_mode=ParseMode.HTML, disable_notification=True,
+                             link_preview_options=_vorschau(None))
         else:
             log.debug(f"@{username} OFFLINE-Transition schon behandelt – kein Notif.")
     elif is_live:
@@ -10958,8 +10952,9 @@ _LIVE_NACHLIEFERN_S = (10, 20, 40, 60, 60, 120, 120, 180)
 _LIVE_JUENGSTE = {}                  # (chat, tracking) -> Marke der letzten Meldung
 
 
-def _live_melden(bot, chat_id: int, text: str, tid, live: bool, **kwargs):
-    """Live-/Offline-Meldung zustellen, ohne dass jemand darauf wartet."""
+def _live_melden(bot, chat_id: int, text, tid, live: bool, **kwargs):
+    """Live-/Offline-Meldung zustellen, ohne dass jemand darauf wartet. `text` darf
+    eine Coroutine sein: dann wird auch der Text erst in der Zustellung gebaut."""
     return _spawn(_live_meldung_zustellen(bot, chat_id, text, tid, live, **kwargs),
                   name="live-meldung")
 
@@ -10969,6 +10964,8 @@ async def _live_meldung_zustellen(bot, chat_id: int, text: str, tid, live: bool,
     # Offline und wieder live, waehrend Telegram weg war: beide LIVE-Meldungen
     # stimmen dann — nachgeliefert wird nur die juengste.
     marke = _LIVE_JUENGSTE[(chat_id, tid)] = object()
+    if asyncio.iscoroutine(text):
+        text = await text
     for pause in (0,) + _LIVE_NACHLIEFERN_S:
         if pause:
             await asyncio.sleep(pause)
@@ -11343,12 +11340,9 @@ async def _rec_auto_abschalten(data_dead, tid, username, bot_app, chat_id):
             try:
                 await _safe_send(
                     bot_app.bot, chat_id,
-                    f"🛑 <b>AUTO-DISABLED · @{safe(username)}</b>\n"
-                    + _nc_i18n.t("<i>{zahl}× stall_killed in Folge.</i>", zahl=AUTO_DISABLE_STREAK) + "\n<i>"
-                    + _nc_i18n.t("Bot hat das Tracking automatisch pausiert um Ressourcen zu sparen.")
-                    + "</i>\n<i>" + _nc_i18n.t("Manuell prüfen + dann /resume @{user} um wieder "
-                                              "anzustellen.", user=safe(username)) + "</i>",
+                    _nc_tgmeldung.pausiert(username, AUTO_DISABLE_STREAK),
                     parse_mode=ParseMode.HTML,
+                    link_preview_options=_vorschau(None),
                     disable_notification=False)   # nicht silent, das ist wichtig
             except Exception as e:
                 log.warning(f"B54 notif send failed: {e}")
@@ -11762,8 +11756,10 @@ async def _offline_melden(bot_app, username, paare, zusatz):
             continue
         _live_melden(
             bot_app.bot, fchat,
-            _offline_text(username, zusatz),
-            ftid, False, parse_mode=ParseMode.HTML, disable_notification=True)
+            _offline_text(username, _nc_abfrage.stand(username),
+                          _nc_livemeldung.BILANZ.get(username.lower()), zusatz),
+            ftid, False, parse_mode=ParseMode.HTML, disable_notification=True,
+            link_preview_options=_vorschau(None))
 
 
 async def handle_recording_finished(proc, tid, chat_id, username, output_file,
@@ -11931,11 +11927,6 @@ async def handle_recording_finished(proc, tid, chat_id, username, output_file,
             log.info(f"@{username} fan-out: {len(target_chats)} chat(s) bekommen Upload")
 
             # F30: OFFLINE-Notification BEVOR Upload startet — an alle Fan-Out Chats
-            dur_str = ""
-            if started_at:
-                secs = int((ended_at - started_at).total_seconds())
-                h, r = divmod(secs, 3600); m, s = divmod(r, 60)
-                dur_str = f" · {h}h {m:02d}m" if h else f" · {m}m {s:02d}s"
             # Upload-Fenster: außerhalb des Fensters wird der Video-Upload
             # aufgeschoben — die OFFLINE-Notif geht aber sofort raus.
             _defer = _should_defer_upload()
@@ -11950,8 +11941,7 @@ async def handle_recording_finished(proc, tid, chat_id, username, output_file,
             # (URL erneuert, Haenger) ist kein Ende.
             if await _stream_vorbei(username, proc.returncode,
                                     url_refreshed[0] or stall_killed[0]):
-                await _offline_melden(bot_app, username, target_paare,
-                                      f"{dur_str} · {_upload_status}")
+                await _offline_melden(bot_app, username, target_paare, _upload_status)
 
             # Upload an alle Fan-Out Chats und (W175) nach Discord.
             nachlauf["offen"] = list(target_chats) + (
@@ -27900,9 +27890,6 @@ async def run_bot():
     notify_chat = STARTUP_NOTIFY_CHAT_ID or DAILY_SUMMARY_CHAT_ID
     if notify_chat:
         try:
-            uptime_info = ""
-            if _BOT_START_TIME:
-                uptime_info = f"\n<code>started: {_nc_ortszeit.text(_BOT_START_TIME, '%d.%m.%Y %H:%M:%S %Z')}</code>"
             n_track = 0
             try:
                 with db_conn() as conn:
@@ -27910,9 +27897,7 @@ async def run_bot():
             except Exception: pass
             await app.bot.send_message(
                 chat_id=notify_chat,
-                text=("🟢 <b>BOT STARTED</b>\n"
-                      + _nc_i18n.t("<i>{zahl} Trackings geladen, Polling aktiv.</i>", zahl=n_track) +
-                      f"{uptime_info}"),
+                text=_nc_tgmeldung.gestartet(_BOT_START_TIME, n_track),
                 parse_mode=ParseMode.HTML)
         except Exception as e:
             log.warning(f"F67 Startup-Notification failed: {e}")
@@ -27927,14 +27912,10 @@ async def run_bot():
                 uptime_secs = 0
                 if _BOT_START_TIME:
                     uptime_secs = (datetime.now(timezone.utc) - _BOT_START_TIME).total_seconds()
-                uptime_str = fmt_duration(uptime_secs) if uptime_secs else "?"
-                n_auf = _nc_lage.ZUSTAND["stopp_aufnahmen"]      # v5.34-W22
                 await app.bot.send_message(
                     chat_id=notify_chat,
-                    text=(f"🔴 <b>BOT STOPPING</b>\n"
-                          f"<i>Uptime: {uptime_str}.</i>") + ("\n" + _nc_i18n.t(
-                              "{zahl} Aufnahme(n) gesichert, ausstehende Uploads folgen nach "
-                              "dem Neustart.", zahl=n_auf) if n_auf else ""),
+                    text=_nc_tgmeldung.beendet(
+                        uptime_secs, _nc_lage.ZUSTAND["stopp_aufnahmen"]),      # v5.34-W22
                     parse_mode=ParseMode.HTML)
             except Exception as e:
                 log.warning(f"F67 Shutdown-Notification failed: {e}")

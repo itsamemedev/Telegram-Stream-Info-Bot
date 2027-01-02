@@ -9,6 +9,30 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.45.0] — 2027-01-02 · „Auf einen Blick"
+
+### Telegram-Benachrichtigungen neu gestaltet und ausführlicher
+
+Alle Meldungen haben jetzt denselben Aufbau: fette Kopfzeile mit verlinktem Namen, Titel des Streams, ein
+Zitatblock mit Zahlen und Zeiten, darunter, was der Bot daraus macht.
+
+- **LIVE:** Titelbild, Titel, Anzeigename, Startzeit und Dauer, Zuschauer, Follower, Qualität und bisherige
+  Aufnahmen. Die Adresse für VLC ist eingeklappt.
+- **OFFLINE:** Beginn, Ende und Dauer, Besucher insgesamt, dazu Anzahl, Spielzeit und Größe der Aufnahmen
+  und die Höhepunkte.
+- **Gleicher Aufbau:** Abo- und privates Live, die Unterschrift unter Aufnahmen, Upload-Probleme, Umbenennung,
+  pausiertes Tracking, Platten-, Cookie- und Brain-Alarm, Tagesbericht, Start und Stopp.
+
+Was TikTok nicht nennt, fehlt in der Meldung. Die Aufnahme wartet auf nichts davon: der Text entsteht in der
+Zustellung, das Titelbild lädt Telegram selbst. Zu privaten Lives geht kein Bild hinaus.
+
+### Behoben
+
+- Die Bilanz zählte eine nach dem Upload gelöschte Datei als Aufnahme, rechnete sie aber nicht in die Größe.
+- Upload-Meldungen kamen in Englisch und Spanisch deutsch an.
+
+---
+
 ## [5.44.1] — 2027-01-02 · „Jede Antwort übersetzt"
 
 ### Behoben: Telegram antwortete in Englisch und Spanisch zur Hälfte deutsch

@@ -7,9 +7,7 @@ import os
 import re
 from typing import List
 
-from nc import ortszeit
-from nc.fmt import fmt_duration, fmt_size_mb
-from nc.textutil import safe
+from nc import ortszeit, tgmeldung
 
 _parse_iso = ortszeit.parse_iso        # die Aufrufer kennen ihn unter diesem Namen
 
@@ -85,29 +83,7 @@ def _safe_archive_filename(orig: str) -> str:
 
 def _video_caption(username: str, started_at, ended_at, size_mb,
                    part: int = None, total_parts: int = None) -> str:
-    title = f"🎥 <b>@{safe(username)}</b>"
-    if part and total_parts:
-        title += f" · Teil {part}/{total_parts}"
-
-    duration_secs = None
-    if started_at and ended_at:
-        duration_secs = (ended_at - started_at).total_seconds()
-
-    bits = []
-    if duration_secs is not None:
-        bits.append(f"⏱ {fmt_duration(duration_secs)}")
-    if size_mb is not None:
-        bits.append(f"💾 {fmt_size_mb(size_mb)}")
-    line2 = "  ·  ".join(bits)
-
-    line3 = ""
-    if started_at:
-        line3 = f"<code>{ortszeit.text(started_at)}</code>"
-
-    parts = [title]
-    if line2: parts.append(f"<i>{line2}</i>")
-    if line3: parts.append(line3)
-    return "\n".join(parts)
+    return tgmeldung.aufnahme(username, started_at, ended_at, size_mb, part, total_parts)
 
 def _ov_wrap(s, width=42, maxlines=2, ellipsis=False):
     """Wort-Umbruch in mehrere Zeilen — drawtext rendert \\n als echte Zeilen, sonst

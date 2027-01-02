@@ -41,6 +41,10 @@ AUS = "aus"
 # ohne Deckel.
 STAND: Dict[str, str] = {}
 
+# v5.45: username (klein) -> Aufgabe mit der Bilanz des letzten Lives
+# (bot._live_ende_global). Ein Eintrag je Nutzer, das naechste Ende ersetzt ihn.
+BILANZ: Dict[str, object] = {}
+
 
 def _schluessel(username: str) -> str:
     """LIVE-6: TikTok-Handles sind gross/klein-unabhaengig, gespeichert wird

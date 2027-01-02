@@ -121,7 +121,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 slash commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>live detection + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolith · 30,772 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
+    BOT["bot.py<br/>monolith · 30,753 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
     BOT -->|configure| NC["nc/ — 185 domain modules<br/>39 blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — own brain.db<br/>rules · memory · knowledge graph<br/>19 watchdog agents"]:::brain
@@ -567,7 +567,7 @@ python3 -m pytest -k w145          # one wave on its own
 python3 tools/ncpatch.py find "donations"      # where is something in bot.py?
 ```
 
-`bot.py` has 30,772 lines and is never read in full — the navigation map
+`bot.py` has 30,753 lines and is never read in full — the navigation map
 `.claude/INDEX.md` knows 397 routes and 710 functions with line numbers. Before
 every pull request the full verification chain from
 **[`docs/en/CONTRIBUTING.md`](docs/en/CONTRIBUTING.md)** runs: lint, templates,
@@ -586,7 +586,12 @@ deploy/      Prometheus, Grafana, alert rules      docs/      guides, changelog
 
 ---
 
-## 🆕 New in v5.44
+## 🆕 New in v5.45
+
+**“At a Glance” (5.45.0)** — redesigned Telegram notifications.
+
+- LIVE with cover image, title, viewers, start time, followers and quality; OFFLINE with duration, visitors and
+  a recording summary. All other notifications follow the same layout.
 
 **“Every Reply Translated” (5.44.1)** — Telegram answers in the language of the interface.
 
@@ -1294,10 +1299,10 @@ Every wave on its own: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Current version | **5.44.1** — “Every Reply Translated” (2027.01) |
+| Current version | **5.45.0** — “At a Glance” (2027.01) |
 | Flask routes | 411 (34 in `bot.py` · 377 in `nc/routes/`) |
 | Discord slash commands | 67 |
-| Domain modules | 274 in `nc/` (+43 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
+| Domain modules | 275 in `nc/` (+43 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
 | Sentinel agents | 19 |
 | Configuration variables | ~659 |
 | Languages | German (source), English, Spanish |

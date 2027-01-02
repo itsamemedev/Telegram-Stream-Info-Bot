@@ -10,8 +10,9 @@ asyncio.to_thread aufrufen — ein Vertrag (W176) haelt das fuer die Schleife fe
 
 from datetime import datetime, timedelta, timezone
 
-from nc import ortszeit
+from nc import ortszeit, tgmeldung
 from nc.dbwrap import db_conn
+from nc.fmt import fmt_size_mb
 from nc.i18n import t
 from nc.textutil import safe
 
@@ -80,42 +81,36 @@ def bauen() -> str:
     ch = _KONF["cookies"]()
 
     # Bauen
-    lines = []
-    lines.append(f"<b>📋 DAILY SUMMARY</b> <i>{ortszeit.text(now, '%d.%m.%Y')}</i>")
-    lines.append("")
-    lines.append(t("<b>Status jetzt:</b>"))
-    lines.append("  " + t("{zahl} Trackings ({live} live, {rec} aufnehmend, {pause} pausiert)",
-                          zahl=n_track, live=n_live, rec=n_rec_active, pause=n_paused) if n_paused else
-                 "  " + t("{zahl} Trackings ({live} live, {rec} aufnehmend)",
-                          zahl=n_track, live=n_live, rec=n_rec_active))
-    lines.append("")
-    lines.append(t("<b>Letzte 24h:</b>"))
+    bestand = (t("{zahl} Trackings ({live} live, {rec} aufnehmend, {pause} pausiert)",
+                 zahl=n_track, live=n_live, rec=n_rec_active, pause=n_paused) if n_paused else
+               t("{zahl} Trackings ({live} live, {rec} aufnehmend)",
+                 zahl=n_track, live=n_live, rec=n_rec_active))
     if att_24h_total:
-        lines.append("  " + t("{zahl} Aufnahmen erfolgreich gespeichert", zahl=rec_24h))
-        lines.append("  " + t("{zahl} Versuche · {pct}% Erfolg", zahl=att_24h_total, pct=success_pct)
-                     + (f" · {att_24h_ed} early-disconnects" if att_24h_ed else ""))
+        tag = ["🎬 " + t("{zahl} Aufnahmen erfolgreich gespeichert", zahl=rec_24h),
+               "🎯 " + t("{zahl} Versuche · {pct}% Erfolg", zahl=att_24h_total, pct=success_pct)
+               + (f" · {att_24h_ed} early-disconnects" if att_24h_ed else "")]
     else:
-        lines.append("  " + t("<i>keine Aufnahme-Aktivität</i>"))
-
-    if top_rows:
-        lines.append("")
-        lines.append(t("<b>Top User (24h):</b>"))
-        for i, r in enumerate(top_rows, 1):
-            lines.append(f"  {i}. @{safe(r['username'])} — " + t("{zahl} Aufnahmen", zahl=r["n"]))
-
-    lines.append("")
-    lines.append(t("<b>Storage:</b>"))
+        tag = [t("<i>keine Aufnahme-Aktivität</i>")]
+    platz = []
     if disk_pct is not None:
-        warn = " ⚠️" if disk_pct > 85 else ""
-        lines.append("  " + t("Disk: {pct}% belegt", pct=disk_pct) + warn)
-    lines.append(f"  Recordings: {rec_size_mb:.0f} MB")
+        platz = [tgmeldung.balken(disk_pct),
+                 t("Disk: {pct}% belegt", pct=disk_pct) + (" ⚠️" if disk_pct > 85 else "")]
+    platz.append("Recordings: " + fmt_size_mb(rec_size_mb))
     if storage.get("retention_days") and storage["retention_days"] > 0:
-        lines.append("  " + t("Auto-Cleanup: nach {tage} Tagen", tage=storage["retention_days"]))
-
-    lines.append("")
-    lines.append("<b>Cookies:</b>")
+        platz.append(t("Auto-Cleanup: nach {tage} Tagen", tage=storage["retention_days"]))
     icon = {"ok": "✅", "warning": "⚠️", "critical": "🚨",
             "missing": "❌", "parse_error": "❌"}.get(ch["status"], "❓")
-    lines.append(f"  {icon} {ch['headline']}")
 
-    return "\n".join(lines)
+    def abschnitt(ueberschrift, zeilen):
+        return "\n%s\n%s" % (ueberschrift, tgmeldung.kasten(zeilen)) if zeilen else ""
+
+    return tgmeldung.nachricht(
+        tgmeldung.kopf("📋", t("TAGESBERICHT")) + f" · {ortszeit.text(now, '%d.%m.%Y')}",
+        abschnitt(t("<b>Status jetzt:</b>"), ["📡 " + bestand]),
+        abschnitt(t("<b>Letzte 24h:</b>"), tag),
+        abschnitt(t("<b>Top User (24h):</b>"),
+                  ["%s %s — %s" % (medaille, tgmeldung.wer(r["username"]),
+                                   t("{zahl} Aufnahmen", zahl=r["n"]))
+                   for medaille, r in zip("🥇🥈🥉", top_rows, strict=False)]),
+        abschnitt(t("<b>Storage:</b>"), platz),
+        abschnitt("<b>Cookies:</b>", [f"{icon} {safe(ch['headline'])}"]))

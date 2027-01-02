@@ -120,8 +120,8 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>68 Slash-Commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>Live-Erkennung + Chat"]:::ein --> BOT
-    BOT["bot.py<br/>Monolith · 30.772 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
-    BOT -->|configure| NC["nc/ — 274 Fachmodule<br/>43 Blueprints"]:::lib
+    BOT["bot.py<br/>Monolith · 30.753 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
+    BOT -->|configure| NC["nc/ — 275 Fachmodule<br/>43 Blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — eigene brain.db<br/>Regeln · Gedächtnis · Wissensgraph<br/>19 Wächter-Agenten"]:::brain
     BOT --> DB[("SQLite oder MariaDB<br/>+ Einstellungen")]:::db
@@ -572,8 +572,8 @@ python3 -m pytest -k w145          # eine Welle einzeln
 python3 tools/ncpatch.py find "donations"      # wo steht etwas in bot.py?
 ```
 
-`bot.py` hat 30.772 Zeilen und wird nie ganz gelesen — die Navigationskarte
-`.claude/INDEX.md` kennt 411 Routen und 816 Funktionen mit Zeilennummer. Vor
+`bot.py` hat 30.753 Zeilen und wird nie ganz gelesen — die Navigationskarte
+`.claude/INDEX.md` kennt 411 Routen und 817 Funktionen mit Zeilennummer. Vor
 jedem Pull Request läuft die vollständige Prüfkette aus
 **[`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md)**: Lint, Templates, Doku-Zahlen,
 Sperren gegen stille Fehlerpfade und Riesenfunktionen, Übersetzungskatalog,
@@ -590,7 +590,12 @@ deploy/      Prometheus, Grafana, Alarmregeln      docs/      Anleitungen, Chang
 
 ---
 
-## 🆕 Neu in v5.44
+## 🆕 Neu in v5.45
+
+**„Auf einen Blick“ (5.45.0)** — die Telegram-Benachrichtigungen neu gestaltet.
+
+- LIVE mit Titelbild, Titel, Zuschauern, Startzeit, Followern und Qualität; OFFLINE mit Dauer, Besuchern und
+  der Bilanz der Aufnahmen. Alle anderen Meldungen folgen demselben Aufbau.
 
 **„Jede Antwort übersetzt“ (5.44.1)** — Telegram antwortet in der Sprache der Oberfläche.
 
@@ -1346,10 +1351,10 @@ Alle Wellen einzeln: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Aktuelle Version | **5.44.1** — „Jede Antwort übersetzt“ (2027.01) |
+| Aktuelle Version | **5.45.0** — „Auf einen Blick“ (2027.01) |
 | Flask-Routen | 411 (34 in `bot.py` · 377 in `nc/routes/`) |
 | Discord-Slash-Commands | 68 |
-| Fachmodule | 274 in `nc/` (+43 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
+| Fachmodule | 275 in `nc/` (+43 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
 | Sentinel-Agenten | 19 |
 | Konfigurationsvariablen | ~671 |
 | Sprachen | Deutsch (Quelle), Englisch, Spanisch |

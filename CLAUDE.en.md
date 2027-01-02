@@ -16,7 +16,7 @@ route.
 
 ## The one rule
 
-`bot.py` has **30,772 lines / 1.4 MB ≈ 290,000 tokens**. That file is **never**
+`bot.py` has **30,753 lines / 1.4 MB ≈ 290,000 tokens**. That file is **never**
 read in full and **never** searched blindly. First ask where something is, then
 fetch the excerpt:
 
@@ -348,6 +348,9 @@ through `clamp_int`/`clamp_float` with **both** bounds, numbers from the environ
 MOTD read such a file from `/var/tmp`, under a guessable name, at every login as root (v5.44). Cache files belong
 in a directory only the owner can write to, and numbers from them are checked for digits first. No update
 reaches the installed copy: whoever changes `tools/motd.sh` raises `NC_MOTD_VERSION`.
+
+**Notifications are built by `nc/tgmeldung.py` and nowhere else.** One layout for all of them, escaped there. Work
+that takes time goes into delivery: `_live_melden` accepts a coroutine, because a recording never waits for a message.
 
 **`t()` takes the whole sentence with `{name}`, markup included, no space at the edges, never an f-string and never `+`.** And `fetch()` without a header
 sends `text/plain`, which no route reads: requests in the dashboard go through `api()`/`apiPost()`.

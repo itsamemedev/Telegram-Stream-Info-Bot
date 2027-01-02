@@ -41321,8 +41321,8 @@ def _test_v56_w197_tagesbericht():
     finally:
         T._KONF.clear(); T._KONF.update(alt)
     assert "3 Trackings (1 live, 1 aufnehmend, 1 pausiert)" in t1, t1
-    assert "4 Versuche · 50% Erfolg · 1 early-disconnects" in t1 and "1. @anna — 2 Aufnahmen" in t1, t1
-    assert "DAILY SUMMARY" in t1 and "Disk: 50% belegt" in t1 and "Recordings: 5 MB" in t1, t1
+    assert "4 Versuche · 50% Erfolg · 1 early-disconnects" in t1 and ">@anna</a> — 2 Aufnahmen" in t1, t1
+    assert "TAGESBERICHT" in t1 and "Disk: 50% belegt" in t1 and "Recordings: 5.0 MB" in t1, t1
     assert "Disk: 91% belegt ⚠️" in t2, "Lage eingefroren statt je Aufruf gelesen: " + t2
     assert "⚠️ 2 Cookie(s) abgelaufen" in t1 and "nach 14 Tagen" in t1, t1
     T._KONF.update(storage=T._nicht_konfiguriert)
@@ -48235,7 +48235,7 @@ def _test_v534_offline_nur_am_ende():
     ruhe, beginn = {"an": False}, {}
     ns, zeilen, baum = _v534_bot(
         ["_offline_melden", "_live_ende_global", "_live_sitzung_fortsetzen"],
-        _offline_text=lambda u, z="": "OFFLINE @" + u + z, _nc_abfrage=_ty.SimpleNamespace(stand=lambda u: beginn),
+        _offline_text=lambda u, s, b, z="": (u, b, z), _vorschau=lambda s: None, _nc_abfrage=_ty.SimpleNamespace(stand=lambda u: beginn),
         _is_quiet_hours=lambda: ruhe["an"], claim_live_transition=_claim, _live_melden=_live_melden,
         safe=str, ParseMode=_ty.SimpleNamespace(HTML="HTML"), _nc_livemeldung=M,
         _LIVE_SESSION_START=starts, _ACTIVE_TIER={},
@@ -48252,6 +48252,8 @@ def _test_v534_offline_nur_am_ende():
         await ns["_offline_melden"](app, "anna", [(1, -1), (2, -7), (3, None), (4, -4)], " · x")
         await _aio.sleep(0)
         assert [z for z, _t in chat] == [-1, -4], ("ein toter Chat haelt die anderen auf", chat)
+        # v5.45: die Bilanz steht in JEDER Meldung, gerechnet wird sie einmal.
+        assert [await t[1] for _z, t in chat] == [100.0, 100.0] and chat[0][1][1] is chat[1][1][1], chat
         assert len(global_) == 4 and ("offline", 100.0) in global_, global_
         assert not starts, "der Start unter anderer Schreibweise bleibt stehen"
         assert M.live_an("anna") is True, "der zweite Stream gilt nicht als neues LIVE"
@@ -49133,7 +49135,8 @@ def _test_v535_live_meldung_kommt_nach():
         _nc_i18n=_ty.SimpleNamespace(t=lambda t, l=None: t), log=lg, db_async=_db,
         _ensure_notify_topic=_kein_thema,
         _spawn=lambda c, name=None: _aio.ensure_future(c), _LIVE_JUENGSTE={},
-        asyncio=_ty.SimpleNamespace(sleep=_schlafen, to_thread=_aio.to_thread)),
+        asyncio=_ty.SimpleNamespace(sleep=_schlafen, to_thread=_aio.to_thread,
+                                    iscoroutine=_aio.iscoroutine)),
         baum, ("_TG_TEXT_ABGELEHNT", "_LIVE_NACHLIEFERN_S")))
 
     def _fahren(live=True):
@@ -49143,6 +49146,14 @@ def _test_v535_live_meldung_kommt_nach():
 
     # Netz da: einmal, sofort, mit allen Angaben.
     assert _fahren() == [] and gesendet == [(-1, "🔴 LIVE", {"reply_markup": "kb"})] and geschlafen == []
+    # v5.45: der Text darf erst hier entstehen — und wird auch nachgeliefert.
+    async def _spaeter():
+        return "🔴 SPAET"
+
+    async def _mit_coroutine():
+        await ns["_live_meldung_zustellen"](_Bot(), -1, _spaeter(), 5, True)
+    _aio.run(_mit_coroutine())
+    assert gesendet[-1][1] == "🔴 SPAET", gesendet
     # Netz weg, nach 60 s wieder da: sie kommt nach.
     lage["wirft"] = fehler["NetworkError"]
     lage["nach"] = lambda s: s >= 60 and lage.update(wirft=None)
@@ -64438,6 +64449,149 @@ def _test_v544_text_ohne_laufzeitwert():
     ok("v5.44: kein Laufzeitwert im Katalogschluessel, der Fehlerkanal bleibt lesbar")
 
 
+def _test_v545_meldungen():
+    """v5.45: eine Gestaltung fuer alle Benachrichtigungen. Geprueft wie Telegram
+    (nc/tghtml): eine Meldung, die dort durchfaellt, kaeme als Klartext an. Und was
+    nicht feststeht, fehlt — „Zuschauer: 0" waere eine Aussage."""
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+    from nc import i18n as I, ortszeit as O, tghtml as TG, tgmeldung as M
+    boese = 'Ich <3 euch & "Haus" </b><a href="x">' * 30
+    bild = "https://p16-webcast.tiktokcdn-us.com/webcast-oci-tx/1b70~tplv-obj.image"
+    voll = {"titel": boese, "nick": "<i>A&B", "beginn": 1798225901, "ende": 1798229501,
+            "zuschauer": 1234, "besucher": 62538, "follower": 98336032, "bild": bild}
+    ab = _dt(2026, 12, 31, 20, 0, tzinfo=_tz.utc)
+    url = "https://pull.example/x.m3u8?a=1&b=<2>"
+    info = {"hls_url": url, "flv_url": None, "vcodec": "h264", "quality": "hd"}
+    frueher = {"anzahl": 1500, "zuletzt": "2026-12-30T20:00:00+00:00"}
+    bilanz = {"recs": 3, "size_mb": 1500.0, "rec_secs": 3900, "moments": 4}
+
+    def alle(name):
+        for s in (voll, {}):
+            yield M.live(name, s, info if s else None, frueher if s else None, 1798226801)
+            yield M.abo(name, s, frueher if s else None)
+            yield M.privat(name, s, "Nur <zugelassene>", "Die & startet" if s else "")
+            yield M.offline(name, s, bilanz if s else None, "Upload <läuft>" if s else "")
+        for rest in (None, 60, 9999):
+            yield M.direktstream(url, rest)
+        yield M.uploadfehler("UPLOAD FEHLGESCHLAGEN", name, "<code>a</code>", "")
+        yield M.platte_voll(91, 90, 1.5, 5000, 0)
+        yield M.platte_voll(91, 90, 1.5, 5000, 14)
+        yield M.platte_gut(50)
+        yield M.umbenannt(name, "neu.er")
+        yield M.fremdes_konto(name)
+        yield M.pausiert(name, 5)
+        yield M.gestartet(ab, 7)
+        yield M.gestartet(None, 0)
+        yield M.beendet(3700, 2)
+        yield M.beendet(0, 0)
+    for sprache in ("de", "en", "es"):
+        marke = I._aktuelle.set(sprache)
+        try:
+            for name in ("anna_b.c", "a<b&c", ""):
+                for text in alle(name):
+                    assert TG.pruefen(text) == "", (sprache, name, TG.pruefen(text), text)
+                    assert "None" not in text and "{" not in text, text
+                    assert "<blockquote></blockquote>" not in text and "\n\n\n" not in text, text
+                for teil in (None, 2):
+                    u = M.aufnahme(name, ab, ab + _td(hours=1), 44.9, teil, 4 if teil else None)
+                    assert TG.pruefen(u, grenze=TG.CAPTION_MAX) == "", u
+        finally:
+            I._aktuelle.reset(marke)
+
+    t = M.live("anna", voll, info, frueher, 1798226801)
+    for soll in ("LIVE", 'href="https://www.tiktok.com/@anna"', "Ich &lt;3 euch", "Zuschauer: 1.234",
+                 "Follower: 98.336.032", "720p · H.264 · HLS", "Bisher: 1.500 Aufnahme(n)",
+                 "läuft seit 15m 00s", O.text(1798225901, "%d.%m. %H:%M"), "A&amp;B"):
+        assert soll in t, (soll, t)
+    leer = TG.klartext(M.live("anna", {}))
+    for nicht in ("Zuschauer", "Follower", "Qualität", "Bisher", "Live seit", "Erste Aufnahme"):
+        assert nicht not in leer, (nicht, leer)
+    assert "Erste Aufnahme" in M.live("anna", {}, None, {"anzahl": 0, "zuletzt": None})
+    assert "Zuschauer" not in M.live("anna", {"zuschauer": 0}), "0 heisst: TikTok nennt keine Zahl"
+    o = M.offline("anna", voll, bilanz, "Upload läuft")
+    for soll in ("lief 1h 00m", "Besucher insgesamt: 62.538", "Aufnahmen: 3 · 1h 05m · 1.46 GB",
+                 "Höhepunkte: 4", "Upload läuft"):
+        assert soll in o, (soll, o)
+    assert "Aufnahmen" not in M.offline("anna", voll, {"recs": 0, "size_mb": 0})
+    assert len(TG.klartext(M.titel("x" * 900))) <= M.TITEL_MAX + 2, "ein Roman als Titel"
+
+    # Das Titelbild: nur TikToks Bildserver, und nie zu einem privaten Live.
+    assert M.titelbild(voll) == bild and M.titelbild(dict(voll, privat=True)) == ""
+    for url in ("http://p16.tiktokcdn.com/a", "https://evil.com/a.tiktokcdn.com/b",
+                "https://x.tiktokcdn.com.evil.de/a", "https://u:p@x.tiktokcdn.com/a", "", None,
+                "https://x.tiktokcdn.com/a b"):
+        assert M.titelbild({"bild": url}) == "", url
+    assert M.titelbild(None) == ""
+
+    assert [len(M.balken(p)) for p in (-5, 0, 0.1, 50, 99.9, 100, 250)] == [12] * 7
+    assert M.balken(0) == "▱" * 12 and M.balken(0.1).count("▰") == 1
+    assert M.balken(99.9).count("▰") == 11 and M.balken(100) == "▰" * 12
+    for codec, soll in (("bytevc1", "H.265"), ("hvc1.1.6", "H.265"), ("avc1.64", "H.264"), ("h264", "H.264")):
+        assert M.qualitaet({"vcodec": codec}) == soll, codec
+    ok("v5.45: Benachrichtigungen aus einer Hand — Telegram nimmt jede an, Fehlendes fehlt")
+
+
+def _test_v545_meldungen_daten():
+    """v5.45: woher die Zahlen kommen."""
+    import ast as _ast
+    import json as _js
+    from nc import dbwrap as W, liveabfrage as L, stats as ST, trackingdb as TD
+
+    def antwort(raum, besucher, **k):
+        return L.deuten(_js.dumps({"statusCode": 0, "data": {
+            "user": dict({"id": "5", "roomId": raum, "nickname": " Anna "}, **k),
+            "stats": {"followerCount": 77},
+            "liveRoom": {"status": 2, "title": "T", "startTime": 1798225901,
+                         "squareCoverImg": "https://p.tiktokcdn.com/q", "coverUrl": "https://p.tiktokcdn.com/c",
+                         "liveRoomStats": {"userCount": 3, "enterCount": besucher}}}}))
+    alt = dict(L._STAND)
+    L._STAND.clear()
+    try:
+        L.merken("Anna", antwort("701", 50))
+        s = L.stand("anna")
+        assert (s["nick"], s["follower"], s["besucher"], s["bild"]) == (
+            "Anna", 77, 50, "https://p.tiktokcdn.com/q"), s
+        # Die Live-Seite traegt nichts davon: das Letzte bleibt stehen.
+        L.merken("anna", L.Antwort("live", "701", "5", None, None, {}))
+        assert L.stand("anna")["besucher"] == 50 and L.stand("anna")["follower"] == 77
+        # Ein neuer Raum beginnt bei null; die Follower gehoeren zum Konto.
+        L.merken("anna", L.Antwort("live", "702", "5", None, None, {}))
+        s = L.stand("anna")
+        assert "besucher" not in s and "bild" not in s and s["follower"] == 77, s
+        L.merken("anna", antwort("702", True))
+        assert "besucher" not in L.stand("anna"), "ein Wahrheitswert ist keine Zahl"
+    finally:
+        L._STAND.clear()
+        L._STAND.update(alt)
+
+    alt = _v531_db()
+    try:
+        with W.db_conn() as c:
+            for nr, weg, mb, am in ((1, None, 10, "2099-12-01T20:00:00+00:00"),
+                                    (2, None, 20, "2099-12-01T21:00:00+00:00"),
+                                    (3, "2099-12-02", 40, "2099-12-01T22:00:00+00:00")):
+                c.execute("INSERT INTO recordings (id, username, filepath, created_at, file_size, "
+                          "duration_secs, deleted_at) VALUES (?,'v545',?,?,?,?,?)",
+                          (nr, "gibt-es-nicht-%d" % nr, am, mb * 1048576, 60, weg))
+            c.commit()
+            assert TD.bisherige_aufnahmen(c, "v545") == {
+                "anzahl": 2, "zuletzt": "2099-12-01T21:00:00+00:00"}
+            assert TD.bisherige_aufnahmen(c, "nie")["anzahl"] == 0
+        b = ST._collect_session_stats("v545", 1798225901)
+        assert b["recs"] == 3 and b["size_mb"] == 70.0 and b["rec_secs"] == 180, \
+            ("eine geloeschte Datei zaehlt, fehlt aber in der Groesse", b)
+    finally:
+        W.DB_PATH, W.DB_BACKEND = alt
+
+    # Die Aufnahme wartet nicht auf den Text: der Pruef-Worker erwartet ihn nirgends.
+    baum = _ast.parse(open("bot.py", encoding="utf-8").read())
+    worker = next(n for n in baum.body if getattr(n, "name", "") == "_handle_single_tracking")
+    wartet = {_ast.unparse(n.value.func) for n in _ast.walk(worker)
+              if isinstance(n, _ast.Await) and isinstance(n.value, _ast.Call)}
+    assert not wartet & {"_live_text", "_offline_text"}, wartet
+    ok("v5.45: Titel, Zuschauer, Besucher, Follower und Bilanz stammen aus dem richtigen Raum")
+
+
 def _test_v5441_telegram_uebersetzt():
     """v5.44.1: jede Telegram-Antwort kommt in der Sprache der Oberflaeche an.
 
@@ -65401,6 +65555,8 @@ def main():
     _test_v544_ki_strom_endet_immer()
     _test_v544_skripte()
     _test_v544_deck_koerper_kommt_an()
+    _test_v545_meldungen()
+    _test_v545_meldungen_daten()
 
     print("test_nc_modules OK \u2014 %d Vertraege gruen" % PASS)
 
