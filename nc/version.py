@@ -4,8 +4,8 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.45.0"
-CODENAME = "Auf einen Blick"
+VERSION = "5.45.1"
+CODENAME = "Wer wirklich sendet"
 RELEASE = "2027.01"
 
 
@@ -23,6 +23,18 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.45.1",
+        "date": "2027-01",
+        "title": "Wer wirklich sendet",
+        "highlights": [
+            "Automatisch pausierte Nutzer blieben fuer immer als LIVE stehen, in Discord, in den Zaehlern und im Tagesbericht; beim Pausieren geht live jetzt immer mit zurueck",
+            "Alte Eintraege dieser Art berichtigt der Bot beim naechsten Start selbst",
+            "Nennt TikTok einen Raum noch live, der nachweislich geschlossen ist, gilt das Konto als offline; gefragt wird vorher noch einmal",
+            "Die Notbremse greift auch bei einem Nutzer, der nach einer frueheren Pause mit /unpause wieder angestellt wurde",
+            "War ein Nutzer schon pausiert, kommt keine zweite Meldung darueber",
+        ],
+    },
     {
         "version": "5.45.0",
         "date": "2027-01",

@@ -28,7 +28,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **30.753 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **30.765 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -44,7 +44,7 @@ dann den Ausschnitt holen:
     python tools/ncpatch.py docs                           # Doku-Zahlen gegen den Quelltext
 
 `find` antwortet aus `.claude/INDEX.md` — 411 Routen (34 in `bot.py`, 377 in
-`nc/routes/`), 68 Slash-Commands, 817 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
+`nc/routes/`), 68 Slash-Commands, 819 Funktionen mit Zeilennummern. Nach Änderungen an Routen, Commands oder
 Top-Level-Funktionen `map` neu laufen lassen. Details: Skill `nc-navigation`.
 
 Für „wer ruft das auf?" und „was ist der Typ?" ist der Sprachserver billiger als
@@ -2318,6 +2318,12 @@ Zeit kostet (ein Blick in die Datenbank), gehört in die Zustellung: `_live_meld
 auf eine Meldung darf die Aufnahme nicht warten. Trägt die Meldung einen Link, geht `link_preview_options` mit,
 sonst hängt Telegram die Seite dahinter an. Und ein Platzhalter in `t()` heißt nie `{text}` oder `{sprache}`, so
 heißen schon die Parameter.
+
+**Wer etwas aus der Prüfung nimmt, nimmt auch seinen Zustand zurück.** Notbremse und Brain pausierten Nutzer mit
+totem Stream und ließen `last_live=1` stehen; einen Pausierten prüft niemand, er war für immer „live" (v5.45.1).
+LIVE-3 hatte das am Knopf im Deck behoben, daneben stand es zweimal. Ein Vertrag verlangt `last_live=0` in jedem
+UPDATE mit `paused=1`; pausiert wird über `nc/trackingdb.py`. Und die erste Erklärung (alte Adresse in der
+Live-Seite) sah schlüssig aus und war falsch: gezeigt hat das erst der Lauf der echten Funktion gegen echte Seiten.
 
 **Einmal-`await` ohne Supervisor.** Jeder Long-Running-Client braucht Reconnect
 mit Backoff **und** ein Abbruchkriterium für deterministische Fehler.

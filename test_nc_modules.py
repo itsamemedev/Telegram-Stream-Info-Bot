@@ -9854,10 +9854,14 @@ def _test_v42_w80_notbremse_heraus():
     # Faellt sie weg, kann eine zweite Aufnahme denselben Eintrag ein zweites
     # Mal abschalten und den Grund ueberschreiben.
     rumpf = _ast.unparse(k)
-    assert "COALESCE(auto_disabled_at, '') = ''" in rumpf, \
+    import inspect as _inspect
+    from nc import trackingdb as _TD
+    bremse = _inspect.getsource(_TD.auto_pausieren)        # seit v5.45.1 dort
+    assert "_nc_trackingdb.auto_pausieren" in rumpf
+    assert "COALESCE(paused, 0)=0" in bremse, \
         "die WHERE-Bedingung gegen das doppelte Abschalten fehlt — dann " \
         "ueberschreibt ein zweiter Lauf Zeitpunkt und Grund"
-    assert "paused = 1" in rumpf, "die Notbremse pausiert das Tracking nicht mehr"
+    assert "paused=1" in bremse, "die Notbremse pausiert das Tracking nicht mehr"
 
     # --- 4) Die Register werden geleert, nicht neu gebunden --------------
     neu_gebunden = {t.id for x in _ast.walk(k) if isinstance(x, _ast.Assign)
@@ -64531,6 +64535,85 @@ def _test_v545_meldungen():
     ok("v5.45: Benachrichtigungen aus einer Hand — Telegram nimmt jede an, Fehlendes fehlt")
 
 
+def _test_v5451_pausiert_ist_nicht_live():
+    """v5.45.1, Betreiber am 02.01.: „der bot zeigt tiktok Nutzer live die gar nicht
+    live sind". Zwei Wege pausierten, ohne last_live zurueckzunehmen, und einen
+    Pausierten prueft niemand mehr. Dazu Raeume, die der Einzelweg noch live nennt."""
+    import ast as _ast
+    import asyncio as _aio
+    import glob as _glob
+    import re as _re
+    from nc import dbwrap as W, liveabfrage as L, trackingdb as TD
+
+    # Die Klasse: kein UPDATE setzt paused=1, ohne live mitzunehmen.
+    zahl = 0
+    for pfad in ["bot.py", "discordbot.py", "brain_bridge.py"] + _glob.glob("nc/**/*.py", recursive=True):
+        baum = _ast.parse(open(pfad, encoding="utf-8").read())
+        for k in _ast.walk(baum):
+            if isinstance(k, _ast.Constant) and isinstance(k.value, str) \
+                    and _re.match(r"\s*UPDATE trackings SET[^;]*paused\s*=\s*1", k.value.split("WHERE")[0]):
+                zahl += 1
+                assert "last_live=0" in k.value.split("WHERE")[0], (pfad, k.lineno, k.value)
+    assert zahl >= 3, zahl
+
+    def stand():
+        with W.db_conn() as c:
+            return {r["id"]: (r["paused"], r["last_live"]) for r in c.execute(
+                "SELECT id, paused, last_live FROM trackings ORDER BY id").fetchall()}
+    alt = _v531_db()
+    try:
+        with W.db_conn() as c:
+            c.execute("DELETE FROM trackings")
+            for nr, name, pause, live in ((1, "a", 0, 1), (2, "b", 0, 1), (3, "b", 1, 1), (4, "c", 0, 1)):
+                c.execute("INSERT INTO trackings (id, group_id, username, created_at, paused, last_live) "
+                          "VALUES (?,?,?,'2026-01-01',?,?)", (nr, nr, name, pause, live))
+            assert TD.auto_pausieren(c, 1, "2027-01-02", "x") is True
+            assert TD.auto_pausieren(c, 1, "2027-01-03", "y") is False, "zweimal gemeldet"
+            assert c.execute("SELECT auto_disabled_reason AS g FROM trackings WHERE id=1").fetchone()["g"] == "x"
+            # Wieder angestellt ueber /unpause: der alte Vermerk darf die Bremse nicht loesen.
+            c.execute("UPDATE trackings SET paused=0, last_live=1 WHERE id=1")
+            assert TD.auto_pausieren(c, 1, "2027-01-04", "z") is True
+            assert TD.name_pausieren(c, "b") == 1
+        assert stand() == {1: (1, 0), 2: (1, 0), 3: (1, 1), 4: (0, 1)}, stand()
+        with W.db_conn() as c:
+            assert TD.pausierte_berichtigen(c) == 1 and TD.pausierte_berichtigen(c) == 0
+        assert stand()[3] == (1, 0) and stand()[4] == (0, 1), stand()
+    finally:
+        W.configure_db(db_path=alt[0], backend=alt[1])
+
+    # Ein Raum, den der Einzelweg live nennt, obwohl er zu ist.
+    src = open("bot.py", encoding="utf-8").read()
+    fn = {getattr(n, "name", ""): n for n in _ast.parse(src).body}
+    gefragt = []
+
+    def lauf(antwort):
+        async def raum(name):
+            gefragt.append(name)
+            return antwort
+        ns = {"_nc_abfrage": L, "_raum_statt_konto": raum}
+        exec(compile(_ast.Module(body=[fn["_raum_widerspricht"]], type_ignores=[]), "b", "exec"), ns)
+        return _aio.run(ns["_raum_widerspricht"]("anna"))
+    sicher = dict(L._STAND)
+    L._STAND.clear()
+    try:
+        L.merken("anna", L.Antwort("live", "701", "5", None, None, {}))
+        assert lauf("offline") is False and not gefragt, "ohne Beleg keine zusaetzliche Abfrage"
+        L.lebt_merken("anna", "701", False, 1.0)
+        assert lauf("offline") is False, "ein Beleg allein genuegt nicht"
+        L.ende_merken("anna", "701", 1798225999)
+        assert lauf("offline") is True
+        assert lauf("live") is False and lauf("unknown") is False, "der Raum lebt wieder"
+        L.merken("anna", L.Antwort("live", "702", "5", None, None, {}))
+        assert lauf("offline") is False, "das Ende gehoert zum alten Raum"
+    finally:
+        L._STAND.clear()
+        L._STAND.update(sicher)
+    v2 = _ast.unparse(fn["_resolve_via_webcast_api_v2"])
+    assert "status == 2 and await _raum_widerspricht(username)" in v2
+    assert "if not neu:" in _ast.unparse(fn["_rec_auto_abschalten"])
+    ok("v5.45.1: wer pausiert ist, gilt nicht als live, und ein geschlossener Raum auch nicht")
+
+
 def _test_v545_meldungen_daten():
     """v5.45: woher die Zahlen kommen."""
     import ast as _ast
@@ -65557,6 +65640,7 @@ def main():
     _test_v544_deck_koerper_kommt_an()
     _test_v545_meldungen()
     _test_v545_meldungen_daten()
+    _test_v5451_pausiert_ist_nicht_live()
 
     print("test_nc_modules OK \u2014 %d Vertraege gruen" % PASS)
 

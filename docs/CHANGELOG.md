@@ -9,6 +9,19 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.45.1] — 2027-01-02 · „Wer wirklich sendet"
+
+### Behoben: Nutzer standen auf LIVE, obwohl sie nicht sendeten
+
+- **Automatisch pausiert hieß für immer live.** Liefert ein Stream keine Daten mehr, pausiert der Bot das
+  Tracking, über die Notbremse oder das Brain. Beide ließen „live" stehen, und einen pausierten Nutzer prüft
+  niemand mehr. Jetzt geht es beim Pausieren mit zurück, alte Einträge berichtigt der nächste Start.
+- **Geschlossene Räume, die TikTok noch live nennt.** Sagen zwei andere Abfragen für denselben Raum, dass er zu
+  ist, gilt das Konto nach einer letzten Nachfrage als offline.
+- Nach `/unpause` griff die Notbremse bei diesem Nutzer nicht mehr, meldete die Pause aber trotzdem.
+
+---
+
 ## [5.45.0] — 2027-01-02 · „Auf einen Blick"
 
 ### Telegram-Benachrichtigungen neu gestaltet und ausführlicher

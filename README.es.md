@@ -66,7 +66,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 comandos"]:::ein --> BOT
     TT["🎥 TikTok<br/>detección en directo + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolito · 30.753 líneas"]:::core
+    BOT["bot.py<br/>monolito · 30.765 líneas"]:::core
     BOT -->|configure| NC["nc/ — 275 módulos<br/>43 blueprints"]:::lib
     BOT --> BRAIN["brain/ — 19 agentes vigilantes"]:::brain
     BOT --> DB[("SQLite o MariaDB<br/>+ ajustes")]:::db
@@ -334,6 +334,8 @@ Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 ---
 
 ## 🆕 Novedades en v5.45
+
+**“Quién emite de verdad” (5.45.1)** — los usuarios pausados automáticamente ya no quedan en LIVE para siempre.
 
 **“De un vistazo” (5.45.0)** — notificaciones de Telegram rediseñadas.
 
@@ -919,7 +921,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.45.0** — “De un vistazo” (2027.01) |
+| Versión actual | **5.45.1** — “Quién emite de verdad” (2027.01) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |
