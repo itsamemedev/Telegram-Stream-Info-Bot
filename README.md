@@ -120,7 +120,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>68 Slash-Commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>Live-Erkennung + Chat"]:::ein --> BOT
-    BOT["bot.py<br/>Monolith · 30.744 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
+    BOT["bot.py<br/>Monolith · 30.736 Zeilen<br/>Scraper · Recorder · Restream<br/>Flask-Deck · 34 eigene Routen"]:::core
     BOT -->|configure| NC["nc/ — 274 Fachmodule<br/>43 Blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — eigene brain.db<br/>Regeln · Gedächtnis · Wissensgraph<br/>19 Wächter-Agenten"]:::brain
@@ -572,7 +572,7 @@ python3 -m pytest -k w145          # eine Welle einzeln
 python3 tools/ncpatch.py find "donations"      # wo steht etwas in bot.py?
 ```
 
-`bot.py` hat 30.744 Zeilen und wird nie ganz gelesen — die Navigationskarte
+`bot.py` hat 30.736 Zeilen und wird nie ganz gelesen — die Navigationskarte
 `.claude/INDEX.md` kennt 411 Routen und 814 Funktionen mit Zeilennummer. Vor
 jedem Pull Request läuft die vollständige Prüfkette aus
 **[`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md)**: Lint, Templates, Doku-Zahlen,
@@ -591,6 +591,13 @@ deploy/      Prometheus, Grafana, Alarmregeln      docs/      Anleitungen, Chang
 ---
 
 ## 🆕 Neu in v5.43
+
+**„Schlüssel passt“ (5.43.1)** — CrowdSec wird wieder erkannt.
+
+- Ein im Deck gesetzter Schlüssel gilt sofort. Steht CrowdSec auf einem anderen üblichen Port, findet der
+  Bot es selbst. Klappt die Verbindung nicht, nennt das Deck den wirklichen Grund.
+- Ein Aufruf der Brain-Seite konnte den Arbeitsspeicher füllen, und eine unlesbare Zahl in den
+  Einstellungen den nächsten Start verhindern. Beides ist behoben.
 
 **„Angekommen“ (5.43.0)** — jede fertige Aufnahme kommt an, vollständig und nur einmal.
 
@@ -1324,7 +1331,7 @@ Alle Wellen einzeln: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Aktuelle Version | **5.43.0** — „Angekommen“ (2026.12) |
+| Aktuelle Version | **5.43.1** — „Schlüssel passt“ (2027.01) |
 | Flask-Routen | 411 (34 in `bot.py` · 377 in `nc/routes/`) |
 | Discord-Slash-Commands | 68 |
 | Fachmodule | 274 in `nc/` (+43 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |

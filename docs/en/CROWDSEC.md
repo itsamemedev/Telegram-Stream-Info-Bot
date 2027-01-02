@@ -2,12 +2,13 @@
 
 > 🌐 **English** · [Deutsch](../CROWDSEC.md)
 
-As of v4.0-W23
+As of v5.43.1
 
 > **The most important rule first:** do **not assume** the LAPI port —
 > **determine** it (step 2). “8083” is the value from one particular setup, not
 > the default. CrowdSec starts on **8080** by default. A wrongly assumed port is
-> the most common cause of “it will not connect”.
+> the most common cause of “it will not connect”. Since v5.43.1 the bot tries 8080
+> and 8083 on the same machine by itself and tells you which port it is.
 
 ---
 
@@ -103,7 +104,11 @@ CROWDSEC_LAPI_PORT=PORT           # the REAL port from step 2
 # CROWDSEC_LAPI_URL=http://127.0.0.1:PORT
 ```
 
-Restart the bot so the `.env` is read:
+Or enter it in the dashboard under **Einstellungen** (settings): there the key takes
+effect at once, and it wins **over** the `.env`. If the dashboard still holds an old
+key, a new one in the `.env` therefore changes nothing.
+
+Restart the bot only after changing the `.env`:
 
 ```bash
 sudo systemctl restart tiktok-bot
@@ -233,10 +238,20 @@ TRUSTED_PROXIES=<IP of the proxy>
 |---|---|---|
 | `verbunden`, 0 banned | Everything runs, nothing detected yet | Normal. Test with 4c |
 | `kein_zugang` (401/403) | Bouncer key wrong or revoked | `sudo cscli bouncers list`, create a new one if needed (step 3) |
-| `lapi_pfad` (404) | LAPI reachable, but wrong port/service | Compare the port from step 2 with the `.env` |
-| `lapi_tot` | Service/LAPI not answering (wrong port? TLS?) | Step 2, `sudo systemctl restart crowdsec` |
+| `lapi_pfad` | Another program answers there | Compare the port from step 2 with the `.env` |
+| `lapi_timeout` | LAPI does not answer within 6 s | `sudo systemctl restart crowdsec` |
+| `lapi_tls` | LAPI runs with TLS instead of http | Step 2, the note on TLS |
+| `lapi_tot` | Service/LAPI not answering, not on 8080 or 8083 either | Step 2, `sudo systemctl status crowdsec` |
 | `kein_sudo` (route B only) | sudo rule missing / wrong path | Step 3b (`command -v cscli`) |
-| `fehlt` | CrowdSec not installed | Step 1 |
+| `fehlt` (route B only) | CrowdSec not installed | Step 1 |
+
+**CrowdSec does not start after installing it?** Its default port 8080 is often taken on
+this server (`llama-server`). Set `listen_uri: 127.0.0.1:8083` in
+`/etc/crowdsec/config.yaml` and `url: http://127.0.0.1:8083` in
+`/etc/crowdsec/local_api_credentials.yaml`, then `sudo systemctl restart crowdsec`.
+
+**What is counted:** only what this server banned itself. Since v5.43.1 the community
+blocklist (`CAPI`, `lists`) is not counted on either route.
 
 Useful commands:
 

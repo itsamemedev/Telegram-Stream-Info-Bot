@@ -133,8 +133,11 @@ def api_defense_crowdsec():
     try:
         st = dict(sperrliste() or {})
         st.setdefault("ok", False)
-        st["mode"] = "lapi" if _nc_dcfg.bouncer_gesetzt() else "cscli"
-        st["lapi_url"] = _nc_crowdsec.base_url(_nc_dcfg.lapi_url(), _nc_dcfg.lapi_host(),
+        # v5.43.1: der Weg, der WIRKLICH genommen wurde — nicht der, den die
+        # Umgebung erwarten laesst. Genau dieser Unterschied hat einen Schluessel
+        # als benutzt gezeigt, den die Abfrage nie gesehen hatte.
+        st["mode"] = st.get("via") or "cscli"
+        st["lapi_url"] = st.get("lapi_url") or _nc_crowdsec.base_url(_nc_dcfg.lapi_url(), _nc_dcfg.lapi_host(),
                                                _nc_dcfg.lapi_port())
         st["bouncer_key_set"] = bool(_nc_dcfg.bouncer_gesetzt())
         return jsonify(st)

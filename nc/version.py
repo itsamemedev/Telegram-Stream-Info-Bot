@@ -4,9 +4,9 @@ Eine einzige Wahrheit für die Versionsanzeige (Dashboard-Footer, /api/version,
 „Was ist neu"-Panel). Reine Daten + kleine Helfer, voll testbar.
 """
 
-VERSION = "5.43.0"
-CODENAME = "Angekommen"
-RELEASE = "2026.12"
+VERSION = "5.43.1"
+CODENAME = "Schlüssel passt"
+RELEASE = "2027.01"
 
 
 def build_stamp():
@@ -23,6 +23,18 @@ def build_stamp():
 # Meilenstein-Changelog, neueste Version zuerst. highlights = kurze, ehrliche
 # Stichpunkte dessen, was die Version bringt.
 CHANGELOG = [
+    {
+        "version": "5.43.1",
+        "date": "2027-01",
+        "title": "Schlüssel passt",
+        "highlights": [
+            "Behoben: CrowdSec wurde trotz Schluessel nicht erkannt; ein im Deck gesetzter Schluessel galt erst nach einem Neustart, und Fehler der Verbindung hiessen im Deck, CrowdSec sei nicht installiert",
+            "Steht CrowdSec auf einem anderen ueblichen Port als eingetragen, findet der Bot es selbst und sagt, welcher Port es ist",
+            "Gezaehlt wird auf jedem Weg nur, was dieser Server selbst gesperrt hat; mit der Community-Liste brauchte eine Abfrage 9 Sekunden Rechenzeit",
+            "Behoben: eine Anfrage an die Brain-Seite mit einer riesigen Stundenzahl nahm den ganzen Arbeitsspeicher, bis das System den Bot beendete; elf weitere Felder antworteten mit einem Fehler",
+            "Behoben: eine unlesbare Zahl oder Log-Stufe in den Einstellungen verhinderte den naechsten Start; ein Komma wie in 0,92 gilt jetzt",
+        ],
+    },
     {
         "version": "5.43.0",
         "date": "2026-12",

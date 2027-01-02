@@ -28,7 +28,7 @@ benutzt, berät an der Lage vorbei.**
 
 ## Die eine Regel
 
-`bot.py` hat **30.744 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
+`bot.py` hat **30.736 Zeilen / 1,4 MB ≈ 290.000 Token**. Diese Datei wird
 **nie** ganz gelesen und **nie** blind durchsucht. Erst fragen wo etwas steht,
 dann den Ausschnitt holen:
 
@@ -1178,7 +1178,7 @@ Die größte Funktion steht ohnehin nicht in `bot.py`:
 `discordbot.py` wurde in v4.2-W15 aus `bot.py` herausgelöst, genau gegen dieses
 Problem. Die Masse zog um, statt zu schrumpfen. `tools/monolith.py` misst deshalb den **ganzen**
 Produktionscode und zählt, wie viele Funktionen über einer Stufe liegen —
-seit v5.43 sind das 49 über 100, 14 über 200, 7 über 300 und 1 über 500
+seit v5.43.1 sind das 48 über 100, 14 über 200, 7 über 300 und 1 über 500
 Zeilen, dazu 14 über 50 und keine über 100 Verzweigungen (v5.22:
 `nc/evolution.write_build` fiel von 52 auf 50, als das Schreiben nach
 `json_atomar` zog). Gezählt
@@ -2279,6 +2279,22 @@ Attribut zurück, bevor er den Code liest. Im Text gilt `esc()`, in einer Zeiche
 im Code `escJs()`; ein Vertrag sperrt den Rest. Und seit v5.37 trägt jede HTML-Antwort
 eine Content-Security-Policy (`_SEITENREGEL`): **ein Skript oder `fetch` zu einem
 fremden Server läuft im Deck nicht**, und das meldet nur die Browserkonsole.
+
+**Was das Deck anzeigt und was der Bot benutzt, muss derselbe Lesevorgang sein.** CrowdSec „trotz Key
+nicht erkannt" (v5.43.1): das Deck las den Schlüssel live, der Bot benutzte eine Konstante aus dem Start.
+Ein Wert, den das Deck setzen kann, wird dort gelesen, wo er gebraucht wird, und die Anzeige nennt den Weg,
+der **gegangen wurde** (`via`), nicht den, der eingestellt ist.
+
+**Scheitert der gewollte Weg, ist sein Fehler die Auskunft, nicht der des Ersatzwegs.** Ein falscher Port
+hieß im Deck „CrowdSec ist nicht installiert", weil nach der LAPI auch `cscli` scheiterte. Und 200 heißt
+nicht „die richtige Gegenseite": auf 8080 sitzt hier `llama-server`. Ein Schlüssel geht erst hinaus, wenn
+sie sich ausgewiesen hat.
+
+**Ein Fuzzer sieht nur Routen, die es beim Lauf gibt.** Die 25 Brain-Routen entstehen erst in `main()`; vier
+Durchläufe haben sie nie gesehen, und `?hours=10^20` nahm Speicher bis zum Kill. Zahlen aus der Adresse
+lesen `clamp_int`/`clamp_float` mit **beiden** Grenzen, Zahlen aus der Umgebung `nc.envnum`; beides sperrt
+ein Vertrag. Was im Deck einstellbar ist, darf den nächsten Start nicht verhindern: ohne Bot gibt es kein
+Deck, in dem man es zurücknimmt.
 
 **Einmal-`await` ohne Supervisor.** Jeder Long-Running-Client braucht Reconnect
 mit Backoff **und** ein Abbruchkriterium für deterministische Fehler.

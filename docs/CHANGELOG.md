@@ -9,6 +9,42 @@ Historie aller Entwicklungswellen steht in [`README_V37.md`](README_V37.md).
 
 ---
 
+## [5.43.1] — 2027-01-02 · „Schlüssel passt" (CrowdSec wird wieder erkannt)
+
+Gemessen gegen eine echte CrowdSec-LAPI, aus deren Quelltext gebaut, mit 50.000 Einträgen.
+
+### Behoben: CrowdSec wurde trotz Schlüssel nicht erkannt
+
+- **Ein im Deck gesetzter Schlüssel galt erst nach einem Neustart.** Der Bot las ihn einmal beim Start,
+  das Deck zeigte trotzdem „Schlüssel gesetzt". Jetzt wirkt er sofort.
+- **Das Deck nannte den falschen Grund.** War der Port oder der Schlüssel falsch, stand dort „CrowdSec ist
+  auf diesem Server nicht installiert". Jetzt steht dort, was die Verbindung wirklich verhindert, und der
+  Befehl dagegen.
+- **Falscher Port:** CrowdSec nimmt 8080, eingetragen ist 8083. Antwortet am eingetragenen Port nichts,
+  probiert der Bot auf demselben Rechner beide. Den Schlüssel bekommt dabei nur, was sich als CrowdSec
+  ausweist.
+- Anführungszeichen um den Schlüssel, eine Adresse mit `/v1/decisions` am Ende und ein `HTTP_PROXY` in der
+  Umgebung stören nicht mehr.
+- Ein anderes Programm am Port galt als „verbunden, niemand gesperrt". Das ist jetzt ein Fehler.
+
+### Geändert: gezählt wird, was dieser Server gesperrt hat
+
+Mit Schlüssel zählte die Community-Sperrliste mit, ohne nicht. Bei 50.000 Einträgen waren das 7 MB und
+9 s Rechenzeit je Abfrage, jetzt 0,02 s. **Die Zahl im Deck kann dadurch deutlich kleiner werden.** Die
+Sperren selbst ändert das nicht, der Bot liest sie nur.
+
+### Behoben: ein Aufruf konnte den Bot beenden
+
+`/api/brain/schedule/cpu` nahm jede Stundenzahl an. Mit einer riesigen wuchs der Speicher, bis das System
+den Bot beendete, mitsamt den laufenden Aufnahmen. Dafür muss man am Deck angemeldet sein. Elf weitere
+Felder der Brain-Seite antworteten auf Unsinn mit Fehler 500.
+
+### Behoben: eine Einstellung konnte den Start verhindern
+
+Elf Zahlen und `LOG_LEVEL` brachen den Start ab, wenn der Wert nicht lesbar war. „0,92" mit Komma genügte,
+und ohne Bot gibt es kein Deck, in dem man es zurücknimmt. Das Komma gilt jetzt, und für Unlesbares gilt
+die Vorgabe.
+
 ## [5.43.0] — 2026-12-31 · „Angekommen" (jede fertige Aufnahme kommt an)
 
 Gemessen mit einem nachgebauten Telegram und Discord, die ablehnen wie die echten, und mit echten
