@@ -25704,6 +25704,9 @@ def _test_v42_w133_drossel_und_loop():
     _ab = _ast.parse(open("nc/abwehrlage.py", encoding="utf-8").read())
     cs = _ast.unparse(next(n for n in _ab.body if isinstance(n, _ast.FunctionDef)
                            and n.name == "crowdsec_status"))
+    # ANKER GEWANDERT (v5.43.1): der cscli-Weg ist eine eigene Funktion.
+    cs += _ast.unparse(next(n for n in _ab.body if isinstance(n, _ast.FunctionDef)
+                            and n.name == "_crowdsec_via_cscli"))
     assert "_nc_meldetakt.melden('crowdsec'" in cs, "CrowdSec-Warnung ungedrosselt"
     assert cs.count("_nc_meldetakt.zuruecksetzen('crowdsec')") == 2, \
         "der Erfolgspfad (LAPI und cscli) setzt die Drossel nicht zurueck"
@@ -37429,21 +37432,22 @@ def _test_v58_w199_abwehrlage():
     """v5.8-W199: Sperrliste und SSH-Angriffe liegen in nc/abwehrlage.py.
 
     Monolith-Abtrag: rund 350 Zeilen aus bot.py, woertlich uebernommen, die
-    vier CROWDSEC_*-Werte per configure(). Geprueft wird das VERHALTEN der
+    vier CROWDSEC_*-Werte liest seit v5.43.1 nc/defensecfg.py. Geprueft wird das VERHALTEN der
     Wege, die das Deck zeigt — mit einer Attrappe fuer den privilegierten
     Aufruf, nicht gegen den Quelltext: cscli fehlt (Programm, nicht Recht),
     sudo fehlt (Hinweis mit dem ECHTEN Pfad), LAPI tot (konfigurierter Port im
     Hinweis), kaputtes JSON, `null` als Erfolg, Zusammenfassen nach Herkunft,
     und die Auswertung des Auth-Logs ohne private Adressen."""
     import nc.abwehrlage as A
-    alt = (A._nc_sysrun.run_priv, A.cscli_bin, dict(A._KONF), list(A._CSCLI_CACHE))
+    alt = (A._nc_sysrun.run_priv, A.cscli_bin, dict(os.environ), list(A._CSCLI_CACHE))
     antwort = {}
 
     def _priv(args, timeout=6, sudo_first=False):
         return antwort["r"]
     A._nc_sysrun.run_priv = _priv
     try:
-        A.configure(lapi_host="10.0.0.9", lapi_port=8099, bouncer_key="", lapi_url="")
+        os.environ.update(CROWDSEC_LAPI_HOST="10.0.0.9", CROWDSEC_LAPI_PORT="8099",
+                          CROWDSEC_BOUNCER_KEY="", CROWDSEC_LAPI_URL="")
         A._CSCLI_CACHE[0] = None
         A.cscli_bin = lambda: None
         r = A.crowdsec_status()
@@ -37483,8 +37487,8 @@ def _test_v58_w199_abwehrlage():
         assert A.cscli_path() == "/usr/local/bin/cscli" == A._CSCLI_CACHE[0]
     finally:
         A._nc_sysrun.run_priv, A.cscli_bin = alt[0], alt[1]
-        A._KONF.clear()
-        A._KONF.update(alt[2])
+        os.environ.clear()
+        os.environ.update(alt[2])
         A._CSCLI_CACHE[:] = alt[3]
     log = ("Nov 13 01:00:01 h sshd[1]: Failed password for root from 45.33.32.156 port 1 ssh2\n"
            "Nov 13 01:00:02 h sshd[1]: Failed password for invalid user bob from 45.33.32.156 port 2\n"
@@ -37503,7 +37507,7 @@ def _test_v58_w199_abwehrlage():
     for alt_name in ("def _crowdsec_status(", "def _parse_ssh_attacks(", "def _crowdsec_via_lapi(",
                      "def _cscli_path("):
         assert alt_name not in bot, "%s steht wieder im Monolithen" % alt_name
-    assert "_nc_abwehrlage.configure(" in bot, "die CROWDSEC_*-Werte erreichen das Modul nicht"
+    assert "CROWDSEC_BOUNCER_KEY =" not in bot, "der Schluessel ist wieder beim Start eingefroren"
     ok("v5.8-W199: nc.abwehrlage — cscli fehlt/kein sudo/LAPI tot/Zeitlimit/kaputtes JSON/"
        "null/Zusammenfassen, Auth-Log ohne private Adressen; keine Kopie im Bot")
 
@@ -64083,6 +64087,288 @@ def _test_v543_deck_warteliste():
     ok("v5.43: das Deck zeigt, was noch nicht angekommen ist, und warum")
 
 
+def _test_v5431_crowdsec_erkannt():
+    """v5.43.1 „CrowdSec wird trotz Key nicht erkannt“.
+
+    Der Schluessel stand beim Bot als Konstante aus dem Start, im Deck wurde er
+    live gelesen: dort „gesetzt", abgefragt ohne ihn. Und jeder Fehler der LAPI
+    (falscher Port, falscher Schluessel) endete als „CrowdSec ist auf diesem
+    Server nicht installiert", weil der Ersatzweg ueber cscli gewann.
+
+    Gegen einen echten HTTP-Server auf Loopback, der antwortet wie die LAPI
+    (an v1.7 abgelesen): 403 „access forbidden" ohne gueltigen Schluessel,
+    `null` ohne Sperren, `origins` als Filter."""
+    import http.server as _hs
+    import threading as _th
+    from urllib.parse import parse_qs, urlsplit
+
+    from nc import abwehrlage as A
+    from nc import crowdsec as C
+
+    gesehen, sperren = [], []
+
+    def _server(art):
+        class H(_hs.BaseHTTPRequestHandler):
+            def do_GET(self):
+                key = self.headers.get("X-Api-Key")
+                gesehen.append((art, key))
+                code, text = 200, '{"modell": "qwen"}'
+                if art == "lapi" and key != "richtig":
+                    code, text = 403, '{"message":"access forbidden"}'
+                elif art == "lapi":
+                    teile = urlsplit(self.path)
+                    assert teile.path == "/v1/decisions", self.path
+                    nur = parse_qs(teile.query).get("origins", [""])[0].split(",")
+                    text = json.dumps([d for d in sperren if d["origin"] in nur] or None)
+                self.send_response(code)
+                self.end_headers()
+                self.wfile.write(text.encode())
+
+            def log_message(self, *a):
+                return None
+        s = _hs.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        _th.Thread(target=s.serve_forever, daemon=True).start()
+        return s, str(s.server_port)
+
+    lapi, port = _server("lapi")
+    fremd, fport = _server("fremd")
+    tot, tport = _server("tot")
+    tot.shutdown()
+    tot.server_close()
+    alt = (dict(os.environ), A.cscli_bin, list(A._CSCLI_CACHE), C.UEBLICHE_PORTS,
+           A._nc_sysrun.run_priv)
+
+    def setze(**kw):
+        for n in ("KEY", "URL", "HOST", "PORT"):
+            os.environ.pop({"KEY": "CROWDSEC_BOUNCER_KEY"}.get(n, "CROWDSEC_LAPI_" + n), None)
+        for n, w in kw.items():
+            os.environ[{"KEY": "CROWDSEC_BOUNCER_KEY"}.get(n, "CROWDSEC_LAPI_" + n)] = w
+
+    try:
+        A.cscli_bin = lambda: None
+        A._CSCLI_CACHE[0] = None
+        C.UEBLICHE_PORTS = ()
+        # Ein Proxy in der Umgebung darf die Abfrage an 127.0.0.1 nicht bekommen.
+        for n in ("HTTP_PROXY", "http_proxy"):
+            os.environ[n] = "http://127.0.0.1:" + fport
+        for n in ("NO_PROXY", "no_proxy"):
+            os.environ.pop(n, None)
+
+        # ── der Schluessel wirkt ohne Neustart ──
+        setze(PORT=port)
+        assert A.crowdsec_status()["status"] == "fehlt"
+        setze(PORT=port, KEY="richtig")
+        r = A.crowdsec_status()
+        assert r["ok"] and r["via"] == "lapi" and r["status"] == "leer", r
+        assert ("fremd", "richtig") not in gesehen, "die Abfrage ging an den Proxy"
+
+        # ── was beim Einfuegen mitkommt ──
+        for key in ('"richtig"', " richtig \n", "'richtig'"):
+            setze(PORT=port, KEY=key)
+            assert A.crowdsec_status()["ok"], key
+        for url in ("http://127.0.0.1:%s/v1/decisions", "http://127.0.0.1:%s/v1/",
+                    '"http://127.0.0.1:%s"', "127.0.0.1:%s"):
+            setze(URL=url % port, KEY="richtig")
+            assert A.crowdsec_status()["ok"], url
+        setze(PORT=port, KEY="rich tig")
+        r = A.crowdsec_status()
+        assert r["status"] == "kein_zugang" and "Leerraum" in r["hint"], r
+
+        # ── der Fehler der LAPI ist die Auskunft, nicht der des Ersatzwegs ──
+        setze(PORT=port, KEY="falsch")
+        r = A.crowdsec_status()
+        assert r["status"] == "kein_zugang" and "bouncers add" in r["fix"], r
+        setze(PORT=tport, KEY="richtig")
+        r = A.crowdsec_status()
+        assert r["status"] == "lapi_tot" and tport in r["hint"], r
+        # Ein fremdes Programm mit 200 ist kein „verbunden, niemand gesperrt".
+        setze(PORT=fport, KEY="richtig")
+        assert A.crowdsec_status()["status"] == "lapi_pfad"
+        # Antwortet cscli an ihrer Stelle, steht dabei, was mit der LAPI ist.
+        A.cscli_bin = lambda: "/opt/cs/cscli"
+        A._nc_sysrun.run_priv = lambda a, timeout=6, sudo_first=False: (0, "null", "", True)
+        setze(PORT=tport, KEY="richtig")
+        r = A.crowdsec_status()
+        assert r["ok"] and r["via"] == "cscli" and tport in r["hinweis"] and r["hinweis_fix"], r
+        A.cscli_bin = lambda: None
+        A._CSCLI_CACHE[0] = None
+
+        # ── falscher Port: gesucht wird ohne Schluessel ──
+        C.UEBLICHE_PORTS = (int(fport), int(port))
+        gesehen.clear()
+        setze(PORT=tport, KEY="richtig")
+        r = A.crowdsec_status()
+        assert r["ok"] and r["lapi_url"].endswith(":" + port), r
+        assert "CROWDSEC_LAPI_PORT=" + port in r["hinweis"], r
+        assert gesehen == [("fremd", None), ("lapi", None), ("lapi", "richtig")], \
+            "ein fremdes Programm hat den Schluessel bekommen: %r" % gesehen
+        setze(PORT=tport, KEY="falsch")
+        assert A.crowdsec_status()["status"] == "kein_zugang", "gefunden, aber der Schluessel passt nicht"
+        # Auf einer fremden Maschine wird nicht herumprobiert.
+        assert C.ausweich_urls("http://10.0.0.9:8083") == []
+        C.UEBLICHE_PORTS = alt[3]
+        assert C.ausweich_urls("http://127.0.0.1:8083") == ["http://127.0.0.1:8080"]
+
+        # ── nur eigene Sperren, und 50.000 davon ohne Stillstand ──
+        sperren[:] = ([{"value": "10.%d.%d.%d" % (i >> 16, i >> 8 & 255, i & 255),
+                        "origin": "crowdsec", "scenario": "crowdsecurity/ssh-bf"}
+                       for i in range(50000)]
+                      + [{"value": "9.9.9.9", "origin": "CAPI"}, {"value": "8.8.8.8", "origin": "lists"}])
+        setze(PORT=port, KEY="richtig")
+        vorher = time.thread_time()
+        r = A.crowdsec_status()
+        dauer = time.thread_time() - vorher
+        assert r["total_banned"] == 50000 and {j["jail"] for j in r["jails"]} == {"crowdsec"}, \
+            (r["total_banned"], [j["jail"] for j in r["jails"]])
+        assert dauer < 2.0, "50.000 Sperren brauchten %.1f s Rechenzeit" % dauer
+    finally:
+        os.environ.clear()
+        os.environ.update(alt[0])
+        A.cscli_bin, A._CSCLI_CACHE[:], C.UEBLICHE_PORTS = alt[1], alt[2], alt[3]
+        A._nc_sysrun.run_priv = alt[4]
+        for s in (lapi, fremd):
+            s.shutdown()
+            s.server_close()
+    # Kein Schluessel im Ergebnis, das die Route ans Deck gibt.
+    assert "richtig" not in json.dumps({k: v for k, v in r.items() if k != "jails"})
+    # Jeder Zustand hat im Deck einen Titel.
+    with open("templates/dashboard.html", encoding="utf-8") as f:
+        deck = f.read()
+    for st in ("lapi_timeout", "lapi_pfad", "lapi_tls", "kein_zugang", "lapi_tot"):
+        assert re.search(r"\b%s\s*:" % st, deck), "ohne Titel im Deck: " + st
+    ok("v5.43.1: CrowdSec — Schluessel wirkt ohne Neustart, LAPI-Fehler gewinnt, Port gefunden "
+       "ohne den Schluessel zu verraten, fremdes Programm und Proxy erkannt, 50.000 Sperren")
+
+
+def _test_v5431_start_ueberlebt_falsche_werte():
+    """v5.43.1: ein Wert aus dem Deck darf den Start nicht verhindern.
+
+    Elf Zahlen und LOG_LEVEL lasen mit nacktem int()/float(): „0,92" im Deck
+    gespeichert, und der naechste Start starb beim Import — ohne Bot gibt es
+    kein Deck, das den Wert zuruecknimmt. Auf Modul-Ebene liest deshalb nur
+    nc/envnum.py Zahlen; das haelt eine Sperre im Syntaxbaum fest."""
+    import ast as _ast
+    import glob as _glob
+    from nc import envnum as E
+
+    alt = os.environ.get("NC_PRUEF")
+    try:
+        for roh, soll in (("0,92", 0.92), ("0.5", 0.5), (" 2 ", 2.0), ("abc", 7.0), ("", 7.0),
+                          ("nan", 7.0), ("inf", 7.0), ("-inf", 7.0), ("1e400", 7.0),
+                          ("1,2,3", 7.0), ("1.000,5", 7.0), ("-1,5", -1.5)):
+            os.environ["NC_PRUEF"] = roh
+            assert E.env_float("NC_PRUEF", 7.0) == soll, (roh, E.env_float("NC_PRUEF", 7.0))
+        for roh, soll in (("debug", "DEBUG"), ("Warning", "WARNING"), ("abc", "INFO"), ("", "INFO"),
+                          ("0,5", "INFO")):
+            os.environ["NC_PRUEF"] = roh
+            assert E.log_stufe("NC_PRUEF", "INFO") == soll, roh
+    finally:
+        os.environ.pop("NC_PRUEF", None)
+        if alt is not None:
+            os.environ["NC_PRUEF"] = alt
+
+    def nackt(baum):
+        """int(os.getenv(…)) bzw. float(…), das beim Import laeuft."""
+        offen = list(baum.body)
+        while offen:
+            k = offen.pop()
+            if isinstance(k, (_ast.FunctionDef, _ast.AsyncFunctionDef, _ast.Lambda, _ast.Try)):
+                continue
+            if (isinstance(k, _ast.Call) and isinstance(k.func, _ast.Name)
+                    and k.func.id in ("int", "float")
+                    and any(isinstance(n, _ast.Attribute) and n.attr in ("getenv", "environ")
+                            for a in k.args for n in _ast.walk(a))):
+                yield k.lineno
+            offen.extend(_ast.iter_child_nodes(k))
+    assert list(nackt(_ast.parse("X = max(1, int(os.getenv('A', '1') or 1))"))) == [1], \
+        "die Sperre erkennt den Fall nicht, fuer den sie da ist"
+    funde = []
+    for d in (["bot.py", "discordbot.py", "telegramversand.py", "brain_bridge.py"]
+              + _glob.glob("nc/**/*.py", recursive=True) + _glob.glob("brain/*.py")):
+        with open(d, encoding="utf-8") as f:
+            funde += ["%s:%d" % (d, z) for z in nackt(_ast.parse(f.read()))]
+    assert not funde, "nacktes int()/float() auf die Umgebung beim Import: " + ", ".join(funde)
+    ok("v5.43.1: Zahlen aus der Umgebung — Komma gilt, nan/inf/Text nicht, LOG_LEVEL faengt "
+       "Tippfehler, und beim Import liest nur nc.envnum")
+
+
+def _test_v5431_brain_routen():
+    """v5.43.1: die 25 Brain-Routen entstehen erst in main(); der Rauchtest und
+    der Durchlauf aus v5.20/21 haben sie deshalb nie gesehen.
+
+    `/api/brain/schedule/cpu?hours=99999999999999999999` nahm Speicher, bis der
+    Kernel den Prozess beendete. Elf weitere Parameter antworteten mit 500.
+    Hier haelt eine Attrappe fest, was beim Brain ANKOMMT."""
+    import ast as _ast
+    try:
+        import flask as _flask
+    except ImportError:
+        print("  (v5.43.1 Brain-Routen: ohne Flask uebersprungen)")
+        return
+    import brain_bridge as B
+    from nc import koerper as K
+
+    rufe = []
+
+    class Falle:
+        def __init__(self, name=""):
+            self._n = name
+
+        def __getattr__(self, n):
+            return Falle(self._n + "." + n)
+
+        def __call__(self, *a, **kw):
+            rufe.append((self._n, a, kw))
+            return {}
+    alt = B.get_brain
+    B.get_brain = lambda: Falle()
+    try:
+        app = _flask.Flask("v5431")
+        B._register_routes(app)
+        app.register_error_handler(K.FeldFalsch, lambda e: ("", 400))
+        c = app.test_client()
+        ziel = [("why", "limit"), ("memory/profile", "days"), ("memory/metrics", "buckets"),
+                ("memory/sessions", "limit"), ("knowledge/facts", "limit"),
+                ("knowledge/recommend", "top"), ("knowledge/recommend", "hour_utc"),
+                ("knowledge/graph", "limit"), ("schedule/upcoming", "hours"),
+                ("schedule/cpu", "hours"), ("agents/findings", "limit"), ("semantic/search", "k")]
+        for pfad, feld in ziel:
+            for roh in ("abc", "", "-5", "²", "nan", "1e9", "9" * 20):
+                rufe.clear()
+                s = c.get("/api/brain/" + pfad,
+                          query_string={"user": "a", "name": "n", "q": "x", feld: roh}).status_code
+                assert s == 200, (pfad, feld, roh, s)
+                zahlen = [v for _n, a, kw in rufe for v in list(a) + list(kw.values())
+                          if isinstance(v, int)]
+                assert all(0 <= z <= 5000 for z in zahlen), (pfad, feld, roh, zahlen)
+        rufe.clear()
+        c.get("/api/brain/schedule/cpu?hours=12")
+        assert rufe[-1][2] == {"horizon_h": 12}, "ein gueltiger Wert kommt nicht mehr an"
+        c.get("/api/brain/knowledge/recommend?hour_utc=0")
+        assert rufe[-1][2]["hour_utc"] == 0, "0 Uhr gilt als keine Angabe"
+        c.get("/api/brain/knowledge/recommend")
+        assert rufe[-1][2]["hour_utc"] is None
+        for koerper in ({"topic": ["x"]}, {"topic": {"a": 1}}, {"topic": "ask", "payload": [1]},
+                        {"topic": "ask", "payload": "x"}, {}):
+            assert c.post("/api/brain/route", json=koerper).status_code == 400, koerper
+        assert c.post("/api/brain/route", json={"topic": "ask", "payload": {"a": 1}}).status_code == 200
+        assert c.post("/api/brain/llm/ask", json={"prompt": ["x"]}).status_code == 400
+    finally:
+        B.get_brain = alt
+    # Und kein nacktes int() auf die Adresse, in keiner Route.
+    import glob as _glob
+    for d in ["bot.py", "brain_bridge.py"] + _glob.glob("nc/routes/*.py"):
+        with open(d, encoding="utf-8") as f:
+            for k in _ast.walk(_ast.parse(f.read())):
+                if (isinstance(k, _ast.Call) and isinstance(k.func, _ast.Name)
+                        and k.func.id in ("int", "float") and k.args
+                        and "request.args" in _ast.unparse(k.args[0])):
+                    raise AssertionError("%s:%d liest eine Zahl aus der Adresse ohne nc.envnum"
+                                         % (d, k.lineno))
+    ok("v5.43.1: Brain-Routen — zwoelf Parameter geklemmt, kein 500, kein unbegrenzter Bereich, "
+       "/api/brain/route prueft Thema und Nutzlast")
+
+
 def main():
     if _ph.UMLENKUNG["an"]:
         raise SystemExit("Gegen MariaDB laufen die Vertraege ueber pytest: "
@@ -64715,6 +65001,9 @@ def main():
     _test_v543_zusammenfuegen_mit_eingebranntem_chat()
     _test_v543_routen_versand()
     _test_v543_deck_warteliste()
+    _test_v5431_crowdsec_erkannt()
+    _test_v5431_start_ueberlebt_falsche_werte()
+    _test_v5431_brain_routen()
 
     print("test_nc_modules OK \u2014 %d Vertraege gruen" % PASS)
 

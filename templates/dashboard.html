@@ -13652,6 +13652,10 @@ const DEF_TITEL = {
   fehlt:        'CrowdSec ist nicht installiert',
   kein_sudo:    'cscli darf nicht passwortlos als root laufen',
   lapi_tot:     'CrowdSec-Dienst antwortet nicht',
+  lapi_timeout: 'CrowdSec-Dienst antwortet nicht (Zeitüberschreitung)',
+  lapi_pfad:    'Unter dieser Adresse antwortet nicht CrowdSec',
+  lapi_tls:     'CrowdSec spricht dort TLS statt http',
+  kein_zugang:  'CrowdSec lehnt den Bouncer-Schlüssel ab',
   timeout:      'cscli antwortet nicht (Zeitüberschreitung)',
   json_kaputt:  'cscli lieferte kein verwertbares JSON',
   keine_rechte: 'Auth-Log ist da, aber der Bot darf es nicht lesen',
@@ -13678,12 +13682,16 @@ async function crowdsecConn(){
   let h='<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px">'
     +'<span class="tag" style="color:'+(okc?'var(--ok)':'var(--red)')+'">'+(okc?'verbunden':'nicht verbunden')+'</span>'
     +'<span class="tag">'+esc(modeTxt)+'</span>';
-  if(mode==='lapi') h+='<span class="tag">'+esc(String(d.lapi_url||'?'))+'</span>'
+  if(mode==='lapi'||d.bouncer_key_set) h+='<span class="tag">'+esc(String(d.lapi_url||'?'))+'</span>'
     +'<span class="tag" style="color:'+(d.bouncer_key_set?'var(--ok)':'var(--amber)')+'">'+(d.bouncer_key_set?'Schlüssel gesetzt':'kein Schlüssel')+'</span>';
   h+='</div>';
   if(okc){
     h+='<div class="faint" style="font-size:11px">'+esc(String(d.total_banned||0))+' Adressen gesperrt'
       +(d.via==='lapi'?' · über die LAPI (kein Root)':(d.via_sudo?' · via sudo':''))+'.</div>';
+    h+='<div class="faint" style="font-size:10.5px;margin-top:4px">Gezählt wird, was dieser Server selbst gesperrt hat — ohne die Community-Sperrliste.</div>';
+    /* verbunden, aber nicht über den eingetragenen Weg: das gehört dazugesagt */
+    if(d.hinweis) h+='<div class="rs-disabled" style="margin:8px 0 0">⚠ '+esc(String(d.hinweis))
+      +(d.hinweis_fix?'<div class="mono" style="margin-top:8px;font-size:11px;user-select:all;word-break:break-all">'+esc(String(d.hinweis_fix))+'</div>':'')+'</div>';
   }else{
     h+='<div class="rs-disabled" style="margin:0">⚠ '+esc(String(d.hint||d.error||'CrowdSec nicht erreichbar'))
       +(d.fix?'<div class="mono" style="margin-top:8px;font-size:11px;user-select:all;word-break:break-all">'+esc(String(d.fix))+'</div>':'')

@@ -3107,27 +3107,27 @@ def test_v40_version():
        BUILD_STAMP und nc.version NICHT auseinanderlaufen (schon dreimal
        passiert: Modul auf neu, Footer blieb auf alt)."""
     from nc import version as v
-    # ANKER GEWANDERT (v5.43.0, nicht der Vertrag): 5.42.0 -> 5.43.0. Dieser Test
+    # ANKER GEWANDERT (v5.43.1, nicht der Vertrag): 5.43.0 -> 5.43.1. Dieser Test
     # wandert absichtlich mit jeder Fassung mit — er ist die Stelle, an der
     # ein halber Versionssprung auffliegt (Modul hochgezaehlt, Footer nicht).
-    assert v.VERSION == "5.43.0" and v.current()["version"] == "5.43.0"
-    assert v.summary_line().startswith("NIGHTCRAWLER v5.43.0")
+    assert v.VERSION == "5.43.1" and v.current()["version"] == "5.43.1"
+    assert v.summary_line().startswith("NIGHTCRAWLER v5.43.1")
     top = v.latest()
-    assert top["version"] == "5.43.0" and len(top["highlights"]) >= 3
-    assert [c["version"] for c in v.changelog()][:5] == ["5.43.0", "5.42.0", "5.41.0", "5.40.0", "5.39.0"]
+    assert top["version"] == "5.43.1" and len(top["highlights"]) >= 3
+    assert [c["version"] for c in v.changelog()][:5] == ["5.43.1", "5.43.0", "5.42.0", "5.41.0", "5.40.0"]
     assert v.changelog()[-1]["version"] == "3.7"   # Historie erhalten
     # Der Sprung darf die Vorgaengerfassung nicht ausraeumen. Beim
     # Umhaengen der Highlights ist genau das die Gefahr — man verschiebt
     # versehentlich ALLE statt der neuen, und 4.4 steht danach leer im
     # "Was ist neu"-Panel.
     vor = v.changelog()[1]
-    assert vor["version"] == "5.42.0" and len(vor["highlights"]) >= 4, \
-        f"5.42.0 hat nur noch {len(vor['highlights'])} Highlights — beim Sprung " \
-        f"auf 5.43.0 ist die Vorgaengerfassung ausgeraeumt worden"
+    assert vor["version"] == "5.43.0" and len(vor["highlights"]) >= 4, \
+        f"5.43.0 hat nur noch {len(vor['highlights'])} Highlights — beim Sprung " \
+        f"auf 5.43.1 ist die Vorgaengerfassung ausgeraeumt worden"
     # An der Version festgemacht, nicht an der Position: bis v5.38 stand hier
     # changelog()[n], und jede Fassung verschob alle Zeilen von Hand um eins.
     mindestens = {
-        "5.41.0": 6, "5.40.0": 6, "5.39.0": 6, "5.38.0": 6, "5.37.1": 4, "5.37.0": 6, "5.36.0": 6, "5.35.0": 6, "5.34.0": 6, "5.33.0": 6, "5.32.0": 6,
+        "5.42.0": 6, "5.41.0": 6, "5.40.0": 6, "5.39.0": 6, "5.38.0": 6, "5.37.1": 4, "5.37.0": 6, "5.36.0": 6, "5.35.0": 6, "5.34.0": 6, "5.33.0": 6, "5.32.0": 6,
         "5.31.0": 6, "5.30.0": 6, "5.29.0": 6, "5.28.0": 6, "5.27.0": 6, "5.26.0": 6, "5.25.0": 6,
         "5.24.1": 4, "5.24.0": 5, "5.23.0": 5, "5.22.0": 5, "5.21.0": 5, "5.20.0": 5, "5.19.0": 5,
         "5.18.0": 5, "5.17.0": 5, "5.16.0": 5, "5.15.0": 5, "5.14.0": 5, "5.13.1": 5, "5.13.0": 5,
@@ -3144,8 +3144,8 @@ def test_v40_version():
     assert not leer and len(mindestens) >= 80, "ausgeraeumt: %s" % leer
     # Und keine Zeile darf in ZWEI Fassungen stehen.
     doppelt = set(top["highlights"]) & set(vor["highlights"])
-    assert not doppelt, f"in 5.43.0 und 5.42.0 gleichzeitig: {list(doppelt)[:1]}"
-    ok("v5.43.0: nc.version — 5.43.0 + Changelog mit Historie, 5.42.0 bis 4.5 und 4.4 unversehrt")
+    assert not doppelt, f"in 5.43.1 und 5.43.0 gleichzeitig: {list(doppelt)[:1]}"
+    ok("v5.43.1: nc.version — 5.43.1 + Changelog mit Historie, 5.43.0 bis 4.5 und 4.4 unversehrt")
 
     src = open("bot.py").read()
     assert 'BOT_VERSION = _nc_version.VERSION' in src, "BOT_VERSION nicht zentralisiert"
@@ -3157,7 +3157,7 @@ def test_v40_version():
         "BUILD_STAMP haengt nicht an nc.version"
     # ANKER GEWANDERT (v4.3, nicht der Vertrag): der Stempel folgt RELEASE
     # und VERSION, beide aus nc/version.py.
-    assert v.build_stamp() == "2026.12 · v5.43.0", v.build_stamp()
+    assert v.build_stamp() == "2027.01 · v5.43.1", v.build_stamp()
     # v4.1-W26: Anker mitgewandert. Die Route liegt jetzt in
     # nc/routes/auskunft.py — der VERTRAG ist unveraendert (es gibt sie, und
     # sie meldet die Version), nur ihre Fundstelle nicht.
@@ -3951,14 +3951,14 @@ def test_v40_w17_kick401_crowdsec():
     ok("v4.0-w17: Kick chattet/moderiert mit User-Token, Scopes sichtbar")
 
     # CrowdSec: Port konfigurierbar, Standard 8083 (Henrys Setup).
-    assert "CROWDSEC_LAPI_PORT" in src and "CROWDSEC_LAPI_HOST" in src
-    assert '_env_int("CROWDSEC_LAPI_PORT", 8083)' in src, "Standard-Port nicht 8083"
+    # ANKER GEWANDERT (v5.43.1): gelesen wird bei jedem Aufruf in nc/defensecfg.py.
+    _cfg = open("nc/defensecfg.py", encoding="utf-8").read()
+    assert '"CROWDSEC_LAPI_PORT", "8083"' in _cfg and '"CROWDSEC_LAPI_HOST"' in _cfg, \
+        "Standard-Port nicht 8083"
     # ANKER GEWANDERT (v5.8-W199): der Hinweis steht mit der Abwehr in
     # nc/abwehrlage.py und nennt den Port, den der Bot hereinreicht.
     assert 'hint = (f"CrowdSec-Dienst/LAPI ({host}:{port}) "' in \
         open("nc/abwehrlage.py", encoding="utf-8").read(), "Hinweis nennt weiter fest 8080"
-    assert "lapi_host=CROWDSEC_LAPI_HOST, lapi_port=CROWDSEC_LAPI_PORT" in src, \
-        "der konfigurierte Port erreicht das Modul nicht"
     ok("v4.0-w17: CrowdSec-LAPI Host/Port konfigurierbar (Default 8083)")
 
 
@@ -3974,7 +3974,7 @@ def test_v40_w18_crowdsec_lapi():
     # URL-Normalisierung (Henry faehrt Port 8083).
     assert c.base_url(port=8083) == "http://127.0.0.1:8083"
     assert c.base_url("http://x:9/") == "http://x:9" and c.base_url("x:9") == "http://x:9"
-    assert c.decisions_url(port=8083).endswith("/v1/decisions")
+    assert c.decisions_url(port=8083).startswith("http://127.0.0.1:8083/v1/decisions?origins=")
     assert c.headers("K")["X-Api-Key"] == "K"
 
     # Auswertung = gleiche Form wie cscli (jails mit ips/banned_now/scenarios).
@@ -3997,16 +3997,16 @@ def test_v40_w18_crowdsec_lapi():
 
     src = open("bot.py").read()
     # ANKER GEWANDERT (v5.8-W199, nicht der Vertrag): der Abwehr-Block liegt
-    # in nc/abwehrlage.py; der Bot reicht nur die vier Werte der .env herein.
+    # in nc/abwehrlage.py und liest die vier Werte ueber nc/defensecfg.py (v5.43.1).
     ab = open("nc/abwehrlage.py", encoding="utf-8").read()
     assert "def crowdsec_via_lapi(" in ab, "kein LAPI-Weg"
-    assert "CROWDSEC_BOUNCER_KEY" in src and "CROWDSEC_LAPI_URL" in src, "Zugang nicht konfigurierbar"
-    assert "bouncer_key=CROWDSEC_BOUNCER_KEY, lapi_url=CROWDSEC_LAPI_URL" in src, \
-        "die Werte erreichen das Modul nicht"
+    assert "_nc_dcfg.bouncer_key()" in ab and "_nc_dcfg.lapi_url()" in ab, "Zugang nicht konfigurierbar"
+    assert "CROWDSEC_BOUNCER_KEY =" not in src, \
+        "der Schluessel ist wieder eine Konstante — im Deck gesetzt wirkt er nicht"
     # LAPI zuerst, cscli bleibt Rueckfallebene (kein Bruch fuer bestehende Setups).
     assert "_lapi = crowdsec_via_lapi()" in ab and 'if _lapi is not None and _lapi.get("ok")' in ab
     assert "cscli = cscli_path()" in ab, "cscli-Fallback entfernt"
-    assert 'if not _KONF["bouncer_key"]:' in ab, "ohne Schluessel muss der alte Weg greifen"
+    assert "if not roh:\n        return None" in ab, "ohne Schluessel muss der alte Weg greifen"
     ok("v4.0-w18: Bot nutzt LAPI wenn Schluessel da, sonst weiter cscli")
 
 
@@ -9526,9 +9526,9 @@ def test_v41_w12_kick_key_kollision():
     # ANKER GEWANDERT (v5.8-W199): die LAPI-Abfrage liegt in nc/abwehrlage.py.
     _ab = open("nc/abwehrlage.py", encoding="utf-8").read()
     _cs = _ab[_ab.index("def crowdsec_via_lapi("):]
-    _cs = _cs[:_cs.index("jails, total = _nc_crowdsec.parse_decisions")]
-    assert "_CROWDSEC_LOG_STATE" in _cs, "keine Drosselung"
-    assert "Abhilfe: %s" in _cs, "die Abhilfe steht weiter nur in der API-Antwort"
+    _cs = _cs[:_cs.index("def crowdsec_status(")]
+    assert '_nc_meldetakt.melden("crowdsec-lapi"' in _cs, "keine Drosselung"
+    assert "Abhilfe: {r['fix']}" in _cs, "die Abhilfe steht weiter nur in der API-Antwort"
     assert 'log.warning("Abwehr: CrowdSec-LAPI HTTP %s", e.code)' not in src + _ab, \
         "die ungedrosselte Zeile ist wieder da"
     ok("v4.1-W12: Einzel-Slot beim Start geprueft, Kollision immer gemeldet, "

@@ -1193,12 +1193,14 @@ OVERLAY_GIFT_SOURCE = os.getenv("OVERLAY_GIFT_SOURCE", "kick").strip().lower()
 # Umrechnungskurse für die Spendenziel-Summe. Alle Plattform-Währungen müssen
 # auf EUR normalisiert werden, sonst zählen Bits/Subs/Superchats gar nicht mit
 # (float("100 Bits") wirft — genau das passierte bisher still).
-OVERLAY_USD_EUR         = float(os.getenv("OVERLAY_USD_EUR", "0.92") or 0.92)
-OVERLAY_TWITCH_BITS_EUR = float(os.getenv("OVERLAY_TWITCH_BITS_EUR", "0.01") or 0.01)   # 100 Bits ≈ 1 USD
-OVERLAY_TWITCH_SUB_EUR  = float(os.getenv("OVERLAY_TWITCH_SUB_EUR", "2.50") or 2.50)    # Tier-1-Streameranteil
-OVERLAY_KICK_SUB_EUR    = float(os.getenv("OVERLAY_KICK_SUB_EUR", "2.50") or 2.50)
-OVERLAY_YT_MEMBER_EUR   = float(os.getenv("OVERLAY_YT_MEMBER_EUR", "2.50") or 2.50)
-OVERLAY_TIKTOK_COIN_EUR = float(os.getenv("OVERLAY_TIKTOK_COIN_EUR", "0.01") or 0.01)   # 1 Diamant ≈ 0,01 €
+# v5.43.1: env_float statt float(os.getenv(…)). Im Deck gesetzt, warf „0,92"
+# hier beim naechsten Start — und ohne Bot gibt es kein Deck, das es zuruecknimmt.
+OVERLAY_USD_EUR         = _nc_envnum.env_float("OVERLAY_USD_EUR", 0.92)
+OVERLAY_TWITCH_BITS_EUR = _nc_envnum.env_float("OVERLAY_TWITCH_BITS_EUR", 0.01)   # 100 Bits ≈ 1 USD
+OVERLAY_TWITCH_SUB_EUR  = _nc_envnum.env_float("OVERLAY_TWITCH_SUB_EUR", 2.50)    # Tier-1-Streameranteil
+OVERLAY_KICK_SUB_EUR    = _nc_envnum.env_float("OVERLAY_KICK_SUB_EUR", 2.50)
+OVERLAY_YT_MEMBER_EUR   = _nc_envnum.env_float("OVERLAY_YT_MEMBER_EUR", 2.50)
+OVERLAY_TIKTOK_COIN_EUR = _nc_envnum.env_float("OVERLAY_TIKTOK_COIN_EUR", 0.01)   # 1 Diamant ≈ 0,01 €
 RESTREAM_FPS       = _env_int("RESTREAM_FPS", 30)            # CFR-Ausgabe — IVS/Kick wollen feste FPS
 RESTREAM_FONT      = os.getenv("RESTREAM_FONT", "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf").strip()
 # Nur EIN aktiver Restream gleichzeitig (eine Kick-Ingest = ein Slot). Geht der
@@ -2196,7 +2198,7 @@ log_formatter = logging.Formatter(
 )
 
 root_logger = logging.getLogger()
-root_logger.setLevel(os.getenv("LOG_LEVEL", "INFO"))
+root_logger.setLevel(_nc_envnum.log_stufe("LOG_LEVEL", "INFO"))
 
 if not root_logger.handlers:
     console_handler = logging.StreamHandler()
@@ -4391,14 +4393,6 @@ EVENTLOG_RETENTION_DAYS  = _env_int("EVENTLOG_RETENTION_DAYS", 60)
 SNAPSHOT_THIN_AFTER_DAYS = _env_int("SNAPSHOT_THIN_AFTER_DAYS", 30)
 OVERLAY_RETENTION_DAYS   = _env_int("OVERLAY_RETENTION_DAYS", 180)
 # W15: Retention fuer die beiden bisher ungebremsten Log-Tabellen.
-# W17: CrowdSec-LAPI — nur fuer Hinweise/Diagnose; cscli liest seine eigene
-# Konfiguration. Henrys LAPI laeuft auf 8083 statt dem Standard 8080.
-CROWDSEC_LAPI_HOST = os.getenv("CROWDSEC_LAPI_HOST", "127.0.0.1").strip()
-CROWDSEC_LAPI_PORT = _env_int("CROWDSEC_LAPI_PORT", 8083)
-# W18: eigener CrowdSec-Zugang (Bouncer-Schluessel) — damit laeuft die Abfrage
-# ueber HTTP OHNE Root/sudo. Leer = alter Weg ueber cscli.
-CROWDSEC_BOUNCER_KEY = os.getenv("CROWDSEC_BOUNCER_KEY", "").strip()
-CROWDSEC_LAPI_URL = os.getenv("CROWDSEC_LAPI_URL", "").strip()
 MODLOG_RETENTION_DAYS   = _env_int("MODLOG_RETENTION_DAYS", 120)
 AUDITLOG_RETENTION_DAYS = _env_int("AUDITLOG_RETENTION_DAYS", 180)
 # v5.35-W23: zwei Tabellen ohne Frist (Zahlen und Begruendung: nc/protokollpflege.py).
@@ -14140,7 +14134,7 @@ def _loop_watchdog_thread():
     import faulthandler
     global _LOOP_STALL_DUMPED, _BRIDGE_TICK_ALERTED
     stall_s = _nc_envnum.env_float("LOOP_WATCHDOG_STALL_S", 30.0)
-    check_s = _nc_envnum.env_float("LOOP_WATCHDOG_CHECK_S", 5.0)
+    check_s = max(0.5, _nc_envnum.env_float("LOOP_WATCHDOG_CHECK_S", 5.0))   # sleep(-1) wirft
     tick_stall_s = _nc_envnum.env_float("BRIDGE_TICK_STALL_S", 180.0)
     while True:
         _time_mod.sleep(check_s)
@@ -14589,11 +14583,11 @@ def api_quiet_hours():
 # =============================================================================
 
 EVOLUTION_ENABLED        = os.getenv("EVOLUTION_ENABLED", "1").lower() in ("1","true","yes","y")
-EVOLUTION_INTERVAL_HOURS = max(1, int(os.getenv("EVOLUTION_INTERVAL_HOURS", "6") or 6))
+EVOLUTION_INTERVAL_HOURS = max(1, _env_int("EVOLUTION_INTERVAL_HOURS", 6))
 EVOLUTION_USE_LLM        = os.getenv("EVOLUTION_USE_LLM", "1").lower() in ("1","true","yes","y")
 # B67: Fenster für die Haupt-Erfolgsquote (Tage). Verhindert dass uralte
 # Altlasten (z.B. HEVC-Ära vor dem Codec-Fix) die aktuelle Quote verfälschen.
-EVOLUTION_WINDOW_DAYS    = max(1, int(os.getenv("EVOLUTION_WINDOW_DAYS", "30") or 30))
+EVOLUTION_WINDOW_DAYS    = max(1, _env_int("EVOLUTION_WINDOW_DAYS", 30))
 
 # v4.1-W3: Versionszaehler, LLM-Notiz, build/-Schreiber und der Zyklus selbst
 # liegen jetzt in nc/evolution.py — woertlich, nur die Bot-Globals kommen dort
@@ -15310,11 +15304,11 @@ except (TypeError, ValueError):
 # AZRAEL_CUE_TONE=0 schaltet den Ton ab, RESTREAM_DUCK=1.0 das Ducking.
 AZRAEL_CUE_TONE = os.getenv("AZRAEL_CUE_TONE", "1").strip().lower() in (
     "1", "true", "yes", "on", "y")
-AZRAEL_CUE_FREQ   = float(os.getenv("AZRAEL_CUE_FREQ", "880") or 880)
+AZRAEL_CUE_FREQ   = _nc_envnum.env_float("AZRAEL_CUE_FREQ", 880)
 AZRAEL_CUE_MS     = _env_int("AZRAEL_CUE_MS", 120)
-AZRAEL_CUE_VOL    = float(os.getenv("AZRAEL_CUE_VOL", "0.25") or 0.25)
+AZRAEL_CUE_VOL    = _nc_envnum.env_float("AZRAEL_CUE_VOL", 0.25)
 AZRAEL_CUE_GAP_MS = _env_int("AZRAEL_CUE_GAP_MS", 60)
-RESTREAM_DUCK     = float(os.getenv("RESTREAM_DUCK", "0.9") or 0.9)
+RESTREAM_DUCK     = _nc_envnum.env_float("RESTREAM_DUCK", 0.9)
 
 
 # v4.1-W20: die Ton-Konfiguration liegt in nc/audiocue.py, damit die beiden
@@ -23080,7 +23074,7 @@ async def _intel_index_loop():
     if _nc_envnum.env_int("ARCHIVE_INDEX_ENABLED", 0) == 0:
         log.info("Stream-Archiv-Indexer aus (ARCHIVE_INDEX_ENABLED=1 zum Aktivieren)")
         return
-    interval = _nc_envnum.env_float("ARCHIVE_INDEX_INTERVAL_S", 120.0)
+    interval = max(1.0, _nc_envnum.env_float("ARCHIVE_INDEX_INTERVAL_S", 120.0))
     log.info("Stream-Archiv-Indexer aktiv (alle %.0fs eine Aufnahme)", interval)
     while True:
         try:
@@ -24276,13 +24270,11 @@ _ai_calls_total_sync      = _nc_probe.ai_calls_total
 # -----------------------------
 # ==================== DEFENSE — Server-Angriffe & CrowdSec ====================
 # v5.8-W199: Sperrliste (CrowdSec) und SSH-Angriffe liegen in nc/abwehrlage.py,
-# woertlich uebernommen. Hier bleibt nur, was der Bot weiss: die vier
-# CROWDSEC_*-Werte aus der .env und die Haken fuer nc/routes/abwehr.py — beide
-# Wege brauchen den laufenden Server (cscli mit Root, ausser mit
-# Bouncer-Schluessel, und das Journal). Den Standort der Weltkarte liest
-# nc/defensecfg.py selbst.
-_nc_abwehrlage.configure(lapi_host=CROWDSEC_LAPI_HOST, lapi_port=CROWDSEC_LAPI_PORT,
-                         bouncer_key=CROWDSEC_BOUNCER_KEY, lapi_url=CROWDSEC_LAPI_URL)
+# woertlich uebernommen. Hier bleiben nur die Haken fuer nc/routes/abwehr.py —
+# beide Wege brauchen den laufenden Server (cscli mit Root, ausser mit
+# Bouncer-Schluessel, und das Journal). Die CROWDSEC_*-Werte und den Standort
+# der Weltkarte liest nc/defensecfg.py selbst, bei jedem Aufruf: als Konstante
+# hier wirkte ein im Deck gesetzter Schluessel bis zum Neustart nicht (v5.43.1).
 _nc_routes_abwehr.HAKEN["sperrliste"]["fn"] = _nc_abwehrlage.crowdsec_status
 _nc_routes_abwehr.HAKEN["angriffe"]["fn"] = _nc_abwehrlage.ssh_angriffe
 

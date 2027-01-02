@@ -22,6 +22,8 @@ v5.21 „Grenze“ dazu:
                                            MariaDB) sein darf: 64 Bit mit Vorzeichen.
 """
 
+import logging
+import math
 import os
 
 # SQLite speichert INTEGER mit Vorzeichen in 64 Bit, MariaDB BIGINT ebenso. Eine
@@ -118,12 +120,20 @@ def env_float(name: str, default: float) -> float:
        gesetzt-aber-LEER (name=), liefert getenv "" und float("") wirft
        ValueError('could not convert string to float: ''). Genau daran ist die
        Brain-Bridge beim Import gestorben. Hier: leer/None/unparsebar → default,
-       wirft nie."""
+       wirft nie.
+
+       v5.43.1: das Komma gilt („0,92" ist auf Deutsch eine Zahl), und `nan`/`inf`
+       gelten nicht — float() nimmt beide, und als Takt einer Schleife ist das
+       eine, die nie mehr oder ohne Pause laeuft."""
     raw = os.getenv(name)
     if raw is None or not raw.strip():
         return default
+    text = raw.strip()
     try:
-        return float(raw.strip())
+        v = float(text.replace(",", ".") if text.count(",") == 1 and "." not in text else text)
+        if not math.isfinite(v):
+            raise ValueError(text)
+        return v
     except (ValueError, TypeError):
         print(f"[boot] WARN: env {name}={raw!r} nicht als float parsebar → benutze {default}",
               flush=True)
@@ -146,3 +156,17 @@ def clamp_float(raw, default: float, lo=None, hi=None) -> float:
     if hi is not None:
         v = min(hi, v)
     return v
+
+
+def log_stufe(name: str, default: str) -> str:
+    """v5.43.1: LOG_LEVEL als Stufe, die logging kennt — sonst der Vorgabewert.
+       setLevel("verbose") wirft, und das stand vor der ersten Logzeile: der
+       Bot starb beim Start an einem Tippfehler im Log-Pegel."""
+    raw = (os.getenv(name) or "").strip().upper()
+    if not raw:
+        return default
+    if raw not in logging.getLevelNamesMapping():
+        print(f"[boot] WARN: env {name}={raw!r} ist keine Log-Stufe → benutze {default}",
+              flush=True)
+        return default
+    return raw

@@ -28,7 +28,8 @@ from typing import Callable, Optional
 
 from brain import get_brain
 from nc import ortszeit
-from nc.envnum import clamp_float, env_float, env_int  # v4.0-W78: leer-gesetzte .env-Werte robust
+from nc import koerper as _koerper
+from nc.envnum import clamp_float, clamp_int, env_float, env_int  # v4.0-W78: leer-gesetzte .env-Werte robust
 
 log = logging.getLogger("brain.bridge")
 
@@ -45,7 +46,9 @@ RAM_WARN_PCT    = env_float("BRAIN_RAM_WARN_PCT", 10)   # frei < 10%
 COOKIE_MAX_D    = env_float("BRAIN_COOKIE_MAX_AGE_D", 7)
 REC_PARALLEL_WARN = env_int("BRAIN_REC_PARALLEL_WARN", 6)
 BRAIN_DB_MAX_MB = env_float("BRAIN_DB_MAX_MB", 200)
-TICK_S          = env_float("BRAIN_TICK_S", 10)
+# Untergrenze (v5.43.1): time.sleep() wirft bei -1 und beendet damit den Brain-Tick
+# fuer immer; bei 0 rechnet er ohne Pause.
+TICK_S          = max(1.0, env_float("BRAIN_TICK_S", 10))
 # M3: Metriken nicht pro Tick (10s → 8.6k Zeilen/Tag/Metrik) sondern
 # im 60s-Raster — reicht für Trends/Prognosen, hält brain.db klein.
 METRIC_EVERY_S  = env_float("BRAIN_METRIC_EVERY_S", 60)
@@ -595,6 +598,17 @@ def _register_db_handlers() -> None:
 
 # ---------------------------------------------------------------- Flask
 
+def _ganz(name, vorgabe, unten, oben):
+    """Ganzzahl aus der Adresse, geklemmt — nie ein nacktes int().
+
+    v5.43.1: `?hours=99999999999999999999` lief in cpu_forecast als
+    range() und nahm Speicher, bis der Kernel den Bot beendete — mit allen
+    laufenden Aufnahmen. Die uebrigen elf antworteten auf 'abc' mit 500.
+    """
+    from flask import request
+    return clamp_int(request.args.get(name), vorgabe, unten, oben)
+
+
 def _register_routes(app) -> None:
     """VOR dem Flask-Thread-Start aufrufen (Routen nach Serve = Fehler).
     Auth: erbt die app-weiten before_request-Guards von bot_v36."""
@@ -607,7 +621,7 @@ def _register_routes(app) -> None:
 
     @app.route("/api/brain/why")
     def brain_why():
-        return jsonify(b.why(limit=int(request.args.get("limit", 50))))
+        return jsonify(b.why(limit=_ganz("limit", 50, 1, 5000)))
 
     @app.route("/api/brain/rules")
     def brain_rules():
@@ -623,10 +637,13 @@ def _register_routes(app) -> None:
     @app.route("/api/brain/route", methods=["POST"])
     def brain_route():
         j = request.get_json(silent=True) or {}
-        topic = j.get("topic")
+        topic = _koerper.text(j, "topic").strip()
         if not topic:
             return jsonify({"ok": False, "error": "topic fehlt"}), 400
-        return jsonify(b.router.route(topic, j.get("payload")))
+        payload = j.get("payload")
+        if payload is not None and not isinstance(payload, dict):
+            return jsonify({"ok": False, "error": "payload muss ein Objekt sein"}), 400
+        return jsonify(b.router.route(topic, payload))
 
     # --- M3: Memory-Sichten ------------------------------------------
     @app.route("/api/brain/memory/profile")
@@ -635,7 +652,7 @@ def _register_routes(app) -> None:
         if not user:
             return jsonify({"ok": False, "error": "user fehlt"}), 400
         return jsonify(b.memory.streamer_profile(
-            user, days=int(request.args.get("days", 30))))
+            user, days=_ganz("days", 30, 1, 3650)))
 
     @app.route("/api/brain/memory/metrics")
     def brain_mem_metrics():
@@ -644,13 +661,13 @@ def _register_routes(app) -> None:
             return jsonify({"names": b.memory.metric_names()})
         return jsonify(b.memory.metric_series(
             name, hours=clamp_float(request.args.get("hours"), 24, 0.1, 8760),
-            buckets=int(request.args.get("buckets", 120))))
+            buckets=_ganz("buckets", 120, 1, 2000)))
 
     @app.route("/api/brain/memory/sessions")
     def brain_mem_sessions():
         return jsonify(b.memory.sessions(
             user=request.args.get("user"),
-            limit=int(request.args.get("limit", 50))))
+            limit=_ganz("limit", 50, 1, 5000)))
 
     # --- M4: Knowledge-Graph-Sichten -----------------------------------
     @app.route("/api/brain/knowledge/facts")
@@ -658,19 +675,20 @@ def _register_routes(app) -> None:
         return jsonify(b.knowledge.query(
             s=request.args.get("s"), p=request.args.get("p"),
             o=request.args.get("o"),
-            limit=int(request.args.get("limit", 200))))
+            limit=_ganz("limit", 200, 1, 5000)))
 
     @app.route("/api/brain/knowledge/recommend")
     def brain_kg_recommend():
-        h = request.args.get("hour_utc")
+        # Keine oder eine unlesbare Stunde heisst „jetzt", nicht 500.
+        h = _ganz("hour_utc", -1, -1, 23)
         return jsonify(b.knowledge.recommend(
-            hour_utc=int(h) if h is not None else None,
-            top=int(request.args.get("top", 10))))
+            hour_utc=h if h >= 0 else None,
+            top=_ganz("top", 10, 1, 500)))
 
     @app.route("/api/brain/knowledge/graph")
     def brain_kg_graph():
         return jsonify(b.knowledge.graph_export(
-            limit=int(request.args.get("limit", 500))))
+            limit=_ganz("limit", 500, 1, 5000)))
 
     @app.route("/api/brain/knowledge/refresh", methods=["POST"])
     def brain_kg_refresh():
@@ -687,17 +705,24 @@ def _register_routes(app) -> None:
     def brain_sched_upcoming():
         return jsonify(b.scheduler.upcoming(
             b.memory,
-            horizon_h=int(request.args.get("hours", 6)),
+            horizon_h=_ganz("hours", 6, 1, 168),
             threshold=clamp_float(request.args.get("threshold"), 0.15, 0, 1)))
 
     @app.route("/api/brain/schedule/cpu")
     def brain_sched_cpu():
         return jsonify(b.scheduler.cpu_forecast(
-            b.memory, horizon_h=int(request.args.get("hours", 6))))
+            b.memory, horizon_h=_ganz("hours", 6, 1, 168)))
 
     @app.route("/api/brain/schedule/plan", methods=["POST"])
     def brain_sched_plan():
         return jsonify(b.scheduler.plan(b.memory))
+
+    _register_routes_ki(app, b)
+
+
+def _register_routes_ki(app, b) -> None:
+    """Zweiter Teil: LLM, Agenten, Suche und die Brain-Seite (M6 bis M8)."""
+    from flask import jsonify, request
 
     # --- M6: LLM-Runtime-Sichten -----------------------------------------
     @app.route("/api/brain/llm/health")
@@ -711,7 +736,7 @@ def _register_routes(app) -> None:
     @app.route("/api/brain/llm/ask", methods=["POST"])
     def brain_llm_ask():
         j = request.get_json(silent=True) or {}
-        prompt = j.get("prompt")
+        prompt = _koerper.text(j, "prompt").strip()
         if not prompt:
             return jsonify({"ok": False, "error": "prompt fehlt"}), 400
         # Über den Router, nicht direkt: Budget/Trace/Log inklusive.
@@ -742,7 +767,7 @@ def _register_routes(app) -> None:
     def brain_agent_findings():
         return jsonify(b.memory.events(
             kind="agent_finding",
-            limit=int(request.args.get("limit", 50))))
+            limit=_ganz("limit", 50, 1, 5000)))
 
     @app.route("/api/brain/report/weekly")
     def brain_report_weekly():
@@ -756,7 +781,7 @@ def _register_routes(app) -> None:
         if not q:
             return jsonify(ok=False, error="q fehlt"), 400
         return jsonify(get_brain().semantic.search(
-            q, k=int(request.args.get("k", 5)),
+            q, k=_ganz("k", 5, 1, 100),
             username=request.args.get("user")))
 
     @app.route("/api/brain/semantic/stats")

@@ -66,7 +66,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 comandos"]:::ein --> BOT
     TT["🎥 TikTok<br/>detección en directo + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolito · 30.744 líneas"]:::core
+    BOT["bot.py<br/>monolito · 30.736 líneas"]:::core
     BOT -->|configure| NC["nc/ — 274 módulos<br/>43 blueprints"]:::lib
     BOT --> BRAIN["brain/ — 19 agentes vigilantes"]:::brain
     BOT --> DB[("SQLite o MariaDB<br/>+ ajustes")]:::db
@@ -334,6 +334,13 @@ Más en **[`docs/en/TROUBLESHOOTING.md`](docs/en/TROUBLESHOOTING.md)**.
 ---
 
 ## 🆕 Novedades en v5.43
+
+**“La llave encaja” (5.43.1)** — CrowdSec vuelve a reconocerse.
+
+- Una clave puesta en el panel vale al instante. Si CrowdSec está en otro puerto habitual, el bot lo
+  encuentra solo. Si la conexión falla, el panel dice el motivo real.
+- Una petición a la página Brain podía llenar la memoria, y un número ilegible en los ajustes podía
+  impedir el siguiente arranque. Ambas cosas están corregidas.
 
 **“Entregado” (5.43.0)** — cada grabación terminada llega completa y una sola vez.
 
@@ -892,7 +899,7 @@ Todas las oleadas en
 
 | | |
 |---|---|
-| Versión actual | **5.43.0** — “Entregado” (2026.12) |
+| Versión actual | **5.43.1** — “La llave encaja” (2027.01) |
 | Rutas Flask | 397 (34 en `bot.py` · 363 en `nc/routes/`) |
 | Comandos de Discord | 67 |
 | Agentes vigilantes | 19 |

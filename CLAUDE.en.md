@@ -16,7 +16,7 @@ route.
 
 ## The one rule
 
-`bot.py` has **30,744 lines / 1.4 MB ≈ 290,000 tokens**. That file is **never**
+`bot.py` has **30,736 lines / 1.4 MB ≈ 290,000 tokens**. That file is **never**
 read in full and **never** searched blindly. First ask where something is, then
 fetch the excerpt:
 
@@ -334,6 +334,15 @@ query** (`FRAGEN`); a new route with parameters belongs there.
 
 **Whoever stores text for a recording deletes it with the recording** —
 `nc.volltext.entfernen()`, called from the one deletion loop.
+
+**What the dashboard shows and what the bot uses must come from the same read.** CrowdSec “not recognised
+despite the key” (v5.43.1): the dashboard read the key live, the bot used a constant from startup. When the
+intended route fails, its error is the answer, not that of the fallback, and a 200 does not prove the right
+program answered: the key only goes out once the other side has identified itself.
+
+**A fuzzer only sees routes that exist while it runs.** The 25 Brain routes are created in `main()`; four runs
+never saw them, and `?hours=10^20` took memory until the kernel killed the bot. Numbers from the address go
+through `clamp_int`/`clamp_float` with **both** bounds, numbers from the environment through `nc.envnum`.
 
 **A one-shot `await` without a supervisor.** Every long-running client needs
 reconnect with backoff **and** an abort criterion for deterministic errors.

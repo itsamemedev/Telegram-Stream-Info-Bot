@@ -121,7 +121,7 @@ flowchart TB
     TG["📨 Telegram"]:::ein --> BOT
     DC["🎮 Discord<br/>67 slash commands"]:::ein --> BOT
     TT["🎥 TikTok<br/>live detection + chat"]:::ein --> BOT
-    BOT["bot.py<br/>monolith · 30,744 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
+    BOT["bot.py<br/>monolith · 30,736 lines<br/>scraper · recorder · restream<br/>Flask deck · 34 own routes"]:::core
     BOT -->|configure| NC["nc/ — 185 domain modules<br/>39 blueprints"]:::lib
     BOT --> BR["brain_bridge.py"]:::lib
     BR --> BRAIN["brain/ — own brain.db<br/>rules · memory · knowledge graph<br/>19 watchdog agents"]:::brain
@@ -567,7 +567,7 @@ python3 -m pytest -k w145          # one wave on its own
 python3 tools/ncpatch.py find "donations"      # where is something in bot.py?
 ```
 
-`bot.py` has 30,744 lines and is never read in full — the navigation map
+`bot.py` has 30,736 lines and is never read in full — the navigation map
 `.claude/INDEX.md` knows 397 routes and 710 functions with line numbers. Before
 every pull request the full verification chain from
 **[`docs/en/CONTRIBUTING.md`](docs/en/CONTRIBUTING.md)** runs: lint, templates,
@@ -587,6 +587,13 @@ deploy/      Prometheus, Grafana, alert rules      docs/      guides, changelog
 ---
 
 ## 🆕 New in v5.43
+
+**“The Key Fits” (5.43.1)** — CrowdSec is recognised again.
+
+- A key set in the dashboard takes effect at once. If CrowdSec sits on another common port, the bot
+  finds it by itself. If the connection fails, the dashboard names the real reason.
+- One request to the Brain page could fill up the memory, and an unreadable number in the settings
+  could prevent the next start. Both are fixed.
 
 **“Arrived” (5.43.0)** — every finished recording arrives, complete and only once.
 
@@ -1272,7 +1279,7 @@ Every wave on its own: **[`docs/CHANGELOG.md`](docs/CHANGELOG.md)**.
 
 | | |
 |---|---|
-| Current version | **5.43.0** — “Arrived” (2026.12) |
+| Current version | **5.43.1** — “The Key Fits” (2027.01) |
 | Flask routes | 411 (34 in `bot.py` · 377 in `nc/routes/`) |
 | Discord slash commands | 67 |
 | Domain modules | 274 in `nc/` (+43 in `nc/routes/`, +2 in `nc/intel/`), 10 in `brain/` |
